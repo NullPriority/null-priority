@@ -1,4 +1,4 @@
-use _np_rules_native::game::artifacts::{Operation, TargetRequirement};
+use np_card_program::artifacts::{Operation, TargetRequirement};
 use serde_json::{Map, Value, json};
 
 use crate::lowering::{
@@ -42,11 +42,11 @@ pub(crate) fn closes_double(
     record: &crate::lowering::input::CardRecord,
     program: &crate::lowering::input::CardProgram,
     source: &crate::lowering::input::AbilityIR,
-    ability: &_np_rules_native::game::artifacts::AbilityDefinition,
+    ability: &np_card_program::artifacts::AbilityDefinition,
 ) -> bool {
     let ctx = LoweringContext::new(record, program, 6);
     ctx.for_ability(source).is_ok_and(|ctx| has_printed_target(&ctx))
-        && ability.kind == _np_rules_native::game::artifacts::AbilityKind::Spell
+        && ability.kind == np_card_program::artifacts::AbilityKind::Spell
         && ability.targets == [TargetRequirement::Creature]
         && ability.target_groups.is_empty() && !ability.has_mode_shape()
         && ability.instructions == [Operation::AddDoublePlusCountersAndGainLife { target: 0 }]
@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(check(&record, &program, &[TargetRequirement::Creature]).unwrap(),
             Operation::AddDoublePlusCountersAndGainLife { target: 0 });
         assert!(check(&record, &program, &[TargetRequirement::OpponentPlayer]).is_err());
-        let mut compiled: _np_rules_native::game::artifacts::AbilityDefinition = serde_json::from_value(json!({
+        let mut compiled: np_card_program::artifacts::AbilityDefinition = serde_json::from_value(json!({
             "id":"fixture:spell:front","kind":{"kind":"spell"},
             "targets":["creature"],"instructions":[{"op":"add_double_plus_counters_and_gain_life","target":0}]
         })).unwrap();

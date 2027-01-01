@@ -12,7 +12,7 @@ use crate::lowering::cast_permissions::{has_exact_keys, is_valid_instance_id};
 use crate::lowering::context::{
     LoweringResult, err, exact_str, exact_u16, exact_u32, require_v6_version as require_v6,
 };
-use _np_rules_native::game::artifacts::ManaCost;
+use np_card_program::artifacts::ManaCost;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1010,7 +1010,7 @@ mod tests {
     use crate::lowering::costs::alternative::{
         lower_alternative_additional_cost, parse_alternative_additional_cost,
     };
-    use _np_rules_native::game::artifacts::cost::ObjectCost;
+    use np_card_program::artifacts::cost::ObjectCost;
     use serde_json::json;
 
     fn as_map(val: Value) -> Map<String, Value> {

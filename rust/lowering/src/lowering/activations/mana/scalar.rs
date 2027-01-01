@@ -15,12 +15,12 @@ use serde_json::{Map, Value};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_str, exact_u32};
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
-use _np_rules_native::game::artifacts::activation::{ManaColorDomain, ManaOutput, ScalarManaAmount};
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::activation::{ManaColorDomain, ManaOutput, ScalarManaAmount};
+use np_card_program::artifacts::quantity::{
     EffectiveStat, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
 };
-use _np_rules_native::game::artifacts::{ControllerRelation, ManaColor, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{ControllerRelation, ManaColor, ObjectPredicate};
+use np_game_types::object::Zone;
 
 use super::super::catalog::COLOR_KEYS;
 

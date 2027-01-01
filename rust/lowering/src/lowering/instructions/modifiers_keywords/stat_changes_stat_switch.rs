@@ -19,7 +19,7 @@ use crate::lowering::context::{
 };
 use crate::lowering::instructions::modifiers_keywords::stat_switch::require_exact_object;
 use crate::lowering::quantities::lower_public_query;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, QueryQuantity, RoundingMode,
 };
 

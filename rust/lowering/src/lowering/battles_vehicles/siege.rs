@@ -67,9 +67,9 @@ use std::fmt;
 use super::{is_siege_battle, parse_battle_defense};
 use crate::lowering::context::{LoweringError, LoweringResult, card_type_from_name, mana_color_from_symbol};
 use crate::lowering::input::{CardProgram, CardRecord, FaceIR, parse_type_line};
-use _np_rules_native::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
-use _np_rules_native::game::artifacts::instruction::CounterKind;
-use _np_rules_native::game::artifacts::{CardType, ManaColor, TriggerEvent};
+use np_card_program::artifacts::entry::{EntryRule, IntrinsicCounterType};
+use np_card_program::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::{CardType, ManaColor, TriggerEvent};
 
 /// Total `Battle` cards present in `corpus_enriched_jsonl`.
 pub(crate) const BATTLE_TOTAL: usize = 39;

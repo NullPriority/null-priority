@@ -3,10 +3,10 @@
 use super::{PUBLIC_QUANTITY, SourceMeta, mana_cost_to_json, mana_is_nonzero};
 use crate::lowering::context::{LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::activation::{
+use np_card_program::artifacts::activation::{
     BoardManaAmount, ManaColorDomain, ScalarManaAmount,
 };
-use _np_rules_native::game::artifacts::{ManaColor, ManaCost, ManaOutput};
+use np_card_program::artifacts::{ManaColor, ManaCost, ManaOutput};
 use serde_json::{Value, json};
 
 pub(super) fn lower_public_board_mana(
@@ -123,8 +123,8 @@ pub(super) fn source_counter_sacrifice_quantity(
     meta: &SourceMeta,
     mana: ManaCost,
 ) -> Option<ManaOutput> {
-    use _np_rules_native::game::artifacts::{CounterKind, ObjectPredicate};
-    use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+    use np_card_program::artifacts::{CounterKind, ObjectPredicate};
+    use np_card_program::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
 
     const COST: &str = "{T}, Sacrifice this artifact";
     if mana_is_nonzero(mana) || meta.cost_text != COST {

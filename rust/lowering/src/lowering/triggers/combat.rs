@@ -18,12 +18,12 @@ pub(crate) mod player_attacked;
 pub(crate) mod renown;
 pub(crate) mod unblocked;
 pub(crate) mod legacy_attack_results;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, ObjectStatePredicate};
-use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
-use _np_rules_native::game::artifacts::trigger::{LifeDirection, PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{AttackSubject, BlockSubject, DamageRecipientKind, InterveningCondition, SelfCombatDamageRecipient, SourceRoster, Timing};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, ObjectStatePredicate};
+use np_card_program::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+use np_card_program::artifacts::trigger::{LifeDirection, PlayerRelation, TriggerEvent};
+use np_card_program::event_spec::{AttackSubject, BlockSubject, DamageRecipientKind, InterveningCondition, SelfCombatDamageRecipient, SourceRoster, Timing};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 use super::super::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
 use super::super::input::AbilityIR;
@@ -1380,7 +1380,7 @@ fn classify_self_blocks_or_becomes_blocked_multi(ability: &AbilityIR) -> Option<
 /// CR 603.2 and 603.10: each damage occurrence and the source's death are
 /// separate events. The death branch uses the pre-transition source roster.
 fn self_combat_damage_or_death(ability: &AbilityIR) -> Option<TriggerEvent> {
-    use _np_rules_native::game::events::{Cardinality, SubjectRelation, Subscription, ZoneTiming};
+    use np_card_program::event_spec::{Cardinality, SubjectRelation, Subscription, ZoneTiming};
 
     if ability.event != "damage.dealt"
         || ability.template_id() != Some("fixed-typed-effect-public-multi-event-trigger-v1")
@@ -1642,7 +1642,7 @@ pub(super) fn lower_combat_trigger_extension(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::events::{Cardinality, Subscription};
+    use np_card_program::event_spec::{Cardinality, Subscription};
 
     fn make_combat_ability(
         event: &str,
@@ -2014,7 +2014,7 @@ mod tests {
 
     #[test]
     fn lowers_captured_self_attack_power_gate_and_rejects_a_near_miss() {
-        use _np_rules_native::game::artifacts::quantity::EffectiveStat;
+        use np_card_program::artifacts::quantity::EffectiveStat;
         let condition = json!({"all":[{"field":"card","op":"eq","value":"$source.ref"},{"condition":{"amount":null,"counter_name":null,"kind":"source_matches_query",
                     "predicate":{"colorless":null,"colors_all":[],"colors_any":[],"commander":null,"controller":null,"exclude_ref":null,"excluded_controllers":[],"excluded_subtypes":[],"excluded_types":[],"include_phased_out":false,"keywords_all":[],"keywords_none":[],"known_to_actor":null,"minimum_color_count":null,
                         "numeric_characteristic":{"characteristic":"power","comparison":"at_least","value":6},"owner":null,
@@ -2328,8 +2328,8 @@ mod tests {
             recipient: SelfCombatDamageRecipient::Player, opponents_only: false
         }));
         assert!(matches!(subs[1].timing, Timing::Zone {
-            transition: _np_rules_native::game::events::ZoneTiming::Dies,
-            subject: _np_rules_native::game::events::SubjectRelation::Source, ..
+            transition: np_card_program::event_spec::ZoneTiming::Dies,
+            subject: np_card_program::event_spec::SubjectRelation::Source, ..
         }));
         assert!(lower_combat_trigger_extension(5, &ability).unwrap().is_none());
         let mut extra = ability.clone();
@@ -2459,7 +2459,7 @@ mod tests {
 
     #[test]
     fn lowers_qualified_controlled_attack_subscription() {
-        use _np_rules_native::game::artifacts::object_predicate::PowerBound;
+        use np_card_program::artifacts::object_predicate::PowerBound;
 
         let dragon = make_combat_ability(
             "creature.attacks",
@@ -2725,7 +2725,7 @@ mod tests {
                 assert_eq!(sub.cardinality, Cardinality::OneOrMore);
                 assert_eq!(
                     sub.limit,
-                    Some(_np_rules_native::game::events::UsageLimit::OncePerTurnLiveIncarnation)
+                    Some(np_card_program::event_spec::UsageLimit::OncePerTurnLiveIncarnation)
                 );
             }
             other => panic!("unexpected ability kind: {other:?}"),

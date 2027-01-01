@@ -7,10 +7,10 @@ use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_u32, is_version_one};
 use crate::lowering::costs::{checked_mana_vector, parse_printed_mana_cost};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::activation::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaBundle};
-use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
-use _np_rules_native::game::artifacts::cost::CostSpec;
-use _np_rules_native::game::artifacts::{AbilityKind, ManaColor, ManaCost};
+use np_card_program::artifacts::activation::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaBundle};
+use np_card_program::artifacts::activation_requirements::ActivationRequirements;
+use np_card_program::artifacts::cost::CostSpec;
+use np_card_program::artifacts::{AbilityKind, ManaColor, ManaCost};
 
 pub(super) const CATALOG: &str = "activation.catalog.pinned.v1";
 

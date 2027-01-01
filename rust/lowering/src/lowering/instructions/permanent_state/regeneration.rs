@@ -5,9 +5,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringError, LoweringResult, exact_str};
 use crate::lowering::instructions::zone_moves::destruction_destroy_regen::{
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn lower_admitted_regenerate_matches_runtime_admission_boundary() {
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
 
         let battlefield_obj = TargetRequirement::Object {
             predicate: ObjectPredicate {

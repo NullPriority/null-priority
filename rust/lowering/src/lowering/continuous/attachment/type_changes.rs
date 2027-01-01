@@ -6,14 +6,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::continuous::AttachedFormChange;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::continuous::AttachedFormChange;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, CounterMinimumFilter, ObjectStatePredicate,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, err, exact_bool, exact_str, exact_u32,
@@ -724,7 +724,7 @@ pub(crate) fn lower_source_attachment_card_v6(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
 
@@ -1106,7 +1106,7 @@ mod tests {
             lower_source_attachment_card_v6(&ctx_v6, as_map(&tap_attached), &[], &mut derivs)
                 .unwrap(),
             Operation::TapSourceAttachment {
-                relation: _np_rules_native::game::artifacts::instruction::SourceAttachmentRelation::EnchantedObject,
+                relation: np_card_program::artifacts::instruction::SourceAttachmentRelation::EnchantedObject,
                 unattach_equipment: false,
             }
         );

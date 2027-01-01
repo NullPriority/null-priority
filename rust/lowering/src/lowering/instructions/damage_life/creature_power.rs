@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, PowerDamageParticipantRef};
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::combat::creature_damage::CreatureDamageMode;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, PowerDamageParticipantRef};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::combat_spec::creature_damage::CreatureDamageMode;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, str_field};
 use crate::lowering::instructions::helpers::is_event_zone;
@@ -30,8 +30,8 @@ pub(super) fn lower_tapped_creature_power_to_its_controller(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_game_types::object::Zone;
     use crate::lowering::context::is_spell_source;
     let err_frame = || err("creature-to-controller damage needs the original untapped creature and exact tap prelude");
     let ability = ctx.current_ability.ok_or_else(err_frame)?;
@@ -69,9 +69,9 @@ pub(super) fn lower_source_power_to_opponents_on_combat_or_spell_target(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
-    use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
-    use _np_rules_native::game::events::{BlockSubject, Timing};
+    use np_card_program::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+    use np_card_program::artifacts::recipient::{DamageBatch, RecipientRef};
+    use np_card_program::event_spec::{BlockSubject, Timing};
     use crate::lowering::triggers::combat::attack_or_target;
     let ability = ctx.current_ability.ok_or_else(|| err("opponent damage requires its source trigger"))?;
     if !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
@@ -97,8 +97,8 @@ pub(super) fn lower_source_power_damage_to_opposing_caster(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
-    use _np_rules_native::game::artifacts::RecipientRef;
+    use np_card_program::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+    use np_card_program::artifacts::RecipientRef;
 
     let expected = serde_json::json!({
         "op":"creature_power_damage","kind":"bite","source":"$source",
@@ -134,13 +134,13 @@ pub(crate) fn lower_enchanted_fight(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
     use super::creature_power_power_damage_ext::{
         CreaturePowerDamageExtSpec, PowerDamageKind, PowerDamageSourceRef, PowerDamageTargetRef,
         TargetedPowerDamageSpec, parse_creature_power_damage_ext_v6,
     };
-    use _np_rules_native::game::artifacts::{ControllerRelation, action_targets::{TargetCount, TargetGroupId}};
+    use np_card_program::artifacts::{ControllerRelation, action_targets::{TargetCount, TargetGroupId}};
     let parsed = parse_creature_power_damage_ext_v6(ctx.schema_version, map)?;
     if !is_event_zone(ctx, "permanent.enter.self", "battlefield")
         || !ctx.face.map_or(ctx.record.type_line.as_str(), |face| face.type_line.as_str())
@@ -178,7 +178,7 @@ pub(super) fn lower_creature_cohort_damage(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::ControllerRelation;
+    use np_card_program::artifacts::ControllerRelation;
     use super::creature_power_power_damage_ext::{
         CreaturePowerDamageExtSpec, parse_creature_power_damage_ext_v6,
     };
@@ -240,7 +240,7 @@ pub(in crate::lowering::instructions) fn lower_optional_blocked_attacker_damage(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::recipient::{OptionalControlled, RecipientRef};
+    use np_card_program::artifacts::recipient::{OptionalControlled, RecipientRef};
     use crate::lowering::targets::is_creature_target_list;
     let Some([damage]) = map.get("effects").and_then(Value::as_array).map(Vec::as_slice) else {
         return Ok(None);
@@ -289,7 +289,7 @@ pub(super) fn lower_occurrence_creature_power_damage(
         CreaturePowerDamageExtSpec, PowerDamageKind, PowerDamageSourceLki, PowerDamageSourceRef,
         PowerDamageTargetRef, TargetedPowerDamageSpec, parse_creature_power_damage_ext_v6,
     };
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::quantity::{
         AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
     };
 
@@ -573,9 +573,9 @@ mod tests {
 
     #[test]
     fn enchanted_fight_preserves_its_opposed_role_and_optional_announcement() {
-        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use np_game_types::object::Zone;
         let effect = json!({"op":"creature_power_damage","kind":"fight","source":{
             "kind":"source_attachment","relation":"enchanted_object","required_card_type":"creature",
             "schema_version":1},"source_lki":null,"target":"$target.0","target_must_be_creature":true});
@@ -604,8 +604,8 @@ mod tests {
 
     #[test]
     fn creature_cohort_damage_binds_distinct_spell_recipient_roles() {
-        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use np_game_types::object::Zone;
         let sweep = json!({"kind":"target_power_creatures_and_opponents","op":"creature_power_damage",
             "schema_version":8,"source":"$target.0"});
         let (record, mut program) = make_ctx_data("resolve","stack",vec![sweep.clone()]);
@@ -661,7 +661,7 @@ mod tests {
 
     #[test]
     fn occurrence_power_damage_seals_zone_role_and_target_category() {
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::quantity::{
             AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
         };
         let effect = json!({"op":"creature_power_damage","schema_version":3,"kind":"bite",

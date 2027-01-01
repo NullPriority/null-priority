@@ -15,13 +15,13 @@ use super::{
     NONFUNCTIONAL_ABILITY_WORDS, battles_vehicles, context, instructions, is_basic_landwalk,
     keyword_dispatch, layouts_extra, make_ability, printed_mana, saga, transform_layouts,
 };
-use _np_rules_native::game::artifacts::cost::{BargainCostSpec, CasualtyCostSpec, ConspireCostSpec};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::cost::{BargainCostSpec, CasualtyCostSpec, ConspireCostSpec};
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, AuraEnchant, CardDefinition,
     CardFaceDefinition, CardLayout, CardProvenance, CardType, CostSpec, Keyword, Operation,
     TokenDefinition, TriggerEvent,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -427,9 +427,9 @@ pub(super) fn finalize_card_definition_with_secondary(
         && battles_vehicles::is_siege_battle(&header.card_types, &header.subtypes)
         && abilities.iter().any(|ability| matches!(
             &ability.kind,
-            AbilityKind::Entry { rule: _np_rules_native::game::artifacts::entry::EntryRule::IntrinsicCounter {
-                counter: _np_rules_native::game::artifacts::CounterKind::Defense,
-                required_type: Some(_np_rules_native::game::artifacts::entry::IntrinsicCounterType::Battle),
+            AbilityKind::Entry { rule: np_card_program::artifacts::entry::EntryRule::IntrinsicCounter {
+                counter: np_card_program::artifacts::CounterKind::Defense,
+                required_type: Some(np_card_program::artifacts::entry::IntrinsicCounterType::Battle),
                 amount,
             }} if *amount > 0
         ))
@@ -443,8 +443,8 @@ pub(super) fn finalize_card_definition_with_secondary(
                 && !back.abilities.iter().any(|ability| matches!(ability.kind, AbilityKind::Spell))
         });
     if siege_defeat {
-        use _np_rules_native::game::artifacts::ObjectPredicate;
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
+        use np_card_program::artifacts::ObjectPredicate;
+        use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
         let back = secondary_face.as_mut().expect("Siege has its verified second face");
         back.abilities.insert(0, make_ability(
             format!("{}:spell:{}", record.oracle_id, back.face_id),
@@ -602,7 +602,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                     ability.kind,
                     AbilityKind::Entry {
                         rule:
-                            _np_rules_native::game::artifacts::entry::EntryRule::Bloodthirst { .. }
+                            np_card_program::artifacts::entry::EntryRule::Bloodthirst { .. }
                     }
                 )
             })
@@ -617,7 +617,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                 matches!(
                     ability.kind,
                     AbilityKind::Entry {
-                        rule: _np_rules_native::game::artifacts::entry::EntryRule::Sunburst { .. }
+                        rule: np_card_program::artifacts::entry::EntryRule::Sunburst { .. }
                     }
                 )
             })
@@ -632,7 +632,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                 matches!(
                     ability.kind,
                     AbilityKind::Entry {
-                        rule: _np_rules_native::game::artifacts::entry::EntryRule::Riot { .. }
+                        rule: np_card_program::artifacts::entry::EntryRule::Riot { .. }
                     }
                 )
             })
@@ -647,7 +647,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                 matches!(
                     ability.kind,
                     AbilityKind::Entry {
-                        rule: _np_rules_native::game::artifacts::entry::EntryRule::Devour { .. }
+                        rule: np_card_program::artifacts::entry::EntryRule::Devour { .. }
                     }
                 )
             })
@@ -662,7 +662,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                 matches!(
                     ability.kind,
                     AbilityKind::Entry {
-                        rule: _np_rules_native::game::artifacts::entry::EntryRule::Amplify { .. }
+                        rule: np_card_program::artifacts::entry::EntryRule::Amplify { .. }
                     }
                 )
             })
@@ -684,7 +684,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                         op,
                         Operation::AddMana {
                             retain_until:
-                                _np_rules_native::game::artifacts::ManaRetention::EndOfCombat,
+                                np_card_program::artifacts::ManaRetention::EndOfCombat,
                             ..
                         }
                     )
@@ -708,18 +708,18 @@ pub(super) fn finalize_card_definition_with_secondary(
                 }
                 let mut found = false;
                 for body in ability.all_instruction_bodies() {
-                    let _ = _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths(
+                    let _ = np_card_program::artifacts::instruction_path::visit_instruction_paths(
                         body,
                         |_, operation| {
                             if matches!(
                                 operation,
                                 Operation::ChooseCardsApnap { selection }
                                     if selection.players
-                                        == _np_rules_native::game::artifacts::RecipientRef::DeclaredAttack
+                                        == np_card_program::artifacts::RecipientRef::DeclaredAttack
                                         && selection.zone
-                                            == _np_rules_native::game::artifacts::ApnapZone::Battlefield
+                                            == np_card_program::artifacts::ApnapZone::Battlefield
                                         && selection.action
-                                            == _np_rules_native::game::artifacts::ApnapAction::Sacrifice
+                                            == np_card_program::artifacts::ApnapAction::Sacrifice
                                         && selection.count > 0
                             ) {
                                 found = true;
@@ -745,7 +745,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                         matches!(
                             op,
                             Operation::AddSourceCounters {
-                                kind: _np_rules_native::game::artifacts::CounterKind::Level,
+                                kind: np_card_program::artifacts::CounterKind::Level,
                                 count: 1,
                             }
                         )
@@ -782,10 +782,10 @@ pub(super) fn finalize_card_definition_with_secondary(
                 matches!(
                     &ability.kind,
                     AbilityKind::DamageRule {
-                        rule: _np_rules_native::game::artifacts::DamageRule::Multiply {
+                        rule: np_card_program::artifacts::DamageRule::Multiply {
                             factor: 2,
                             ..
-                        } | _np_rules_native::game::artifacts::DamageRule::DoubleControlledChosenTypeDamage
+                        } | np_card_program::artifacts::DamageRule::DoubleControlledChosenTypeDamage
                     }
                 )
             })
@@ -800,7 +800,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                 matches!(
                     &ability.kind,
                     AbilityKind::DamageRule {
-                        rule: _np_rules_native::game::artifacts::DamageRule::Multiply {
+                        rule: np_card_program::artifacts::DamageRule::Multiply {
                             factor: 3,
                             ..
                         }
@@ -844,7 +844,7 @@ pub(super) fn finalize_card_definition_with_secondary(
 
     if expected_keywords.contains("history teacher") && oracle_has_ability_word_label(record, "history teacher")
         && abilities.iter().any(|ability| matches!(&ability.kind, AbilityKind::QualifiedContinuous { modifier }
-            if modifier.granted_abilities == [_np_rules_native::game::artifacts::continuous::GrantedAbility::SagaReadAhead]))
+            if modifier.granted_abilities == [np_card_program::artifacts::continuous::GrantedAbility::SagaReadAhead]))
     {
         actual_keywords.insert("history teacher".into());
     }
@@ -1076,7 +1076,7 @@ pub(super) fn finalize_card_definition_with_secondary(
     }
     if schema_version == 6 && expected_keywords.contains("discover")
         && program.abilities.iter().any(|source| {
-            use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+            use np_card_program::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
             source.resolved_face_id() == Some(header.primary_face_id.as_str())
                 && source.event == "creature.dies.self"
                 && source.has_capability("library.discover.controller")
@@ -1086,7 +1086,7 @@ pub(super) fn finalize_card_definition_with_secondary(
                         matches!(effects.as_slice(), [discover] if discover["op"] == "discover")))
                 && abilities.iter().any(|ability| ability.id == source.key
                     && matches!(ability.instructions.as_slice(), [Operation::OptionalControlled { optional }]
-                        if optional.actor == _np_rules_native::game::artifacts::RecipientRef::Controller
+                        if optional.actor == np_card_program::artifacts::RecipientRef::Controller
                             && matches!(optional.body.as_slice(), [Operation::Discover {
                                 amount: AmountExpr::SourceStat { characteristic: EffectiveStat::Toughness,
                                     read: ObjectRead::CurrentOrDeparture },

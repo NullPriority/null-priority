@@ -1,7 +1,7 @@
 //! Lower exact additional casting operands, printed mana prices, kicker,
 //! repeatable multikicker add-ons, Escape lifecycles, and spell cost reductions.
 //!
-//! Directly reuses `_np_rules_native::game::artifacts::*` with zero mirror structs.
+//! Directly reuses `np_card_program::artifacts::*` with zero mirror structs.
 //! Ported from `scripts/native_pack/costs.py` and the cost-modifier path in
 //! `scripts/native_pack/cast_permissions.py`.
 
@@ -34,8 +34,8 @@ use super::context::{
 use super::input::AbilityIR;
 use super::predicates::{lower_object_predicate, lower_object_predicate_ext, parse_color};
 use super::quantities::{lower_counter_kind, lower_public_condition};
-use _np_rules_native::game::artifacts::action_targets::{AffectedSpellController, CastPriceRule};
-use _np_rules_native::game::artifacts::cost::{
+use np_card_program::artifacts::action_targets::{AffectedSpellController, CastPriceRule};
+use np_card_program::artifacts::cost::{
     BargainCostSpec, CasualtyCostSpec, ConspireCostSpec, CostSlotId, CostSpec, EntwineCostSpec,
     EscalateCostSpec,
     EscalateKind, ExtendedManaCost, GiftCostSpec, GiftKind, KickerEntryCounterSpec,
@@ -43,21 +43,21 @@ use _np_rules_native::game::artifacts::cost::{
     PaidEntryCopyKeyword, RepeatableAddon, RepeatableModeSpec, ReplicateCostSpec,
     parse_special_mana_symbol,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, DamageHistoryFilter, MAX_ANY_OF_BRANCHES,
     ManaValueFilter, ObjectPredicate, PowerBound,
 };
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     ConditionSubject, EffectiveStat, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
     TurnMetric, ZoneScope,
 };
-use _np_rules_native::game::artifacts::selected_cost::{
+use np_card_program::artifacts::selected_cost::{
     PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardType, CastCostModifier, Keyword, ManaColor, ManaCost,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 const SACRIFICE_CAPABILITY: &str = "casting.additional_cost.fixed_sacrifice";
 const DISCARD_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_discard";
@@ -169,7 +169,7 @@ fn is_valid_complex_symbol(token: &str) -> bool {
 /// `{C/G}`), Phyrexian (`{U/P}`, `{W/U/P}`), snow (`{S}`), and `{X}` symbols
 /// without silently dropping or flattening complex symbols into generic mana.
 ///
-/// Color array order matches `_np_rules_native::game::artifacts::ManaColor`: `[W, U, B, R, G, C]`.
+/// Color array order matches `np_card_program::artifacts::ManaColor`: `[W, U, B, R, G, C]`.
 pub fn parse_printed_mana_cost(raw: Option<&str>) -> LoweringResult<(ManaCost, Vec<String>)> {
     let mut cost = ManaCost {
         generic: 0,
@@ -2006,7 +2006,7 @@ fn printed_x_units(
                             ));
                         }
                         let total = alloc.to_target_division_total()?;
-                        if !matches!(total, _np_rules_native::game::artifacts::action_targets::TargetDivisionTotal::AnnouncedX {
+                        if !matches!(total, np_card_program::artifacts::action_targets::TargetDivisionTotal::AnnouncedX {
                             increment: 0, double_from: None,
                         }) && !ability.target_schema.as_ref().is_some_and(|schema| {
                             schema["groups"].as_array().is_some_and(|groups| groups.len() == 1)
@@ -2034,7 +2034,7 @@ fn printed_x_units(
                     }
                     crate::lowering::costs::announced_x::PrintedXTargetShape::AnnouncedManaValueLimit(amvl) => {
                         use announced_x::{AnnouncedManaValueScope, ManaValueComparison};
-                        use _np_rules_native::game::artifacts::object_predicate::TargetPredicateFilter;
+                        use np_card_program::artifacts::object_predicate::TargetPredicateFilter;
                         let invalid = || LoweringError::native(
                             "announced_mana_value_limit requires a closed paid X target domain",
                         );
@@ -2065,7 +2065,7 @@ fn printed_x_units(
                         let schema = ability.target_schema.as_ref().ok_or_else(invalid)?;
                         let targets = super::targets::lower_targets(ctx, schema)?;
                         if !matches!(targets.as_slice(),
-                            [_np_rules_native::game::artifacts::action_targets::TargetRequirement::Object { predicate }]
+                            [np_card_program::artifacts::action_targets::TargetRequirement::Object { predicate }]
                             if predicate.target_predicate == Some(filter)
                                 && predicate.zones == [Zone::Battlefield]
                                 && predicate.types_any == [CardType::Creature])
@@ -2123,9 +2123,9 @@ fn paid_x_move_target_units(
     scope: Option<announced_x::AnnouncedManaValueScope>,
     units: u16,
 ) -> LoweringResult<u16> {
-    use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-    use _np_rules_native::game::artifacts::object_predicate::TargetPredicateFilter;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::action_targets::TargetRequirement;
+    use np_card_program::artifacts::object_predicate::TargetPredicateFilter;
+    use np_game_types::object::Zone;
     use announced_x::AnnouncedManaValueScope;
     use serde_json::json;
 
@@ -2605,7 +2605,7 @@ fn lower_gift_cost(
 pub(crate) fn per_target_mana_cost(
     ctx: &LoweringContext<'_>,
     carrier: &AbilityIR,
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::cost::PerTargetManaCost>> {
+) -> LoweringResult<Option<np_card_program::artifacts::cost::PerTargetManaCost>> {
     let Some(raw) = closed_carrier(
         carrier, &[additional::PER_TARGET_MANA_HANDLER_ID], Some("cast.cost"), Some("all"),
         &["casting.additional_cost.per_target_fixed_mana"],
@@ -2630,7 +2630,7 @@ pub(crate) fn per_target_mana_cost(
     {
         return Err(LoweringError::native("Per-target price requires one same-face any-number target declaration"));
     }
-    Ok(Some(_np_rules_native::game::artifacts::cost::PerTargetManaCost { mana: descriptor.requirements }))
+    Ok(Some(np_card_program::artifacts::cost::PerTargetManaCost { mana: descriptor.requirements }))
 }
 
 pub fn lower_spell_cost(
@@ -2774,7 +2774,7 @@ pub fn lower_spell_cost(
             return Ok(None);
         }
         let x_limit = if x_units > 0 && is_player_capped_reveal_until_lands(ability) {
-            Some(_np_rules_native::game::artifacts::cost::AnnouncedXLimit::PlayersInGame)
+            Some(np_card_program::artifacts::cost::AnnouncedXLimit::PlayersInGame)
         } else {
             None
         };
@@ -2786,12 +2786,12 @@ pub fn lower_spell_cost(
             }) {
                 if !matches!(super::cast_permissions::lower_cast_permission(ctx, source)?,
                     Some(AbilityKind::CastPermission {
-                        permission: _np_rules_native::game::artifacts::CastPermission::Delve,
+                        permission: np_card_program::artifacts::CastPermission::Delve,
                     }))
                 {
                     return Err(LoweringError::native("X spell lacks an exact Delve permission"));
                 }
-                payment_modifiers.push(_np_rules_native::game::artifacts::cost::CostPaymentModifier::Delve);
+                payment_modifiers.push(np_card_program::artifacts::cost::CostPaymentModifier::Delve);
             }
         }
         let spec = CostSpec {
@@ -5270,7 +5270,7 @@ fn lower_targeted_fixed_v2_modifier(
             "targeted-fixed v2 generic reduction must be positive",
         ));
     }
-    use _np_rules_native::game::artifacts::object_predicate::{StackItemFilter, TargetPredicateFilter};
+    use np_card_program::artifacts::object_predicate::{StackItemFilter, TargetPredicateFilter};
     let target_condition = if ctx.schema_version >= 6 && target_schema_json == &serde_json::json!({
         "zones": ["stack"], "categories": ["spell", "ability"], "count": 1,
         "predicate": "stack_targets_controlled_power_seven_creature_v1", "source_exclusion": true,
@@ -5383,7 +5383,7 @@ pub fn lower_cost_modifier(
                                 })
                         });
                         if !valid || !ctx.is_current_face(ability) || spec.mana.is_some() || spec.tap.is_some()
-                            || spec.quality != _np_rules_native::game::artifacts::cost::SpliceQuality::Arcane
+                            || spec.quality != np_card_program::artifacts::cost::SpliceQuality::Arcane
                         {
                             return Err(LoweringError::native("blue return Splice requires its exact printed Arcane clause"));
                         }
@@ -8583,7 +8583,7 @@ mod tests {
 
     #[test]
     fn lowers_conditional_public_state_cost_modifiers_on_v6() {
-        use _np_rules_native::game::artifacts::quantity::ConditionSubject;
+        use np_card_program::artifacts::quantity::ConditionSubject;
 
         let rec = base_record(
             "oid",
@@ -8806,7 +8806,7 @@ mod tests {
 
     #[test]
     fn lowers_non_self_cast_cost_multipliers_and_rejects_unrepresented() {
-        use _np_rules_native::game::artifacts::instruction::CounterKind;
+        use np_card_program::artifacts::instruction::CounterKind;
 
         let rec = base_record("oid", "Spells cost less per unit.", Some("{2}"));
         let prog = base_program("oid", "Spells cost less per unit.", Some("{2}"), vec![]);
@@ -11245,7 +11245,7 @@ mod tests {
             if ab.template_id() == Some("player-capped-reveal-until-lands-v3") {
                 assert_eq!(
                     spec.x_limit,
-                    Some(_np_rules_native::game::artifacts::cost::AnnouncedXLimit::PlayersInGame)
+                    Some(np_card_program::artifacts::cost::AnnouncedXLimit::PlayersInGame)
                 );
             } else {
                 assert_eq!(spec.x_limit, None);
@@ -12523,7 +12523,7 @@ mod tests {
 
     #[test]
     fn splice_cast_cost_lowers_to_ability_kind_splice_and_rejects_mixed_handlers() {
-        use _np_rules_native::game::artifacts::cost::SpliceQuality;
+        use np_card_program::artifacts::cost::SpliceQuality;
 
         let rec = base_record("oid-splice", "Add {R}{R}{R}. Splice onto Arcane {1}{R}.", Some("{1}{R}"));
         let prog = base_program("oid-splice", "Add {R}{R}{R}. Splice onto Arcane {1}{R}.", Some("{1}{R}"), vec![]);

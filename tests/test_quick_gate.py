@@ -467,13 +467,20 @@ class QuickGatePlanTests(unittest.TestCase):
                 "cargo", "check", "--locked", "--manifest-path", "rust/python/Cargo.toml",
                 "--no-default-features", "--features", "native-game", "--lib",
             )),
+            ("rust-native-game-doc", (
+                "cargo", "test", "--locked", "-p", "np-rules-native",
+                "--no-default-features", "--features", "native-game", "--doc",
+            )),
+        ]
+        conformance_steps = [
+            ("rust-engine-conformance", ("cargo", "test", "--locked", "-p", "np-engine-conformance")),
         ]
         expected_by_path = {
-            "rust/lowering/src/lowering/triggers/steps_and_draw.rs": base_rust + lowering_steps,
-            "rust/lowering/tests/mana_and_graveyard.rs": base_rust + lowering_steps,
-            "rust/rules-runtime/src/game/effects/goad.rs": base_rust + native_game_steps,
-            "rust/rules-runtime/tests/artifact_admission.rs": base_rust + native_game_steps,
-            "rust/rules-runtime/tests/layers_and_combat.rs": base_rust + native_game_steps,
+            "rust/lowering/src/lowering/triggers/steps_and_draw.rs": base_rust + conformance_steps + lowering_steps,
+            "rust/lowering/tests/mana_and_graveyard.rs": base_rust + conformance_steps + lowering_steps,
+            "rust/rules-runtime/src/game/effects/goad.rs": base_rust + conformance_steps + native_game_steps,
+            "rust/rules-runtime/tests/artifact_admission.rs": base_rust + conformance_steps + native_game_steps,
+            "rust/rules-runtime/tests/layers_and_combat.rs": base_rust + conformance_steps + native_game_steps,
             "rust/mana/src/mana_solver.rs": base_rust + native_game_steps + [
                 ("rust-game-api-mana", ("cargo", "test", "--locked", "-p",
                  "null-priority-game-api", "--features", "native-game", "--test", "step_mana")),
@@ -494,6 +501,15 @@ class QuickGatePlanTests(unittest.TestCase):
                     if "rust/python/Cargo.toml" in command and "--features" in command:
                         features = command[command.index("--features") + 1].split(",")
                         self.assertNotIn("python", features)
+
+    def test_lowering_capture_edit_keeps_composed_execution_check(self):
+        steps = build_plan((
+            "rust/lowering/src/lowering/project/fixtures/eldrazi_confluence_capture.json",
+        ))["steps"]
+        names = [step.name for step in steps]
+        self.assertIn("rust-lowering-lib", names)
+        self.assertIn("rust-engine-conformance", names)
+        self.assertEqual(1, names.count("rust-engine-conformance"))
 
     def test_independent_rust_consumers_receive_their_own_checks(self):
         cases = {

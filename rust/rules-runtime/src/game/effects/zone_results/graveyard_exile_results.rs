@@ -104,47 +104,6 @@ pub(in crate::game::effects) fn clue_after_graveyard_exile(
     Ok(effects::completed(!arrivals.is_empty()))
 }
 
-pub(in crate::game::effects) fn admits_graveyard_exile_copies(
-    ability: &crate::game::artifacts::AbilityDefinition,
-    copies: crate::game::artifacts::instruction::GraveyardExileCopies,
-) -> bool {
-    use crate::game::artifacts::instruction::GraveyardExileCopies;
-    use crate::game::artifacts::trigger::PlayerRelation;
-    use crate::game::artifacts::{AbilityKind, ActivationAccess, ActivationResult};
-    use crate::game::scheduler::Step;
-    use events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
-    match copies {
-        GraveyardExileCopies::OneZombie => matches!(&ability.kind, AbilityKind::Activated { activation }
-            if activation.access == ActivationAccess::BattlefieldController
-                && activation.result == ActivationResult::Stack),
-        GraveyardExileCopies::OptionalDemon => matches!(&ability.kind, AbilityKind::Triggered { event }
-            if event.subscriptions() == [
-                Subscription {
-                    source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember,
-                    limit: None, intervening: None,
-                    timing: Timing::Step { step: Step::BeginningCombat,
-                        player: StepPlayer::Controller(PlayerRelation::Controller),
-                        only_first_postcombat_main: false },
-                }
-            ]) && ability.costs.is_none(),
-        GraveyardExileCopies::AnnouncedZombies => matches!(ability.kind, AbilityKind::Spell)
-            && ability.costs.as_ref().is_some_and(|cost| cost.x_units == 2),
-    }
-}
+pub(in crate::game::effects) use np_card_program::vocabulary::zone_results::admits_graveyard_exile_copies;
 
-pub(in crate::game) fn is_graveyard_clue_trigger(
-    event: &crate::game::artifacts::TriggerEvent,
-) -> bool {
-    use crate::game::artifacts::{ObjectPredicate, TriggerEvent};
-    use events::{AttackSubject, Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
-    let subscription = |timing| Subscription {
-        source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
-        limit: None, intervening: None,
-    };
-    matches!(event, TriggerEvent::Subscriptions(subs) if subs.as_slice() == [
-        subscription(Timing::Zone { transition: ZoneTiming::Enter, subject: SubjectRelation::Source,
-            predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
-            token: None, mana_value_at_most: None, equipped: None }),
-        subscription(Timing::Attack { subject: AttackSubject::Source }),
-    ])
-}
+pub(in crate::game) use np_card_program::vocabulary::zone_results::is_graveyard_clue_trigger;

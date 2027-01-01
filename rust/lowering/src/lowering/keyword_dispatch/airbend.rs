@@ -2,7 +2,7 @@
 
 use super::{AbilityDefinition, AbilityIR, AbilityKind, CardProgram, CardRecord, Operation};
 use crate::lowering::{context::LoweringContext, instructions, targets};
-use _np_rules_native::game::artifacts::{TriggerEvent, instruction::AirbendSubjects};
+use np_card_program::artifacts::{TriggerEvent, instruction::AirbendSubjects};
 
 pub(super) fn closes_bound_airbend(
     record: &CardRecord,
@@ -99,8 +99,8 @@ pub(super) fn closes_bound_airbend(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::{ObjectPredicate, TargetRequirement};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ObjectPredicate, TargetRequirement};
+    use np_game_types::object::Zone;
     use serde_json::{from_value, json};
 
     #[test]

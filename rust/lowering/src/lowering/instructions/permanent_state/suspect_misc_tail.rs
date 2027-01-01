@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
@@ -32,7 +32,7 @@ mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
 
     fn make_ctx_data(effects: Vec<Value>) -> (CardRecord, CardProgram) {
         let ability = AbilityIR {
@@ -126,7 +126,7 @@ mod tests {
             lower_suspect_permanent(&ctx, as_map(&clear), &[], &mut derivs).unwrap(),
             Operation::ClearSuspected {
                 predicate: Some(ObjectPredicate {
-                    zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+                    zones: vec![np_game_types::object::Zone::Battlefield],
                     types_all: vec![CardType::Creature],
                     ..ObjectPredicate::default()
                 }),

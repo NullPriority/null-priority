@@ -2,14 +2,14 @@
 
 use super::context::{LoweringContext, LoweringResult, err};
 use super::input::{AbilityIR, CardProgram, CardRecord, parse_type_line};
-use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::trigger::PlayerRelation;
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, HandSelection, Operation, RecipientRef, TriggerEvent,
 };
-use _np_rules_native::game::events::{
+use np_card_program::event_spec::{
     Cardinality, CaseSolveCondition, InterveningCondition, SourceRoster, StepPlayer, Subscription, Timing,
 };
-use _np_rules_native::game::scheduler::Step;
+use np_game_types::turn::Step;
 use serde_json::json;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -169,9 +169,9 @@ pub(super) fn validate_program(record: &CardRecord, program: &CardProgram) -> Lo
 fn instant_sorcery_reduction(
     record: &CardRecord, program: &CardProgram, ability: &AbilityIR,
 ) -> LoweringResult<bool> {
-    use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
-    use _np_rules_native::game::artifacts::{CardType, CastCostModifier, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::action_targets::AffectedSpellController;
+    use np_card_program::artifacts::{CardType, CastCostModifier, ObjectPredicate};
+    use np_game_types::object::Zone;
     if ability.capability_dependencies != ["casting.cost.modifier.fixed_query"] {
         return Ok(false);
     }
@@ -223,7 +223,7 @@ pub(super) fn lower(
             intervening: Some(InterveningCondition::CaseSolved),
         }), vec![Operation::Draw { amount: 1 }]),
         Role::UpkeepSurveil => (own_step(Step::Upkeep, None), vec![Operation::Library {
-            instruction: _np_rules_native::game::artifacts::LibraryInstruction::Surveil { count: 1 },
+            instruction: np_card_program::artifacts::LibraryInstruction::Surveil { count: 1 },
         }]),
         Role::SolveGraveyardCount => (own_step(Step::End, Some(InterveningCondition::ToSolveGraveyardCount { minimum: 15 })),
             vec![Operation::SolveCase]),
@@ -233,8 +233,8 @@ pub(super) fn lower(
             cardinality: Cardinality::EachMember, limit: None,
             intervening: Some(InterveningCondition::CaseSolved),
         }), vec![Operation::CopyStackItem {
-            source: _np_rules_native::game::artifacts::instruction::StackCopySource::EventSpellCopySource,
-            target_mode: _np_rules_native::game::artifacts::instruction::StackCopyTargetMode::RetainTargetsOnly,
+            source: np_card_program::artifacts::instruction::StackCopySource::EventSpellCopySource,
+            target_mode: np_card_program::artifacts::instruction::StackCopyTargetMode::RetainTargetsOnly,
         }]),
         Role::EntryDiscard => (
             TriggerEvent::SelfEnteredBattlefield,

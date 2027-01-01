@@ -1,5 +1,6 @@
 //! Alternate cast facts supplied by the paid, resolving spell's actual arrival.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use crate::game::artifacts::cast_permissions::{
     AlternativeCastCondition, CastMethod, CastPermission,
 };

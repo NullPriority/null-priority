@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::instruction::{CounterKind, Operation};
-use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
-use _np_rules_native::game::artifacts::recipient::RecipientRef;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::instruction::{CounterKind, Operation};
+use np_card_program::artifacts::instruction_path::visit_instruction_paths;
+use np_card_program::artifacts::recipient::RecipientRef;
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, ActivationTiming, CardType,
     LibraryInstruction, ManaColor, TokenDefinition,
 };
@@ -621,7 +621,7 @@ fn ability_contains_op(ability: &AbilityDefinition, pred: &impl Fn(&Operation) -
     ability.all_instruction_bodies().any(|body| body_contains_op(body, pred))
 }
 
-fn has_trigger_timing<F: Fn(&_np_rules_native::game::events::Timing) -> bool>(
+fn has_trigger_timing<F: Fn(&np_card_program::event_spec::Timing) -> bool>(
     ability: &AbilityDefinition,
     pred: &F,
 ) -> bool {
@@ -635,12 +635,12 @@ fn has_trigger_timing<F: Fn(&_np_rules_native::game::events::Timing) -> bool>(
 /// native `ActivationCost::station` or the closed `ObjectCost::Selected`
 /// tap-another-creature-you-control cost AND `Operation::Station`.
 fn is_station_ability(ability: &AbilityDefinition) -> bool {
-    use _np_rules_native::game::artifacts::cost::ObjectCost;
-    use _np_rules_native::game::artifacts::selected_cost::{
+    use np_card_program::artifacts::cost::ObjectCost;
+    use np_card_program::artifacts::selected_cost::{
         PayerAccess, SelectedOperation, SourceRelation,
     };
-    use _np_rules_native::game::artifacts::ControllerRelation;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::ControllerRelation;
+    use np_game_types::object::Zone;
 
     let AbilityKind::Activated { activation } = &ability.kind else {
         return false;
@@ -679,7 +679,7 @@ fn is_station_ability(ability: &AbilityDefinition) -> bool {
 /// CR 701.39: optional attack-exert static rule paired with its matching
 /// companion `Timing::SelfExerted` triggered ability.
 fn has_paired_exert_as_attacks(abilities: &[AbilityDefinition]) -> bool {
-    use _np_rules_native::game::events::Timing;
+    use np_card_program::event_spec::Timing;
 
     abilities.iter().any(|ability| {
         let AbilityKind::ExertAsAttacks { spec } = &ability.kind else {
@@ -700,7 +700,7 @@ fn has_paired_exert_as_attacks(abilities: &[AbilityDefinition]) -> bool {
 /// CR 702.53a: sorcery-speed hand-discard Transmute activation searching the
 /// controller's library for one card matching the discarded source's mana value.
 fn is_transmute_ability(ability: &AbilityDefinition) -> bool {
-    use _np_rules_native::game::artifacts::{LibrarySearchDestination, LibrarySelection};
+    use np_card_program::artifacts::{LibrarySearchDestination, LibrarySelection};
 
     let AbilityKind::Activated { activation } = &ability.kind else {
         return false;
@@ -741,8 +741,8 @@ fn is_transmute_ability(ability: &AbilityDefinition) -> bool {
 /// CR 702.115a: combat-damage-to-a-player self trigger paired with exiling the
 /// top card of that player's library.
 fn is_ingest_ability(ability: &AbilityDefinition) -> bool {
-    use _np_rules_native::game::artifacts::MillPlayer;
-    use _np_rules_native::game::events::{
+    use np_card_program::artifacts::MillPlayer;
+    use np_card_program::event_spec::{
         DamageRecipientKind, SelfCombatDamageRecipient, Timing,
     };
 
@@ -777,8 +777,8 @@ fn is_ingest_ability(ability: &AbilityDefinition) -> bool {
 /// CR 702.130a: self becomes-blocked trigger causing the defending player to
 /// lose life with no companion life gain.
 fn is_afflict_ability(ability: &AbilityDefinition) -> bool {
-    use _np_rules_native::game::artifacts::recipient::CompanionGain;
-    use _np_rules_native::game::events::{BecomesBlockedSubject, BlockSubject, Timing};
+    use np_card_program::artifacts::recipient::CompanionGain;
+    use np_card_program::event_spec::{BecomesBlockedSubject, BlockSubject, Timing};
 
     let has_timing = has_trigger_timing(ability, &|timing| {
         matches!(
@@ -803,18 +803,18 @@ fn is_afflict_ability(ability: &AbilityDefinition) -> bool {
 
 /// A CR 702.49 stack activation with the exact access and return payment.
 fn is_ninjutsu_keyword_activation(
-    activation: &_np_rules_native::game::artifacts::activation::ActivationSpec,
+    activation: &np_card_program::artifacts::activation::ActivationSpec,
     access: ActivationAccess,
 ) -> bool {
-    use _np_rules_native::game::artifacts::activation::ActivationResult;
-    use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
-    use _np_rules_native::game::artifacts::selected_cost::{
+    use np_card_program::artifacts::activation::ActivationResult;
+    use np_card_program::artifacts::activation_requirements::ActivationRequirements;
+    use np_card_program::artifacts::selected_cost::{
         PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
     };
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         CombatStateFilter, ControllerRelation, ObjectPredicate,
     };
-    use _np_rules_native::game::state::Zone;
+    use np_game_types::object::Zone;
 
     if activation.access != access
         || activation.timing != ActivationTiming::Priority
@@ -856,7 +856,7 @@ fn is_ninjutsu_keyword_activation(
 
 #[test]
 fn exact_keyword_results_distinguish_manifest_doubling_suspect_and_regeneration() {
-    use _np_rules_native::game::artifacts::instruction::{
+    use np_card_program::artifacts::instruction::{
         EventPlusOneCounterAmount, ReanimateCreatureRider,
     };
     let actual = |label: &str, op| {
@@ -884,9 +884,9 @@ fn exact_keyword_results_distinguish_manifest_doubling_suspect_and_regeneration(
 }
 
 fn is_attached_transform_prohibition(ability: &AbilityDefinition) -> bool {
-    use _np_rules_native::game::artifacts::{ObjectPredicate, RecipientBinding};
-    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ObjectPredicate, RecipientBinding};
+    use np_card_program::combat_spec::declaration::DeclarationRestriction;
+    use np_game_types::object::Zone;
     let expected = ObjectPredicate {
         zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
     };
@@ -899,8 +899,8 @@ fn is_attached_transform_prohibition(ability: &AbilityDefinition) -> bool {
             ])
 }
 
-fn exert_mana_keyword(activation: &_np_rules_native::game::artifacts::ActivationSpec) -> bool {
-    use _np_rules_native::game::artifacts::activation_requirements::ManaAftermath;
+fn exert_mana_keyword(activation: &np_card_program::artifacts::ActivationSpec) -> bool {
+    use np_card_program::artifacts::activation_requirements::ManaAftermath;
     activation.requirements.mana_aftermath == Some(ManaAftermath::ExertSource)
         && activation.validate_for_version(None, 6).is_ok()
 }
@@ -912,8 +912,8 @@ pub(crate) fn reconcile_verified_op_keywords(
     abilities: &[AbilityDefinition],
     actual_keywords: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::activation_requirements::ActivationUseLimit;
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, QueryDomain, QueryReduction};
+    use np_card_program::artifacts::activation_requirements::ActivationUseLimit;
+    use np_card_program::artifacts::quantity::{AmountExpr, QueryDomain, QueryReduction};
 
     if expected_keywords.contains("exhaust")
         && abilities.iter().any(|a| {
@@ -945,8 +945,8 @@ pub(crate) fn reconcile_verified_op_keywords(
                         op,
                         Operation::Goad { .. } | Operation::GoadCreatures { .. }
                             | Operation::ScheduleExtraCombat {
-                                plan: _np_rules_native::game::artifacts::instruction::ExtraCombatPlan {
-                                    rider: _np_rules_native::game::artifacts::instruction::ExtraCombatRider::GoadAttackingCreatures,
+                                plan: np_card_program::artifacts::instruction::ExtraCombatPlan {
+                                    rider: np_card_program::artifacts::instruction::ExtraCombatRider::GoadAttackingCreatures,
                                     ..
                                 },
                             }
@@ -988,7 +988,7 @@ pub(crate) fn reconcile_verified_op_keywords(
                         | Operation::SuspectSource
                         | Operation::SuspectSourceAttachment
                         | Operation::ReanimateOwnCreatureWithRider {
-                            rider: _np_rules_native::game::artifacts::instruction::ReanimateCreatureRider::Suspect,
+                            rider: np_card_program::artifacts::instruction::ReanimateCreatureRider::Suspect,
                         }
                 )
             })
@@ -1002,7 +1002,7 @@ pub(crate) fn reconcile_verified_op_keywords(
                 matches!(
                     op,
                     Operation::CreaturePowerDamageBy {
-                        mode: _np_rules_native::game::combat::creature_damage::CreatureDamageMode::Fight,
+                        mode: np_card_program::combat_spec::creature_damage::CreatureDamageMode::Fight,
                         ..
                     }
                 )
@@ -1035,10 +1035,10 @@ pub(crate) fn reconcile_verified_op_keywords(
                     Operation::MultiplyStats { factor: 2, .. }
                         | Operation::DoubleCountersOnTargets { .. }
                         | Operation::AddEventPlusOneCounters {
-                            amount: _np_rules_native::game::artifacts::instruction::EventPlusOneCounterAmount::ExistingOnAttachedAttacker,
+                            amount: np_card_program::artifacts::instruction::EventPlusOneCounterAmount::ExistingOnAttachedAttacker,
                         }
                         | Operation::SetLifeTotal {
-                            value: _np_rules_native::game::artifacts::instruction::SetLifeTotalValue::TwiceCurrent,
+                            value: np_card_program::artifacts::instruction::SetLifeTotalValue::TwiceCurrent,
                             ..
                         }
                 )
@@ -1085,7 +1085,7 @@ pub(crate) fn reconcile_verified_op_keywords(
     if expected_keywords.contains("mill") && abilities.iter().any(|ab| matches!(
         &ab.kind, AbilityKind::Activated { activation }
             if activation.requirements.source_payment == Some(
-                _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment::MillOne)
+                np_card_program::artifacts::activation_requirements::ActivationSourcePayment::MillOne)
     )) {
         actual_keywords.insert("mill".into());
     }
@@ -1183,7 +1183,7 @@ pub(crate) fn reconcile_verified_op_keywords(
                 &ability.kind,
                 AbilityKind::Activated { activation }
                     if activation.requirements.source_payment == Some(
-                        _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment::Exert
+                        np_card_program::artifacts::activation_requirements::ActivationSourcePayment::Exert
                     ) || exert_mana_keyword(activation)
             )))
     {
@@ -1236,7 +1236,7 @@ pub(crate) fn reconcile_phase6_keywords(
 fn reconcile_equipment_manifest_keywords(
     expected: &BTreeSet<String>, oracle_text: &str, abilities: &[AbilityDefinition], actual: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::TriggerEvent;
+    use np_card_program::artifacts::TriggerEvent;
     const CLAUSE: &str = "When this Equipment enters, manifest dread, then attach this Equipment to that creature.";
     if expected.contains("manifest dread")
         && oracle_text.lines().any(|line| line == CLAUSE || line.strip_prefix(CLAUSE)
@@ -1257,7 +1257,7 @@ fn reconcile_equipment_manifest_keywords(
 #[test]
 fn attached_manifest_and_jump_keyword_reconciliation_require_executable_source_shapes() {
     use serde_json::{from_value, json};
-    use _np_rules_native::game::artifacts::TriggerEvent;
+    use np_card_program::artifacts::TriggerEvent;
 
     let mut ability: AbilityDefinition = from_value(json!({
         "id": "fixture:trigger", "kind": {"kind": "spell"}, "targets": [], "instructions": []
@@ -1296,15 +1296,15 @@ fn attached_manifest_and_jump_keyword_reconciliation_require_executable_source_s
 fn reconcile_controller_turn_jump(
     expected: &BTreeSet<String>, oracle_text: &str, abilities: &[AbilityDefinition], actual: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::{Keyword, RecipientBinding};
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
+    use np_card_program::artifacts::{Keyword, RecipientBinding};
+    use np_card_program::artifacts::quantity::PublicCondition;
     if expected.contains("jump")
         && oracle_text.lines().any(|line| line.starts_with("Jump — During your turn, ")
             && line.ends_with(" has flying."))
         && abilities.iter().any(|ability| matches!(&ability.kind, AbilityKind::QualifiedContinuous { modifier }
             if modifier.condition == Some(PublicCondition::ControllerTurn)
                 && matches!(modifier.base.recipients, RecipientBinding::SourceObject { .. })
-                && modifier.base.modifier == (_np_rules_native::game::layers::Modifier {
+                && modifier.base.modifier == (np_card_program::layer_spec::Modifier {
                     keywords: vec![Keyword::Flying], ..Default::default()
                 })))
     {
@@ -1322,7 +1322,7 @@ pub(crate) fn reconcile_embalm_eternalize_keywords(
     abilities: &[AbilityDefinition],
     actual_keywords: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::instruction::CopySpecOrigin;
+    use np_card_program::artifacts::instruction::CopySpecOrigin;
 
     let want_embalm = expected_keywords.contains("embalm");
     let want_eternalize = expected_keywords.contains("eternalize");
@@ -1389,9 +1389,9 @@ mod tests {
     use crate::lowering::triggers::entry_and_zone::death_return::{
         DeathReturnKeywordSpec, build_death_return_trigger_event,
     };
-    use _np_rules_native::game::artifacts::ManaCost;
-    use _np_rules_native::game::artifacts::quantity::AmountExpr;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::ManaCost;
+    use np_card_program::artifacts::quantity::AmountExpr;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     const COVERAGE_FRAGMENT: &str = "current_ability_fragment_required";
@@ -1613,7 +1613,7 @@ mod tests {
         assert!(!act_fab_fail.contains("fabricate"));
 
         // Outlast positive + non-sorcery reject.
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
         };
         let outlast_ab = AbilityDefinition {
@@ -1668,7 +1668,7 @@ mod tests {
         assert!(act_out.contains("outlast"));
 
         // Typecycling positive for basic landcycling + umbrella tags.
-        use _np_rules_native::game::artifacts::BasicLandDestination;
+        use np_card_program::artifacts::BasicLandDestination;
         let tc_ab = AbilityDefinition {
             id: "tc".to_string(),
             kind: AbilityKind::Activated {
@@ -1836,9 +1836,9 @@ mod tests {
 
     #[test]
     fn verified_op_keywords_reconcile_suspect_mill_amount_and_fight() {
-        use _np_rules_native::game::artifacts::MillPlayer;
-        use _np_rules_native::game::artifacts::instruction::PowerDamageParticipantRef;
-        use _np_rules_native::game::combat::creature_damage::CreatureDamageMode;
+        use np_card_program::artifacts::MillPlayer;
+        use np_card_program::artifacts::instruction::PowerDamageParticipantRef;
+        use np_card_program::combat_spec::creature_damage::CreatureDamageMode;
 
         let make_ab = |id: &str, op: Operation| AbilityDefinition {
             id: id.to_string(),
@@ -1920,10 +1920,10 @@ mod tests {
 
     #[test]
     fn verified_op_keywords_reconcile_earthbend_and_ninjutsu_fail_closed() {
-        use _np_rules_native::game::artifacts::selected_cost::{
+        use np_card_program::artifacts::selected_cost::{
             PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
         };
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
             CombatStateFilter, ControllerRelation, ModeDefinition, ModeId, ObjectPredicate,
         };
@@ -2155,20 +2155,20 @@ mod tests {
 
     #[test]
     fn reconciles_station_double_transform_venture_discover_and_fails_closed() {
-        use _np_rules_native::game::artifacts::cost::ObjectCost;
-        use _np_rules_native::game::artifacts::instruction::{
+        use np_card_program::artifacts::cost::ObjectCost;
+        use np_card_program::artifacts::instruction::{
             AttachmentReturnGraveyardScope, AttachmentReturnTiming, LinkedReturnDestination, MultipliedStat,
             MultiplyStatsTarget, SetLifeTotalValue,
         };
-        use _np_rules_native::game::artifacts::selected_cost::{
+        use np_card_program::artifacts::selected_cost::{
             PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
         };
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
             ControllerRelation, CostSpec, ModeDefinition, ModeId,
             ObjectPredicate,
         };
-        use _np_rules_native::game::state::ExileLinkLifetime;
+        use np_game_types::object::ExileLinkLifetime;
 
         let make_spell = |id: &str, ops: Vec<Operation>| AbilityDefinition {
             id: id.to_string(),
@@ -2477,16 +2477,16 @@ mod tests {
 
     #[test]
     fn reconciles_exert_manifest_dread_goad_transmute_ingest_afflict_mill_reflexive() {
-        use _np_rules_native::game::artifacts::instruction::{
+        use np_card_program::artifacts::instruction::{
             ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope,
         };
-        use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch};
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::recipient::{CompanionGain, LifeBatch};
+        use np_card_program::artifacts::{
             ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
             AttachedGoadSubtype, ExertAsAttacksSpec, LibraryCardFilter, LibrarySearchDestination,
             LibrarySelection, MillPlayer, TriggerEvent,
         };
-        use _np_rules_native::game::events::{
+        use np_card_program::event_spec::{
             BecomesBlockedSubject, BlockSubject, Cardinality, DamageRecipientKind,
             SelfCombatDamageRecipient, SourceRoster, Subscription, Timing,
         };

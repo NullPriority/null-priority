@@ -1,7 +1,7 @@
 //! Rust V6 Lowering / Strict Projection / Gap-Ranking pipeline.
 //!
 //! Consumes captured `CardRecord` / `CardProgram` JSON (while `quorune/oracle_ir` stays in Python)
-//! and lowers directly into `_np_rules_native::game::artifacts::*` types with zero mirror structs.
+//! and lowers directly into `np_card_program::artifacts::*` types with zero mirror structs.
 
 mod ability_dispatch;
 mod card_header;
@@ -98,22 +98,23 @@ pub use context::{
 };
 pub use input::{AbilityIR, CardProgram, CardRecord, FaceIR};
 
-use _np_rules_native::game::artifacts::continuous::GrantedAbility;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::continuous::GrantedAbility;
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, CardType, CastPermission,
     CommanderPairingKind, CommanderPermission, CostSpec, Keyword, ManaColor,
     ModeDefinition, Operation, TargetRequirement, TokenDefinition, TriggerEvent,
 };
 #[cfg(test)]
-use _np_rules_native::game::artifacts::cost::{
+use np_card_program::artifacts::cost::{
     BargainCostSpec, CasualtyCostSpec, ConspireCostSpec,
 };
 #[cfg(test)]
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardLayout, LibraryInstruction, ManaCost, ModeId,
 };
 #[cfg(test)]
-use _np_rules_native::game::state::{LibraryPosition, Zone};
+use np_game_types::object::LibraryPosition;
+use np_game_types::object::Zone;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -332,7 +333,7 @@ pub fn lower_card_record(
         bodies: &BTreeMap<(Option<&str>, &str), AbilityDefinition>,
     ) -> LoweringResult<()> {
         let embed_modifier =
-            |modifier: &mut _np_rules_native::game::layers::Modifier| -> LoweringResult<()> {
+            |modifier: &mut np_card_program::layer_spec::Modifier| -> LoweringResult<()> {
                 for granted in &mut modifier.granted_abilities {
                     if let GrantedAbility::Triggered {
                         ability_id, body, ..
@@ -945,8 +946,8 @@ pub fn lower_card_record(
 /// Public library actions are observed once per committed action. A paired
 /// trigger subscribes to either action without exposing the private partition.
 pub(crate) fn lower_library_action_trigger(schema: u16, ability: &AbilityIR) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-    use _np_rules_native::game::events::{Cardinality, LibraryTiming, SourceRoster, Subscription, Timing, UsageLimit};
+    use np_card_program::artifacts::trigger::PlayerRelation;
+    use np_card_program::event_spec::{Cardinality, LibraryTiming, SourceRoster, Subscription, Timing, UsageLimit};
     use serde_json::json;
 
     let unsupported = || LoweringError::native("unsupported library action trigger envelope");
@@ -1077,11 +1078,11 @@ pub(crate) fn lower_library_action_trigger(schema: u16, ability: &AbilityIR) -> 
 }
 
 pub(crate) fn explore_result_trigger(ability: &AbilityIR) -> Option<(
-    _np_rules_native::game::events::LibraryTiming,
-    _np_rules_native::game::artifacts::Operation,
+    np_card_program::event_spec::LibraryTiming,
+    np_card_program::artifacts::Operation,
 )> {
-    use _np_rules_native::game::artifacts::{CounterKind, HandSelection, Operation};
-    use _np_rules_native::game::events::LibraryTiming;
+    use np_card_program::artifacts::{CounterKind, HandSelection, Operation};
+    use np_card_program::event_spec::LibraryTiming;
     use serde_json::json;
     if ability.event != "creature.explores"
         || !["trigger.event.creature_explores", "trigger.placement.apnap"]
@@ -1133,8 +1134,8 @@ pub(crate) fn is_opponent_top_reveal(ability: &AbilityIR) -> bool {
 }
 
 pub(crate) fn current_opponent_own_library_search(ctx: &LoweringContext<'_>) -> bool {
-    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-    use _np_rules_native::game::events::{LibraryTiming, SourceRoster, Subscription, Timing};
+    use np_card_program::artifacts::trigger::PlayerRelation;
+    use np_card_program::event_spec::{LibraryTiming, SourceRoster, Subscription, Timing};
 
     ctx.current_ability.is_some_and(|ability| ability.event == "library.searched"
         && ability.active_zone == "battlefield"
@@ -1153,16 +1154,16 @@ pub(crate) fn current_opponent_own_library_search(ctx: &LoweringContext<'_>) -> 
 fn lower_fixed_upkeep(
     ctx: &LoweringContext<'_>, ability: &AbilityIR, derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<AbilityDefinition> {
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         instruction_path::EffectCondition, LibraryInstruction,
         ApnapAction, ApnapSelection, ApnapZone,
         quantity::{AmountExpr, PublicCondition},
         recipient::{CompanionGain, LifeBatch, RecipientRef}, trigger::PlayerRelation,
         ObjectPredicate,
     };
-    use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRoster, StepPlayer, Subscription, Timing};
-    use _np_rules_native::game::scheduler::Step;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::event_spec::{Cardinality, InterveningCondition, SourceRoster, StepPlayer, Subscription, Timing};
+    use np_game_types::turn::Step;
+    use np_game_types::object::Zone;
     let invalid = || LoweringError::native("unsupported fixed upkeep contract");
     let [effect] = ability.effects.as_slice() else { return Err(invalid()) };
     let [capability] = ability.capability_dependencies.as_slice() else { return Err(invalid()) };
@@ -1209,7 +1210,7 @@ fn lower_fixed_upkeep(
                 && ability.has_coverage("not-a-land-play") =>
         {
             Operation::Library { instruction: LibraryInstruction::Selection {
-                selection: _np_rules_native::game::artifacts::LibrarySelection::TopLand,
+                selection: np_card_program::artifacts::LibrarySelection::TopLand,
             } }
         }
         "trigger.upkeep.each_player_discards_shared_type_life_loss"
@@ -1243,7 +1244,7 @@ fn lower_fixed_upkeep(
 }
 
 fn lower_mana_conversion(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
-    use _np_rules_native::game::artifacts::ManaColor;
+    use np_card_program::artifacts::ManaColor;
     let [handler] = ability.handlers.as_slice() else { return Ok(None); };
     let Some((word, color)) = (match handler.get("mode").and_then(Value::as_str) {
         Some("controller_replaces_loss_with_colorless") => Some(("colorless", ManaColor::Colorless)),
@@ -1275,7 +1276,7 @@ fn lower_mana_conversion(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> Lowe
 }
 
 fn lower_mana_step_retention(schema: u16, ability: &AbilityIR) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::ManaColor;
+    use np_card_program::artifacts::ManaColor;
     use serde_json::json;
 
     let unsupported = || LoweringError::native("unsupported mana step retention descriptor");
@@ -1320,7 +1321,7 @@ fn lower_toughness_pair(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<(AbilityKind, AbilityKind)>> {
-    use _np_rules_native::game::artifacts::ToughnessAssignmentScope;
+    use np_card_program::artifacts::ToughnessAssignmentScope;
     let [primary, assignment] = ability.handlers.as_slice() else { return Ok(None) };
     if assignment["handler_id"] != "ability.static.toughness-assignment.v1" {
         return Ok(None);
@@ -1341,9 +1342,9 @@ fn lower_toughness_pair(
     };
     let secondary = lower(assignment)?;
     let AbilityKind::ToughnessAssignment { rule } = &secondary else { return Err(invalid()) };
-    let mut predicate = _np_rules_native::game::artifacts::ObjectPredicate {
-        zones: vec![_np_rules_native::game::state::Zone::Battlefield],
-        types_all: vec![_np_rules_native::game::artifacts::CardType::Creature],
+    let mut predicate = np_card_program::artifacts::ObjectPredicate {
+        zones: vec![np_game_types::object::Zone::Battlefield],
+        types_all: vec![np_card_program::artifacts::CardType::Creature],
         ..Default::default()
     };
     match (primary["handler_id"].as_str(), rule.scope) {
@@ -1361,7 +1362,7 @@ fn lower_toughness_pair(
                         {"kind":"defender_attack_permission","value":{"schema_version":1}}
                     ]
                 }) => {
-                    predicate.keywords_all = vec![_np_rules_native::game::artifacts::Keyword::Defender];
+                    predicate.keywords_all = vec![np_card_program::artifacts::Keyword::Defender];
                 }
         _ => return Err(invalid()),
     }
@@ -1375,7 +1376,7 @@ fn lower_toughness_pair(
 #[cfg(test)]
 #[test]
 fn departure_counter_target_preserves_the_canonical_zero_or_one_count() {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+    use np_card_program::artifacts::action_targets::TargetCount;
     let record = CardRecord::default();
     let program = CardProgram::default();
     let ctx = LoweringContext::new(&record, &program, 6);
@@ -1719,7 +1720,7 @@ fn is_echo_ability(ability: &AbilityDefinition) -> bool {
             if event
                 .subscriptions()
                 .iter()
-                .any(|sub| sub.timing == _np_rules_native::game::events::Timing::Echo)
+                .any(|sub| sub.timing == np_card_program::event_spec::Timing::Echo)
     ) || ability
         .instructions
         .iter()
@@ -2230,8 +2231,8 @@ fn exact_x_destroy_groups(
     schema: &Value,
     effects: &[Value],
     cost: Option<&CostSpec>,
-) -> LoweringResult<Vec<_np_rules_native::game::artifacts::action_targets::TargetGroup>> {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+) -> LoweringResult<Vec<np_card_program::artifacts::action_targets::TargetGroup>> {
+    use np_card_program::artifacts::action_targets::TargetCount;
     if ctx.schema_version < 6 || !cost.is_some_and(|cost| {
         if cost.announced_x_objects {
             cost.validate().is_ok()
@@ -2266,7 +2267,7 @@ fn is_resolving_kind_for_target_groups(kind: &AbilityKind) -> bool {
         || matches!(
             kind,
             AbilityKind::Activated { activation }
-                if activation.result == _np_rules_native::game::artifacts::activation::ActivationResult::Stack
+                if activation.result == np_card_program::artifacts::activation::ActivationResult::Stack
         )
 }
 
@@ -2620,7 +2621,7 @@ fn should_lower_ability_modes(
         || matches!(
             kind,
             AbilityKind::Activated { activation }
-                if activation.result == _np_rules_native::game::artifacts::activation::ActivationResult::Stack
+                if activation.result == np_card_program::artifacts::activation::ActivationResult::Stack
         );
     v6 && modes_empty && is_modal_kind && has_modes_key(target_schema)
 }
@@ -2710,11 +2711,11 @@ fn record_equip_token_trigger_keywords(
 fn is_self_put_into_graveyard_trigger(event: &TriggerEvent) -> bool {
     matches!(
         event,
-        TriggerEvent::Subscription(_np_rules_native::game::events::Subscription {
-            source: _np_rules_native::game::events::SourceRoster::Battlefield,
-            timing: _np_rules_native::game::events::Timing::Zone {
-                transition: _np_rules_native::game::events::ZoneTiming::PutIntoGraveyard,
-                subject: _np_rules_native::game::events::SubjectRelation::Source,
+        TriggerEvent::Subscription(np_card_program::event_spec::Subscription {
+            source: np_card_program::event_spec::SourceRoster::Battlefield,
+            timing: np_card_program::event_spec::Timing::Zone {
+                transition: np_card_program::event_spec::ZoneTiming::PutIntoGraveyard,
+                subject: np_card_program::event_spec::SubjectRelation::Source,
                 ..
             },
             ..
@@ -2748,7 +2749,7 @@ fn cast_permission_keyword_for_ability(
     ability: &AbilityIR,
     permission: &CastPermission,
 ) -> Option<&'static str> {
-    if permission.cast_method() == Some(_np_rules_native::game::artifacts::CastMethod::WebSlinging)
+    if permission.cast_method() == Some(np_card_program::artifacts::CastMethod::WebSlinging)
         && ability.handlers.len() == 1
         && ability.handlers[0].get("lifecycle")
             .and_then(|spec| spec.get("kind"))
@@ -2815,15 +2816,15 @@ fn cast_permission_keyword(permission: &CastPermission) -> Option<&'static str> 
         CastPermission::Offering { .. } => Some("offering"),
         CastPermission::Disturb { .. } => Some("disturb"),
         CastPermission::AlternativeFixedMana {
-            condition: _np_rules_native::game::artifacts::cast_permissions::AlternativeCastCondition::ControllerCastAnotherSpell,
+            condition: np_card_program::artifacts::cast_permissions::AlternativeCastCondition::ControllerCastAnotherSpell,
             ..
         } => Some("surge"),
         CastPermission::AlternativeFixedMana {
-            condition: _np_rules_native::game::artifacts::cast_permissions::AlternativeCastCondition::Freerunning,
+            condition: np_card_program::artifacts::cast_permissions::AlternativeCastCondition::Freerunning,
             ..
         } => Some("freerunning"),
         CastPermission::AlternativeFixedMana {
-            condition: _np_rules_native::game::artifacts::cast_permissions::AlternativeCastCondition::ProwlRogue,
+            condition: np_card_program::artifacts::cast_permissions::AlternativeCastCondition::ProwlRogue,
             ..
         } => Some("prowl"),
         CastPermission::FlashWithCondition { .. }

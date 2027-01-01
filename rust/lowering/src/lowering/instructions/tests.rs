@@ -2,21 +2,21 @@ use super::*;
 use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
 use serde_json::json;
 
-use _np_rules_native::game::artifacts::instruction::{LinkedReturnDestination, RecipientRef};
-use _np_rules_native::game::artifacts::instruction_path::{
+use np_card_program::artifacts::instruction::{LinkedReturnDestination, RecipientRef};
+use np_card_program::artifacts::instruction_path::{
     EffectCondition,
     InstructionBranch,
     MAX_CHILD_DEPTH,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::recipient::{
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::recipient::{
     CompanionGain,
     DamageBatch,
     LifeBatch,
     OptionalControlled,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardType,
     HandSelection,
     ImpulseDuration,
@@ -30,9 +30,10 @@ use _np_rules_native::game::artifacts::{
     ManaCost,
     MillPlayer,
 };
-use _np_rules_native::game::combat::creature_damage::CreatureDamageMode;
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
+use np_card_program::combat_spec::creature_damage::CreatureDamageMode;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::ExileLinkLifetime;
+use np_game_types::object::Zone;
 use super::super::input::AbilityIR;
 use super::helpers::*;
 
@@ -57,7 +58,7 @@ fn modal_cohort_regeneration_preserves_an_uncoupled_mode() {
 
 #[test]
 fn missing_color_sweep_forms_five_closed_color_branches() {
-    use _np_rules_native::game::artifacts::ManaColor;
+    use np_card_program::artifacts::ManaColor;
     let effect=json!({"op":"destroy_all","source":"$source","set":{
         "controller_relation":"any","exclude_source":false,"target_controller":null,"missing_color_version":1,
         "query":{"zones":["battlefield"],"types_all":["creature"]}
@@ -95,7 +96,7 @@ fn foretold_scry_is_bound_to_the_ordered_destruction() {
     };
     let destroy=json!({"op":"destroy","card":"$target.0"});
     assert!(matches!(lower(&destroy,&branch).unwrap(),Operation::Conditional {
-        condition: EffectCondition::PublicCondition(_np_rules_native::game::artifacts::quantity::PublicCondition::DeclaredCastCost { cost_kind,instance_id:None }),
+        condition: EffectCondition::PublicCondition(np_card_program::artifacts::quantity::PublicCondition::DeclaredCastCost { cost_kind,instance_id:None }),
         then_body,else_body,
     } if cost_kind=="foretell" && then_body.len()==1 && else_body.is_empty()));
     assert!(lower(&json!({"op":"bounce","card":"$target.0"}),&branch).is_err());
@@ -227,7 +228,7 @@ fn make_ctx_data(
 
 #[test]
 fn tap_and_stun_lowers_an_optional_permanent_group() {
-    use _np_rules_native::game::artifacts::instruction::{CounterKind, MultiTargetCounterAmount};
+    use np_card_program::artifacts::instruction::{CounterKind, MultiTargetCounterAmount};
 
     let tap = json!({"op":"tap_targets","cards":"$targets","maximum_targets":2});
     let stun = json!({
@@ -261,7 +262,7 @@ fn tap_and_stun_lowers_an_optional_permanent_group() {
 
 #[test]
 fn fixed_creature_protection_grant_preserves_keywords_and_rejects_noncreature_scope() {
-    use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+    use np_card_program::artifacts::protection::ProtectionQuality;
 
     let mut effect = json!({
         "op":"modify_all_matching_permanents_until_end_of_turn",
@@ -540,7 +541,7 @@ fn held_hand_count_and_converge_pin_recipient_and_amount_authority() {
 
 #[test]
 fn activation_damage_binds_one_validated_sacrifice_and_rejects_extra_members() {
-    use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+    use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
     let mut raw = json!({"op":"damage","source":"$source","target":"$target.0","amount":{
         "kind":"scalar_effect_amount","origin":"paid_activation_creature_stat","schema_version":13,
         "characteristic":"power","binding_id":null,"history_fact":null,"coefficient":1
@@ -655,7 +656,7 @@ fn expanded_source_counter_events_lower_in_v6() {
 
 #[test]
 fn recruit_binds_nested_soldier_to_the_authorized_discard() {
-    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    use np_card_program::artifacts::instruction_path::InstructionBranch;
     let effect = json!({"op":"recruit","player":"$controller","version":1});
     let (record, program) = make_ctx_data("permanent.enter.self","battlefield",None,vec![
         "hand.recruit.fixed_controller","trigger.placement.apnap","trigger.event.normalized_zone_change"
@@ -1215,7 +1216,7 @@ fn drain_opponent_lowers_to_life_batch_and_rejects_invalid_shapes() {
 
 #[test]
 fn wave7_counter_events_multi_target_and_occurrence_frames() {
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
     let place_self = json!({
         "op": "place_counters",
         "card": "$source.zone_object",
@@ -2003,7 +2004,7 @@ fn wave4_mill_impulse_library_selection_copy_spec_and_reanimate() {
 
 #[test]
 fn wave7g_death_return_with_counter_and_populate() {
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
 
     let persist = json!({
         "op": "death_return_with_counter",
@@ -2649,7 +2650,7 @@ fn wave8g_sacrifice_opt_wiring_and_fail_closed_gates() {
             .for_ability(ability).unwrap().for_instruction(0);
         lower_instruction(&ctx, &ability.effects[0], &[])
     };
-    use _np_rules_native::game::artifacts::ManaColor;
+    use np_card_program::artifacts::ManaColor;
     assert_eq!(lower(&program).unwrap(), Operation::CumulativeUpkeepHybrid {
         colors: [ManaColor::White, ManaColor::Blue],
     });
@@ -3379,7 +3380,7 @@ fn offer_optional_effect_accepts_positive_schema_version_and_fails_closed() {
 
 #[test]
 fn grouped_mill_and_positional_destroy_keep_distinct_target_contracts() {
-    use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+    use np_card_program::artifacts::action_targets::TargetGroupId;
 
     let mill = json!({"op": "mill", "players": "$targets", "count": 2});
     let destroy = json!({"op": "destroy", "card": "$target.0"});

@@ -83,15 +83,15 @@ use serde_json::{Map, Value};
 
 use super::super::common::json_exact_eq;
 
-use _np_rules_native::game::artifacts::damage_filter::{
+use np_card_program::artifacts::damage_filter::{
     DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, CounterMinimumFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate,
     ObjectStatePredicate, PowerBound, SeatRelation,
 };
-use _np_rules_native::game::artifacts::{CardType, Keyword};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, Keyword};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
@@ -1634,8 +1634,8 @@ pub(crate) fn lower_damage_dealt_filter_allowing_batch(
 /// blocking-creature status, base power 0, or graveyard active zone).
 pub(crate) fn lower_self_combat_return(
     version: u16, ability: &crate::lowering::input::AbilityIR,
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+) -> LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
     if ability.event != "combat_damage_dealt" { return Ok(None); }
     if !is_self_combat_return(version, ability) {
         return Err(err("self combat return requires its exact source damage event and return effect"));

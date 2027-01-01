@@ -5,10 +5,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{GraveyardTargetScope, Operation};
-use _np_rules_native::game::state::{LibraryPosition, Zone};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{GraveyardTargetScope, Operation};
+use np_game_types::object::LibraryPosition;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::instructions::zone_moves::graveyard_return_gy_exact_ops::{
@@ -74,9 +75,9 @@ pub(crate) fn lower_shuffle_target_player(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    use np_card_program::artifacts::action_targets::TargetGroup;
     use serde_json::json;
 
     let ability = ctx.current_ability.ok_or_else(|| err("missing shuffle source"))?;
@@ -128,7 +129,7 @@ pub(crate) fn lower_shuffle_target_player(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
 
     fn make_ctx() -> (CardRecord, CardProgram) {

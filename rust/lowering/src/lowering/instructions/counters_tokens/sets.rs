@@ -4,15 +4,16 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::{
+use np_card_program::artifacts::action_targets::{
     TargetCount, TargetGroup, TargetRequirement,
 };
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::instruction::{
     CounterKind, MultiTargetCounterAmount, Operation, RecipientRef, SupportSourceContext,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::{PlayerCounterName, Zone};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::counter::PlayerCounterName;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, require_v6, str_field,
@@ -51,7 +52,7 @@ pub(crate) fn has_counter_power_tax(ability: &crate::lowering::input::AbilityIR)
 pub(crate) fn lower_counter_power_tax(
     ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement], groups: &[TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::BoundAmountRef;
+    use np_card_program::artifacts::quantity::BoundAmountRef;
     let ability = require_ability(ctx)?;
     let slot = ctx.current_instruction_index.ok_or_else(|| err("missing counter tax clause index"))?;
     if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
@@ -62,7 +63,7 @@ pub(crate) fn lower_counter_power_tax(
     }
     match slot {
         0 => Ok(Operation::AddCountersAmount {
-            target: 0, kind: CounterKind::PlusOnePlusOne, amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            target: 0, kind: CounterKind::PlusOnePlusOne, amount: np_card_program::artifacts::quantity::AmountExpr::Captured(BoundAmountRef::AnnouncedX),
         }),
         1 => {
             let mut normalized = effect.as_object().cloned().ok_or_else(|| err("missing counter tax body"))?;
@@ -197,7 +198,7 @@ pub(crate) fn lower_counter_clause(
     groups: &[TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CreatureClauseAction;
+    use np_card_program::artifacts::instruction::CreatureClauseAction;
     let ab = require_ability(ctx)?;
     let schema = ab.target_schema.as_ref().ok_or_else(|| err("missing grouped counter targets"))?;
     if !targets.is_empty() || groups != counter_clause_groups(ctx, schema)?.as_slice()
@@ -227,10 +228,10 @@ pub(crate) fn lower_counter_clause(
             amount: 2, recipient: RecipientRef::AnnouncedTarget { slot: 0 },
         }),
         "lose_life" => return Ok(Operation::LifeBatch {
-            batch: _np_rules_native::game::artifacts::recipient::LifeBatch {
+            batch: np_card_program::artifacts::recipient::LifeBatch {
                 losers: RecipientRef::AnnouncedTarget { slot: 0 },
-                gain: _np_rules_native::game::artifacts::recipient::CompanionGain::None,
-                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(2),
+                gain: np_card_program::artifacts::recipient::CompanionGain::None,
+                amount: np_card_program::artifacts::quantity::AmountExpr::Fixed(2),
             },
         }),
         "counter_stack_target" | "fixed_hand_inspection" => {
@@ -642,8 +643,8 @@ pub(crate) fn try_lower_resolution_counter_quantity(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
-    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+    use np_card_program::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+    use np_card_program::artifacts::object_predicate::ControllerRelation;
     let power = map.contains_key("source_power_self_counters");
     let experience = map.contains_key("controller_experience_target_counter_quantity");
     if !power && !experience { return Ok(None); }
@@ -1862,7 +1863,7 @@ pub(crate) fn lower_place_counters_on_targets_with_group(
         });
     }
     if group.division.is_some() || group.division_spec.is_some() {
-        use _np_rules_native::game::artifacts::action_targets::{TargetDivision, TargetGroupId};
+        use np_card_program::artifacts::action_targets::{TargetDivision, TargetGroupId};
         let expected = serde_json::json!({
             "op": "place_counters_on_targets", "cards": "$targets", "source": "$source",
             "counter": "+1/+1", "maximum_targets": 3, "schema_version": 2,
@@ -2195,7 +2196,7 @@ pub(crate) fn lower_increment_counter_kinds(
 
 #[cfg(test)]
 mod tests {
-    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use np_card_program::artifacts::quantity::AmountExpr;
     use super::*;
     use super::super::support::{as_map, creature_query, make_ctx_data};
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
@@ -2203,7 +2204,7 @@ mod tests {
 
     #[test]
     fn entry_tap_then_stun_preserves_all_three_opposing_creature_targets() {
-        use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+        use np_card_program::artifacts::action_targets::TargetGroupId;
         let tap = json!({"op":"tap_targets","cards":"$targets","maximum_targets":3});
         let stun = json!({
             "op":"place_counters_on_targets", "source":"$source", "cards":"$targets",
@@ -2229,7 +2230,7 @@ mod tests {
 
     #[test]
     fn resolution_counter_quantities_preserve_live_power_and_exact_experience_target() {
-        use _np_rules_native::game::artifacts::quantity::{EffectiveStat, ObjectRead, QueryDomain};
+        use np_card_program::artifacts::quantity::{EffectiveStat, ObjectRead, QueryDomain};
         let mut power = json!({
             "op":"place_counters", "source":"$source", "card":"$source.zone_object",
             "counter":"+1/+1", "source_power_self_counters":1,
@@ -2493,7 +2494,7 @@ mod tests {
             }
             assert_eq!(body.len(), effects.len());
             assert!(body.iter().any(|op| matches!(op, Operation::ApplyCreatureClause {
-                action: _np_rules_native::game::artifacts::instruction::CreatureClauseAction::PlacePlusOneCounters { .. }, ..
+                action: np_card_program::artifacts::instruction::CreatureClauseAction::PlacePlusOneCounters { .. }, ..
             })));
             let mut malformed = schema.clone();
             malformed["groups"][1]["id"] = json!("swapped");
@@ -2994,7 +2995,7 @@ mod tests {
                     Operation::AddCounters {
                         target: 0,
                         kind: CounterKind::Keyword(
-                            _np_rules_native::game::artifacts::instruction::CounterKeyword::Reach
+                            np_card_program::artifacts::instruction::CounterKeyword::Reach
                         ),
                         count: 1,
                     },
@@ -3029,7 +3030,7 @@ mod tests {
                     },
                     Operation::AddSourceCounters {
                         kind: CounterKind::Keyword(
-                            _np_rules_native::game::artifacts::instruction::CounterKeyword::Indestructible
+                            np_card_program::artifacts::instruction::CounterKeyword::Indestructible
                         ),
                         count: 1,
                     },
@@ -3067,7 +3068,7 @@ mod tests {
                     Operation::AddCounters {
                         target: 0,
                         kind: CounterKind::Keyword(
-                            _np_rules_native::game::artifacts::instruction::CounterKeyword::Lifelink
+                            np_card_program::artifacts::instruction::CounterKeyword::Lifelink
                         ),
                         count: 1,
                     },
@@ -3077,7 +3078,7 @@ mod tests {
                     },
                     Operation::AddSourceCounters {
                         kind: CounterKind::Keyword(
-                            _np_rules_native::game::artifacts::instruction::CounterKeyword::Lifelink
+                            np_card_program::artifacts::instruction::CounterKeyword::Lifelink
                         ),
                         count: 1,
                     },
@@ -3131,28 +3132,28 @@ mod tests {
                     Operation::AddCounters {
                         target: 0,
                         kind: CounterKind::Keyword(
-                            _np_rules_native::game::artifacts::instruction::CounterKeyword::Flying
+                            np_card_program::artifacts::instruction::CounterKeyword::Flying
                         ),
                         count: 1,
                     },
                     Operation::AddCounters {
                         target: 0,
                         kind: CounterKind::Keyword(
-                            _np_rules_native::game::artifacts::instruction::CounterKeyword::Vigilance
+                            np_card_program::artifacts::instruction::CounterKeyword::Vigilance
                         ),
                         count: 1,
                     },
                     Operation::AddCounters {
                         target: 0,
                         kind: CounterKind::Keyword(
-                            _np_rules_native::game::artifacts::instruction::CounterKeyword::Trample
+                            np_card_program::artifacts::instruction::CounterKeyword::Trample
                         ),
                         count: 1,
                     },
                     Operation::AddCounters {
                         target: 0,
                         kind: CounterKind::Keyword(
-                            _np_rules_native::game::artifacts::instruction::CounterKeyword::Lifelink
+                            np_card_program::artifacts::instruction::CounterKeyword::Lifelink
                         ),
                         count: 1,
                     },
@@ -3424,7 +3425,7 @@ mod tests {
             malformed["amount"]["schema_version"] = json!(2);
             assert!(lower(&malformed, &groups).is_err());
             groups[0].division_spec = Some(
-                _np_rules_native::game::artifacts::action_targets::TargetDivision::fixed_damage(3)
+                np_card_program::artifacts::action_targets::TargetDivision::fixed_damage(3)
             );
             assert!(lower(&alloc_three, &groups).is_err());
             // The flat-target route must still reject a divided allocation.
@@ -3516,7 +3517,7 @@ mod tests {
 
     #[test]
     fn lowers_ranged_target_group_counters_and_enforces_three_slot_cap() {
-        use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+        use np_card_program::artifacts::action_targets::TargetGroupId;
 
         let card = CardRecord {
             oracle_id: "card".to_string(),

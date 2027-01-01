@@ -27,14 +27,14 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, OptionalPaymentCost, RecipientRef,
 };
-use _np_rules_native::game::artifacts::instruction_path::{InstructionBranch, MAX_CHILD_DEPTH};
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-use _np_rules_native::game::artifacts::{ManaCost, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::instruction_path::{InstructionBranch, MAX_CHILD_DEPTH};
+use np_card_program::artifacts::object_predicate::ControllerRelation;
+use np_card_program::artifacts::{ManaCost, TokenDefinition};
+use np_game_types::object::Zone;
 
 use super::context::{
     LoweringContext, LoweringResult, as_u16, err, req_field, require_v6, str_field,
@@ -724,7 +724,7 @@ pub fn lower_counter_stack_followup(
                     && ctx.has_capability("target.revalidate_resolution")
                     && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: None }])
                     && str_field(map, "stack") == Some("$target.0") => {
-                    use _np_rules_native::game::artifacts::instruction::CounterTargetDestination;
+                    use np_card_program::artifacts::instruction::CounterTargetDestination;
                     require_exact_keys(map, &["op","schema_version","stack"])?;
                     return Ok(Operation::ChooseOption {
                         player: RecipientRef::Controller, target: Some(0),
@@ -824,7 +824,7 @@ pub fn lower_counter_stack_followup(
         return Ok(Operation::CounterStackFollowup {
             target, destination, guard: None, follow_if_uncounterable: true,
             body: vec![Operation::GrantCastPermission {
-                grant: _np_rules_native::game::artifacts::instruction::CastPermissionGrant::ProhibitCounterTargetControllerSpellsThisTurn,
+                grant: np_card_program::artifacts::instruction::CastPermissionGrant::ProhibitCounterTargetControllerSpellsThisTurn,
             }],
         });
     }
@@ -870,7 +870,7 @@ pub fn lower_counter_stack_followup(
         return Ok(Operation::CounterStackFollowup {
             target, destination, guard: None, follow_if_uncounterable: true,
             body: vec![Operation::OptionalControlled {
-                optional: _np_rules_native::game::artifacts::recipient::OptionalControlled {
+                optional: np_card_program::artifacts::recipient::OptionalControlled {
                     actor: recipient.clone(),
                     body: vec![Operation::DrawFor { amount: 1, recipient }],
                 },
@@ -923,10 +923,10 @@ fn lower_snapshot_followup(
     derivatives: &mut Vec<TokenDefinition>,
     version: u16,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CounterKind, LibraryInstruction};
-    use _np_rules_native::game::artifacts::instruction::{CounterSpellGuard, CounterTargetDestination};
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-    use _np_rules_native::game::state::PlayerCounterName;
+    use np_card_program::artifacts::{CounterKind, LibraryInstruction};
+    use np_card_program::artifacts::instruction::{CounterSpellGuard, CounterTargetDestination};
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_game_types::counter::PlayerCounterName;
     if str_field(map, "stack") != Some("$target.0")
         || !matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
     {
@@ -1166,8 +1166,8 @@ fn validate_counter_followup_v8_and_fail(
 fn parse_counter_destination(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-) -> LoweringResult<_np_rules_native::game::artifacts::instruction::CounterTargetDestination> {
-    use _np_rules_native::game::artifacts::instruction::CounterTargetDestination;
+) -> LoweringResult<np_card_program::artifacts::instruction::CounterTargetDestination> {
+    use np_card_program::artifacts::instruction::CounterTargetDestination;
     let Some(raw_dest) = map.get("counter_destination") else {
         return Ok(CounterTargetDestination::Graveyard);
     };
@@ -1255,7 +1255,7 @@ pub fn lower_choose_mana(
         .and_then(as_u16)
         .ok_or_else(|| err("choose_mana requires integer `schema_version`"))?;
     if matches!(ver, 3 | 6) && ctx.has_capability("mana.production.fixed_resolution_choice") {
-        use _np_rules_native::game::artifacts::{ManaSpendRestriction, quantity::AmountExpr};
+        use np_card_program::artifacts::{ManaSpendRestriction, quantity::AmountExpr};
         if !targets.is_empty() || str_field(map, "player") != Some("$controller")
             || str_field(map, "source") != Some("$source")
         {
@@ -1326,7 +1326,7 @@ pub fn lower_choose_mana(
 
 
     if ver == 7 {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         require_exact_keys(map, &[
             "op", "schema_version", "player", "source", "selection", "amount",
             "production", "retain_until",
@@ -1574,7 +1574,7 @@ fn lower_child_ops(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
     use serde_json::json;
 
     fn make_ctx_data(
@@ -2362,7 +2362,7 @@ mod tests {
 
     #[test]
     fn counter_stack_followup_maps_v6_counter_destination() {
-        use _np_rules_native::game::artifacts::instruction::CounterTargetDestination;
+        use np_card_program::artifacts::instruction::CounterTargetDestination;
 
         let cases = [
             ("graveyard", CounterTargetDestination::Graveyard),

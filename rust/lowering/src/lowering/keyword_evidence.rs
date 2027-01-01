@@ -2,11 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, CardType, CastPermission, Keyword,
     LibraryInstruction, Operation, TokenDefinition, TriggerEvent,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::Value;
 
 use super::context::{LoweringError, LoweringResult};
@@ -65,7 +65,7 @@ pub(super) fn collect_lowered_keyword_evidence(
     let mut evidence = LoweredKeywordEvidence::default();
     for ability in abilities {
         for body in ability.all_instruction_bodies() {
-            _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths(
+            np_card_program::artifacts::instruction_path::visit_instruction_paths(
                 body,
                 |_, operation| {
                     match operation {
@@ -99,7 +99,7 @@ pub(super) fn collect_lowered_keyword_evidence(
                         Operation::Library { instruction: LibraryInstruction::Parley { .. } } =>
                             evidence.has_parley = true,
                         Operation::CreaturePowerDamage {
-                            mode: _np_rules_native::game::combat::creature_damage::CreatureDamageMode::Fight,
+                            mode: np_card_program::combat_spec::creature_damage::CreatureDamageMode::Fight,
                             ..
                         }
                         | Operation::CreateTokenFightOpponents { .. }
@@ -113,9 +113,9 @@ pub(super) fn collect_lowered_keyword_evidence(
                         }
                         Operation::ChooseCreatureType {
                             effect:
-                                _np_rules_native::game::artifacts::instruction::CreatureTypeChoiceEffect::Result {
+                                np_card_program::artifacts::instruction::CreatureTypeChoiceEffect::Result {
                                     kind:
-                                        _np_rules_native::game::artifacts::instruction::ChosenCreatureTypeResult::ControlledCreatureTreasure,
+                                        np_card_program::artifacts::instruction::ChosenCreatureTypeResult::ControlledCreatureTreasure,
                                     ..
                                 },
                             ..
@@ -137,19 +137,19 @@ pub(super) fn collect_lowered_keyword_evidence(
                             evidence.has_cumulative_upkeep = true;
                         }
                         Operation::OfferOptionalPayment {
-                            cost: _np_rules_native::game::artifacts::instruction::OptionalPaymentCost::Blight { .. },
+                            cost: np_card_program::artifacts::instruction::OptionalPaymentCost::Blight { .. },
                             ..
                         } => evidence.has_blight = true,
                         Operation::ChooseCardsApnap { selection }
-                            if *selection == _np_rules_native::game::artifacts::ApnapSelection::controller_blight_one() =>
+                            if *selection == np_card_program::artifacts::ApnapSelection::controller_blight_one() =>
                         {
                             evidence.has_blight = true;
                         }
                         Operation::Conditional {
                             condition:
-                                _np_rules_native::game::artifacts::instruction_path::EffectCondition::PublicCondition(
-                                    _np_rules_native::game::artifacts::quantity::PublicCondition::SourceCounterAtLeast {
-                                        counter: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,
+                                np_card_program::artifacts::instruction_path::EffectCondition::PublicCondition(
+                                    np_card_program::artifacts::quantity::PublicCondition::SourceCounterAtLeast {
+                                        counter: np_card_program::artifacts::CounterKind::PlusOnePlusOne,
                                         minimum: 1,
                                     },
                                 ),
@@ -159,7 +159,7 @@ pub(super) fn collect_lowered_keyword_evidence(
                             && matches!(
                                 else_body.as_slice(),
                                 [Operation::AddSourceCounters {
-                                    kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,
+                                    kind: np_card_program::artifacts::CounterKind::PlusOnePlusOne,
                                     count,
                                 }] if *count > 0
                             ) =>
@@ -249,17 +249,17 @@ pub(super) fn reconcile_power_up_learn_vanishing_keywords(
     secondary_abilities: &[AbilityDefinition],
     actual_keywords: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::activation_requirements::ActivationUseLimit;
-    use _np_rules_native::game::artifacts::entry::EntryRule;
-    use _np_rules_native::game::artifacts::instruction::{CounterKind, OptionalPaymentCost};
-    use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::artifacts::recipient::RecipientRef;
-    use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-    use _np_rules_native::game::events::{
+    use np_card_program::artifacts::activation_requirements::ActivationUseLimit;
+    use np_card_program::artifacts::entry::EntryRule;
+    use np_card_program::artifacts::instruction::{CounterKind, OptionalPaymentCost};
+    use np_card_program::artifacts::instruction_path::visit_instruction_paths;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::recipient::RecipientRef;
+    use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+    use np_card_program::event_spec::{
         InterveningCondition, StepPlayer, SubjectRelation, Timing,
     };
-    use _np_rules_native::game::scheduler::Step;
+    use np_game_types::turn::Step;
 
     let ability_has_op = |ability: &AbilityDefinition, pred: &dyn Fn(&Operation) -> bool| -> bool {
         let mut found = false;
@@ -506,7 +506,7 @@ pub(super) fn reconcile_power_up_learn_vanishing_keywords(
     //    Operation::AddCountersToTargets shape (distinguished from generic multi-target
     //    +1/+1 counter spells via support_source_context + up_to + Fixed(1)).
     if expected_keywords.contains("support") {
-        use _np_rules_native::game::artifacts::instruction::{
+        use np_card_program::artifacts::instruction::{
             MultiTargetCounterAmount, SupportSourceContext,
         };
         let support_source_ids: Vec<(&str, SupportSourceContext)> = source_abilities
@@ -640,9 +640,9 @@ pub(super) fn reconcile_reinforce_and_provoke_keywords(
     secondary_abilities: &[AbilityDefinition],
     actual_keywords: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::activation::{ActivationResult, ActivationTiming};
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
-    use _np_rules_native::game::artifacts::recipient::RecipientRef;
+    use np_card_program::artifacts::activation::{ActivationResult, ActivationTiming};
+    use np_card_program::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::recipient::RecipientRef;
 
     let unique_key_and_face = |src: &AbilityIR| -> Option<String> {
         if src.key.is_empty() || src.ability_id.is_empty() {
@@ -929,14 +929,14 @@ pub(super) fn reconcile_wave4b_keywords(
     secondary_abilities: &[AbilityDefinition],
     actual_keywords: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::cost::{AlternativeCostOption, GiftKind, ObjectCost};
-    use _np_rules_native::game::artifacts::entry::{DrawReplacementRule, EntryRule};
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
-    use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::cost::{AlternativeCostOption, GiftKind, ObjectCost};
+    use np_card_program::artifacts::entry::{DrawReplacementRule, EntryRule};
+    use np_card_program::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction_path::visit_instruction_paths;
+    use np_card_program::artifacts::quantity::{
         EffectiveStat, PowerAggregateReduction, PublicCondition, QueryDomain,
     };
-    use _np_rules_native::game::events::{InterveningCondition, Timing, ZoneTiming};
+    use np_card_program::event_spec::{InterveningCondition, Timing, ZoneTiming};
 
     let unique_key_and_face = |src: &AbilityIR| -> Option<String> {
         if src.key.is_empty() || src.ability_id.is_empty() {
@@ -1316,7 +1316,7 @@ pub(super) fn reconcile_wave4b_keywords(
                 let Some(host) = unique_lowered_host(&face_id, &src.key) else { return false; };
                 let Some(companion) = host.created_group_sacrifice_companion() else { return false; };
                 return matches!(host.instructions.as_slice(), [Operation::ChooseAttackingTokenDestinations {
-                    amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(actual), ..
+                    amount: np_card_program::artifacts::quantity::AmountExpr::Fixed(actual), ..
                 }] if *actual == count)
                     && unique_lowered_host(&face_id, &companion).is_some_and(|child| child.is_created_group_sacrifice());
             }
@@ -1417,9 +1417,9 @@ pub(super) fn reconcile_wave5a_keywords(
     derivatives: &[TokenDefinition],
     actual_keywords: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::entry::EntryRule;
-    use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
-    use _np_rules_native::game::artifacts::LibrarySelection;
+    use np_card_program::artifacts::entry::EntryRule;
+    use np_card_program::artifacts::instruction_path::visit_instruction_paths;
+    use np_card_program::artifacts::LibrarySelection;
 
     let unique_key_and_face = |src: &AbilityIR| -> Option<String> {
         if src.key.is_empty() || src.ability_id.is_empty() {
@@ -2038,16 +2038,16 @@ pub(super) fn reconcile_wave7a_keywords(
     secondary_abilities: &[AbilityDefinition],
     actual_keywords: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::activation_requirements::AttachmentActivation;
-    use _np_rules_native::game::artifacts::continuous::RecipientBinding;
-    use _np_rules_native::game::artifacts::damage_rules::{DamagePreventionAftermath, DamageRule};
-    use _np_rules_native::game::artifacts::entry::EntryRule;
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
-    use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
-    use _np_rules_native::game::artifacts::TokenReplacementEffect;
-    use _np_rules_native::game::artifacts::quantity::PublicCondition;
-    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-    use _np_rules_native::game::events::Timing;
+    use np_card_program::artifacts::activation_requirements::AttachmentActivation;
+    use np_card_program::artifacts::continuous::RecipientBinding;
+    use np_card_program::artifacts::damage_rules::{DamagePreventionAftermath, DamageRule};
+    use np_card_program::artifacts::entry::EntryRule;
+    use np_card_program::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction_path::visit_instruction_paths;
+    use np_card_program::artifacts::TokenReplacementEffect;
+    use np_card_program::artifacts::quantity::PublicCondition;
+    use np_card_program::combat_spec::declaration::DeclarationRestriction;
+    use np_card_program::event_spec::Timing;
 
     let has_op = |ability: &AbilityDefinition, pred: &dyn Fn(&Operation) -> bool| -> bool {
         let mut found = false;

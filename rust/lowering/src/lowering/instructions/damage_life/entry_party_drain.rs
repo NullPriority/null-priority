@@ -1,11 +1,11 @@
 //! The controller's exact party is sampled for simultaneous opposing loss and controller gain.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::recipient::{CompanionGain, LifeBatch};
+use np_card_program::artifacts::{
     ObjectPredicate, Operation, RecipientRef, TargetRequirement, TokenDefinition,
 };
 use serde_json::{Map, Value, json};

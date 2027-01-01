@@ -1,9 +1,9 @@
 //! Exact companion descriptors for spells whose own public condition grants Flash.
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::cast_permissions::conditional_flash_keyword_supported;
-use _np_rules_native::game::artifacts::quantity::{PublicCondition, QueryDomain, TurnMetric};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::cast_permissions::conditional_flash_keyword_supported;
+use np_card_program::artifacts::quantity::{PublicCondition, QueryDomain, TurnMetric};
+use np_game_types::object::Zone;
 use serde_json::Value;
 
 use super::common::{require_handler, require_static_shell_in};

@@ -15,20 +15,20 @@ use super::predicates::{
     lower_object_predicate_ext, normalize_counter_name, parse_card_type, parse_color,
     parse_keyword,
 };
-use _np_rules_native::game::artifacts::cost::CostSlotId;
-use _np_rules_native::game::artifacts::instruction::CounterKind;
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::cost::CostSlotId;
+use np_card_program::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, ObjectPredicate, ObjectStatePredicate,
 };
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, AmountExpr, BoundAmountRef, ColorSet, ConditionSubject, EffectiveStat,
     MAX_PUBLIC_CONDITION_CHILDREN, MAX_PUBLIC_CONDITION_DEPTH, NumericComparison, ObjectRead,
     OpponentGreaterMetric, PaidObjectCharacteristic, PowerAggregateReduction, PublicCondition,
     QueryDomain, QueryQuantity, QueryReduction, RoundingMode, TurnMetric, ZoneScope,
     counter_requires_v6, is_valid_card_name,
 };
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, Keyword, ManaColor};
+use np_game_types::object::Zone;
 
 const COUNT_KEYS: &[&str] = &[
     "counter_name",
@@ -769,7 +769,7 @@ fn lower_live_battlefield_quantity(
         return Ok(QueryQuantity { domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
             predicate: ObjectPredicate {
                 zones:vec![Zone::Battlefield],controller:ControllerRelation::Opponent,
-                owner:Some(_np_rules_native::game::artifacts::SeatRelation::ContextController),
+                owner:Some(np_card_program::artifacts::SeatRelation::ContextController),
                 ..Default::default()
             },
         });
@@ -1572,7 +1572,7 @@ pub(super) fn lower_stat_reduction(
         && predicate.types_all.is_empty() && predicate.types_any.is_empty()
         && predicate.types_none.is_empty() && predicate.subtypes_all.len() == 1
         && predicate.subtypes_any.is_empty()
-        && _np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(
+        && np_card_program::artifacts::quantity::is_valid_player_maximum_subtype(
             &predicate.subtypes_all[0],
         )
     {
@@ -2050,7 +2050,7 @@ fn lower_counted_history(raw: &Value, coefficient: i32) -> LoweringResult<TurnMe
             if raw["types_all"] == json!([]) => {
                 extra = &["creature_subtype"];
                 let subtype = raw["creature_subtype"].as_str().ok_or_else(invalid)?;
-                if !_np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(subtype) {
+                if !np_card_program::artifacts::quantity::is_valid_player_maximum_subtype(subtype) {
                     return Err(invalid());
                 }
                 TurnMetric::ControlledSubtypeEntries { subtype: subtype.into() }
@@ -2064,7 +2064,7 @@ fn lower_counted_history(raw: &Value, coefficient: i32) -> LoweringResult<TurnMe
             if raw["types_all"] == json!([]) && raw["token"].is_null() => {
                 extra = &["token", "creature_subtype"];
                 let subtype = raw["creature_subtype"].as_str().ok_or_else(invalid)?;
-                if !_np_rules_native::game::artifacts::quantity::is_valid_player_maximum_subtype(subtype) {
+                if !np_card_program::artifacts::quantity::is_valid_player_maximum_subtype(subtype) {
                     return Err(invalid());
                 }
                 TurnMetric::PermanentsOfSubtypeDied { subtype: subtype.into() }
@@ -2503,7 +2503,7 @@ pub(super) fn paid_sacrifice_mana_value(
     ctx: &super::context::LoweringContext<'_>,
     raw: &Value,
 ) -> LoweringResult<Option<AmountExpr>> {
-    use _np_rules_native::game::artifacts::cost::ObjectCost;
+    use np_card_program::artifacts::cost::ObjectCost;
     if raw.get("origin").and_then(Value::as_str) != Some("paid_sacrifice_mana_value") {
         return Ok(None);
     }
@@ -2550,7 +2550,7 @@ pub(super) fn paid_sacrifice_mana_value(
 fn verified_spell_creature_slot(
     ctx: &super::context::LoweringContext<'_>,
 ) -> LoweringResult<PaidObjectSlot> {
-    use _np_rules_native::game::artifacts::cost::ObjectCost;
+    use np_card_program::artifacts::cost::ObjectCost;
 
     let invalid = || LoweringError::native("paid creature stat requires a verified spell sacrifice");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
@@ -3024,7 +3024,7 @@ fn lower_per_opponent_life_loss(
     map: &Map<String, Value>,
     schema_version: u16,
 ) -> LoweringResult<AmountExpr> {
-    use _np_rules_native::game::artifacts::quantity::OpponentLifeLoss;
+    use np_card_program::artifacts::quantity::OpponentLifeLoss;
     let invalid = || LoweringError::native("unsupported per-opponent life query or player scope");
     if schema_version < 6
         || !has_exact_keys(map, &["kind", "schema_version", "amount", "relation"])
@@ -3076,10 +3076,10 @@ fn lower_per_opponent_life_loss(
 
 pub(crate) fn validate_target_player_count(
     ctx: &super::context::LoweringContext<'_>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    targets: &[np_card_program::artifacts::TargetRequirement],
     amount: &AmountExpr,
 ) -> LoweringResult<()> {
-    use _np_rules_native::game::artifacts::TargetRequirement;
+    use np_card_program::artifacts::TargetRequirement;
     match amount {
         AmountExpr::Adjusted { expr, .. } => validate_target_player_count(ctx, targets, expr),
         AmountExpr::TargetPlayerBattlefieldCount { slot: 0, .. }
@@ -3194,7 +3194,7 @@ pub fn lower_paired_stat_aggregate(
 }
 
 /// Resolve any of the 21 named counters or 12 keyword counters supported by
-/// `_np_rules_native::game::artifacts::instruction::CounterKind`, enforcing schema version gates.
+/// `np_card_program::artifacts::instruction::CounterKind`, enforcing schema version gates.
 pub fn lower_counter_kind(name: &str, schema_version: u16) -> LoweringResult<CounterKind> {
     let normalized = normalize_counter_name(name)?;
     let kind = CounterKind::for_name(&normalized)
@@ -7847,7 +7847,7 @@ mod tests {
             "relation":"controller_opponents","amount":{"minimum_counters":3,"life_loss":1}
         });
         assert!(matches!(lower_amount(&raw, 6).unwrap(), AmountExpr::OpponentLifeLoss(
-            _np_rules_native::game::artifacts::quantity::OpponentLifeLoss::PoisonThreshold {
+            np_card_program::artifacts::quantity::OpponentLifeLoss::PoisonThreshold {
                 minimum:3, loss:1
             })));
         raw["amount"]["minimum_counters"] = json!(0);

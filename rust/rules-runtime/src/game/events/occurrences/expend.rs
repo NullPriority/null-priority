@@ -40,7 +40,7 @@ pub(crate) fn publish_spell_mana_paid(
     source: ObjectRef,
     spent: crate::game::state::ManaPool,
 ) -> Result<(), EventError> {
-    if !catalog.tracks_expend || spent.iter().all(|amount| *amount == 0) {
+    if !catalog.tracks_expend() || spent.iter().all(|amount| *amount == 0) {
         return Ok(());
     }
     let before = cast_mana_paid_since_turn_start(super::super::journal(state), seat).ok_or(

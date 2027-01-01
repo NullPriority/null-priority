@@ -2,8 +2,8 @@
 //! *Feldon of the Third Path*, and *The Jolly Balloon Man* shapes.
 //!
 //! Wired into `game/lowering/mod.rs` and `game/lowering/instructions.rs`,
-//! reusing `_np_rules_native::game::artifacts::instruction::{CopySpecOrigin, TokenCleanup,
-//! TokenCopyException, TokenKeywordDuration}` and `_np_rules_native::game::artifacts::{CardType,
+//! reusing `np_card_program::artifacts::instruction::{CopySpecOrigin, TokenCleanup,
+//! TokenCopyException, TokenKeywordDuration}` and `np_card_program::artifacts::{CardType,
 //! Keyword, ManaColor}` directly with zero mirror enums and zero card-name dispatch.
 //! Runtime execution of `CopySpecOrigin::Source` and extended `copy_spec`
 //! fields (`create_token_copy_extended`) is live in `game/effects.rs`.
@@ -17,11 +17,11 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::instruction::TokenCleanup;
-pub(crate) use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::instruction::TokenCleanup;
+pub(crate) use np_card_program::artifacts::instruction::{
     CopySpecOrigin, TokenCopyException, TokenKeywordDuration,
 };
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
+use np_card_program::artifacts::{CardType, Keyword, ManaColor};
 
 use crate::lowering::context::{
     LoweringResult, allow_keys, card_type_from_name, exact_bool, exact_i32,

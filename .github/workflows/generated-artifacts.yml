@@ -1057,6 +1057,8 @@ jobs:
         run: python -m unittest rust.migration.test_build_native
       - name: Run shared value and mana solver tests
         run: cargo test --locked -p np-game-types -p np-mana
+      - name: Run card program validation and admission tests
+        run: cargo test --locked -p np-card-program
       - name: Run rules-runtime native-game tests
         run: >-
           cargo test -p np-rules-native
@@ -1067,6 +1069,10 @@ jobs:
           cargo test -p null-priority-game-api
           --locked --features native-game
           --no-fail-fast --lib --tests
+      - name: Verify native catalog compile-time boundaries
+        run: >-
+          cargo test -p np-rules-native
+          --locked --no-default-features --features native-game --doc
       - name: Run lowering native-game tests
         run: >-
           cargo test -p np-lowering
@@ -1077,3 +1083,5 @@ jobs:
           cargo test -p np-lowering
           --locked --no-default-features --features native-game
           --doc
+      - name: Run compiler and runtime conformance tests
+        run: cargo test --locked -p np-engine-conformance

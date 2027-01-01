@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, str_field};
 
@@ -53,9 +53,9 @@ pub(crate) fn lower_announced_tap_state(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
     let invalid = || err("announced tap state requires one exact X permanent group and activation");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     let schema = ability.target_schema.as_ref().ok_or_else(invalid)?;

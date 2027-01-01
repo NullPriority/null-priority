@@ -39,8 +39,10 @@ The native CI lane and Rust quick-gate plan run the same checker.
 | --- | --- |
 | `np-game-types` | Shared identities, card/object/turn vocabulary, target addresses and pure errors. It depends on serde, with no mutable state or execution machinery. Runtime reexports preserve caller paths. |
 | `np-mana` | Pure mana search, payment solving and ordered production. It has no external dependencies or game state. The runtime reexports its existing module paths. |
-| `np-rules-native` | Authoritative native game, immutable catalog admission, rule execution, transactions, observations and the standalone runner. It consumes `np-mana` and enables `np-game-types` with native gameplay. |
-| `np-lowering` | Offline captured CardProgram lowering and strict projection. It consumes the engine's checked artifact façade. Header validation, keyword evidence and printed headings have separate private module owners. |
+| `np-card-program` | Immutable card and ability definitions, descriptor validation, supported-composition admission, source receipts and indexed program queries. It depends on shared values and serialization, without live game state, execution or the compiler. |
+| `np-rules-native` | Authoritative native game, rule execution, transactions, observations and the standalone runner. It consumes admitted program packs and pure mana algorithms. Its catalog wrapper accepts a sealed `VerifiedPack`; live-object bindings and payment receipts remain here. |
+| `np-lowering` | Offline captured CardProgram lowering and strict projection. It consumes `np-card-program` and shared values directly. Its normal, build and test dependencies exclude the runtime. Header validation, keyword evidence and printed headings have separate private module owners. |
+| `np-engine-conformance` | Composed compiler-to-game tests using public compiler and runtime APIs. It owns tests that lower captured inputs and then execute games; this keeps runtime dependencies out of compiler unit tests. |
 | `np-ai` | Actor-visible encoding, evaluator contracts and coach diagnostics. The current heuristic `game::policy` implementation still belongs to the runtime. |
 | `np-sim` | Headless simulation, benchmark schedules and verified recording, using the same game and actor contracts. |
 | `null-priority-game-api` | Command intake, authorized browser views, persistence and historical-record adaptation. HTTP and SQLite remain in this host-facing package. |
@@ -48,13 +50,48 @@ The native CI lane and Rust quick-gate plan run the same checker.
 | `np-browser-rules` | WebAssembly helpers with an optional pure-runtime projection dependency. |
 | `xtask` | Dependency checks, source inventory, build measurements and projection/parity tooling. It does not depend on the engine. |
 
-The `game::artifacts` namespace currently includes both immutable descriptions
-and validation that calls runtime owners. It is not an independent data crate.
-Separate those responsibilities before extracting a shared program package;
-keep checked catalog construction and one authoritative transaction owner.
-Module extraction preserves public imports and serialized forms. Package
-extraction additionally requires source-receipt, distribution and test-selection
-updates. Cargo does not run dependency unit tests when testing a consumer.
+`np-card-program` owns one definition and admission authority shared by lowering
+and execution. Its `ProgramRegistry` provides immutable indexed queries.
+`VerifiedPack` proves the existing digest, provenance, source-slot, derivative
+and supported-composition checks succeeded. `InspectionCatalog` supports
+compiler diagnostics and private execution-test fixtures without granting the
+authority to start a game. Production runtime catalogs accept only checked
+pack bytes or a `VerifiedPack`; they expose no mutable registry access.
+
+The runtime's `game::artifacts` paths reexport the canonical definitions for
+compatibility. Its small binding modules retain operations that need a live
+object, paid-cost evidence or current game facts. The program crate's
+`event_spec`, `layer_spec`, `combat_spec` and `permission_spec` modules describe
+rules; runtime event, layer, combat and action owners apply them. The shared
+`vocabulary` modules hold pure mechanic predicates, with no state mutation.
+
+```mermaid
+flowchart TD
+    SIM["np-sim"] --> AI["np-ai"]
+    SIM --> RUN["np-rules-native"]
+    AI --> RUN
+    CONF["np-engine-conformance"] --> LOWER["np-lowering"]
+    CONF --> RUN
+    LOWER --> PROGRAM["np-card-program"]
+    RUN --> PROGRAM
+    RUN --> MANA["np-mana"]
+    PROGRAM --> TYPES["np-game-types"]
+    LOWER --> TYPES
+    RUN --> TYPES
+```
+
+Arrows point from a package to its dependency. Host adapters depend toward the
+runtime or compiler; neither lower layer depends on an adapter. A compiler-only
+test build does not compile execution. A runtime-only implementation edit does
+not invalidate compiler or program units. Changes to shared program contracts
+still rebuild their consumers, and a clean simulator build still needs both
+program admission and execution. Keep runtime performance measurements separate
+from build measurements because crate boundaries can affect optimization.
+
+Cargo does not run dependency unit tests when testing a consumer. Run program,
+compiler, runtime and composed conformance tests at their respective boundaries.
+Package changes also require source-receipt, distribution and test-selection
+updates.
 
 See the [native build guide](rust/rules-runtime/README.md#measure-builds-and-profile-the-runtime)
 for focused commands, build timings and runtime profiling.

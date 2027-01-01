@@ -3,10 +3,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::{CastOriginFilter, PublicCondition};
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::{CastOriginFilter, PublicCondition};
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, exact_u32, is_spell_source,
@@ -405,11 +405,11 @@ pub(super) fn lower_upkeep_monarch_target_group_mill(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-    use _np_rules_native::game::artifacts::{LibraryInstruction, MillPlayer};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_card_program::artifacts::instruction_path::EffectCondition;
+    use np_card_program::artifacts::{LibraryInstruction, MillPlayer};
     use serde_json::json;
 
     let ability = ctx.current_ability.ok_or_else(|| err("monarch mill lacks its upkeep source"))?;
@@ -454,8 +454,8 @@ pub(super) fn lower_upkeep_monarch_target_group_mill(
 pub(super) fn lower_other_spell_cast_this_turn(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-) -> LoweringResult<_np_rules_native::game::artifacts::instruction_path::EffectCondition> {
-    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+) -> LoweringResult<np_card_program::artifacts::instruction_path::EffectCondition> {
+    use np_card_program::artifacts::instruction_path::EffectCondition;
     use serde_json::json;
 
     let ability = ctx.current_ability.ok_or_else(|| err("other-spell condition lacks its source spell"))?;
@@ -835,7 +835,7 @@ mod tests {
 
     #[test]
     fn monarch_upkeep_routes_any_number_to_a_retained_player_group() {
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
         let (record, program) = make_record_and_program();
         let mut ability = make_ability("step.begin", "battlefield", &["current_ability_fragment_required"], &[
             "resolution.effect.fixed_public_self_replacement", "resolution.effect.monarch_selected_player_mill",
@@ -856,8 +856,8 @@ mod tests {
         let mut ctx = LoweringContext::new(&record, &program, 6);
         ctx.current_ability = Some(&ability);
         let ctx = ctx.for_instruction(0);
-        let kind = _np_rules_native::game::artifacts::AbilityKind::Triggered {
-            event: _np_rules_native::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+        let kind = np_card_program::artifacts::AbilityKind::Triggered {
+            event: np_card_program::artifacts::TriggerEvent::SelfEnteredBattlefield,
         };
         assert!(crate::lowering::should_lower_target_groups_for_ability(true, &kind, &schema, &ability.effects));
         let groups = crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap();
@@ -1036,7 +1036,7 @@ mod tests {
             lower_other_spell_cast_this_turn(&ctx, value.as_object().unwrap())
         };
         assert!(matches!(lower(&ability, &branch),
-            Ok(_np_rules_native::game::artifacts::instruction_path::EffectCondition::OtherSpellCastThisTurn)));
+            Ok(np_card_program::artifacts::instruction_path::EffectCondition::OtherSpellCastThisTurn)));
         let mut mutated = branch.clone();
         mutated["condition"]["schema_version"] = json!(2);
         assert!(lower(&ability, &mutated).is_err());
@@ -1117,7 +1117,7 @@ mod tests {
         assert_eq!(
             validate_cast_fact_envelope(&ctx, &mana_spent).unwrap(),
             Some(PublicCondition::ManaSpentAtLeast {
-                mana_type: _np_rules_native::game::artifacts::ManaColor::Blue,
+                mana_type: np_card_program::artifacts::ManaColor::Blue,
                 minimum: 1,
             })
         );
@@ -1265,9 +1265,9 @@ mod tests {
 pub(super) fn lower_attack_milestone(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     map: &serde_json::Map<String, serde_json::Value>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
-) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+    targets: &[np_card_program::artifacts::TargetRequirement],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
+) -> crate::lowering::context::LoweringResult<np_card_program::artifacts::Operation> {
     use crate::lowering::context::err;
     use serde_json::json;
     let ability = ctx.current_ability.ok_or_else(|| err("attack win needs an active ability"))?;
@@ -1284,15 +1284,15 @@ pub(super) fn lower_attack_milestone(
     {
         return Err(err("attack win needs its exact source attack, controller and thresholds"));
     }
-    Ok(_np_rules_native::game::artifacts::Operation::WinOnAttackTotals)
+    Ok(np_card_program::artifacts::Operation::WinOnAttackTotals)
 }
 
 pub(in crate::lowering) fn lower_named_hand_cast_win(
     ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR,
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-    use _np_rules_native::game::artifacts::RecipientRef;
-    use _np_rules_native::game::state::LibraryPosition;
+    use np_card_program::artifacts::instruction_path::EffectCondition;
+    use np_card_program::artifacts::RecipientRef;
+    use np_game_types::object::LibraryPosition;
     use serde_json::json;
 
     let [effect] = ability.effects.as_slice() else { return Ok(None); };
@@ -1321,7 +1321,7 @@ pub(in crate::lowering) fn lower_named_hand_cast_win(
         condition: EffectCondition::NamedHandCastAfterAnother { name: name.to_owned() },
         then_body: vec![Operation::WinGame { recipient: RecipientRef::Controller }],
         else_body: vec![
-            Operation::MoveSourceToOwnerZone { destination: _np_rules_native::game::state::Zone::Library,
+            Operation::MoveSourceToOwnerZone { destination: np_game_types::object::Zone::Library,
                 position: Some(LibraryPosition::FromTop(7)) },
             Operation::GainLife { amount: 7 },
         ],

@@ -3,8 +3,8 @@
 use super::arrivals::{condition_opt, flatten_all};
 use crate::lowering::context::{LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
 use serde_json::json;
 
 pub(super) fn lower(schema_version: u16, ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {

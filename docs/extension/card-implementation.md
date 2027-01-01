@@ -124,20 +124,35 @@ Paths identify ownership, not a second registration mechanism.
 | Concern | Authoring or descriptor owner | Execution or verification owner |
 | --- | --- | --- |
 | Captured card, face and ability data | [`lowering/input.rs`](../../rust/lowering/src/lowering/input.rs), [`card_header.rs`](../../rust/lowering/src/lowering/card_header.rs), [`context.rs`](../../rust/lowering/src/lowering/context.rs) | [`lowering/project.rs`](../../rust/lowering/src/lowering/project.rs) binds captures and reports projection results. |
-| Native program and schema admission | [`game/artifacts/`](../../rust/rules-runtime/src/game/artifacts/) contains program, instruction, activation, cost and target descriptors. | [`artifacts/projection.rs`](../../rust/rules-runtime/src/game/artifacts/projection.rs) exposes checked compiler entry points; [`validation.rs`](../../rust/rules-runtime/src/game/artifacts/validation.rs) and [`effects/admission.rs`](../../rust/rules-runtime/src/game/effects/admission.rs) enforce supported compositions. |
+| Native program and schema admission | [`card-program/src/artifacts/`](../../rust/card-program/src/artifacts/) contains program, instruction, activation, cost and target descriptors. | [`artifacts/projection.rs`](../../rust/card-program/src/artifacts/projection.rs) exposes checked compiler entry points; [`validation.rs`](../../rust/card-program/src/artifacts/validation.rs) and [`admission/`](../../rust/card-program/src/admission/) enforce supported compositions. |
 | Resolving instructions | [`lowering/instructions.rs`](../../rust/lowering/src/lowering/instructions.rs) dispatches to mechanic families; `artifacts/instruction.rs` owns the typed vocabulary. | [`game/effects.rs`](../../rust/rules-runtime/src/game/effects.rs) and its family modules execute within the scheduler transaction through canonical [`game/events/`](../../rust/rules-runtime/src/game/events/) commit owners. |
-| Triggers | [`lowering/triggers/`](../../rust/lowering/src/lowering/triggers/), `artifacts/trigger.rs` | `game/events/subscriptions.rs`, `events/triggers.rs` and occurrence owners capture event facts; `game/scheduler/placement.rs` handles stack placement and ordering. |
-| Continuous characteristics | [`lowering/continuous.rs`](../../rust/lowering/src/lowering/continuous.rs) and its families, `artifacts/continuous.rs` | [`game/layers.rs`](../../rust/rules-runtime/src/game/layers.rs) and `layers/` own current and prospective characteristic evaluation. |
+| Triggers | [`lowering/triggers/`](../../rust/lowering/src/lowering/triggers/), program `artifacts/trigger.rs` and [`event_spec/`](../../rust/card-program/src/event_spec/) | `game/events/subscriptions.rs`, `events/triggers.rs` and occurrence owners capture event facts; `game/scheduler/placement.rs` handles stack placement and ordering. |
+| Continuous characteristics | [`lowering/continuous.rs`](../../rust/lowering/src/lowering/continuous.rs) and its families, program `artifacts/continuous.rs` and [`layer_spec/`](../../rust/card-program/src/layer_spec/) | [`game/layers.rs`](../../rust/rules-runtime/src/game/layers.rs) and `layers/` own current and prospective characteristic evaluation. |
 | Costs and activated abilities | [`lowering/costs.rs`](../../rust/lowering/src/lowering/costs.rs), [`lowering/activations/`](../../rust/lowering/src/lowering/activations/), `artifacts/cost.rs`, `activation.rs` and `selected_cost.rs` | [`game/actions/`](../../rust/rules-runtime/src/game/actions/) separates offers, declarations and payment; `events/mana_production.rs` commits mana production. |
 | Targets and private selections | [`lowering/targets.rs`](../../rust/lowering/src/lowering/targets.rs), instruction families, `artifacts/action_targets.rs` and private-selection descriptors | `game/effects/private_selection.rs`, `scheduler/choices.rs`, `scheduler/replies.rs` and `game/view/` preserve legal domains, continuations and actor visibility. |
 | Shared primitives and pure mana search | [`rust/game-types/`](../../rust/game-types/), [`rust/mana/`](../../rust/mana/) | Their package tests protect shared types and algorithms. Gameplay legality, state mutation and event publication remain in the runtime. |
-| Mechanic and command evidence | Colocated lowering/runtime unit tests and existing [`scenario_support.rs`](../../rust/rules-runtime/tests/common/scenario_support.rs) helpers | [`rust/rules-runtime/tests/`](../../rust/rules-runtime/tests/) exercises native scenarios; [`rust/game-api/tests/`](../../rust/game-api/tests/) covers application and record boundaries. |
+| Combat and play permissions | [`combat_spec/`](../../rust/card-program/src/combat_spec/), [`permission_spec/`](../../rust/card-program/src/permission_spec/) and the matching lowering families | Runtime `game/combat/`, `game/actions/` and permission owners bind descriptors to current objects and game facts. |
+| Shared mechanic predicates | [`vocabulary/`](../../rust/card-program/src/vocabulary/) contains pure shape queries used by validation and execution. | Extend the existing mechanic owner; a predicate must not obtain live state or mutate a game. |
+| Mechanic and command evidence | Colocated program, lowering and runtime unit tests, plus existing [`scenario_support.rs`](../../rust/rules-runtime/tests/common/scenario_support.rs) helpers | [`rust/engine-conformance/`](../../rust/engine-conformance/) owns tests that combine lowering and live games. [`rust/rules-runtime/tests/`](../../rust/rules-runtime/tests/) exercises native scenarios; [`rust/game-api/tests/`](../../rust/game-api/tests/) covers application and record boundaries. |
 
-Native program and admission ownership currently remains inside
-`np-rules-native`. A separate immutable program crate is a proposed dependency
-boundary, not a current authoring API. Follow the checked `game::artifacts::projection`
-entry points until that extraction is implemented. Preserve one descriptor and
-validation authority across lowering and execution.
+In this table, unqualified descriptor paths such as `artifacts/instruction.rs`
+refer to `rust/card-program/src/`. Live binding modules at
+`rust/rules-runtime/src/game/artifacts/` retain payment evidence and methods
+that need an actual game object; their compatibility reexports are not another
+descriptor authority. New compiler code imports `np_card_program` directly.
+
+For an existing supported mechanic, extend its lowering production and focused
+tests without changing execution. For a new ability contract, add its typed
+descriptor and pure admission checks in `np-card-program`, then implement its
+live behavior through the existing runtime owner. Keep shape tests in the
+program crate, source translation tests in lowering, and command/replay tests
+in the runtime. Use `np-engine-conformance` when one test must exercise both
+translation and a live game. Its opt-in compiler test-support helpers contain
+fixtures and read-only projection queries; they cannot depend on the runtime.
+
+Compiler diagnostics use `InspectionCatalog` or the checked projection façade.
+Playable games require the full `VerifiedPack` admission path. Do not replace
+that path with a raw registry, a synthetic fixture, or a second card registry.
 
 ## Prepare an ownership batch
 
@@ -217,7 +232,7 @@ change uses these focused checks:
 ```powershell
 cargo test --locked -p np-lowering --no-default-features --features native-game --lib lowering::activations::mana
 if ($LASTEXITCODE) { throw "Mana lowering checks failed" }
-cargo test --locked -p np-rules-native --no-default-features --features native-game --lib game::artifacts::activation::tests
+cargo test --locked -p np-card-program --lib artifacts::activation::tests
 if ($LASTEXITCODE) { throw "Activation descriptor checks failed" }
 cargo run --locked -p xtask -- arch
 if ($LASTEXITCODE) { throw "Rust dependency boundary checks failed" }
@@ -227,8 +242,10 @@ Replace the filters with the actual affected owner and confirm that tests ran.
 Then select the relevant scenario binary under `rust/rules-runtime/tests/`
 with `--test`, including `artifact_admission` when changing schema or admission.
 Run the affected game-api boundary when changing application or saved-record
-behavior. `np-mana` and `np-game-types` require their own package tests when
-changed; testing a dependent package does not run their unit tests.
+behavior. Run `cargo test --locked -p np-engine-conformance` after changes to
+compiler/runtime composition. `np-card-program`, `np-mana` and `np-game-types`
+require their own package tests when changed; testing a dependent package does
+not run their unit tests.
 
 Reuse an existing test builder and record the expected source-derived result
 before invoking the implementation. A new mechanic witness needs its exact

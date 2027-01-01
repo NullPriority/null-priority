@@ -12,8 +12,8 @@ pub(super) fn lower_entry_subtype_form(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> crate::lowering::context::LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::Keyword;
-    use _np_rules_native::game::layers::Modifier;
+    use np_card_program::artifacts::Keyword;
+    use np_card_program::layer_spec::Modifier;
     use crate::lowering::context::err;
 
     let fail = || err("entry subtype modifier requires its exact Dragon entry and preceding source counter");
@@ -49,12 +49,12 @@ pub(super) fn lower_entry_subtype_form(
 }
 
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::entry::BasicLandType;
-use _np_rules_native::game::artifacts::instruction::{BasicLandTypeTargetSet, Operation};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::entry::BasicLandType;
+use np_card_program::artifacts::instruction::{BasicLandTypeTargetSet, Operation};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::{CardType, Keyword, ManaColor, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     err, exact_i32, keyword_from_name, req_field,
@@ -513,7 +513,7 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
         return Ok(None);
     };
     if char_obj.contains_key("added_color") {
-        use _np_rules_native::game::artifacts::{ControllerRelation, ManaColor};
+        use np_card_program::artifacts::{ControllerRelation, ManaColor};
         let invalid = || err("additive artifact and color requires its exact controlled-creature activation");
         let ability = ctx.current_ability.ok_or_else(invalid)?;
         let exact = serde_json::json!({
@@ -654,7 +654,7 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
                 targets: BasicLandTypeTargetSet::Target0,
             }));
         }
-        use _np_rules_native::game::layers::Duration;
+        use np_card_program::layer_spec::Duration;
         let linked_self_death = raw_basic == "swamp" && duration == "zone_object"
             && str_field(char_obj, "controller_relation") == Some("any")
             && ctx.current_instruction_index == Some(0)
@@ -1039,7 +1039,7 @@ pub(crate) fn lower_target_condition(
         .as_object()
         .ok_or_else(|| err("target_condition must be an object"))?;
     require_exact_keys(cond, &["has_any_counter", "queries_any"])?;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
+    use np_card_program::artifacts::object_predicate::ObjectStatePredicate;
     let queries = req_array(cond, "queries_any")?;
     let lower = |query| lower_object_predicate_ext(
         query, None, None, None, ctx.schema_version,
@@ -1089,7 +1089,7 @@ pub(crate) fn lower_attacking_human_flying(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::object_predicate::{CombatStateFilter, ControllerRelation};
+    use np_card_program::artifacts::object_predicate::{CombatStateFilter, ControllerRelation};
     if str_field(map, "relation") != Some("any") || str_field(map, "keyword") != Some("Flying") {
         return Ok(None);
     }
@@ -1133,7 +1133,7 @@ pub(crate) fn lower_attacking_human_flying(
 pub(super) fn lower_opponent_nonland_indestructible_removal(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, object_predicate::ControllerRelation};
+    use np_card_program::artifacts::{CardType, object_predicate::ControllerRelation};
     use serde_json::json;
     let invalid = || err("opponent nonland keyword loss needs its ordered destruction clause");
     let ability = require_ability(ctx)?;
@@ -1166,7 +1166,7 @@ pub(super) fn lower_opponent_nonland_indestructible_removal(
         return Err(invalid());
     }
     Ok(Operation::ModifySelection {
-        predicate, modifier: _np_rules_native::game::layers::Modifier {
+        predicate, modifier: np_card_program::layer_spec::Modifier {
             remove_keywords: vec![Keyword::Indestructible], ..Default::default()
         },
     })
@@ -1177,7 +1177,7 @@ pub(crate) fn lower_sacrifice_legendary_keyword(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+    use np_card_program::artifacts::object_predicate::ControllerRelation;
     let ability = require_ability(ctx)?;
     require_exact_keys(map,&["op","keyword","query","mode","relation","query_temporary_keyword"])?;
     if ctx.schema_version < 6 || ctx.has_instruction_children()
@@ -1615,7 +1615,7 @@ mod tests {
     #[test]
     fn source_attack_flying_selects_attacking_humans_without_controller_filter() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+        use np_card_program::artifacts::object_predicate::CombatStateFilter;
         let mut ability = AbilityIR {
             event: "creature.attacks".into(), active_zone: "battlefield".into(),
             event_condition: Some(serde_json::json!({"field":"card","op":"eq","value":"$source.ref"})),
@@ -1862,8 +1862,8 @@ mod tests {
 
     #[test]
     fn fixed_land_replacements_keep_all_three_lifetimes_and_target_controller_roles() {
-        use _np_rules_native::game::layers::Duration;
-        use _np_rules_native::game::artifacts::entry::BasicLandType;
+        use np_card_program::layer_spec::Duration;
+        use np_card_program::artifacts::entry::BasicLandType;
         let ab = ability_with("activate","battlefield",&[
             "continuous.basic_land_type.fixed_setting", "continuous.resolution.fixed_target_basic_land_type",
             "continuous.resolution.fixed_target_basic_land_type_until_untap","target.revalidate_resolution",
@@ -1936,12 +1936,12 @@ mod tests {
 
     #[test]
     fn lowers_choose_target_basic_land_type_v1_through_v4_and_rejects_invalid() {
-        use _np_rules_native::game::artifacts::entry::BasicLandType;
-        use _np_rules_native::game::artifacts::instruction::BasicLandTypeTargetSet;
-        use _np_rules_native::game::artifacts::object_predicate::{
+        use np_card_program::artifacts::entry::BasicLandType;
+        use np_card_program::artifacts::instruction::BasicLandTypeTargetSet;
+        use np_card_program::artifacts::object_predicate::{
             ControllerRelation, ObjectPredicate,
         };
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::CardType;
 
         let ab = AbilityIR {
             key: "test:land_type".to_string(),
@@ -2186,7 +2186,7 @@ fn entry_subtype_form_requires_its_preceding_counter_and_exact_dragon_trigger() 
 #[test]
 fn indefinite_enchantment_reset_requires_the_exact_untargeted_source_form() {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::{CardType, Operation};
+    use np_card_program::artifacts::{CardType, Operation};
     use serde_json::json;
 
     let record = CardRecord::default();

@@ -22,7 +22,7 @@ constraints; the shared parser accepts only their existing `a` and `one` through
 `ten` vocabulary. It adds no Python export or ABI.
 
 ```powershell
-cargo test --locked -p np-mana -p np-game-types
+cargo test --locked -p np-mana -p np-game-types -p np-card-program
 cargo test --locked --no-default-features --manifest-path rust/rules-runtime/Cargo.toml
 $build = ./.venv/Scripts/python.exe -B rust/migration/build_native.py | ConvertFrom-Json
 $env:PYTHONPATH = $build.module_directory
@@ -55,7 +55,17 @@ Shared identities, card/object/turn vocabulary, target addresses and pure
 errors belong to `np-game-types`. Existing `game::state`, `game::artifacts`,
 `game::scheduler`, `game::events` and `game::wire` paths reexport the same types.
 The dependency is enabled by `native-game`; no-default kernel builds still
-depend only on `np-mana`. Mutable state, admission and execution remain here.
+depend only on `np-mana`.
+
+Immutable definitions, descriptor validation and supported-composition admission
+belong to `np-card-program`. The runtime consumes its sealed `VerifiedPack`
+through `game::artifacts::Catalog` and reexports existing descriptor paths.
+Live-object queries, paid-cost receipts, state mutation and execution remain
+here. The offline compiler depends directly on the program crate and shared
+values. Tests that lower a captured input and then execute a game belong to
+`np-engine-conformance`, keeping the compiler's test dependencies independent
+of execution. See the [crate map](../../ARCHITECTURE.md#rust-ownership)
+and [card owner map](../../docs/extension/card-implementation.md#rust-owner-map).
 
 ## Build the native game
 
@@ -130,8 +140,10 @@ the workspace's `target/release-incremental` when no target override is set.
 ```powershell
 cargo check --locked -p np-rules-native --lib
 cargo test --locked -p np-mana -p np-game-types
+cargo test --locked -p np-card-program
 $env:RUST_MIN_STACK = '16777216'
 cargo test --locked -p np-lowering --lib
+cargo test --locked -p np-engine-conformance
 cargo run --locked -p xtask -- arch
 cargo run --locked -p xtask -- inventory --root rust --output local/rust-inventory.json
 ```
@@ -145,6 +157,13 @@ The architecture check resolves the workspace with all features enabled and the
 locked dependencies. It can populate missing optional dependency metadata.
 For a fully primed offline cache, select
 `cargo run --offline --locked -p xtask -- arch --offline`.
+It rejects compiler-to-runtime and program-to-runtime edges across normal,
+build and development dependencies. `cargo tree -p np-lowering -e normal,build,dev`
+shows the compiler closure directly. A runtime implementation edit leaves its
+program and compiler dependencies fresh; an authored descriptor change still
+invalidates consumers. A clean simulator build continues to compile admission
+and execution, so measure its result rather than deriving a promised speedup
+from the number of packages.
 
 Record a cold build in a fresh target directory, an unchanged rebuild in that
 same directory, a rebuild after one representative source edit, and test

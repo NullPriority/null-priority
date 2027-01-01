@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err,
@@ -14,14 +14,14 @@ use crate::lowering::context::{
 
 use super::destruction::{is_source_binding, req_str};
 
-use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
-use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+use np_card_program::artifacts::recipient::RegenerationPolicy;
 
 pub(crate) fn verse_destruction(
     ability: &crate::lowering::input::AbilityIR,
 ) -> LoweringResult<(TargetGroup, RegenerationPolicy)> {
-    use _np_rules_native::game::artifacts::{CardType, ManaColor, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ManaColor, ObjectPredicate};
+    use np_game_types::object::Zone;
     use serde_json::json;
     let invalid = || err("unsupported verse sacrifice destruction envelope");
     let [effect] = ability.effects.as_slice() else { return Err(invalid()) };
@@ -81,11 +81,11 @@ pub(crate) fn lower_verse_sacrifice(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::ObjectPredicate;
-    use _np_rules_native::game::artifacts::instruction::{
+    use np_card_program::artifacts::ObjectPredicate;
+    use np_card_program::artifacts::instruction::{
         HandChooser, HandInspectionAction, HandInspectionTarget, HandVisibility,
     };
-    use _np_rules_native::game::state::Zone;
+    use np_game_types::object::Zone;
     use serde_json::json;
     ctx.require_version(6, "verse sacrifice")?;
     let ability = ctx.current_ability.ok_or_else(|| err("missing verse activation"))?;
@@ -269,7 +269,7 @@ pub(crate) fn lower_entry_random_discard(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{RecipientRef, instruction::OptionalPaymentCost};
+    use np_card_program::artifacts::{RecipientRef, instruction::OptionalPaymentCost};
     let ability = ctx.current_ability.ok_or_else(|| err("random discard lacks its entry trigger"))?;
     ctx.require_version(6, "entry random discard")?;
     let expected = serde_json::json!({
@@ -300,9 +300,9 @@ pub(crate) fn lower_opponent_entry_payment(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{ObjectPredicate, RecipientRef};
-    use _np_rules_native::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ObjectPredicate, RecipientRef};
+    use np_card_program::artifacts::{ApnapAction, ApnapSelection, ApnapZone};
+    use np_game_types::object::Zone;
     use serde_json::json;
     let ability = ctx.current_ability.ok_or_else(|| err("missing self-entry trigger"))?;
     ctx.require_version(6, "opponent sacrifice unless paid")?;

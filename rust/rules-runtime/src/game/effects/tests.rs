@@ -1,4 +1,5 @@
 use crate::game::Game;
+use crate::game::artifacts::allocated_damage::AllocatedDamageExt;
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationCost, ActivationResult, ActivationSpec,
     ActivationTiming, CardDefinition, CardProvenance, CardType, Catalog, CounterKind, Keyword,

@@ -3,9 +3,9 @@
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::AbilityIR;
 use super::tokens::{lower_fixed_token, register_token};
-use _np_rules_native::game::artifacts::token_die::D20TokenResult;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Operation, TargetRequirement, TokenDefinition, TriggerEvent};
-use _np_rules_native::game::events::{Cardinality, SelfCombatDamageRecipient, SourceRoster, Subscription, Timing};
+use np_card_program::artifacts::token_die::D20TokenResult;
+use np_card_program::artifacts::{AbilityKind, CardType, Operation, TargetRequirement, TokenDefinition, TriggerEvent};
+use np_card_program::event_spec::{Cardinality, SelfCombatDamageRecipient, SourceRoster, Subscription, Timing};
 use serde_json::{Map, Value, json};
 
 pub(super) fn result_rule(

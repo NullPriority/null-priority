@@ -3,6 +3,7 @@
 //! State owns relation mutation. Entry receipts are consumed by the same
 //! checked zone transaction that allocates the source's new incarnation.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::actions::{TargetContext, target_is_legal};
 use super::artifacts::attachment::{AuraEnchant, creature_predicate};
 use super::artifacts::{

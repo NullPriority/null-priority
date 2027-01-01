@@ -88,19 +88,21 @@ pub(crate) mod tuck;
 pub(crate) mod unearth;
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     EntryCounterOperand,
     LinkedReturnDestination,
     Operation,
     PublicZoneSelection,
     RecipientRef,
 };
-use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::recipient::DestructionBatch;
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::{ExileLinkLifetime, LibraryPosition, Zone};
+use np_card_program::artifacts::instruction_path::EffectCondition;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::recipient::DestructionBatch;
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::object::ExileLinkLifetime;
+use np_game_types::object::LibraryPosition;
+use np_game_types::object::Zone;
 use super::super::context::{
     LoweringContext,
     LoweringError,
@@ -128,7 +130,7 @@ pub(super) fn lower_death_return_with_counter(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
 
     if ctx.schema_version < 6 {
         return Err(err("death_return_with_counter requires schema version 6+"));
@@ -234,10 +236,10 @@ pub(super) fn lower_destroy(
     if map.get("followup").and_then(|rider| rider.get("kind")).and_then(Value::as_str)
         == Some("nonbasic_land_source_untap")
     {
-        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-        use _np_rules_native::game::artifacts::quantity::PublicCondition;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ObjectPredicate};
+        use np_card_program::artifacts::instruction_path::EffectCondition;
+        use np_card_program::artifacts::quantity::PublicCondition;
+        use np_game_types::object::Zone;
         let invalid = || err("nonbasic land and untap needs the exact paid land destruction activation");
         let ability = ctx.current_ability.ok_or_else(invalid)?;
         let exact = serde_json::json!({
@@ -275,10 +277,10 @@ pub(super) fn lower_destroy(
         });
     }
     if map.contains_key("resolution_target_color") {
-        use _np_rules_native::game::artifacts::ObjectPredicate;
-        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-        use _np_rules_native::game::artifacts::quantity::PublicCondition;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::ObjectPredicate;
+        use np_card_program::artifacts::instruction_path::EffectCondition;
+        use np_card_program::artifacts::quantity::PublicCondition;
+        use np_game_types::object::Zone;
         if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
             || targets.len() != 1 || !targets[0].is_battlefield_object()
         {
@@ -464,7 +466,7 @@ pub(super) fn lower_destroy_all(
         if str_field(set, "scope") == Some("curses_on_actor") {
             return destruction_removal_sac::lower_curses_attached_to_controller(ctx, map, targets);
         }
-        use _np_rules_native::game::artifacts::instruction::AttachedDestructionScope as Scope;
+        use np_card_program::artifacts::instruction::AttachedDestructionScope as Scope;
         let fail = || err("attached_permanent_destruction requires its exact selector, target and source");
         if ctx.schema_version < 6 || ctx.instruction_child_depth != 0
             || !has_all_caps(ctx, &["permanent.destroy.attached_set", "permanent.destroy.fixed_set"])
@@ -557,7 +559,7 @@ fn lower_dynamic_mana_value_sweep(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::SweepManaValue;
+    use np_card_program::artifacts::instruction::SweepManaValue;
     use serde_json::json;
     let fail = || err("dynamic mana value sweep requires the exact source, count and battlefield set");
     let ab = require_ability(ctx)?;
@@ -590,7 +592,7 @@ fn lower_dynamic_mana_value_sweep(
     let comparison = str_field(filter, "comparison");
     let value = &filter["value"];
     let bound = if counter_step {
-        use _np_rules_native::game::artifacts::CounterKind;
+        use np_card_program::artifacts::CounterKind;
         let step_ok = ["draw", "end_step"].into_iter().any(|step| {
             let player = json!({"field":"player","op":"eq","value":"$source.controller"});
             let boundary = json!({"field":"step","op":"eq","value":step});
@@ -654,7 +656,7 @@ fn lower_dynamic_mana_value_sweep(
     } else if comparison == Some("at_most")
         && value == &json!({"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1})
         && super::super::activations::verified_fixed_discard_x(
-            ctx, 1, _np_rules_native::game::artifacts::ManaColor::Red,
+            ctx, 1, np_card_program::artifacts::ManaColor::Red,
         )?
     {
         if set["query"] != json!({
@@ -852,7 +854,7 @@ pub(super) fn lower_self_combat_return_to_hand(
 #[test]
 fn self_combat_return_checks_its_damage_event_before_consuming_the_source() {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::{AbilityKind, DamageSourceRelation, TriggerEvent};
+    use np_card_program::artifacts::{AbilityKind, DamageSourceRelation, TriggerEvent};
     let mut ability = AbilityIR {
         event: "combat_damage_dealt".into(), active_zone: "battlefield".into(), trust_level: "trusted".into(),
         effects: vec![serde_json::json!({"op":"leyline_phantom_combat_damage_return_to_hand",
@@ -894,7 +896,7 @@ pub(super) fn lower_bounce(
         });
     }
     if map.contains_key("return_draw_if_controlled_version") {
-        use _np_rules_native::game::artifacts::instruction_path::ReturnToHandCheck;
+        use np_card_program::artifacts::instruction_path::ReturnToHandCheck;
         require_exact_keys(map, &["op", "card", "return_draw_if_controlled_version"])?;
         if as_u16(&map["return_draw_if_controlled_version"]) != Some(1)
             || str_field(map, "op") != Some("bounce")
@@ -983,7 +985,7 @@ pub(super) fn lower_madness_paid_return(
         return Err(err("madness arrival requires an optional single creature return from any graveyard"));
     }
     Ok(Operation::OptionalControlled {
-        optional: _np_rules_native::game::artifacts::recipient::OptionalControlled {
+        optional: np_card_program::artifacts::recipient::OptionalControlled {
             actor: RecipientRef::Controller, body: vec![Operation::ReturnToHand { target: 0 }],
         },
     })
@@ -1016,7 +1018,7 @@ pub(super) fn lower_return_graveyard_to_hand(
         return Ok(Operation::ReturnElfCardAndGainPowerLife { target: 0 });
     }
     if let Some(followup) = map.get("graveyard_return_subtype_draw") {
-        use _np_rules_native::game::artifacts::instruction_path::ReturnToHandCheck;
+        use np_card_program::artifacts::instruction_path::ReturnToHandCheck;
         let fail = || err("subtype return-and-draw requires the exact own-graveyard creature target");
         require_exact_keys(map, &["op", "card", "graveyard_return_subtype_draw"])?;
         let followup = followup.as_object().ok_or_else(fail)?;
@@ -1252,8 +1254,8 @@ pub(super) fn lower_exile_public_graveyard_card(
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if str_field(map, "card") == Some("$source.graveyard_object") {
-        use _np_rules_native::game::events::{InterveningCondition, SourceRoster};
-        use _np_rules_native::game::events::death_observers::{DiesObserverFilter, DiesOwnerRelation};
+        use np_card_program::event_spec::{InterveningCondition, SourceRoster};
+        use np_card_program::event_spec::death_observers::{DiesObserverFilter, DiesOwnerRelation};
         require_exact_keys(map, &["op", "card"])?;
         let ability = require_ability(ctx)?;
         let declaration = crate::lowering::triggers::entry_and_zone::death::lower_dies_observer_extended(ability)?;
@@ -1300,7 +1302,7 @@ fn lower_exile_public_graveyard_card_base(
     let opponent_graveyard = matches!(targets, [TargetRequirement::AnyGraveyard {
         predicate, maximum_mana_value: None,
     }] if predicate.zones == [Zone::Graveyard]
-        && predicate.owner == Some(_np_rules_native::game::artifacts::object_predicate::SeatRelation::Opponent));
+        && predicate.owner == Some(np_card_program::artifacts::object_predicate::SeatRelation::Opponent));
     if str_field(map, "op") != Some("exile_public_graveyard_card")
         || str_field(map, "card") != Some("$target.0")
         || !(is_graveyard_object_target(targets) || (ctx.schema_version >= 6 && opponent_graveyard))
@@ -1408,7 +1410,7 @@ pub(super) fn lower_exile_public_graveyard_card_result(
                         },
                         then_body: vec![
                             Operation::AddSourceCounters {
-                                kind: _np_rules_native::game::artifacts::instruction::CounterKind::PlusOnePlusOne,
+                                kind: np_card_program::artifacts::instruction::CounterKind::PlusOnePlusOne,
                                 count: 1,
                             },
                             Operation::GainLife { amount: 1 },
@@ -1436,7 +1438,7 @@ pub(super) fn lower_exile_public_graveyard_card_result(
                 Operation::Conditional {
                     condition: EffectCondition::PriorZonePermanentCard { slot: 0, origin: Zone::Graveyard },
                     then_body: vec![Operation::AddSourceCounters {
-                        kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,
+                        kind: np_card_program::artifacts::CounterKind::PlusOnePlusOne,
                         count: 1,
                     }],
                     else_body: Vec::new(),
@@ -1474,7 +1476,7 @@ pub(super) fn lower_reanimate(
         && targets == [TargetRequirement::source_chosen_type_graveyard_creature()]
     {
         return Ok(Operation::ReanimateOwnCreatureWithRider {
-            rider: _np_rules_native::game::artifacts::instruction::ReanimateCreatureRider::ChosenCreatureTypeFinality,
+            rider: np_card_program::artifacts::instruction::ReanimateCreatureRider::ChosenCreatureTypeFinality,
         });
     }
     if crate::lowering::instructions::zone_moves::reanimation_reanimate_gy::is_subtype_entry_counter(map) {
@@ -1540,7 +1542,7 @@ pub(super) fn lower_reanimate(
         return Ok(Operation::ReturnDeathArrivalTappedToOwner);
     }
     if map.contains_key("returned_creature_toughness_life") {
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
         let ability = require_ability(ctx)?;
         let fail = || err("toughness life follow-up requires its Class level trigger and exact own creature target");
         if ctx.current_mode.is_some() || ctx.has_instruction_children()
@@ -1726,8 +1728,8 @@ fn lower_reanimate_base(
 }
 
 fn dungeon_completion_source(ctx: &LoweringContext<'_>, expected_zone: &str) -> bool {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::{Subscription, Timing};
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::{Subscription, Timing};
     ctx.current_ability.is_some_and(|ability| ability.event == "dungeon.completed"
         && ability.active_zone == expected_zone
         && matches!(crate::lowering::triggers::lower_trigger(ctx, ability),
@@ -1785,7 +1787,7 @@ pub(super) fn lower_self_zone_move(
         return Ok(Operation::SacrificeSourceUnlessEscaped);
     }
     if map.get("fixed_source_sacrifice_version").and_then(Value::as_u64) == Some(6) {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
         require_exact_keys(map, &["op", "destination", "origin", "source_form", "tapped",
             "fixed_source_sacrifice_version", "unless_paid"])?;
         if ctx.schema_version < 6 || ctx.instruction_child_depth != 0
@@ -1856,7 +1858,7 @@ pub(super) fn lower_self_zone_move(
     let opponent_second_draw_return = ctx.current_instruction_index == Some(0)
         && ctx.instruction_child_depth == 1
         && ctx.instruction_children[0].is_some_and(|child| {
-            child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Optional
+            child.branch == np_card_program::artifacts::instruction_path::InstructionBranch::Optional
                 && child.slot == 0
         })
         && is_event_zone(ctx, "card.second_draw", "graveyard")
@@ -1872,7 +1874,7 @@ pub(super) fn lower_self_zone_move(
     let return_payment_child = ctx.current_instruction_index == Some(0)
         && ctx.instruction_child_depth == 1
         && ctx.instruction_children[0].is_some_and(|child| {
-            child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Then
+            child.branch == np_card_program::artifacts::instruction_path::InstructionBranch::Then
                 && child.slot == 0
         })
         && ctx.has_capability("effect.choice.optional_fixed_mana_payment")
@@ -1890,7 +1892,7 @@ pub(super) fn lower_self_zone_move(
     let dungeon_completion_return = ctx.current_instruction_index == Some(0)
         && ctx.instruction_child_depth == 1
         && ctx.instruction_children[0].is_some_and(|child| {
-            child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Optional
+            child.branch == np_card_program::artifacts::instruction_path::InstructionBranch::Optional
                 && child.slot == 0
         })
         && ctx.has_capability("effect.choice.optional_fixed")
@@ -2312,7 +2314,7 @@ pub(super) fn lower_move_public_zone_set(
             BattlefieldControllerMode, PublicZoneDestination, SeatRelationMode,
             parse_public_zone_battlefield_set_v6,
         };
-        use _np_rules_native::game::artifacts::instruction::CurrentTurnGraveyardReturn as Return;
+        use np_card_program::artifacts::instruction::CurrentTurnGraveyardReturn as Return;
         require_exact_keys(map, &["op", "source", "set"])?;
         let spec = parse_public_zone_battlefield_set_v6(ctx.schema_version, set)?;
         let ability = require_ability(ctx)?;
@@ -2417,9 +2419,9 @@ pub(in crate::lowering) fn has_announced_player_graveyards(ability: &crate::lowe
 
 pub(super) fn lower_announced_player_graveyards(
     ctx:&LoweringContext<'_>, map:&Map<String,Value>, targets:&[TargetRequirement],
-    groups:&[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups:&[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
     use serde_json::json;
     let fail = || err("announced graveyards require the exact player group and paid exile-then-draw body");
     let ability = require_ability(ctx)?;
@@ -2844,8 +2846,8 @@ fn lower_linked_exile_return_base(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::instruction::SourceAttachmentRelation;
-    use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use np_card_program::artifacts::instruction::SourceAttachmentRelation;
+    use np_card_program::artifacts::recipient::RegenerationPolicy;
     use serde_json::json;
 
     fn parse_obj(value: Value) -> Map<String, Value> {
@@ -2855,7 +2857,7 @@ mod tests {
     #[test]
     fn equal_x_spell_sweep_requires_matching_printed_price_on_its_own_face() {
         use crate::lowering::input::FaceIR;
-        use _np_rules_native::game::artifacts::instruction::SweepManaValue;
+        use np_card_program::artifacts::instruction::SweepManaValue;
 
         let effect = json!({"op":"destroy_all","source":"$source","set":{
             "controller_relation":"any", "target_controller":null, "exclude_source":false,
@@ -3003,7 +3005,7 @@ mod tests {
                     slot: 0, origin: Zone::Graveyard,
                 }, then_body, else_body },
             ] if else_body.is_empty() && matches!(then_body.as_slice(), [Operation::AddSourceCounters {
-                kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne, count: 1
+                kind: np_card_program::artifacts::CounterKind::PlusOnePlusOne, count: 1
             }]))));
         let mut wrong = node;
         wrong["result"]["source_counter"]["amount"] = json!(2);
@@ -3158,10 +3160,10 @@ mod tests {
         }));
         let op = lower_destroy(&ctx, &map, &[TargetRequirement::Creature], &mut vec![]).unwrap();
         assert!(matches!(op, Operation::Conditional {
-            condition: _np_rules_native::game::artifacts::instruction_path::EffectCondition::PublicCondition(
-                _np_rules_native::game::artifacts::quantity::PublicCondition::TargetMatches { slot: 0, predicate }
+            condition: np_card_program::artifacts::instruction_path::EffectCondition::PublicCondition(
+                np_card_program::artifacts::quantity::PublicCondition::TargetMatches { slot: 0, predicate }
             ), then_body, else_body,
-        } if predicate.colors_any == [_np_rules_native::game::artifacts::ManaColor::Blue]
+        } if predicate.colors_any == [np_card_program::artifacts::ManaColor::Blue]
             && matches!(then_body.as_slice(), [Operation::DestructionBatch { .. }])
             && else_body.is_empty()));
         assert!(lower_destroy(&ctx, &map, &[TargetRequirement::Player], &mut vec![]).is_err());
@@ -3337,7 +3339,7 @@ mod tests {
 
     #[test]
     fn entry_sacrifice_requires_the_cast_color_and_self_trigger() {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
         let (record, program) = make_record_and_program();
         let mut ab = make_ability("permanent.enter.self", "battlefield");
         let mut node = json!({"op":"self_zone_move", "origin":"battlefield",
@@ -3365,7 +3367,7 @@ mod tests {
 
     #[test]
     fn second_draw_graveyard_return_requires_the_optional_owner_binding() {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         let (record, program) = make_record_and_program();
         let mut ability = make_ability("card.second_draw", "graveyard");
         ability.capability_dependencies = [
@@ -3472,7 +3474,7 @@ mod tests {
             Operation::ReanimateSourceUntapped
         );
 
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         let mut crime = make_ability("player.committed_crime", "graveyard");
         crime.capability_dependencies = ["player.action.crime", "trigger.event.normalized_public_action",
             "zone.return.triggered_self_graveyard_battlefield", "effect.choice.optional_fixed_mana_payment"]
@@ -3562,7 +3564,7 @@ mod tests {
 
     #[test]
     fn owner_same_turn_return_preserves_seat_and_card_scope() {
-        use _np_rules_native::game::artifacts::instruction::CurrentTurnGraveyardReturn as Return;
+        use np_card_program::artifacts::instruction::CurrentTurnGraveyardReturn as Return;
         let (record, program) = make_record_and_program();
         let mut ability = make_ability("resolve", "stack");
         ability.capability_dependencies = [
@@ -3659,7 +3661,7 @@ mod tests {
 
     #[test]
     fn same_name_destruction_lowers_only_the_pinned_anchor_and_type() {
-        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+        use np_card_program::artifacts::{CardType, ObjectPredicate};
 
         let (record, program) = make_record_and_program();
         let mut ability = make_ability("resolve", "stack");
@@ -3741,7 +3743,7 @@ mod tests {
 
     #[test]
     fn spell_sweep_requires_printed_x_or_exact_variable_life_cost() {
-        use _np_rules_native::game::artifacts::instruction::SweepManaValue;
+        use np_card_program::artifacts::instruction::SweepManaValue;
         let (mut record, program) = make_record_and_program();
         let mut ab = make_ability("resolve", "stack");
         let mut op = json!({"op":"destroy_all","source":"$source","set":{
@@ -3779,7 +3781,7 @@ mod tests {
 
     #[test]
     fn mana_value_sweep_requires_sacrifice_and_exact_dynamic_amount() {
-        use _np_rules_native::game::artifacts::instruction::SweepManaValue;
+        use np_card_program::artifacts::instruction::SweepManaValue;
         let (record, program) = make_record_and_program();
         let mut ab = make_ability("activate", "battlefield");
         let mut op = json!({"op":"destroy_all","source":"$source","set":{
@@ -3812,7 +3814,7 @@ mod tests {
 
     #[test]
     fn attached_destruction_binds_only_the_declared_host() {
-        use _np_rules_native::game::artifacts::instruction::AttachedDestructionScope;
+        use np_card_program::artifacts::instruction::AttachedDestructionScope;
         let (record, program) = make_record_and_program();
         let mut ab = make_ability("resolve", "stack");
         let node = json!({"op":"destroy_all", "source":"$source", "set":{

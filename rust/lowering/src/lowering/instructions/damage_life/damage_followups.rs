@@ -14,7 +14,7 @@ pub(super) fn lower_targeted_damage_with_life_gain(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::quantity::{
         ObjectRead, PaidObjectCharacteristic, QueryDomain, QueryReduction,
     };
 
@@ -166,7 +166,7 @@ pub(super) fn lower_damage_batch_followup(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::recipient::DamageBatchFollowup;
+    use np_card_program::artifacts::recipient::DamageBatchFollowup;
 
     let ability = require_ability(ctx)?;
     if ctx.schema_version < 6

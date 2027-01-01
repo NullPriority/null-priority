@@ -20,7 +20,6 @@ pub mod conditional_groups;
 #[cfg(test)]
 mod tests;
 
-use serde::{Deserialize, Serialize};
 
 use super::artifacts::{CardDefinition, Catalog, Keyword};
 use super::state::Card;
@@ -139,21 +138,7 @@ pub(crate) use soulbond::{
     validate_soulbond_book,
 };
 
-/// Original V1 pack value, converted after verifying that wire's digest.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecipientSelector {
-    ControlledCreatures,
-    OtherControlledCreatures,
-    AllCreatures,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct StaticModifier {
-    pub selector: RecipientSelector,
-    pub modifier: Modifier,
-}
+pub use np_card_program::layer_spec::{RecipientSelector, StaticModifier};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EffectiveCreature {

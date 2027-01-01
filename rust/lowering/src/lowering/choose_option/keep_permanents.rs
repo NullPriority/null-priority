@@ -1,10 +1,10 @@
 //! APNAP keep-by-power selection and simultaneous sacrifice of the complement.
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     ApnapAction, ApnapSelection, ApnapZone, CardType, ObjectPredicate, Operation, RecipientRef,
     TargetRequirement, TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
 
@@ -46,7 +46,7 @@ pub(crate) fn lower_keep_permanents_by_type(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{KeepChoiceActor, KeepPermanentTypes};
+    use np_card_program::artifacts::{KeepChoiceActor, KeepPermanentTypes};
     let fail = || err("keep-by-type needs an exact self-choice spell, entry trigger or loyalty ability");
     let ability = ctx.current_ability.ok_or_else(fail)?;
     if ctx.schema_version < 6 || !targets.is_empty() || !ability.modes.is_empty()

@@ -3,7 +3,7 @@
 //! Consolidates the eight Python lowering modules (`instructions.py`,
 //! `ordered.py`, `recipients.py`, `target_followon.py`, `allocated_damage.py`,
 //! `library.py`, `private_sequence.py`, `public_zone.py`) into one cohesive
-//! dispatcher that constructs `_np_rules_native::game::artifacts::*` values directly with
+//! dispatcher that constructs `np_card_program::artifacts::*` values directly with
 //! zero mirror structs, zero card-name dispatch, and zero silent fallbacks.
 //!
 //! Primary entrypoint matches `lowering::mod`:
@@ -14,9 +14,9 @@
 
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetRequirement};
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetRequirement};
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
 use super::context::{LoweringContext, LoweringResult, err, str_field};
 pub use super::quantities::lower_counter_kind;
 
@@ -1113,8 +1113,8 @@ pub fn lower_instruction_with_groups(
                 })
             {
                 return Ok(Operation::AddCountersToTargets {
-                    targets:vec![], kind:_np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne,
-                    count:_np_rules_native::game::artifacts::instruction::MultiTargetCounterAmount::Fixed(1),
+                    targets:vec![], kind:np_card_program::artifacts::CounterKind::PlusOnePlusOne,
+                    count:np_card_program::artifacts::instruction::MultiTargetCounterAmount::Fixed(1),
                     up_to:None, support_source_context:None, announced_target_count:true,
                 });
             }
@@ -1326,7 +1326,7 @@ pub fn lower_instruction_with_groups(
                         minimum: 0, maximum: 2,
                     })
                     || group != &TargetGroup::new(
-                        _np_rules_native::game::artifacts::action_targets::TargetGroupId(0),
+                        np_card_program::artifacts::action_targets::TargetGroupId(0),
                         group.requirement.clone(), group.count)
                     || effect != &serde_json::json!({"op":"double_counters_on_targets","cards":"$targets",
                         "maximum_targets":2,"schema_version":1,"source":"$source"})
@@ -1344,7 +1344,7 @@ pub fn lower_instruction_with_groups(
                 .is_some_and(crate::lowering::choose_option::dungeon::has_optional_creature_return_and_venture) => {
                 if ctx.schema_version != 6 || !targets.is_empty() || ctx.current_instruction_index != Some(0)
                     || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
-                    || !_np_rules_native::game::artifacts::TargetGroup::optional_owned_graveyard_creature(target_groups)
+                    || !np_card_program::artifacts::TargetGroup::optional_owned_graveyard_creature(target_groups)
                 {
                     return Err(err("optional creature return changed its Venture target group"));
                 }
@@ -1352,7 +1352,7 @@ pub fn lower_instruction_with_groups(
             }
             "return_graveyard_targets_to_owner_hand" if ctx.has_capability("card.return.own_graveyard_per_color") => {
                 if ctx.schema_version < 6 || !targets.is_empty()
-                    || !_np_rules_native::game::artifacts::TargetGroup::own_graveyard_per_color(target_groups)
+                    || !np_card_program::artifacts::TargetGroup::own_graveyard_per_color(target_groups)
                     || !crate::lowering::context::is_spell_source(ctx) || ctx.has_instruction_children()
                     || ctx.current_ability.and_then(|ability| ability.destination.as_deref()) != Some("exile")
                     || effect != &serde_json::json!({"op":"return_graveyard_targets_to_owner_hand",
@@ -1369,8 +1369,8 @@ pub fn lower_instruction_with_groups(
                     .and_then(|schema| schema.pointer("/count_parameter/parameter"))
                     .and_then(Value::as_str) == Some("x")) =>
             {
-                use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
-                use _np_rules_native::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+                use np_card_program::artifacts::allocated_damage::AllocatedDamage;
+                use np_card_program::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
                 let [group] = target_groups else { return Err(err("X requires one target group")) };
                 let TargetCount::AnnouncedX { minimum: 0, coefficient: 1, up_to } = group.count
                 else { return Err(err("expected an exact or up-to-X group")) };
@@ -1441,7 +1441,7 @@ pub fn lower_instruction_with_groups(
             "return_graveyard_card_to_owner_hand" | "move_public_zone_set"
                 if target_groups.iter().any(|group| matches!(&group.requirement,
                     TargetRequirement::OwnGraveyard { predicate, .. }
-                        if predicate.target_predicate == Some(_np_rules_native::game::artifacts::object_predicate::TargetPredicateFilter::CurrentTurnBattlefieldArrival))) =>
+                        if predicate.target_predicate == Some(np_card_program::artifacts::object_predicate::TargetPredicateFilter::CurrentTurnBattlefieldArrival))) =>
             {
                 return zone_moves::graveyard_return_gy_exact_ops::lower_recent_group(
                     ctx, effect, targets, target_groups,
@@ -1732,7 +1732,7 @@ fn lower_hand_shuffle(
             _ => return Err(err("unsupported ordered hand redraw scope or event binding")),
         };
         return Ok(Operation::SelectFromHand {
-            instruction: _np_rules_native::game::artifacts::HandSelection::BottomThenDraw {
+            instruction: np_card_program::artifacts::HandSelection::BottomThenDraw {
                 all, event_player, draw_offset,
             },
         });
@@ -1745,7 +1745,7 @@ fn lower_hand_shuffle(
         && ability.cost_schema.as_ref().and_then(|cost| cost.get("sacrifice_source")) == Some(&Value::Bool(true))
     {
         return Ok(Operation::SelectFromHand {
-            instruction: _np_rules_native::game::artifacts::HandSelection::ShuffleSelectedThenDraw,
+            instruction: np_card_program::artifacts::HandSelection::ShuffleSelectedThenDraw,
         });
     }
     if spec.placement != HandLibraryRedrawPlacement::Shuffle
@@ -1847,7 +1847,7 @@ fn selected_counter_target_count_preserves_any_number_reflexive_group() {
 #[test]
 fn ordered_hand_redraw_dispatch_preserves_player_and_order_authority() {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::HandSelection;
+    use np_card_program::artifacts::HandSelection;
     use serde_json::json;
 
     let record = CardRecord::default();
@@ -1892,7 +1892,7 @@ fn ordered_hand_redraw_dispatch_preserves_player_and_order_authority() {
 fn expend_source_leaves_bind_only_the_existing_exact_payment_trigger() {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
     use serde_json::json;
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
 
     let record = CardRecord::default();
     let program = CardProgram::default();
@@ -2074,7 +2074,7 @@ fn lower_mill_return_or_counter(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, LibraryInstruction, MillFollowup, MillPlayer};
+    use np_card_program::artifacts::{CardType, LibraryInstruction, MillFollowup, MillPlayer};
     let ability = ctx.current_ability.ok_or_else(|| err("entry mill requires its ability"))?;
     let code = map.get("etb_mill_return_type_or_counter")
         .and_then(|body| body.get("card_type")).and_then(Value::as_str);
@@ -2174,7 +2174,7 @@ fn lower_fixed_hand_putback(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::HandSelection;
+    use np_card_program::artifacts::HandSelection;
     let ability = ctx.current_ability.ok_or_else(|| err("hand putback lacks its ability"))?;
     let [draw, put] = ability.effects.as_slice() else {
         return Err(err("hand putback requires exactly one preceding draw"));
@@ -2204,7 +2204,7 @@ fn lower_fixed_hand_putback(
     };
     if placement == Some("either") {
         return Ok(Operation::ChooseOption {
-            player:_np_rules_native::game::artifacts::RecipientRef::Controller,
+            player:np_card_program::artifacts::RecipientRef::Controller,
             target:None,
             options:vec![vec![Operation::SelectFromHand {
                 instruction:HandSelection::PutCardToLibraryTop { count },
@@ -2282,7 +2282,7 @@ fn lower_next_uncounterable(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::NextUncounterableScope;
+    use np_card_program::artifacts::instruction::NextUncounterableScope;
     let ability = ctx.current_ability.ok_or_else(|| err("next spell needs its ability"))?;
     let tag = map.get("scope").and_then(Value::as_str);
     let next = serde_json::json!({"op":"next_spell_uncounterable","schema_version":1,
@@ -2399,8 +2399,8 @@ fn lower_recruit(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::HandSelection;
-    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    use np_card_program::artifacts::HandSelection;
+    use np_card_program::artifacts::instruction_path::InstructionBranch;
     let ability = ctx.current_ability.ok_or_else(|| err("recruit requires an enclosing trigger"))?;
     let version = match ability.event.as_str() {
         "permanent.enter.self" if ability.has_capability("trigger.event.normalized_zone_change") => 1,

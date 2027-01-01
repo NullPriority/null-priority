@@ -12,11 +12,11 @@
 //!    Command, Wail of War).
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, TargetBoundSelection};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::CardType;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, TargetBoundSelection};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_game_types::object::Zone;
 
 use super::super::super::context::{LoweringContext, LoweringResult, err, str_field};
 use super::super::super::predicates::lower_object_predicate_ext;
@@ -252,7 +252,7 @@ pub(super) fn lower_target_bound_selection_modifier(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::Keyword;
+    use np_card_program::artifacts::Keyword;
     use serde_json::json;
 
     fn make_record_and_program() -> (
@@ -365,7 +365,7 @@ mod tests {
                 assert_eq!(target, 0);
                 assert_eq!(
                     predicate.controller,
-                    _np_rules_native::game::artifacts::object_predicate::ControllerRelation::Any
+                    np_card_program::artifacts::object_predicate::ControllerRelation::Any
                 );
                 assert_eq!((modifier.power, modifier.toughness), (1, 1));
                 assert_eq!(modifier.keywords, vec![Keyword::FirstStrike]);

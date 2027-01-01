@@ -73,6 +73,7 @@ _NATIVE_GAME_TRIGGER_PREFIXES = (
     ".agents/skills/native-migration/assets/",
     "rust/mana/",
     "rust/game-types/",
+    "rust/card-program/",
     "rust/rules-runtime/src/game/",
     "rust/rules-runtime/tests/game_",
     "scripts/native_pack/",
@@ -80,6 +81,7 @@ _NATIVE_GAME_TRIGGER_PREFIXES = (
 _LOWERING_TRIGGER_PREFIXES = (
     "rust/lowering/",
     "rust/game-types/",
+    "rust/card-program/",
 )
 _LOWERING_TRIGGER_PATHS = frozenset({
     "Cargo.toml",
@@ -275,7 +277,8 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
     cargo_paths = tuple(path for path in paths if path.endswith((".rs", "/Cargo.toml"))
                         or path in _RUST_TRIGGER_PATHS or path.startswith("xtask/"))
     shared_types_changed = any(path.startswith("rust/game-types/") for path in cargo_paths)
-    broad_consumers = workspace_changed or shared_types_changed
+    card_program_changed = any(path.startswith("rust/card-program/") for path in cargo_paths)
+    broad_consumers = workspace_changed or shared_types_changed or card_program_changed
     if any(path.startswith(_RUST_TRIGGER_PREFIXES) or path in _RUST_TRIGGER_PATHS
            for path in cargo_paths):
         steps.extend((
@@ -287,6 +290,16 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
             QuickStep("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
             QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", python_manifest)),
         ))
+    if broad_consumers:
+        steps.append(QuickStep("rust-card-program", (
+            "cargo", "test", "--locked", "-p", "np-card-program",
+        )))
+    if broad_consumers or any(path.startswith((
+        "rust/lowering/", "rust/rules-runtime/", "rust/engine-conformance/",
+    )) for path in paths):
+        steps.append(QuickStep("rust-engine-conformance", (
+            "cargo", "test", "--locked", "-p", "np-engine-conformance",
+        )))
     if any(path.startswith(_LOWERING_TRIGGER_PREFIXES) or path in _LOWERING_TRIGGER_PATHS for path in paths):
         steps.extend((
             QuickStep("rust-lowering-lib", (
@@ -323,6 +336,10 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
             QuickStep("rust-native-game-python-adapter", (
                 "cargo", "check", "--locked", "--manifest-path", python_manifest,
                 "--no-default-features", "--features", "native-game", "--lib",
+            )),
+            QuickStep("rust-native-game-doc", (
+                "cargo", "test", "--locked", "-p", "np-rules-native",
+                "--no-default-features", "--features", "native-game", "--doc",
             )),
         ))
     if any(

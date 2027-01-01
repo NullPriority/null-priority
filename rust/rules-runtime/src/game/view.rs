@@ -55,6 +55,7 @@ pub mod motion_projection {
     }
 }
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use std::{collections::BTreeMap, sync::Arc};
 
 use super::actions::{self, ActionAdvice};

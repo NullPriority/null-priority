@@ -21,15 +21,15 @@ pub(crate) fn has_distinct_pair(ability: &crate::lowering::input::AbilityIR) -> 
 pub(crate) fn lower_pair_group(
     ctx: &LoweringContext<'_>,
     schema: &Value,
-) -> LoweringResult<Vec<_np_rules_native::game::artifacts::TargetGroup>> {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+) -> LoweringResult<Vec<np_card_program::artifacts::TargetGroup>> {
+    use np_card_program::artifacts::action_targets::TargetCount;
     let mut groups = crate::lowering::targets::lower_target_groups(ctx, schema)?;
     for group in &mut groups {
         if group.count == (TargetCount::Range { minimum: 1, maximum: 1 }) {
             group.count = TargetCount::Fixed(1);
         }
     }
-    if groups != _np_rules_native::game::artifacts::TargetGroup::distinct_permanent_pair() {
+    if groups != np_card_program::artifacts::TargetGroup::distinct_permanent_pair() {
         return Err(err("Paired tap-state choices require two distinct permanent targets"));
     }
     Ok(groups)
@@ -38,9 +38,9 @@ pub(crate) fn lower_pair_group(
 pub(crate) fn lower_pair_choice(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    groups: &[_np_rules_native::game::artifacts::TargetGroup],
+    groups: &[np_card_program::artifacts::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::TargetGroup;
+    use np_card_program::artifacts::TargetGroup;
     if groups != TargetGroup::distinct_permanent_pair() {
         return Err(err("Paired tap-state choices lost their distinct roles"));
     }

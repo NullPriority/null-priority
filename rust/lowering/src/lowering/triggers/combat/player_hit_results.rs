@@ -1,7 +1,7 @@
 //! Exact producer frames for committed player-hit consequences.
 use crate::lowering::context::LoweringContext;
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{AbilityKind, DamageDealtFilter, TriggerEvent};
+use np_card_program::artifacts::{AbilityKind, DamageDealtFilter, TriggerEvent};
 use serde_json::{Value, json};
 
 fn frame(ctx: &LoweringContext<'_>, ability: &AbilityIR, event: &str, caps: &[&str]) -> bool {
@@ -119,9 +119,9 @@ pub(crate) fn receiving_combat_life(ctx: &LoweringContext<'_>, ability: &Ability
 pub(crate) fn lower_receiving_combat_life(
     ctx: &LoweringContext<'_>,
     map: &serde_json::Map<String, Value>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    targets: &[np_card_program::artifacts::TargetRequirement],
     controller_gains: bool,
-) -> crate::lowering::context::LoweringResult<_np_rules_native::game::artifacts::Operation> {
+) -> crate::lowering::context::LoweringResult<np_card_program::artifacts::Operation> {
     use crate::lowering::context::err;
     let index = if controller_gains { 0 } else { 1 };
     if targets.is_empty()
@@ -132,7 +132,7 @@ pub(crate) fn lower_receiving_combat_life(
             receiving_combat_life(ctx, ability) && ability.effects[index].as_object() == Some(map)
         })
     {
-        Ok(_np_rules_native::game::artifacts::Operation::ReceivedCombatLife { controller_gains })
+        Ok(np_card_program::artifacts::Operation::ReceivedCombatLife { controller_gains })
     } else {
         Err(err(
             "received combat life requires its exact grouped damage source and ordered clauses",
@@ -189,7 +189,7 @@ pub(crate) fn lower_player_hit_result(
     ability: &AbilityIR,
 ) -> Option<AbilityKind> {
     if combat_lands_body(ctx, ability) {
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+        use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
         return Some(AbilityKind::Triggered {
             event: TriggerEvent::Subscription(Subscription {
                 source: SourceRoster::Battlefield,
@@ -204,7 +204,7 @@ pub(crate) fn lower_player_hit_result(
         });
     }
     if receiving_combat_life(ctx, ability) {
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+        use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
         return Some(AbilityKind::Triggered {
             event: TriggerEvent::Subscription(Subscription {
                 source: SourceRoster::Battlefield,

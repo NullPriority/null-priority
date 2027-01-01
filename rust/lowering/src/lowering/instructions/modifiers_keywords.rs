@@ -11,14 +11,14 @@ pub(crate) mod type_grants;
 mod selection_targets;
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::continuous::GrantedAbility;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::{Keyword, TokenDefinition};
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::continuous::GrantedAbility;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::{Keyword, TokenDefinition};
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 use super::super::context::{
     LoweringContext,
     LoweringResult,
@@ -141,8 +141,8 @@ fn lower_target_protection(
         ProtectionCardType, ProtectionColor, ProtectionQuality as ParsedQuality,
         lower_grant_protection_fragment_ext,
     };
-    use _np_rules_native::game::artifacts::ManaColor;
-    use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+    use np_card_program::artifacts::ManaColor;
+    use np_card_program::artifacts::protection::ProtectionQuality;
 
     if !(is_event_zone(ctx, "activate", "battlefield") || is_spell_source(ctx))
         || !is_permanent_or_alternatives_target_list(targets, ctx.schema_version)
@@ -190,7 +190,7 @@ fn lower_target_protection(
 fn declared_target_growth(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+    use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
     let bound = |v: &Value| v.get("origin").and_then(Value::as_str) == Some("target_characteristic")
         && v.get("binding_id").is_some_and(|id| !id.is_null());
     if !map.get("power").is_some_and(bound) && !map.get("toughness").is_some_and(bound) {
@@ -874,9 +874,9 @@ pub(super) fn lower_target_group_color(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+    use np_card_program::artifacts::action_targets::TargetCount;
     use crate::lowering::targets::{is_creature_target_list, multiplicity::MaximumTargetsSpec};
     use stat_changes_modify_multi::{
         MultiModifierDuration, MultiTargetModifierSpec, parse_apply_source_characteristics_multi,
@@ -920,8 +920,8 @@ pub(super) fn lower_source_modifier(
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if map.contains_key("original_nonhand_entry_haste") {
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-        use _np_rules_native::game::events::EntryComparison;
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::event_spec::EntryComparison;
         let ability = require_ability(ctx)?;
         if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
             || ctx.current_mode.is_some() || ability.effects.as_slice().len() != 1
@@ -945,10 +945,10 @@ pub(super) fn lower_source_modifier(
         && matches!(
             crate::lowering::triggers::combat::attack::lower_w8_attack_trigger_or_error(
                 ctx.schema_version, ability,
-            )?, Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                event: _np_rules_native::game::artifacts::trigger::TriggerEvent::Subscription(sub)
-            }) if matches!(sub.timing, _np_rules_native::game::events::Timing::Attack {
-                subject: _np_rules_native::game::events::AttackSubject::OpponentAttackRecipientGroup
+            )?, Some(np_card_program::artifacts::AbilityKind::Triggered {
+                event: np_card_program::artifacts::trigger::TriggerEvent::Subscription(sub)
+            }) if matches!(sub.timing, np_card_program::event_spec::Timing::Attack {
+                subject: np_card_program::event_spec::AttackSubject::OpponentAttackRecipientGroup
             })
         )
     {
@@ -1054,7 +1054,7 @@ pub(super) fn lower_source_modifier(
         && has_all_caps(ctx, &["permanent.destroy.effect", "quantity_expression.scalar_effect_amount",
             "continuous.resolution.fixed_source_characteristics_until_end_of_turn", "target.revalidate_resolution"])
         && matches!(&targets[0], TargetRequirement::Object { predicate }
-            if predicate.zones == [Zone::Battlefield] && predicate.types_any == [_np_rules_native::game::artifacts::CardType::Artifact])
+            if predicate.zones == [Zone::Battlefield] && predicate.types_any == [np_card_program::artifacts::CardType::Artifact])
         && ab.effects[1] == serde_json::json!({
             "op": "apply_source_characteristics_until_end_of_turn", "card": "$source.zone_object",
             "base_power": null, "base_toughness": null, "keywords": [], "set_card_types": null,
@@ -1066,7 +1066,7 @@ pub(super) fn lower_source_modifier(
     {
         return Ok(Operation::ModifySourceDynamic {
             power: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
-                slot: 0, characteristic: _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic::ManaValue,
+                slot: 0, characteristic: np_card_program::artifacts::quantity::PaidObjectCharacteristic::ManaValue,
             }),
             toughness: AmountExpr::Fixed(0), keywords: vec![],
         });
@@ -1130,10 +1130,10 @@ pub(crate) fn distinct_creature_modifiers(effects: &[Value]) -> bool {
 pub(crate) fn lower_distinct_creature_modifiers(
     ctx: &LoweringContext<'_>,
     effects: &[Value],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<[Operation; 2]> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _np_rules_native::game::artifacts::instruction::CreatureClauseAction;
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_card_program::artifacts::instruction::CreatureClauseAction;
     let ([first, second], [first_group, second_group]) = (effects, groups) else {
         return Err(err("distinct modifiers require exactly two ordered creature clauses"));
     };
@@ -1174,10 +1174,10 @@ pub(super) fn lower_creature_subtype_set(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _np_rules_native::game::artifacts::instruction::{CreatureSubtypeSet, SubtypeSetRecipients};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_card_program::artifacts::instruction::{CreatureSubtypeSet, SubtypeSetRecipients};
 
     require_exact_keys(map, &["op", "schema_version", "subjects", "subtype_set_result"])?;
     if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
@@ -1203,7 +1203,7 @@ pub(super) fn lower_creature_subtype_set(
             })
         {
             return Ok(Operation::ApplyCreatureModifierPlan {
-                plan: _np_rules_native::game::artifacts::instruction::CreatureModifierPlan::FlyingAndAllSubtypesBaseFour,
+                plan: np_card_program::artifacts::instruction::CreatureModifierPlan::FlyingAndAllSubtypesBaseFour,
             });
         }
         return Err(err("unsupported combined base P/T and flying result"));
@@ -1237,7 +1237,7 @@ fn lower_attacked_creature_next_turn(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+    use np_card_program::artifacts::object_predicate::ControllerSeatBinding;
 
     require_exact_keys(map, &[
         "op", "card", "keywords", "power", "toughness", "schema_version",
@@ -1270,9 +1270,9 @@ fn lower_attacked_creature_next_turn(
 pub(super) fn lower_optional_creature_next_turn(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
     use crate::lowering::targets::multiplicity::MaximumTargetsSpec;
     use stat_changes_modify_multi::{
         MultiModifierDuration, MultiTargetModifierSpec, StatDeltaSpec, parse_apply_source_characteristics_multi,
@@ -1312,7 +1312,7 @@ fn lower_selection_next_turn(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ControllerRelation};
+    use np_card_program::artifacts::{CardType, ControllerRelation};
 
     let mut keys = vec!["op", "predicate", "power", "toughness", "until_controller_next_turn"];
     if map.contains_key("keywords") {
@@ -1365,7 +1365,7 @@ fn lower_selection_next_turn(
         }
     }
     if entry_attack_mode {
-        use _np_rules_native::game::artifacts::object_predicate::SeatRelation;
+        use np_card_program::artifacts::object_predicate::SeatRelation;
         if predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
             excluded_controllers: vec![SeatRelation::ContextController], ..Default::default()
         }) || modifier != (Modifier { power: -1, ..Default::default() }) {
@@ -1380,7 +1380,7 @@ fn lower_fixed_spell_or_permanent_color(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::ManaColor;
+    use np_card_program::artifacts::ManaColor;
     use crate::lowering::context::mana_color_from_symbol;
 
     require_exact_keys(map, &["op", "card", "colors", "duration", "schema_version"])?;
@@ -1459,7 +1459,7 @@ fn lower_temporary_block_capacity(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use np_card_program::combat_spec::declaration::DeclarationRestriction;
 
     require_exact_keys(map, &["op", "card", "power", "toughness", "schema_version", "capacity"])?;
     if ctx.schema_version < 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
@@ -1853,9 +1853,9 @@ fn lower_source_modifier_base(
         .and_then(|aggregate| aggregate.get("characteristic"))
         .and_then(Value::as_str) == Some("power_or_toughness")
     {
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-        use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryReduction};
-        use _np_rules_native::game::events::{AttackSubject, BlockSubject, Cardinality, SourceRoster, Timing};
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::artifacts::quantity::{ObjectRead, QueryReduction};
+        use np_card_program::event_spec::{AttackSubject, BlockSubject, Cardinality, SourceRoster, Timing};
         let invalid = || err("paired maximum stats require the exact self attack and block trigger");
         require_exact_keys(map, &["op", "card", "power", "toughness", "keywords", "base_power",
             "base_toughness", "set_card_types", "set_colors", "set_subtypes"])?;
@@ -1985,8 +1985,8 @@ pub(super) fn lower_blocker_filter_activation(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, PowerBound};
-    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use np_card_program::artifacts::{CardType, ObjectPredicate, PowerBound};
+    use np_card_program::combat_spec::declaration::DeclarationRestriction;
     let ability = require_ability(ctx)?;
     if !implicit_blocker_filter_target(ctx, ability)
         || ability.effects[0].as_object() != Some(map)
@@ -2017,7 +2017,7 @@ pub(super) fn lower_named_creature_cohort_pump(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     use crate::lowering::activations::{matches_printed_legacy_activation, printed_activation_line};
-    use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
     let ability = require_ability(ctx)?;
     let raw = serde_json::json!({
         "op":"p2_b7_31_pack_mastiff","p2_b7_31_version":1,"player":"$controller",
@@ -2047,7 +2047,7 @@ fn lower_combat_keyword_sharing(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::CombatKeywordSuite;
+    use np_card_program::artifacts::instruction::CombatKeywordSuite;
     use serde_json::json;
     let reject = || err("combat keyword sharing requires its fixed step and creature cohort");
     let (suite, step, proof) = match map["combat_keyword_share_version"].as_u64() {
@@ -2105,7 +2105,7 @@ pub(super) fn lower_selection_modifier(
             return Err(err("other opposing attackers need the closed attached attack modifier"));
         }
         return Ok(Operation::ModifyOtherCreaturesAttackingOpponents {
-            modifier: _np_rules_native::game::layers::Modifier { power: 1, toughness: 1, ..Default::default() },
+            modifier: np_card_program::layer_spec::Modifier { power: 1, toughness: 1, ..Default::default() },
         });
     }
     if map.contains_key("other_attackers_source_power_version") {
@@ -2129,16 +2129,16 @@ pub(super) fn lower_selection_modifier(
             return Err(err("creature cohort addendum requires its exact untargeted spell and cast fact"));
         }
         return Ok(Operation::ApplyCreatureCohortModifierPlan {
-            plan: _np_rules_native::game::artifacts::instruction::CreatureCohortModifierPlan::IndestructibleWithMainPhaseGrowth,
+            plan: np_card_program::artifacts::instruction::CreatureCohortModifierPlan::IndestructibleWithMainPhaseGrowth,
         });
     }
     if map.contains_key("event_player_set_version") {
         return stat_changes::lower_defending_creature_stats(ctx, map, targets);
     }
     if let Some(protection) = map.get("protection_from_each_color") {
-        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-        use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::object_predicate::ControllerRelation;
+        use np_card_program::artifacts::protection::ProtectionQuality;
+        use np_card_program::artifacts::CardType;
         if ctx.schema_version < 6 || !is_spell_source(ctx) || !targets.is_empty()
             || protection.as_bool() != Some(true)
             || !ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
@@ -2173,10 +2173,10 @@ pub(super) fn lower_selection_modifier(
     if map.get("target_player_stat_untap_version").and_then(Value::as_u64) == Some(2)
         && map.contains_key("subtypes")
     {
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-        use _np_rules_native::game::events::{SourceRoster, Timing};
-        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::event_spec::{SourceRoster, Timing};
+        use np_card_program::artifacts::object_predicate::ControllerRelation;
+        use np_card_program::artifacts::CardType;
         require_exact_keys(map, &["op", "player", "power", "toughness", "subtypes",
             "target_player_stat_untap_version"])?;
         let ability = require_ability(ctx)?;
@@ -2263,8 +2263,8 @@ fn lower_counter_snapshot_protection(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectStatePredicate};
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectStatePredicate};
 
     require_exact_keys(map, &[
         "op", "predicate", "power", "toughness", "keywords",
@@ -2326,7 +2326,7 @@ fn lower_asymmetric_selection(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::EffectiveStat;
+    use np_card_program::artifacts::quantity::EffectiveStat;
     if !has_all_caps(
         ctx,
         &[
@@ -2402,7 +2402,7 @@ fn lower_selection_modifier_base(
             "quantity_expression.declared_effect_amount",
         ])
     {
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::CardType;
         let ability = require_ability(ctx)?;
         if !crate::lowering::costs::lower_spell_cost(ctx, ability)?
             .is_some_and(|cost| cost.has_announced_x_life())
@@ -2524,11 +2524,11 @@ fn lower_selection_modifier_base(
 /// and one pre-modification selection, even if the source is a cohort member.
 pub(crate) fn lower_draw_hand_modifier(
     ctx: &LoweringContext<'_>, targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryReduction, ZoneScope};
-    use _np_rules_native::game::artifacts::ControllerRelation;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::quantity::{ObjectRead, QueryDomain, QueryReduction, ZoneScope};
+    use np_card_program::artifacts::ControllerRelation;
+    use np_game_types::object::Zone;
     use serde_json::json;
     let Some(ability) = ctx.current_ability else { return Ok(None) };
     let [own, cohort] = ability.effects.as_slice() else { return Ok(None) };
@@ -2788,8 +2788,8 @@ mod tests {
 
     #[test]
     fn activated_protection_preserves_quality_and_checks_target_and_envelope() {
-        use _np_rules_native::game::artifacts::ManaColor;
-        use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+        use np_card_program::artifacts::ManaColor;
+        use np_card_program::artifacts::protection::ProtectionQuality;
 
         for (kind, quality, expected) in [
             ("color", "B", ProtectionQuality::Color(ManaColor::Black)),
@@ -2912,7 +2912,7 @@ mod tests {
 
     #[test]
     fn announced_color_group_preserves_selected_count_and_duration() {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
         use crate::lowering::instructions::lower_instruction_with_groups;
         use crate::lowering::targets::lower_target_groups;
         let mut effect = json!({
@@ -3518,8 +3518,8 @@ mod tests {
 
     #[test]
     fn distinct_stat_clauses_require_one_first_and_up_to_one_other() {
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
-        use _np_rules_native::game::artifacts::instruction::CreatureClauseAction;
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use np_card_program::artifacts::instruction::CreatureClauseAction;
         let effects = [
             json!({"op":"modify_stats_until_end_of_turn","card":"$target_group.clause_0.0","power":2,"toughness":2}),
             json!({"op":"apply_source_characteristics_until_end_of_turn","cards":"$target_group.clause_1",
@@ -3564,8 +3564,8 @@ mod tests {
 
     #[test]
     fn fixed_subtype_sets_preserve_recipient_domains_and_reject_riders() {
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
-        use _np_rules_native::game::artifacts::instruction::{CreatureSubtypeSet, SubtypeSetRecipients};
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use np_card_program::artifacts::instruction::{CreatureSubtypeSet, SubtypeSetRecipients};
         let effect = json!({"op":"apply_source_characteristics_until_end_of_turn","schema_version":25,
             "subjects":"$targets","subtype_set_result":{"scope":"up_to_two_creatures","subtype_set":"all",
                 "modifier":[2,0],"base":null,"flying":false}});
@@ -3598,7 +3598,7 @@ mod tests {
 
     #[test]
     fn next_turn_modifiers_keep_group_cardinality_and_locked_selection() {
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
         let cohort = json!({
             "op":"modify_all_matching_permanents_until_end_of_turn",
             "predicate":{"zones":["battlefield"],"controller":"$controller","types_all":["creature"]},
@@ -3613,7 +3613,7 @@ mod tests {
         let Operation::ModifySelectionThroughNextTurn { predicate, modifier } =
             lower_selection_modifier(&ctx, cohort.as_object().unwrap(), &[], &mut vec![]).unwrap()
         else { panic!("expected resolution-time cohort") };
-        assert_eq!(predicate.controller, _np_rules_native::game::artifacts::ControllerRelation::ContextController);
+        assert_eq!(predicate.controller, np_card_program::artifacts::ControllerRelation::ContextController);
         assert_eq!(modifier.keywords, [Keyword::Lifelink]);
         let mut wrong = cohort.clone();
         wrong["predicate"]["types_all"] = json!(["artifact"]);
@@ -3634,8 +3634,8 @@ mod tests {
 
     #[test]
     fn scoped_color_replacement_preserves_spell_activation_and_choice_dispatch() {
-        use _np_rules_native::game::artifacts::ManaColor;
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::ManaColor;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
 
         let node = json!({
             "op":"apply_source_characteristics_until_end_of_turn", "schema_version":22,
@@ -3703,7 +3703,7 @@ mod tests {
 
     #[test]
     fn scoped_color_operands_keep_stack_and_battlefield_lifetimes_distinct() {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
         let eot = json!({"op":"apply_source_characteristics_until_end_of_turn","schema_version":22,
             "card":"$target.0","colors":["U"],"color_mode":"add","duration":"until_end_of_turn"});
         let (record,program)=make_modifier_ctx("activate","battlefield",vec![
@@ -3731,7 +3731,7 @@ mod tests {
 
     #[test]
     fn scoped_indefinite_color_choice_preserves_the_controlled_permanent_and_palette() {
-        use _np_rules_native::game::artifacts::{ControllerRelation, ManaColor};
+        use np_card_program::artifacts::{ControllerRelation, ManaColor};
         let palette = [("W", "White"), ("U", "Blue"), ("B", "Black"), ("R", "Red"), ("G", "Green")];
         let options: Vec<_> = palette.iter().map(|(id, label)| json!({"id": id, "label": label})).collect();
         let branches: Map<String, Value> = palette.into_iter().map(|(color, _)| {
@@ -3800,7 +3800,7 @@ mod tests {
 
     #[test]
     fn fixed_zone_color_preserves_spell_or_permanent_domain_and_colorless() {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
         let effect = json!({"op":"apply_source_characteristics_until_end_of_turn",
             "card":"$target.0","colors":["B"],"duration":"zone_object","schema_version":14});
         let (record, mut program) = make_modifier_ctx("resolve", "stack", vec![
@@ -3844,7 +3844,7 @@ mod tests {
         };
         let creature = [TargetRequirement::Object {
             predicate: ObjectPredicate {
-                zones: vec![Zone::Battlefield], types_any: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                zones: vec![Zone::Battlefield], types_any: vec![np_card_program::artifacts::CardType::Creature],
                 ..Default::default()
             },
         }];
@@ -3867,7 +3867,7 @@ mod tests {
 
     #[test]
     fn temporary_block_capacity_with_stats_does_not_drop_the_second_effect() {
-        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+        use np_card_program::combat_spec::declaration::DeclarationRestriction;
         for (toughness, additional, unlimited, untap) in [(2, 1, false, true), (6, 0, true, false)] {
             let raw = json!({"op":"apply_source_characteristics_until_end_of_turn",
                 "card":"$target.0","power":2,"toughness":toughness,"schema_version":10,
@@ -3898,7 +3898,7 @@ mod tests {
 
     #[test]
     fn temporary_block_capacity_preserves_source_target_and_capacity_kind() {
-        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+        use np_card_program::combat_spec::declaration::DeclarationRestriction;
         for (event, zone, card, amount, unlimited, targets, expected) in [
             ("activate", "battlefield", "$source.zone_object", 1, false, vec![],
                 Operation::GrantSelfDeclarationRestriction {

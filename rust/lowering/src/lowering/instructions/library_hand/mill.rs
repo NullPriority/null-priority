@@ -3,13 +3,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::{
     CardType, LibraryInstruction, MillFollowup, MillPlayer, TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, as_u16, err, exact_keys, str_field};
 use super::top_order::{as_positive_u16, parse_count_or_dynamic_gap, require_library_event_zone};
@@ -37,7 +37,7 @@ pub(in crate::lowering) fn mill_then_graveyard_land_shrink(ctx: &LoweringContext
 pub(in crate::lowering) fn lower_mill_then_graveyard_land_shrink(
     ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement],
 ) -> LoweringResult<Option<[Operation; 2]>> {
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::quantity::{
         AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
     };
     if effect.get("op").and_then(Value::as_str) != Some("p2_b7_42_drown_in_filth") {
@@ -159,8 +159,8 @@ fn parse_mill_player_slot_ref(
 pub(super) fn lower_enter_or_attack_land_return(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::{AttackSubject, SubjectRelation, Timing, ZoneTiming};
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::{AttackSubject, SubjectRelation, Timing, ZoneTiming};
     let ability = super::require_ability(ctx)?;
     let exact = serde_json::json!({"op":"mill","player":"$controller","count":3,
         "followup":{"kind":"required_owned_land_after_mill","schema_version":1}});
@@ -272,7 +272,7 @@ pub(crate) fn lower_enchanted_player_turn_graveyard_mill(
 pub(crate) fn lower_mill_target_group(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    target_groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
         return Err(err("target-group mill requires schema version 6+"));
@@ -1431,9 +1431,9 @@ mod tests {
             .expect("v6 half_quantity mill lowers to MillAmount"),
             Operation::Library {
                 instruction: LibraryInstruction::MillAmount {
-                    amount: _np_rules_native::game::artifacts::quantity::AmountExpr::FractionOfSubject {
+                    amount: np_card_program::artifacts::quantity::AmountExpr::FractionOfSubject {
                         divisor: 2,
-                        rounding: _np_rules_native::game::artifacts::quantity::RoundingMode::Up,
+                        rounding: np_card_program::artifacts::quantity::RoundingMode::Up,
                     },
                     player: MillPlayer::Target { slot: 0 },
                 },
@@ -1446,7 +1446,7 @@ mod tests {
 #[test]
 fn mill_land_shrink_keeps_the_live_graveyard_query_and_exact_creature_role() {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, ObjectRead, QueryDomain, QueryReduction, ZoneScope};
+    use np_card_program::artifacts::quantity::{AmountExpr, ObjectRead, QueryDomain, QueryReduction, ZoneScope};
 
     let record = CardRecord::default();
     let program = CardProgram { faces: vec![FaceIR {

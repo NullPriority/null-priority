@@ -4,11 +4,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::quantities::paid_object_activation::{
@@ -56,7 +56,7 @@ pub(super) fn lower_opposing_entrant_owner_life_loss(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
+    use np_card_program::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
     let Some(ability) = ctx.current_ability else { return Ok(None); };
     if !ability.has_capability("life.loss.opposing_owner_entry_mana_value") {
         return Ok(None);
@@ -434,9 +434,9 @@ pub(crate) fn lower_dynamic_amount(
     if raw.get("origin").and_then(Value::as_str) == Some("target_creature_power")
         && !matches!(targets, [TargetRequirement::Creature])
         && !matches!(targets, [TargetRequirement::Object { predicate }]
-            if predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
-                && (predicate.types_all.contains(&_np_rules_native::game::artifacts::CardType::Creature)
-                    || predicate.types_any == [_np_rules_native::game::artifacts::CardType::Creature]))
+            if predicate.zones == [np_game_types::object::Zone::Battlefield]
+                && (predicate.types_all.contains(&np_card_program::artifacts::CardType::Creature)
+                    || predicate.types_any == [np_card_program::artifacts::CardType::Creature]))
     {
         return Err(err(format!("{label} target_creature_power requires one battlefield creature")));
     }
@@ -1642,7 +1642,7 @@ mod tests {
 
     #[test]
     fn lowers_target_creature_power_to_current_slot_zero() {
-        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
         let rec = test_record(Some("{1}{W}"));
         let prog = test_program();
         let ctx = LoweringContext::new(&rec, &prog, 6);
@@ -1675,7 +1675,7 @@ mod tests {
 
     #[test]
     fn target_characteristic_and_multi_target_controller_lose_life() {
-        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
 
         let rec = test_record(Some("{1}{W}"));
         let prog = test_program();
@@ -2023,7 +2023,7 @@ mod tests {
 
     #[test]
     fn event_object_characteristic_lowers_and_gates() {
-        use _np_rules_native::game::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
+        use np_card_program::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
         use crate::lowering::input::AbilityIR;
 
         let rec = test_record(Some("{2}{W}"));

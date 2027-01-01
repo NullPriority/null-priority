@@ -4,16 +4,16 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::instruction::{CounterKind, Operation};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind};
-use _np_rules_native::game::events::death_observers::{DiesObserverFilter, DiesSubjectFilter};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::instruction::{CounterKind, Operation};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::trigger::TriggerEvent;
+use np_card_program::artifacts::{AbilityDefinition, AbilityKind};
+use np_card_program::event_spec::death_observers::{DiesObserverFilter, DiesSubjectFilter};
+use np_card_program::event_spec::{
     Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing,
     ZoneTiming,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, exact_keys as has_exact_keys, exact_str,

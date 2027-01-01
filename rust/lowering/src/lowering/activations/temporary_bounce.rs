@@ -3,7 +3,7 @@
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
 use crate::lowering::{activations, targets};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     Operation, TargetRequirement, action_targets::TargetGroup, temporary_activation,
 };
 use serde_json::{Value, json};

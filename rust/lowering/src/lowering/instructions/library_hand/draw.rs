@@ -4,14 +4,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
-use _np_rules_native::game::artifacts::entry::{DrawReplacementRule, EntryRule};
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::{AbilityKind, CounterKind};
-use _np_rules_native::game::artifacts::recipient::RecipientRef;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::{TargetGroup, TargetRequirement};
+use np_card_program::artifacts::entry::{DrawReplacementRule, EntryRule};
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::{AbilityKind, CounterKind};
+use np_card_program::artifacts::recipient::RecipientRef;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
@@ -214,7 +214,7 @@ pub(crate) fn lower_draw_w9(
                 if spec.announced_x_symbols == 0 {
                     return Err(err("activation draw X requires a positive X symbol count"));
                 }
-                use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+                use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
                 return Ok(Operation::DrawAmount {
                     amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
                 });
@@ -259,7 +259,7 @@ fn lower_controller_hand_refill(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::quantity::{
         AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
     };
     if ctx.schema_version < 6 || ctx.current_instruction_index != Some(0)
@@ -339,7 +339,7 @@ fn lower_noncombat_damage_draw(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
     let condition = serde_json::json!({"all": [
         {"field": "source_controller", "op": "eq", "value": "$source.controller"},
@@ -495,7 +495,7 @@ pub(crate) fn lower_draw_each_player_w9(
         )?;
         // Match the two qualified creature queries emitted by creature_control_draw_wipe.
         // The generic object parser supplies battlefield defaults even for an empty map.
-        use _np_rules_native::game::artifacts::{CardType, object_predicate::PowerBound};
+        use np_card_program::artifacts::{CardType, object_predicate::PowerBound};
         let expected = ObjectPredicate {
             zones: vec![Zone::Battlefield],
             types_all: vec![CardType::Creature],
@@ -1161,7 +1161,7 @@ mod tests {
     use crate::lowering::input::{CardProgram, CardRecord};
     use serde_json::json;
     use crate::lowering::instructions::damage_life::life_changes::lower_lose_life_w9;
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
     fn test_record(mana_cost: Option<&str>) -> CardRecord {
         let mut val = json!({
@@ -1526,10 +1526,10 @@ mod tests {
         ));
 
         // Accept: Huddle Up / Gleaming Splendor ($target_group.target_0) & Jace ($targets)
-        let player_group = _np_rules_native::game::artifacts::action_targets::TargetGroup::new(
-            _np_rules_native::game::artifacts::action_targets::TargetGroupId(0),
+        let player_group = np_card_program::artifacts::action_targets::TargetGroup::new(
+            np_card_program::artifacts::action_targets::TargetGroupId(0),
             TargetRequirement::Player,
-            _np_rules_native::game::artifacts::action_targets::TargetCount::Fixed(2),
+            np_card_program::artifacts::action_targets::TargetCount::Fixed(2),
         );
         let grp_op = lower_draw_each_player_with_groups(
             &ctx,
@@ -1742,7 +1742,7 @@ mod tests {
             lower_draw_w9(&ctx, effect.as_object().unwrap(), &[], &mut Vec::new())
         };
         assert_eq!(lower(&ability).unwrap(), Operation::DrawForSourceDeathCounter {
-            counter: _np_rules_native::game::artifacts::CounterKind::Age,
+            counter: np_card_program::artifacts::CounterKind::Age,
         });
         ability.event = "creature.dies".into();
         assert!(!matches!(lower(&ability), Ok(Operation::DrawForSourceDeathCounter { .. })));
@@ -1811,7 +1811,7 @@ mod tests {
 
     #[test]
     fn upkeep_refill_keeps_the_guard_and_resolving_hand_difference_in_sync() {
-        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        use np_card_program::artifacts::quantity::AmountExpr;
 
         let record = test_record(None);
         let program = test_program();
@@ -1857,7 +1857,7 @@ mod tests {
 
     #[test]
     fn end_step_refill_binds_exact_live_hand_deficit() {
-        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        use np_card_program::artifacts::quantity::AmountExpr;
         let record = test_record(None);
         let program = test_program();
         for limit in [8, 10] {
@@ -1949,7 +1949,7 @@ mod tests {
 
     #[test]
     fn noncombat_damage_draw_requires_exact_dealt_amount_and_opponent() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
         let record = test_record(None);
         let program = test_program();

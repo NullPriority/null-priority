@@ -3,16 +3,16 @@
 use super::super::common::build_subscription;
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardType, CombatStateFilter, ControllerRelation, CounterKind, ObjectPredicate,
     Operation, TargetRequirement,
 };
-use _np_rules_native::game::events::{AttackSubject, InterveningCondition, SourceRoster, Timing};
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::event_spec::{AttackSubject, InterveningCondition, SourceRoster, Timing};
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 enum AttackEffect {
@@ -94,7 +94,7 @@ pub(crate) fn lower_trigger(
                     zones: vec![Zone::Battlefield],
                     types_all: vec![CardType::Creature],
                     power: Some(
-                        _np_rules_native::game::artifacts::object_predicate::PowerBound::AtMost(1),
+                        np_card_program::artifacts::object_predicate::PowerBound::AtMost(1),
                     ),
                     ..Default::default()
                 },
@@ -123,7 +123,7 @@ pub(crate) fn lower_effect(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+    _derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let bad = || err("attack result lacks the exact self-attacker clause and effect envelope");
     let ability = ctx.current_ability.ok_or_else(bad)?;

@@ -70,12 +70,12 @@ use crate::lowering::context::{
     LoweringResult, exact_bool, exact_str, exact_str_list, exact_u32,
     err,};
 use crate::lowering::predicates::parse_card_type;
-use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::action_targets::{StackAbilityKind, TargetRequirement};
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::CardType;
+use np_card_program::artifacts::action_targets::{StackAbilityKind, TargetRequirement};
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, ControllerSeatBinding, ManaValueFilter, ObjectPredicate, PowerBound, StackItemFilter, TargetPredicateFilter,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 const ANNOUNCED_STACK_ALLOWED_KEYS: &[&str] = &[
     "categories",
@@ -1743,7 +1743,7 @@ pub(crate) fn try_lower_target_predicate_native(
         W8TargetPredicateSpec::PermanentOrSuspended(spec)
             if spec.controller == ControllerRelation::Any && spec.owner == ControllerRelation::Any =>
         {
-            use _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+            use np_card_program::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
             let battlefield = match spec.kind {
                 PermanentOrSuspendedKind::PermanentOrSuspendedCard => Branch::AnyPermanent,
                 PermanentOrSuspendedKind::PermanentWithTimeCounterOrSuspendedCard => Branch::PermanentWithTimeCounter,
@@ -2539,7 +2539,7 @@ mod tests {
 
     #[test]
     fn parses_permanent_or_suspended_union_predicates() {
-        use _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+        use np_card_program::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
 
         let clockspinning = as_map(json!({
             "categories": ["permanent", "card"],
@@ -2990,7 +2990,7 @@ mod tests {
             .expect("matched");
         assert_eq!(try_lower_target_predicate_native(&spec).unwrap(),
             Some(TargetRequirement::PermanentOrSuspended {
-                battlefield: _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch::AnyPermanent
+                battlefield: np_card_program::artifacts::action_targets::SuspendedBattlefieldBranch::AnyPermanent
             }));
 
         let chosen = as_map(json!({

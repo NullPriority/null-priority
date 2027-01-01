@@ -1,13 +1,13 @@
 //! A land arrival condition compares the other lands to the entering incarnation.
 
-use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+use np_card_program::artifacts::{
     AbilityKind, CardType, ControllerRelation, ObjectPredicate,
 };
-use _np_rules_native::game::events::{
+use np_card_program::event_spec::{
     InterveningCondition, SourceRoster, SubjectRelation, Timing, ZoneTiming,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::Value;
 
 use super::super::common::{
@@ -147,8 +147,8 @@ mod tests {
             ..AbilityIR::default()
         };
         assert!(matches!(lower(6, &ability).unwrap(),
-            Some(AbilityKind::Triggered { event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
-                _np_rules_native::game::events::Subscription {
+            Some(AbilityKind::Triggered { event: np_card_program::artifacts::TriggerEvent::Subscription(
+                np_card_program::event_spec::Subscription {
                     intervening: Some(InterveningCondition::OtherEnteredLandSubtypeCount { subtype, minimum: 5 }), ..
                 }
             ) }) if subtype == "forest"));

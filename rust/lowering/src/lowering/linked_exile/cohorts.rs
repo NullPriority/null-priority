@@ -2,11 +2,11 @@
 
 use serde_json::{Value, json};
 
-use _np_rules_native::game::artifacts::action_targets::TargetGroup;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetGroup;
+use np_card_program::artifacts::instruction::{
     LinkedExileSubject, LinkedReturnDestination, Operation,
 };
-use _np_rules_native::game::state::ExileLinkLifetime;
+use np_game_types::object::ExileLinkLifetime;
 
 use crate::lowering::{
     context::{LoweringContext, LoweringResult, err},
@@ -160,7 +160,7 @@ pub(in crate::lowering) fn graveyard_exchange(
 ) -> LoweringResult<Option<Vec<Operation>>> {
     if damaged_death_reanimation(ctx.schema_version, ability)? {
         return Ok(Some(vec![Operation::ReanimateObservedDeathWithForm {
-            form: _np_rules_native::game::artifacts::instruction::ReanimatedForm::BlackZombie,
+            form: np_card_program::artifacts::instruction::ReanimatedForm::BlackZombie,
         }]));
     }
     if ability.effects.iter().any(|effect| effect.get("opponent_graveyard_trigger_return").is_some()) {

@@ -380,7 +380,7 @@ pub(crate) fn execute_schedule_delayed_trigger(
         let child = catalog.ability(ability_id);
         if !bind_source || object_binding.is_some()
             || !matches!((parent, child), (Some(parent), Some(child))
-                if crate::game::artifacts::source_slots::verify_scheduled_linked_return(parent, child, 1))
+                if crate::game::artifacts::projection::verify_scheduled_linked_return(parent, child, 1))
         {
             return Err(invalid_state("linked return lost its exact scheduling source"));
         }

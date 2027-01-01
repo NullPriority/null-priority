@@ -64,7 +64,7 @@ use crate::lowering::context::{
     mana_color_from_symbol, require_version_one,
     exact_keys as has_exact_keys,
     err,};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     ManaBundle, ManaColor, ManaColorDomain, ManaCost, ManaOutput,
 };
 

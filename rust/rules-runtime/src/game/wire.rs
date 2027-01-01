@@ -1,6 +1,6 @@
 //! Typed values crossing the authoritative game boundary.
 
-use super::artifacts::{AbilityId, ArtifactError, ManaBundle, ManaColor};
+use super::artifacts::{AbilityId, ManaBundle, ManaColor};
 use super::events::Event;
 use super::state::{ObjectRef, SeatId};
 use serde::{Deserialize, Serialize};
@@ -305,11 +305,6 @@ pub struct Transition {
 
 pub use np_game_types::error::{Error, ErrorCode, ErrorContext, UnsupportedContext};
 
-impl From<ArtifactError> for Error {
-    fn from(error: ArtifactError) -> Self {
-        Self::new(ErrorCode::InvalidArtifact, error.to_string())
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -8,8 +8,8 @@
 
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::continuous::{
     ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
 };
 
@@ -229,9 +229,9 @@ mod tests {
         HANDLER_KEYWORD_GRANT, lower_continuous,
     };
     use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::continuous::GrantedAbility;
-    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-    use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
+    use np_card_program::artifacts::continuous::GrantedAbility;
+    use np_card_program::artifacts::object_predicate::ControllerRelation;
+    use np_card_program::artifacts::{CardType, Keyword, ManaColor};
     use serde_json::json;
 
     fn test_card(type_line: &str) -> (CardRecord, CardProgram) {

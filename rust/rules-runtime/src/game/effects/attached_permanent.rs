@@ -1400,43 +1400,7 @@ mod tests {
 
 /// The exact untargeted attachment death may return its own Aura alone or
 /// after returning the creature which carried it.
-pub(in crate::game::effects) fn admits_transformed_aura_return(
-    catalog: &Catalog,
-    ability: &crate::game::artifacts::AbilityDefinition,
-) -> bool {
-    use crate::game::artifacts::{
-        AbilityKind, CardLayout, CardType, Operation, TriggerEvent,
-        instruction::{AttachmentReturnGraveyardScope, AttachmentReturnTiming},
-    };
-    use crate::game::events::{
-        SourceRoster, death_observers::{DiesObserverFilter, DiesSubjectFilter},
-    };
-    catalog.schema_version() == 6 && !ability.has_mode_shape()
-        && ability.targets.is_empty() && ability.target_groups.is_empty() && ability.costs.is_none()
-        && matches!(&ability.kind, AbilityKind::Triggered {
-            event: TriggerEvent::DiesObserverFiltered { source: SourceRoster::Battlefield, filter, intervening: None },
-        } if *filter == DiesObserverFilter { subject: DiesSubjectFilter::AttachedToSource, ..Default::default() })
-        && catalog.card_for_ability(&ability.id).is_some_and(|definition| {
-            use crate::game::artifacts::instruction::ReanimateReturnController;
-            let Some(back) = definition.secondary_face.as_ref() else { return false; };
-            let exact_aura_return = Operation::ReanimateAttachmentDeparture {
-                graveyard_scope: AttachmentReturnGraveyardScope::Any,
-                timing: AttachmentReturnTiming::Immediate, transformed: true,
-            };
-            definition.layout == CardLayout::Transform && definition.aura_enchant.is_some()
-                && definition.abilities.iter().any(|front| front == ability)
-                && back.aura_enchant.is_none()
-                && (back.card_types == [CardType::Creature]
-                    && ability.instructions == [exact_aura_return.clone()]
-                    || back.card_types == [CardType::Land] && matches!(ability.instructions.as_slice(), [
-                        Operation::ReanimateContextCardLki {
-                            controller: ReanimateReturnController::Controller, tapped: false,
-                            entry_counter: None, return_as_enchantment: false, transformed_entry: false,
-                        },
-                        aura_return,
-                    ] if *aura_return == exact_aura_return))
-        })
-}
+pub(in crate::game::effects) use np_card_program::vocabulary::attached_permanent::admits_transformed_aura_return;
 
 pub(super) fn transformed_aura_return_proposals(
     state: &State,

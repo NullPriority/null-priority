@@ -1,14 +1,14 @@
 //! Exact exile scopes for spells on the stack.
 
 use serde_json::{Map, Value, json};
-use _np_rules_native::game::artifacts::{Operation, TargetGroup, TargetRequirement};
+use np_card_program::artifacts::{Operation, TargetGroup, TargetRequirement};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 
 pub(crate) fn lower_opponent_abilities(
     ctx: &LoweringContext<'_>,
     node: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+    _derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let expected = json!({"op":"counter_opponent_abilities","player":"$controller","schema_version":1});
     if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()

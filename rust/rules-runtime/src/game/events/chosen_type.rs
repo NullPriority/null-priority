@@ -5,9 +5,7 @@ use crate::game::artifacts::Catalog;
 use crate::game::layers::CharacteristicFacts;
 use crate::game::state::{ObjectRef, State, Zone};
 
-pub(super) fn is_known(chosen: &str) -> bool {
-    crate::game::effects::CREATURE_SUBTYPES.iter().any(|value| value.eq_ignore_ascii_case(chosen))
-}
+pub(super) use np_card_program::vocabulary::is_known_creature_subtype as is_known;
 
 pub(super) fn requires_receipt(definition: &crate::game::artifacts::CardDefinition) -> bool {
     use crate::game::artifacts::{AbilityKind, EntryRule, LibraryInstruction, Operation, VariableSelectionPolicy};

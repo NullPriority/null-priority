@@ -3,8 +3,10 @@ resolver = "3"
 members = [
     "rust/game-types",
     "rust/mana",
+    "rust/card-program",
     "rust/rules-runtime",
     "rust/lowering",
+    "rust/engine-conformance",
     "rust/ai",
     "rust/sim",
     "rust/python",
@@ -24,6 +26,7 @@ publish = false
 [workspace.dependencies]
 np-game-types = { path = "rust/game-types" }
 np-mana = { path = "rust/mana" }
+np-card-program = { path = "rust/card-program" }
 np-rules-native = { path = "rust/rules-runtime", default-features = false }
 null-priority-game-api = { path = "rust/game-api", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }

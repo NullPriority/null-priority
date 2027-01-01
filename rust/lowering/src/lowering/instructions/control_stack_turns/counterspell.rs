@@ -13,8 +13,8 @@ use crate::lowering::context::{LoweringResult, exact_str, err};
 use crate::lowering::continuous::grants::protection::GrantProtectionUntilEotSpec;
 use crate::lowering::triggers::combat::damage_counter_spell_ext::DamageHistoryTargetSpec;
 use crate::lowering::triggers::entry_and_zone::counters::ZoneChangeCounterSpec;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{CounterTargetDestination, Operation};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{CounterTargetDestination, Operation};
 
 pub(crate) const CONTEXT_CARD_BINDING: &str = "$context.card";
 pub(crate) const CONTEXT_CARD_ZCC_BINDING: &str = "$context.card_zone_change_counter";
@@ -163,11 +163,11 @@ pub(crate) fn lower_counter_unless_pay_dynamic_cost(
     map: &Map<String, Value>,
 ) -> LoweringResult<Operation> {
     let (shape, generic_value) = classify_counter_unless_pay_dynamic_cost(map)?;
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         CardType, ControllerRelation, ObjectPredicate,
         quantity::{AmountArithmetic, AmountExpr, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity, QueryReduction},
     };
-    use _np_rules_native::game::state::Zone;
+    use np_game_types::object::Zone;
     require_schema_v6(u32::from(schema_version), "dynamic counter payment")?;
     let amount = match shape {
         DynamicCounterUnlessGeneric::PublicQueryEffectAmount =>
@@ -229,7 +229,7 @@ pub(crate) fn lower_counter_unless_pay_dynamic_cost(
             {
                 return Err(err("mana-value counter payment requires one announced stack spell"));
             }
-            AmountExpr::Captured(_np_rules_native::game::artifacts::quantity::BoundAmountRef::CounterTargetManaValue)
+            AmountExpr::Captured(np_card_program::artifacts::quantity::BoundAmountRef::CounterTargetManaValue)
         }
 
     };
@@ -612,7 +612,7 @@ pub(crate) fn lower_counter_stack_target_native_ext(
             color: resolution_target_color(map, "counter_stack_target", "stack")?,
         });
     }
-    use _np_rules_native::game::artifacts::instruction::CounterSpellCondition;
+    use np_card_program::artifacts::instruction::CounterSpellCondition;
     for (field, condition) in [
         ("counter_if_mana_value_le_greatest_permanent_version",
             CounterSpellCondition::AtMostGreatestControlledPermanentManaValue),
@@ -709,7 +709,7 @@ pub(crate) fn resolution_target_color(
     map: &Map<String, Value>,
     operation: &str,
     operand: &str,
-) -> LoweringResult<_np_rules_native::game::artifacts::ManaColor> {
+) -> LoweringResult<np_card_program::artifacts::ManaColor> {
     check_map_exact_keys(map, &["op", operand, "resolution_target_color"], operation)?;
     if map["op"].as_str() != Some(operation) || map[operand].as_str() != Some("$target.0") {
         return Err(err("resolution color requires the original single target"));
@@ -734,8 +734,8 @@ mod tests {
 
     #[test]
     fn counter_source_destruction_requires_an_exact_ability_target_and_entry_trigger() {
-        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, StackAbilityKind};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ObjectPredicate, StackAbilityKind};
+        use np_game_types::object::Zone;
         let targets = [TargetRequirement::StackAbility {
             kind: StackAbilityKind::Any,
             source_predicate: Some(ObjectPredicate {
@@ -763,7 +763,7 @@ mod tests {
 
     #[test]
     fn counter_target_color_is_a_resolution_guard_only() {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
         let targets = [TargetRequirement::StackSpell { exclude_self: true, predicate: None }];
         let lower = |map: &Value, version| lower_counter_stack_target_native_ext(
             version, map.as_object().unwrap(), "spell", "stack", "resolve", &targets,
@@ -878,12 +878,12 @@ mod tests {
 
     #[test]
     fn cycling_counter_keeps_the_announced_opposing_ability_target() {
-        use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
-        use _np_rules_native::game::artifacts::action_targets::StackAbilityKind;
+        use np_card_program::artifacts::{ControllerRelation, ObjectPredicate};
+        use np_card_program::artifacts::action_targets::StackAbilityKind;
         let raw = json!({"op":"counter_stack_target","stack":"$target.0"});
         let target = [TargetRequirement::StackAbility { kind: StackAbilityKind::Any,
             source_predicate: Some(ObjectPredicate {
-                zones: vec![_np_rules_native::game::state::Zone::Stack],
+                zones: vec![np_game_types::object::Zone::Stack],
                 controller: ControllerRelation::Opponent, exclude_source: true, ..Default::default()
             }),
         }];
@@ -903,7 +903,7 @@ mod tests {
 
     #[test]
     fn test_counter_stack_target_native_ext_admits_existing_engine_shapes() {
-        use _np_rules_native::game::artifacts::action_targets::StackAbilityKind;
+        use np_card_program::artifacts::action_targets::StackAbilityKind;
 
         let base = json!({"op": "counter_stack_target", "stack": "$target.0"});
         let base_map = base.as_object().unwrap();
@@ -1292,7 +1292,7 @@ mod tests {
         .unwrap();
         assert_eq!(err_poisoned, Operation::CounterSpellIf {
             target: 0,
-            condition: _np_rules_native::game::artifacts::instruction::CounterSpellCondition::ControllerPoisoned,
+            condition: np_card_program::artifacts::instruction::CounterSpellCondition::ControllerPoisoned,
         });
 
         let unified = json!({
@@ -1311,7 +1311,7 @@ mod tests {
         .unwrap();
         assert_eq!(err_unified, Operation::CounterSpellIf {
             target: 0,
-            condition: _np_rules_native::game::artifacts::instruction::CounterSpellCondition::ControlMoreCreatures,
+            condition: np_card_program::artifacts::instruction::CounterSpellCondition::ControlMoreCreatures,
         });
         assert!(lower_counter_stack_target_native_ext(
             6, unified.as_object().unwrap(), "triggered", "battlefield", "spell.cast", &spell_tgt,
@@ -1493,7 +1493,7 @@ mod tests {
 
     #[test]
     fn dynamic_party_counter_keeps_offset_and_rejects_unknown_price_fields() {
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, QueryDomain};
+        use np_card_program::artifacts::quantity::{AmountExpr, QueryDomain};
         let mut op = json!({
             "op": "counter_unless_pay", "schema_version": 3,
             "player": "$target.current_controller.0", "stack": "$target.0",
@@ -1548,12 +1548,12 @@ mod tests {
             Operation::CounterUnlessPaidAmount {
                 target: 0,
                 result: None,
-                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::PublicQuery { .. }
+                amount: np_card_program::artifacts::quantity::AmountExpr::PublicQuery { .. }
             }
         ));
 
         // The target's committed spell mana value is a distinct payment operand.
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
         let mut mv_op = json!({
             "op": "counter_unless_pay",
             "schema_version": 3,

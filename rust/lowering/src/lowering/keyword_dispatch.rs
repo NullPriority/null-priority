@@ -11,20 +11,20 @@ pub(super) use executable_witnesses::vacant_reverse_attachment_transform;
 
 use super::{AbilityIR, heading_face_oracle_text, resolved_heading_face_id};
 use super::{CardProgram, CardRecord};
-use _np_rules_native::game::artifacts::activation::{ActivationResult, ActivationTiming};
-use _np_rules_native::game::artifacts::activation_requirements::ActivationUseLimit;
-use _np_rules_native::game::artifacts::cost::ObjectCost;
-use _np_rules_native::game::artifacts::entry::EntryRule;
-use _np_rules_native::game::artifacts::instruction_path::{
+use np_card_program::artifacts::activation::{ActivationResult, ActivationTiming};
+use np_card_program::artifacts::activation_requirements::ActivationUseLimit;
+use np_card_program::artifacts::cost::ObjectCost;
+use np_card_program::artifacts::entry::EntryRule;
+use np_card_program::artifacts::instruction_path::{
     EffectCondition, visit_instruction_paths,
 };
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef, PublicCondition};
-use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef, PublicCondition};
+use np_card_program::artifacts::trigger::PlayerRelation;
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, CounterKind, HandSelection, Operation,
     TokenDefinition,
 };
-use _np_rules_native::game::events::{
+use np_card_program::event_spec::{
     InterveningCondition, LibraryTiming, SourceRoster, SubjectRelation, Timing, ZoneTiming,
 };
 use serde_json::Value;
@@ -348,7 +348,7 @@ fn closes_airbend_draw(
     source: &AbilityIR,
 ) -> bool {
     use super::context::LoweringContext;
-    use _np_rules_native::game::artifacts::instruction::AirbendSubjects;
+    use np_card_program::artifacts::instruction::AirbendSubjects;
 
     let [
         airbend @ Operation::AirbendTargets {
@@ -397,10 +397,10 @@ fn closes_counted_hold_vanishing<'a>(
     bound: &impl Fn(&AbilityDefinition) -> Option<(&'a AbilityIR, &'a str)>,
 ) -> bool {
     use super::context::LoweringContext;
-    use _np_rules_native::game::artifacts::{ObjectPredicate, TriggerEvent};
-    use _np_rules_native::game::events::{Cardinality, StepPlayer, Subscription};
-    use _np_rules_native::game::scheduler::Step;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ObjectPredicate, TriggerEvent};
+    use np_card_program::event_spec::{Cardinality, StepPlayer, Subscription};
+    use np_game_types::turn::Step;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     let action = |source: &AbilityIR, name: &str, event: &str| {
@@ -481,7 +481,7 @@ fn closes_counted_hold_vanishing<'a>(
             })
     });
     if numberless_creature {
-        use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryReduction};
+        use np_card_program::artifacts::quantity::{QueryDomain, QueryReduction};
         return has_sacrifice && abilities.iter().any(|producer| {
             let Some((entry_source, entry_line)) = bound(producer) else { return false };
             entry_line == "This creature enters with a time counter on it for each Island you control."
@@ -492,7 +492,7 @@ fn closes_counted_hold_vanishing<'a>(
                     coefficient: 1, offset: 0,
                 }} if quantity.domain == QueryDomain::Battlefield
                     && quantity.reduction == QueryReduction::Count
-                    && quantity.predicate.controller == _np_rules_native::game::artifacts::ControllerRelation::ContextController
+                    && quantity.predicate.controller == np_card_program::artifacts::ControllerRelation::ContextController
                     && quantity.predicate.types_all == [super::CardType::Land]
                     && quantity.predicate.subtypes_all == ["island"])
         });
@@ -541,7 +541,7 @@ fn reconcile_compiled_action_keywords(
     expected: &BTreeSet<String>,
     actual: &mut BTreeSet<String>,
 ) {
-    use _np_rules_native::game::artifacts::{ApnapAction, LibraryInstruction};
+    use np_card_program::artifacts::{ApnapAction, LibraryInstruction};
 
     let wants = |keyword: &str| expected.contains(keyword);
     if !wants("surveil") && !wants("goad") && !wants("mill") && !wants("proliferate") {
@@ -574,7 +574,7 @@ fn reconcile_compiled_action_keywords(
             if wants("goad") && printed.contains("goad ") && source.has_capability("combat.goad.fixed_instruction")
                 && (matches!(op, Operation::GoadAttackTargets)
                         && matches!(ability.kind, AbilityKind::Triggered { event: super::TriggerEvent::SelfAttacked })
-                        && ability.target_groups == [_np_rules_native::game::artifacts::action_targets::TargetGroup::attack_history_creatures(false)]
+                        && ability.target_groups == [np_card_program::artifacts::action_targets::TargetGroup::attack_history_creatures(false)]
                     || matches!(op, Operation::ChooseCardsApnap { selection }
                         if selection.action == (ApnapAction::CounterAttackChoice { goad: true })
                             && source.has_capability("choice.apnap.optional_counter_goad")))
@@ -735,7 +735,7 @@ fn recover_price_matches(ability: &AbilityDefinition, source: &AbilityIR, line: 
                 .is_some_and(|(printed, complex)| printed == *price && complex.is_empty())
                 && source.has_capability("keyword.recover.fixed_mana")
         }
-        [Operation::OfferOptionalPayment { cost: _np_rules_native::game::artifacts::instruction::OptionalPaymentCost::PayHalfCurrentLifeRoundedUp, .. }] => {
+        [Operation::OfferOptionalPayment { cost: np_card_program::artifacts::instruction::OptionalPaymentCost::PayHalfCurrentLifeRoundedUp, .. }] => {
             line.starts_with("Recover—Pay half your life, rounded up.")
                 && source.has_capability("keyword.recover.half_current_life")
         }
@@ -891,7 +891,7 @@ fn creates_bound_modal_role(
     source: &AbilityIR,
     derivatives: &[TokenDefinition],
 ) -> bool {
-    use _np_rules_native::game::artifacts::projection::DerivativeAbilityKind;
+    use np_card_program::artifacts::projection::DerivativeAbilityKind;
     use crate::lowering::tokens::{parse_create_role_token_spec, roles::role_creation};
 
     if !ability.has_mode_shape() || !source.has_capability("token.creation.predefined_role") {
@@ -922,7 +922,7 @@ pub(super) fn creates_bound_role(
 ) -> bool {
     source.has_capability("token.creation.predefined_role")
         && ability.instructions.iter().any(|operation| {
-            use _np_rules_native::game::artifacts::projection::DerivativeAbilityKind;
+            use np_card_program::artifacts::projection::DerivativeAbilityKind;
             let token = match operation {
                 Operation::CreateAttachedRoleToken { token, target: 0 } => token,
                 Operation::CreateAttachedRoleToken { token, target: 1 }
@@ -981,7 +981,7 @@ fn room_manifest_dread(
 ) -> bool {
     use super::context::LoweringContext;
     use super::layouts_extra::{EVENT_ROOM_DOOR_UNLOCKED, lower_room_unlock_trigger};
-    use _np_rules_native::game::artifacts::TriggerEvent;
+    use np_card_program::artifacts::TriggerEvent;
 
     if record.layout != "split"
         || source.event != EVENT_ROOM_DOOR_UNLOCKED
@@ -1084,7 +1084,7 @@ mod tests {
 
     #[test]
     fn ripple_keyword_requires_the_bound_cast_trigger_count_and_face_line() {
-        use _np_rules_native::game::artifacts::{TriggerEvent, instruction::TopLibraryCast};
+        use np_card_program::artifacts::{TriggerEvent, instruction::TopLibraryCast};
 
         let mut record: CardRecord = from_value(json!({
             "oracle_id":"ripple-proof", "name":"Ripple Fixture", "layout":"normal",
@@ -1132,7 +1132,7 @@ mod tests {
     #[test]
     fn airbend_keyword_requires_the_bound_exile_permission_and_draw() {
         use super::super::context::LoweringContext;
-        use _np_rules_native::game::artifacts::instruction::AirbendSubjects;
+        use np_card_program::artifacts::instruction::AirbendSubjects;
         let record: CardRecord = from_value(json!({
             "oracle_id":"airbend-closure", "name":"Airbend Draw Fixture", "layout":"normal",
             "type_line":"Instant", "oracle_text":"Airbend target nonland permanent.\nDraw a card.",
@@ -1295,9 +1295,9 @@ mod tests {
         assert!(supports(&program, &abilities));
         // A separate dynamic entry rule supplies time counters for a creature
         // with the two printed numberless Vanishing triggers.
-        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-        use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use np_card_program::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+        use np_game_types::object::Zone;
         let mut island_record = record.clone();
         island_record.type_line = "Creature — Illusion".into();
         island_record.oracle_text = concat!(
@@ -1437,7 +1437,7 @@ mod tests {
         let mut ability = super::super::make_ability(
             "upkeep".into(),
             AbilityKind::Triggered {
-                event: _np_rules_native::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+                event: np_card_program::artifacts::TriggerEvent::SelfEnteredBattlefield,
             },
             vec![],
             vec![Operation::DoubleEnchantedPlusCounters],
@@ -1521,9 +1521,9 @@ mod tests {
 
     #[test]
     fn tribute_keyword_needs_same_face_declined_entry_receipt_and_printed_amount() {
-        use _np_rules_native::game::artifacts::{ObjectPredicate, TriggerEvent};
-        use _np_rules_native::game::events::{Cardinality, Subscription};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{ObjectPredicate, TriggerEvent};
+        use np_card_program::event_spec::{Cardinality, Subscription};
+        use np_game_types::object::Zone;
 
         let record: CardRecord = from_value(json!({
             "oracle_text": "Tribute 2\nWhen this creature enters, if tribute wasn't paid, draw a card."
@@ -1622,7 +1622,7 @@ mod tests {
 
     #[test]
     fn caption_requires_exact_source_span_and_executable_body() {
-        use _np_rules_native::game::artifacts::TriggerEvent;
+        use np_card_program::artifacts::TriggerEvent;
 
         let text = "First strike\nResearch — When this enters, draw a card.";
         let line = text.lines().nth(1).unwrap();
@@ -1674,7 +1674,7 @@ mod tests {
 
     #[test]
     fn modal_caption_binding_requires_every_ordered_executable_branch() {
-        use _np_rules_native::game::artifacts::{ModeDefinition, ModeId, TriggerEvent};
+        use np_card_program::artifacts::{ModeDefinition, ModeId, TriggerEvent};
 
         let text =
             "When this enters, choose one —\n• Research — Draw a card.\n• Report — Draw two cards.";
@@ -1839,7 +1839,7 @@ mod tests {
 
     #[test]
     fn dynamic_surveil_closure_requires_the_bound_query_operation_and_clause() {
-        use _np_rules_native::game::artifacts::LibraryInstruction;
+        use np_card_program::artifacts::LibraryInstruction;
 
         let record = CardRecord::default();
         let program = CardProgram::default();
@@ -1896,7 +1896,7 @@ mod tests {
 
     #[test]
     fn granted_token_keyword_requires_its_creator_face_and_executable_child() {
-        use _np_rules_native::game::artifacts::{LibraryInstruction, TriggerEvent};
+        use np_card_program::artifacts::{LibraryInstruction, TriggerEvent};
         let record = CardRecord {
             oracle_id: "fixture".into(),
             ..Default::default()
@@ -1953,7 +1953,7 @@ mod tests {
             definition_sha256: String::new(),
             name: "Bird".into(),
             legendary: false,
-            card_types: vec![_np_rules_native::game::artifacts::CardType::Creature],
+            card_types: vec![np_card_program::artifacts::CardType::Creature],
             subtypes: vec!["bird".into()],
             colors: vec![],
             power: Some(1),
@@ -1989,7 +1989,7 @@ mod tests {
 
     #[test]
     fn goad_closure_requires_the_executable_attack_target_route() {
-        use _np_rules_native::game::artifacts::TriggerEvent;
+        use np_card_program::artifacts::TriggerEvent;
 
         let source = AbilityIR {
             capability_dependencies: vec!["combat.goad.fixed_instruction".into()],
@@ -2006,7 +2006,7 @@ mod tests {
             vec![],
             None,
         );
-        use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+        use np_card_program::artifacts::action_targets::TargetGroup;
         attack.target_groups = vec![TargetGroup::attack_history_creatures(false)];
         let check = |attack: &AbilityDefinition, line| {
             let mut actual = BTreeSet::new();
@@ -2065,9 +2065,9 @@ mod tests {
 
 pub(super) fn lower_investigate_observer(
     schema: u16, ability: &crate::lowering::input::AbilityIR,
-) -> Result<_np_rules_native::game::artifacts::AbilityKind, crate::lowering::context::LoweringError> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+) -> Result<np_card_program::artifacts::AbilityKind, crate::lowering::context::LoweringError> {
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
     use serde_json::json;
     use crate::lowering::context::LoweringError;
     if schema != 6 || ability.event != "keyword_action.investigate"
@@ -2097,10 +2097,10 @@ pub(super) fn lower_investigate_observer(
 
 pub(super) fn lower_combat_investigation_observer(
     schema: u16, ability: &crate::lowering::input::AbilityIR,
-) -> Result<_np_rules_native::game::artifacts::AbilityKind, crate::lowering::context::LoweringError> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent, trigger::PlayerRelation};
-    use _np_rules_native::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
-    use _np_rules_native::game::scheduler::Step;
+) -> Result<np_card_program::artifacts::AbilityKind, crate::lowering::context::LoweringError> {
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent, trigger::PlayerRelation};
+    use np_card_program::event_spec::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+    use np_game_types::turn::Step;
     use serde_json::json;
     use crate::lowering::context::LoweringError;
     if schema != 6 || ability.event != "step.begin" || ability.active_zone != "battlefield"
@@ -2143,7 +2143,7 @@ pub(crate) fn is_fixed_clue_investigation(node: &serde_json::Value) -> bool {
 #[cfg(test)]
 #[test]
 fn role_keyword_requires_the_exact_executable_modal_branch() {
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         AbilityKind, CardType, ControllerRelation, Keyword, ModeDefinition, ModeId,
         TargetRequirement, TriggerEvent,
         attachment::creature_predicate,
@@ -2151,7 +2151,7 @@ fn role_keyword_requires_the_exact_executable_modal_branch() {
         instruction_path::InstructionPath,
         projection::modal_derivative_id,
     };
-    use _np_rules_native::game::layers::Modifier;
+    use np_card_program::layer_spec::Modifier;
     use serde_json::json;
 
     let record = CardRecord {

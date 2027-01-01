@@ -2,10 +2,10 @@
 
 use serde_json::{Map, Value, json};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::recipient::{OptionalControlled, RecipientRef};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::recipient::{OptionalControlled, RecipientRef};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::tokens::{lower_fixed_token, register_token};
@@ -135,7 +135,7 @@ pub(in crate::lowering::instructions) fn optional(
     }
     .ok_or_else(|| err("optional attack token requires exactly one child"))?;
     let child_ctx = ctx.with_instruction_child(
-        _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Optional,
+        np_card_program::artifacts::instruction_path::InstructionBranch::Optional,
         0,
     );
     Ok(Operation::OptionalControlled {
@@ -150,9 +150,9 @@ pub(in crate::lowering::instructions) fn optional(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::AbilityKind;
-    use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-    use _np_rules_native::game::events::{AttackSubject, PlayerAttackedDefender, Timing};
+    use np_card_program::artifacts::AbilityKind;
+    use np_card_program::artifacts::trigger::TriggerEvent;
+    use np_card_program::event_spec::{AttackSubject, PlayerAttackedDefender, Timing};
 
     #[test]
     fn lowers_only_exact_declared_attacker_token_frames() {

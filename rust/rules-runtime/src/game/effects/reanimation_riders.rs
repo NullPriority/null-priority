@@ -16,58 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{bindings, commit_counter_legs, effect_error, invalid_state};
 
-pub(super) fn admitted(
-    catalog: &Catalog,
-    ability: &AbilityDefinition,
-    targets: &[TargetRequirement],
-    instructions: &[Operation],
-    groups: &[TargetGroup],
-    operation: &Operation,
-    rider: ReanimateCreatureRider,
-) -> bool {
-    catalog.schema_version() == 6
-        && ability.costs.is_none()
-        && !ability.has_mode_shape()
-        && groups.is_empty()
-        && instructions == std::slice::from_ref(operation)
-        && targets == [if rider == ReanimateCreatureRider::ChosenCreatureTypeFinality {
-            TargetRequirement::source_chosen_type_graveyard_creature()
-        } else {
-            TargetRequirement::OwnGraveyard {
-                predicate: ObjectPredicate {
-                    zones: vec![Zone::Graveyard],
-                    types_any: vec![CardType::Creature],
-                    legendary: (rider == ReanimateCreatureRider::LegendaryKeywordChoice).then_some(true),
-                    ..ObjectPredicate::default()
-                },
-                maximum_mana_value: None,
-            }
-        }]
-        && match rider {
-            ReanimateCreatureRider::LegendaryKeywordChoice => matches!(ability.kind,
-                AbilityKind::Triggered { event: TriggerEvent::SagaChapter { chapter: 2 } }),
-            ReanimateCreatureRider::AngelCounters
-            | ReanimateCreatureRider::DragonCounters
-            | ReanimateCreatureRider::Suspect => ability.kind == AbilityKind::Spell,
-            ReanimateCreatureRider::ExperienceThreshold
-            | ReanimateCreatureRider::ChosenCreatureTypeFinality => matches!(
-                &ability.kind,
-                AbilityKind::Triggered {
-                    event: TriggerEvent::Subscription(Subscription {
-                        source: SourceRoster::Battlefield,
-                        timing: Timing::Step {
-                            step: Step::End,
-                            player: StepPlayer::Controller(PlayerRelation::Controller),
-                            only_first_postcombat_main: false,
-                        },
-                        cardinality: Cardinality::EachMember,
-                        limit: None,
-                        intervening: None,
-                    }),
-                }
-            ),
-        }
-}
+pub(super) use np_card_program::vocabulary::reanimation_riders::admitted;
 
 pub(super) fn proposals(
     state: &State,

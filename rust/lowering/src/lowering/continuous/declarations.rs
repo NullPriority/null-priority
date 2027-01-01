@@ -10,16 +10,16 @@ use super::super::input::AbilityIR;
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::{lower_modifier_keywords, lower_public_condition_ext};
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, ManaColor};
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::{AbilityKind, CardType, ManaColor};
+use np_card_program::artifacts::continuous::{
     ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ObjectPredicate, PowerBound};
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::object_predicate::{ObjectPredicate, PowerBound};
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, is_creature_predicate,
 };
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_game_types::object::Zone;
 
 use super::{
     CAP_BLOCK_CAPACITY, CAP_BOUND_DECLARATION_RULES, CAP_CONDITIONAL,
@@ -295,7 +295,7 @@ pub(in crate::lowering) fn lower_attack_permission(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::quantity::{EffectiveStat, NumericComparison};
+    use np_card_program::artifacts::quantity::{EffectiveStat, NumericComparison};
     use serde_json::json;
     const EVENT: &str = "combat.attack.permission";
     let invalid = || LoweringError::native("unsupported attack permission scope or condition");
@@ -539,7 +539,7 @@ pub(super) fn lower_block_permission(
     handler: &Value,
     handler_id: &str,
 ) -> LoweringResult<QualifiedContinuousModifier> {
-    use _np_rules_native::game::artifacts::ControllerRelation;
+    use np_card_program::artifacts::ControllerRelation;
     let (fragment, capability) = match handler_id {
         LANDWALK_PERMISSION => ("landwalk_block_permission", "combat.block.landwalk.as_though"),
         BOUNDED_BLOCK => ("bounded_block_as_though", "combat.block.bounded_as_though"),
@@ -1819,7 +1819,7 @@ pub(super) fn lower_declaration_requirement_component_members(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::ManaColor;
+    use np_card_program::artifacts::ManaColor;
     use serde_json::json;
 
     #[test]
@@ -1859,7 +1859,7 @@ mod tests {
 
     #[test]
     fn block_permission_operands_are_scope_specific() {
-        use _np_rules_native::game::artifacts::Keyword;
+        use np_card_program::artifacts::Keyword;
         let global = json!({"scope": "global", "schema_version": 1, "keyword": "swampwalk"});
         assert_eq!(
             parse_block_permission(LANDWALK_PERMISSION, &global).unwrap(),

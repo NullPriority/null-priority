@@ -6,13 +6,13 @@ pub(crate) mod time_counters;
 pub(crate) mod step_begin;
 pub(crate) mod greatest_stat_draw;
 mod graveyard_return;
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::quantity::{PreviousTurnSpellMode, PublicCondition};
-use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::quantity::{PreviousTurnSpellMode, PublicCondition};
+use np_card_program::artifacts::trigger::PlayerRelation;
+use np_card_program::event_spec::{
     InterveningCondition, SourceRoster, StepPlayer, Timing, UsageLimit,
 };
-use _np_rules_native::game::scheduler::Step;
+use np_game_types::turn::Step;
 use serde_json::{Value, json};
 use super::super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::super::input::AbilityIR;
@@ -203,10 +203,10 @@ pub(crate) fn controller_hand_refill(ability: &AbilityIR) -> Option<(Step, i32)>
 }
 
 fn distinct_names_upkeep(ability: &AbilityIR) -> Option<InterveningCondition> {
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-    use _np_rules_native::game::artifacts::quantity::{ConditionSubject, QueryDomain, QueryQuantity, QueryReduction};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+    use np_card_program::artifacts::quantity::{ConditionSubject, QueryDomain, QueryQuantity, QueryReduction};
+    use np_game_types::object::Zone;
 
     if ability.event != "step.begin" || ability.active_zone != "battlefield"
         || ability.target_schema.as_ref().is_some_and(|targets| !targets.is_null())
@@ -448,7 +448,7 @@ fn graveyard_owner_step(
     ability: &AbilityIR,
     condition: Option<&Value>,
 ) -> Option<(Step, InterveningCondition)> {
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::quantity::{
         ConditionSubject, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
     };
     if !ability.has_coverage(COVERAGE_INTERVENING)
@@ -672,8 +672,8 @@ pub(super) fn lower_step_or_draw_subscription(
         return Ok(None);
     };
     if schema_version >= 6 && crate::lowering::batch_ops::optional_main_phase_land_mana(ability) {
-        use _np_rules_native::game::artifacts::TriggerEvent;
-        use _np_rules_native::game::events::{Cardinality, Subscription};
+        use np_card_program::artifacts::TriggerEvent;
+        use np_card_program::event_spec::{Cardinality, Subscription};
         let subscriptions = [Step::PrecombatMain, Step::PostcombatMain].map(|step| Subscription {
             source, timing: Timing::Step {
                 step, player: StepPlayer::Controller(PlayerRelation::Controller),
@@ -910,13 +910,13 @@ pub(super) fn lower_step_or_draw_subscription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::quantity::{
         ConditionSubject, QueryDomain, QueryQuantity, QueryReduction,
     };
-    use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-    use _np_rules_native::game::events::{Cardinality, Subscription};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::trigger::TriggerEvent;
+    use np_card_program::event_spec::{Cardinality, Subscription};
+    use np_game_types::object::Zone;
     use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
 
     fn make_ability(
@@ -949,7 +949,7 @@ mod tests {
 
     #[test]
     fn lowers_end_step_bolster_by_tapped_creature_count() {
-        use _np_rules_native::game::artifacts::instruction::Operation;
+        use np_card_program::artifacts::instruction::Operation;
 
         let record = CardRecord {
             name: "Dragonscale General".into(),
@@ -1013,9 +1013,9 @@ mod tests {
 
     #[test]
     fn lowers_optional_graveyard_return_at_each_end_step_after_own_enchantment_arrival() {
-        use _np_rules_native::game::artifacts::instruction::Operation;
-        use _np_rules_native::game::artifacts::recipient::{OptionalControlled, RecipientRef};
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::instruction::Operation;
+        use np_card_program::artifacts::recipient::{OptionalControlled, RecipientRef};
+        use np_card_program::artifacts::CardType;
 
         let record = CardRecord {
             name: "Kami of Transience".into(),
@@ -1793,8 +1793,8 @@ mod tests {
 
     #[test]
     fn lowers_descend_and_discard_step_begin_intervening_envelopes() {
-        use _np_rules_native::game::artifacts::CardType;
-        use _np_rules_native::game::artifacts::quantity::{TurnMetric, ZoneScope};
+        use np_card_program::artifacts::CardType;
+        use np_card_program::artifacts::quantity::{TurnMetric, ZoneScope};
 
         let descend = step_with_fpsc(
             "end_step",
@@ -1932,7 +1932,7 @@ mod tests {
 
     #[test]
     fn lowers_unique_player_maximum_and_max_player_life_lost_step_begin() {
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::quantity::{
             PlayerMaximumMetric, TurnMetric, ZoneScope,
         };
 
@@ -2041,8 +2041,8 @@ mod tests {
 pub(super) fn lower_off_turn_draw_result(
     version: u16,
     ability: &crate::lowering::input::AbilityIR,
-) -> crate::lowering::context::LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
-    use _np_rules_native::game::events::{SourceRoster, Timing, UsageLimit};
+) -> crate::lowering::context::LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
+    use np_card_program::event_spec::{SourceRoster, Timing, UsageLimit};
     use serde_json::json;
     if version != 6 || ability.event != "card.drawn" || ability.active_zone != "battlefield"
         || ability.target_schema.is_some() || !ability.modes.is_empty()

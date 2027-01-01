@@ -9,19 +9,19 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::continuous::GrantedAbility;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::continuous::GrantedAbility;
+use np_card_program::artifacts::instruction::{
     MultipliedStat as RuntimeMultipliedStat, MultiplyStatsTarget, Operation,
     SourceAttachmentRelation,
 };
-use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::protection::ProtectionQuality;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::{
     CardType, Keyword, ManaColor, ObjectPredicate, TokenDefinition,
 };
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, card_type_from_name, err, is_spell_source,
@@ -1765,7 +1765,7 @@ fn lower_counted_attacker(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::AttackerCount;
+    use np_card_program::artifacts::instruction::AttackerCount;
     use serde_json::json;
     require_exact_keys(
         map,
@@ -1927,9 +1927,9 @@ fn parse_bound_attacker_dynamic_modifier_w7(
 pub(crate) fn lower_optional_artifact_animation(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
     let expected = TargetGroup::new(TargetGroupId(0), TargetRequirement::Object {
         predicate: ObjectPredicate {
             zones: vec![Zone::Battlefield],
@@ -1965,8 +1965,8 @@ fn lower_target_animation(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::object_predicate::ControllerRelation;
+    use np_card_program::artifacts::quantity::{
         AmountArithmetic, ObjectRead, PaidObjectCharacteristic, QueryDomain, QueryReduction,
     };
     use serde_json::json;
@@ -2019,8 +2019,8 @@ fn lower_target_animation(
             stage.as_str(),
             Some("temporary_flying" | "temporary_nonvehicle_base")
         ) {
-            use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-            use _np_rules_native::game::artifacts::quantity::PublicCondition;
+            use np_card_program::artifacts::instruction_path::EffectCondition;
+            use np_card_program::artifacts::quantity::PublicCondition;
             let step = |name: &str| {
                 json!({
                     "op": "apply_source_characteristics_until_end_of_turn",
@@ -2292,7 +2292,7 @@ fn lower_target_player_creature_form(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+    use np_card_program::artifacts::object_predicate::ControllerRelation;
     use serde_json::json;
     if !is_spell_source(ctx)
         || !matches!(targets, [TargetRequirement::Player])
@@ -2599,8 +2599,8 @@ pub(crate) fn lower_source_or_target_modifier_w7(
                 "duration":"until_end_of_turn","retain_other_land_types":false
             }))
         {
-            use _np_rules_native::game::artifacts::entry::BasicLandType;
-            use _np_rules_native::game::artifacts::instruction::BasicLandTypeTargetSet;
+            use np_card_program::artifacts::entry::BasicLandType;
+            use np_card_program::artifacts::instruction::BasicLandTypeTargetSet;
             return Ok(Operation::ChooseBasicLandType {
                 choices: vec![BasicLandType::Swamp],
                 targets: BasicLandTypeTargetSet::Target0,
@@ -2610,7 +2610,7 @@ pub(crate) fn lower_source_or_target_modifier_w7(
             && map.get("characteristics") == Some(&json!({"schema_version":3, "base_power":0}))
             && ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
             && (predicate.types_any == [CardType::Creature] || predicate.types_all == [CardType::Creature])
-            && (predicate.combat_state == Some(_np_rules_native::game::artifacts::CombatStateFilter::Attacking)
+            && (predicate.combat_state == Some(np_card_program::artifacts::CombatStateFilter::Attacking)
                 || predicate.keywords_all == [Keyword::Flying])
         {
             return Ok(Operation::ModifyTargetCharacteristics {
@@ -2634,7 +2634,7 @@ pub(crate) fn lower_source_or_target_modifier_w7(
         && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
         && ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
     {
-        use _np_rules_native::game::events::{BecomesBlockedSubject, Timing};
+        use np_card_program::event_spec::{BecomesBlockedSubject, Timing};
         use crate::lowering::triggers::combat::becomes_blocked::{
             classify_becomes_blocked, classify_becomes_blocked_by,
         };
@@ -2824,12 +2824,12 @@ pub(crate) fn lower_source_or_target_modifier_w7(
                 | TargetRequirement::Battle,
             ) => true,
             Some(TargetRequirement::Object { predicate }) => {
-                predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+                predicate.zones == [np_game_types::object::Zone::Battlefield]
             }
             Some(TargetRequirement::ObjectAlternatives { predicates }) => {
                 !predicates.is_empty()
                     && predicates.iter().all(|predicate| {
-                        predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+                        predicate.zones == [np_game_types::object::Zone::Battlefield]
                     })
             }
             _ => false,
@@ -2957,12 +2957,12 @@ pub(crate) fn lower_source_or_target_modifier_w7(
                     | TargetRequirement::Battle,
                 ) => true,
                 Some(TargetRequirement::Object { predicate }) => {
-                    predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+                    predicate.zones == [np_game_types::object::Zone::Battlefield]
                 }
                 Some(TargetRequirement::ObjectAlternatives { predicates }) => {
                     !predicates.is_empty()
                         && predicates.iter().all(|predicate| {
-                            predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+                            predicate.zones == [np_game_types::object::Zone::Battlefield]
                         })
                 }
                 _ => false,
@@ -3067,13 +3067,13 @@ pub(crate) fn lower_source_or_target_modifier_w7(
                 "dynamic stat modifier does not support protection `ability_fragments`",
             ));
         }
-        let lower_expr = |opt: Option<&Value>, field: &str| -> LoweringResult<_np_rules_native::game::artifacts::quantity::AmountExpr> {
+        let lower_expr = |opt: Option<&Value>, field: &str| -> LoweringResult<np_card_program::artifacts::quantity::AmountExpr> {
             match opt {
                 None | Some(Value::Null) if allow_omitted_stats => {
-                    Ok(_np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(0))
+                    Ok(np_card_program::artifacts::quantity::AmountExpr::Fixed(0))
                 }
                 Some(v) if v.is_i64() || v.is_u64() => {
-                    Ok(_np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(exact_i32(v, field)?))
+                    Ok(np_card_program::artifacts::quantity::AmountExpr::Fixed(exact_i32(v, field)?))
                 }
                 Some(v) => {
                     crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount(ctx, v)
@@ -3331,13 +3331,13 @@ mod tests {
 
     #[test]
     fn validate_dynamic_selection_amount_unwraps_adjusted_public_query() {
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::artifacts::quantity::{
             AmountArithmetic, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
         };
         let qty = QueryQuantity {
             domain: QueryDomain::Graveyard {
-                scope: _np_rules_native::game::artifacts::quantity::ZoneScope::Controller,
+                scope: np_card_program::artifacts::quantity::ZoneScope::Controller,
             },
             predicate: ObjectPredicate::default(),
             reduction: QueryReduction::Count,
@@ -4586,7 +4586,7 @@ mod tests {
                 assert_eq!(pred.types_all, vec![CardType::Creature]);
                 assert_eq!(
                     pred.zones,
-                    vec![_np_rules_native::game::state::Zone::Battlefield]
+                    vec![np_game_types::object::Zone::Battlefield]
                 );
             }
             other => panic!("expected predicate SwitchPowerToughness, got {other:?}"),
@@ -4860,9 +4860,9 @@ mod tests {
     #[test]
     fn temporary_artifact_animation_checks_vehicle_only_for_base_setting() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        use np_card_program::artifacts::instruction_path::EffectCondition;
+        use np_card_program::artifacts::object_predicate::ControllerRelation;
+        use np_card_program::artifacts::quantity::PublicCondition;
         let record = CardRecord::default();
         let program = CardProgram::default();
         let mut ab = AbilityIR {
@@ -4942,15 +4942,15 @@ mod tests {
         let wire = serde_json::to_value(&op).unwrap();
         assert_eq!(wire["until_controller_next_turn"], true);
         assert_eq!(serde_json::from_value::<Operation>(wire).unwrap(), op);
-        groups[0].count = _np_rules_native::game::artifacts::action_targets::TargetCount::Fixed(1);
+        groups[0].count = np_card_program::artifacts::action_targets::TargetCount::Fixed(1);
         assert!(lower_optional_artifact_animation(&ctx, map, &groups).is_err());
     }
 
     #[test]
     fn target_animation_snapshots_exact_base_and_duration() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        use np_card_program::artifacts::object_predicate::ControllerRelation;
+        use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
         let record = CardRecord {
             mana_cost: Some("{X}{U}".into()),
             ..Default::default()
@@ -5115,7 +5115,7 @@ mod tests {
     #[test]
     fn land_forms_preserve_target_kind_and_duration() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::entry::BasicLandType;
+        use np_card_program::artifacts::entry::BasicLandType;
         let record = CardRecord::default();
         let program = CardProgram::default();
         let ability = AbilityIR {
@@ -5275,7 +5275,7 @@ mod tests {
     #[test]
     fn zero_power_persistent_type_and_fixed_land_type_are_distinct() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::entry::BasicLandType;
+        use np_card_program::artifacts::entry::BasicLandType;
         let record = CardRecord::default();
         let program = CardProgram::default();
         let activation = AbilityIR {
@@ -5348,7 +5348,7 @@ mod tests {
     #[test]
     fn relative_attack_queries_require_exact_binding_and_coefficient() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::instruction::AttackerCount;
+        use np_card_program::artifacts::instruction::AttackerCount;
         let record = CardRecord::default();
         let program = CardProgram::default();
         let ability = AbilityIR {

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind, ModeId, Operation};
+use np_card_program::artifacts::{AbilityDefinition, AbilityKind, ModeId, Operation};
 use serde_json::Value;
 
 use super::input::{AbilityIR, CardProgram, CardRecord};

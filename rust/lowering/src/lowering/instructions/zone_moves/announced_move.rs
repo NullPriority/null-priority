@@ -1,9 +1,9 @@
 //! Same-face spell clauses that move the exact, already-announced public group.
 
-use _np_rules_native::game::artifacts::action_targets::{
+use np_card_program::artifacts::action_targets::{
     TargetCount, TargetGroup, TargetRequirement,
 };
-use _np_rules_native::game::artifacts::instruction::{AnnouncedTargetMove, Operation};
+use np_card_program::artifacts::instruction::{AnnouncedTargetMove, Operation};
 use serde_json::{Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
@@ -162,12 +162,12 @@ pub(crate) fn lower_modal_twice_x_graveyard_exile(
         || group.count != (TargetCount::AnnouncedX { minimum: 0, coefficient: 2, up_to: true })
         || !matches!(&group.requirement, TargetRequirement::AnyGraveyard {
             predicate, maximum_mana_value: None
-        } if *predicate == (_np_rules_native::game::artifacts::ObjectPredicate {
-            zones: vec![_np_rules_native::game::state::Zone::Graveyard],
+        } if *predicate == (np_card_program::artifacts::ObjectPredicate {
+            zones: vec![np_game_types::object::Zone::Graveyard],
             ..Default::default()
         }))
         || group != &TargetGroup::new(
-            _np_rules_native::game::artifacts::action_targets::TargetGroupId(0), group.requirement.clone(), group.count)
+            np_card_program::artifacts::action_targets::TargetGroupId(0), group.requirement.clone(), group.count)
         || !modes.branches.iter().any(|branch| branch.mode_id == u16::from(mode)
             && branch.targets.is_empty() && branch.target_groups == [group.clone()]
             && branch.effects == std::slice::from_ref(node))
@@ -190,8 +190,8 @@ pub(crate) fn is_activated_creature_return(ability: &AbilityIR) -> bool {
 fn lower_activated_creature_return(
     ctx:&LoweringContext<'_>,ability:&AbilityIR,node:&Value,flat:&[TargetRequirement],group:&TargetGroup,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType,ManaColor,ObjectPredicate,action_targets::TargetGroupId};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType,ManaColor,ObjectPredicate,action_targets::TargetGroupId};
+    use np_game_types::object::Zone;
     let allowed = |types_all,types_any| TargetRequirement::Object {predicate:ObjectPredicate {
         zones:vec![Zone::Battlefield],types_all,types_any,..Default::default()
     }};

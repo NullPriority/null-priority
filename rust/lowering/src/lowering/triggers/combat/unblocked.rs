@@ -17,8 +17,8 @@
 //! - *Frenzy Sliver* (granted `frenzy 1`: +1/+0 until end of turn)
 //! - *Necrite* (optional self-sacrifice, destroy target creature defending player controls, can't regenerate)
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::events::{AttackSubject, SourceRoster, Timing};
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::event_spec::{AttackSubject, SourceRoster, Timing};
 use serde_json::{Value, json};
 
 use super::super::super::context::{LoweringError, LoweringResult};
@@ -105,8 +105,8 @@ pub(crate) fn lower_unblocked_subscription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-    use _np_rules_native::game::events::Cardinality;
+    use np_card_program::artifacts::trigger::TriggerEvent;
+    use np_card_program::event_spec::Cardinality;
 
     fn sample_unblocked_ability(event: &str, active_zone: &str, condition: Option<Value>) -> AbilityIR {
         AbilityIR {

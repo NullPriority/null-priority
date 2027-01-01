@@ -26,8 +26,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::{
     BasicLandDestination, LandPlacement, LandSearch, LandSelector, LibraryInstruction,
     LibrarySelection,
 };
@@ -880,7 +880,7 @@ pub(crate) fn parse_search_library_ext(
 pub(crate) fn lower_partner_with_entry_search(
     schema_version: u32,
     map: &Map<String, Value>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
+    targets: &[np_card_program::artifacts::TargetRequirement],
 ) -> LoweringResult<Operation> {
     let SearchLibraryExtSpec::PartnerWithEntrySearch(spec) =
         parse_search_library_ext(schema_version, map)?
@@ -889,8 +889,8 @@ pub(crate) fn lower_partner_with_entry_search(
     };
     if !matches!(
         targets,
-        [_np_rules_native::game::artifacts::TargetRequirement::Player
-            | _np_rules_native::game::artifacts::TargetRequirement::OpponentPlayer]
+        [np_card_program::artifacts::TargetRequirement::Player
+            | np_card_program::artifacts::TargetRequirement::OpponentPlayer]
     ) || spec.selector.names.len() != 1
     {
         return Err(LoweringError::native(
@@ -1403,7 +1403,7 @@ mod tests {
 
     #[test]
     fn partner_with_entry_search_validates_target_and_single_name() {
-        use _np_rules_native::game::artifacts::TargetRequirement;
+        use np_card_program::artifacts::TargetRequirement;
 
         let one_name = json!({
             "count": {"minimum": 0, "maximum": 1},

@@ -13,14 +13,14 @@ use crate::lowering::costs::additional::{
     validate_cast_cost_envelope, validate_raw_predicate_shape,
 };
 use crate::lowering::predicates::lower_object_predicate;
-use _np_rules_native::game::artifacts::ManaCost;
-use _np_rules_native::game::artifacts::cost::{
+use np_card_program::artifacts::ManaCost;
+use np_card_program::artifacts::cost::{
     SpliceCostSpec as RuntimeSpliceCostSpec, SpliceQuality as RuntimeSpliceQuality,
     SpliceTapCostSpec as RuntimeSpliceTapCostSpec, SpliceZoneChangeOp as RuntimeSpliceZoneChangeOp,
     SpliceZoneChangeSpec as RuntimeSpliceZoneChangeSpec,
 };
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::ControllerRelation;
+use np_game_types::object::Zone;
 
 pub(crate) const SPLICE_HANDLER_ID: &str = "casting.cost.splice.v1";
 

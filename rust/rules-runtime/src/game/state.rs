@@ -496,28 +496,9 @@ impl Player {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GameFormat {
-    Traditional,
-    Constructed,
-    #[default]
-    Commander,
-}
+pub use np_card_program::vocabulary::GameFormat;
 
-impl GameFormat {
-    fn is_commander(value: &Self) -> bool {
-        *value == Self::Commander
-    }
 
-    pub const fn capability_profile(self) -> super::artifacts::CapabilityProfile {
-        use super::artifacts::CapabilityProfile;
-        match self {
-            Self::Traditional => CapabilityProfile::Traditional,
-            Self::Commander | Self::Constructed => CapabilityProfile::CommanderReview,
-        }
-    }
-}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]

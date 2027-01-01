@@ -16,7 +16,7 @@ use crate::lowering::context::{
     exact_u16, exact_u32, has_exact_keys, require_version_one,
 };
 use crate::lowering::quantities::lower_amount;
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::quantity::AmountExpr;
 
 // ============================================================================
 // Exact key sets & closed vocabularies (mined from corpus_enriched_jsonl)

@@ -35,39 +35,7 @@ pub(crate) const NINJUTSU_RETURN_SLOT: &str = "ninjutsu_return";
 /// Returns `true` when `spec` encodes a closed CR 702.49 Ninjutsu or Commander
 /// Ninjutsu stack activation (`HandOwner` or `HandOrCommandOwner` with a single
 /// `ReturnToOwnerHand` selected cost over `CombatStateFilter::UnblockedAttacking`).
-pub(crate) fn is_ninjutsu_activation(spec: &ActivationSpec) -> bool {
-    if !matches!(
-        spec.access,
-        ActivationAccess::HandOwner | ActivationAccess::HandOrCommandOwner
-    ) || spec.result != ActivationResult::Stack
-        || spec.cost.tap_source
-        || spec.cost.sacrifice_source
-        || spec.cost.exile_source
-        || spec.cost.discard_source
-        || spec.cost.life_payment > 0
-        || spec.cost.energy_payment > 0
-        || spec.cost.loyalty_delta.is_some()
-        || spec.cost.crew_power.is_some()
-        || spec.cost.station.is_some()
-    {
-        return false;
-    }
-    let Some(SelectedCost {
-        operation: SelectedOperation::ReturnToOwnerHand,
-        access: PayerAccess::ControlledBattlefield,
-        source_relation: SourceRelation::Another,
-        count: 1,
-        predicate: Some(predicate),
-    }) = &spec.cost.selected_cost
-    else {
-        return false;
-    };
-    predicate.zones == [Zone::Battlefield]
-        && predicate.controller == ControllerRelation::Any
-        && predicate.owner.is_none()
-        && predicate.types_all == [CardType::Creature]
-        && predicate.combat_state == Some(CombatStateFilter::UnblockedAttacking)
-}
+pub(crate) use np_card_program::vocabulary::ninjutsu::is_ninjutsu_activation;
 
 /// Checks whether a combat step permits paying or resolving Ninjutsu (CR 702.49a/c).
 fn is_ninjutsu_combat_step(step: Step) -> bool {
@@ -384,9 +352,7 @@ pub(crate) fn validate_paid_ninjutsu_return(
 
 /// Checks whether a `HandOwner`/`HandOrCommandOwner` activated ability has the
 /// exact closed Ninjutsu activation shape (used by effect admission).
-pub(crate) fn ability_is_ninjutsu(ability: &AbilityDefinition) -> bool {
-    matches!(&ability.kind, AbilityKind::Activated { activation } if is_ninjutsu_activation(activation))
-}
+pub(crate) use np_card_program::vocabulary::ninjutsu::ability_is_ninjutsu;
 
 /// Executes `Operation::NinjutsuEntry` by re-checking the exact source
 /// incarnation in hand/command, entering the battlefield tapped, and committing

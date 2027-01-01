@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::activation_requirements::{
+use np_card_program::artifacts::activation_requirements::{
     ActivationPriceOption, ActivationUseLimit, PriceOptionId, SourceCounterCost,
 };
-use _np_rules_native::game::artifacts::mana_combination::infer_combination_output;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::mana_combination::infer_combination_output;
+use np_card_program::artifacts::{
     ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
     ActivationTiming, CardType, ManaBundle, ManaColor, ManaColorDomain, ManaCost, ManaOutput,
     ManaSpendRestriction,
@@ -640,7 +640,7 @@ mod tests {
 
     #[test]
     fn w8_mana_condition_admitted_lowering_and_fail_closed_diagnostics() {
-        use _np_rules_native::game::artifacts::{CounterKind, ManaColor, ManaColorDomain};
+        use np_card_program::artifacts::{CounterKind, ManaColor, ManaColorDomain};
 
         // Non-candidate returns None.
         let empty = json!({}).as_object().unwrap().clone();

@@ -4,10 +4,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef, TurnSkipScope};
-use _np_rules_native::game::scheduler::SkippableBoundary;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::{TargetGroup, TargetRequirement};
+use np_card_program::artifacts::instruction::{Operation, RecipientRef, TurnSkipScope};
+use np_game_types::turn::SkippableBoundary;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, is_spell_source, str_field,

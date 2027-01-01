@@ -2,8 +2,8 @@
 
 use super::require_ability;
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
-use _np_rules_native::game::artifacts::RevealedSearchPartition;
-use _np_rules_native::game::artifacts::{LibraryInstruction, Operation, TargetRequirement};
+use np_card_program::artifacts::RevealedSearchPartition;
+use np_card_program::artifacts::{LibraryInstruction, Operation, TargetRequirement};
 use serde_json::{Map, Value, json};
 
 pub(super) fn lower(

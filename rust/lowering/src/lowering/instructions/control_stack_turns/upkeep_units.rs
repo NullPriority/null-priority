@@ -1,5 +1,5 @@
 use super::*;
-use _np_rules_native::game::artifacts::instruction::UpkeepUnitCost;
+use np_card_program::artifacts::instruction::UpkeepUnitCost;
 
 pub(super) fn lower(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],

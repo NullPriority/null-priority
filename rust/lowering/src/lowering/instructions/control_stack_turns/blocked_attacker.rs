@@ -4,10 +4,10 @@ use serde_json::{Map, Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::triggers::combat::becomes_blocked::classify_becomes_blocked;
-use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::artifacts::{Operation, RecipientRef, TargetRequirement};
-use _np_rules_native::game::events::{BecomesBlockedSubject, Timing};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::recipient::OptionalControlled;
+use np_card_program::artifacts::{Operation, RecipientRef, TargetRequirement};
+use np_card_program::event_spec::{BecomesBlockedSubject, Timing};
+use np_game_types::object::Zone;
 
 pub(super) fn lower_optional_blocked_attacker(
     ctx: &LoweringContext<'_>,

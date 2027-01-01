@@ -1,7 +1,7 @@
 //! Exact player protection from sources controlled by other players.
 
 use serde_json::json;
-use _np_rules_native::game::artifacts::{AbilityKind, PlayerTargetProtection};
+use np_card_program::artifacts::{AbilityKind, PlayerTargetProtection};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::AbilityIR;

@@ -4,10 +4,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{EntryCounterOperand, Operation};
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{EntryCounterOperand, Operation};
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, card_type_from_name, err, is_spell_source};
 use crate::lowering::instructions::zone_moves::graveyard_return::{
@@ -382,7 +382,7 @@ pub(crate) fn lower_linked_aura_reanimate_w8(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::ObjectPredicate;
+    use np_card_program::artifacts::ObjectPredicate;
     use serde_json::json;
 
     fn make_ctx(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {

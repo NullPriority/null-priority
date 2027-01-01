@@ -1,4 +1,4 @@
-//! Normalize checked `ObjectQuerySpec` payloads into `_np_rules_native::game::artifacts::ObjectPredicate`.
+//! Normalize checked `ObjectQuerySpec` payloads into `np_card_program::artifacts::ObjectPredicate`.
 
 pub(crate) mod public_state;
 
@@ -12,13 +12,13 @@ use super::context::{
     LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_i32, exact_str,
     exact_u32, is_version_one, keyword_from_name, mana_color_from_symbol,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, CounterMinimumFilter, KindredTypeFilter,
     MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, ObjectStatePredicate, PowerBound,
     SeatRelation, ToughnessBound,
 };
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, Keyword, ManaColor};
+use np_game_types::object::Zone;
 
 const BASE_SUPPORTED_FIELDS: &[&str] = &[
     "zones",

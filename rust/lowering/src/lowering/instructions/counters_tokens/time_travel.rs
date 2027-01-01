@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
@@ -25,7 +25,7 @@ fn require_exact_keys(map: &Map<String, Value>, expected: &[&str]) -> LoweringRe
 pub(crate) fn lower_single_counter_adjustment(
     ctx:&LoweringContext<'_>, map:&Map<String,Value>, targets:&[TargetRequirement], _:&mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+    use np_card_program::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
     let ability = ctx.current_ability.ok_or_else(||err("counter adjustment requires its source"))?;
     let (time_only_optional,event,zone,kind,scope) = match targets {
         [TargetRequirement::PermanentOrSuspended { battlefield:Branch::AnyPermanent }] =>
@@ -78,7 +78,7 @@ pub(crate) fn lower_adjust_time_counters(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CounterKind, action_targets::SuspendedBattlefieldBranch as Branch};
+    use np_card_program::artifacts::{CounterKind, action_targets::SuspendedBattlefieldBranch as Branch};
     if str_field(map, "scope") == Some("each") {
         require_exact_keys(map, &["op","amount","direction","schema_version","scope","source"])?;
         if ctx.schema_version != 6 || ctx.current_mode.is_none() || ctx.has_instruction_children()
@@ -145,7 +145,7 @@ pub(crate) fn lower_return_nonland_or_suspended(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+    use np_card_program::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
     require_exact_keys(map, &["op","schema_version","source","target"])?;
     if ctx.schema_version != 6 || !crate::lowering::context::is_spell_source(ctx)
         || ctx.current_mode.is_some() || ctx.has_instruction_children()
@@ -301,7 +301,7 @@ fn paid_time_modes_accept_only_matching_companion_mode_descriptors() {
     let node = &ability.target_schema.as_ref().unwrap()["modes"]["mode_2"]["effects"][0];
     assert_eq!(lower_adjust_time_counters(&ctx, node.as_object().unwrap(),
         &[TargetRequirement::PermanentOrSuspended { battlefield:
-            _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch::PermanentWithTimeCounter }],
+            np_card_program::artifacts::action_targets::SuspendedBattlefieldBranch::PermanentWithTimeCounter }],
         &mut Vec::new()).unwrap(), Operation::AdjustTargetTimeCountersWithX {add:true});
     ability.modes[1]["definition"]["predicate"] = serde_json::json!("permanent_or_suspended_card");
     assert!(!has_announced_time_counter_modes(&ability));

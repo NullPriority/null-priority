@@ -10,10 +10,13 @@ workspace = true
 
 [features]
 default = ["native-game"]
-native-game = ["np-rules-native/native-game", "dep:ring", "dep:serde", "dep:serde_json"]
+native-game = ["dep:np-card-program", "dep:np-game-types", "dep:ring", "dep:serde", "dep:serde_json"]
+# Pure fixtures and read-only probes for conformance harnesses; no runtime dependency.
+test-support = ["native-game"]
 
 [dependencies]
-np-rules-native = { workspace = true }
+np-card-program = { workspace = true, optional = true }
+np-game-types = { workspace = true, optional = true }
 ring = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

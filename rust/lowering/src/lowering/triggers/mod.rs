@@ -1,5 +1,5 @@
 //! Lower closed event subscriptions and triggered ability headers directly into
-//! `_np_rules_native::game::artifacts::*` and `_np_rules_native::game::events::*`.
+//! `np_card_program::artifacts::*` and `np_card_program::event_spec::*`.
 //!
 //! Consolidates the four Python trigger modules (`triggers.py`,
 //! `combat_trigger_extensions.py`, `entry_trigger_extensions.py`, and
@@ -28,10 +28,10 @@ pub(crate) mod reflexive;
 pub(crate) mod targeting;
 mod tapped_arrival;
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, DamageSourceRelation, Keyword};
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::trigger::{SoulbondRole, TriggerEvent};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType, DamageSourceRelation, Keyword};
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::trigger::{SoulbondRole, TriggerEvent};
+use np_game_types::object::Zone;
 use serde_json::Value;
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::AbilityIR;
@@ -77,16 +77,16 @@ pub fn lower_trigger(
     }
     if schema_version >= 6 && entry_and_zone::death::is_flying_death_mana_return(ability) {
         return Ok(Some(AbilityKind::Triggered { event: TriggerEvent::DiesObserverFiltered {
-            source: _np_rules_native::game::events::SourceRoster::Battlefield,
-            filter: _np_rules_native::game::events::death_observers::self_or_controlled_flying(),
+            source: np_card_program::event_spec::SourceRoster::Battlefield,
+            filter: np_card_program::event_spec::death_observers::self_or_controlled_flying(),
             intervening: None,
         } }));
     }
 
     if super::instructions::public_count_draw::is_departing_creature_token_result(ctx, ability) {
-        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-        use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use np_card_program::event_spec::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+        use np_game_types::object::Zone;
         return common::build_subscription(SourceRoster::Battlefield, Timing::Zone {
             transition: ZoneTiming::Leave, subject: SubjectRelation::Any,
             predicate: ObjectPredicate {
@@ -100,7 +100,7 @@ pub fn lower_trigger(
         return Ok(Some(kind));
     }
     if let Some((timing, _)) = entry_and_zone::counters::optional_event_result(schema_version, ability) {
-        use _np_rules_native::game::events::{SourceRoster, UsageLimit};
+        use np_card_program::event_spec::{SourceRoster, UsageLimit};
         return common::build_subscription(
             SourceRoster::Battlefield, timing, false,
             Some(UsageLimit::OncePerTurnOptionalResult), None,
@@ -297,8 +297,8 @@ pub fn lower_trigger(
             steps_and_draw::step_begin::StepBeginClassification::Lowered(kind) if matches!(&kind, AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
             } if matches!(&sub.intervening, Some(
-                _np_rules_native::game::events::InterveningCondition::SourceInZone {
-                    zone: _np_rules_native::game::state::Zone::Command,
+                np_card_program::event_spec::InterveningCondition::SourceInZone {
+                    zone: np_game_types::object::Zone::Command,
                 }
             ))) => Ok(Some(kind)),
             steps_and_draw::step_begin::StepBeginClassification::Rejected(error) => Err(error),
@@ -571,11 +571,11 @@ pub fn lower_trigger(
     }
 
     if super::linked_exile::cohorts::damaged_death_reanimation(schema_version, ability)? {
-        let filter = _np_rules_native::game::events::death_observers::DiesObserverFilter {
+        let filter = np_card_program::event_spec::death_observers::DiesObserverFilter {
             require_creature: true, source_dealt_damage_this_turn: true, ..Default::default()
         };
         return Ok(Some(AbilityKind::Triggered { event: TriggerEvent::DiesObserverFiltered {
-            source: _np_rules_native::game::events::SourceRoster::Battlefield, filter, intervening: None,
+            source: np_card_program::event_spec::SourceRoster::Battlefield, filter, intervening: None,
         } }));
     }
     if schema_version >= 6 && ability.event == "creature.dies"
@@ -905,8 +905,8 @@ fn lower_permanent_activation(
     version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-    use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+    use np_card_program::artifacts::trigger::PlayerRelation;
+    use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
     use serde_json::json;
 
     let invalid = || LoweringError::native("unsupported public permanent activation trigger");
@@ -1010,10 +1010,10 @@ fn lower_self_became_monstrous(
     }
     Ok(AbilityKind::Triggered {
         event: TriggerEvent::Subscription(
-            _np_rules_native::game::events::Subscription {
-                source: _np_rules_native::game::events::SourceRoster::Battlefield,
-                timing: _np_rules_native::game::events::Timing::SelfBecameMonstrous,
-                cardinality: _np_rules_native::game::events::Cardinality::EachMember,
+            np_card_program::event_spec::Subscription {
+                source: np_card_program::event_spec::SourceRoster::Battlefield,
+                timing: np_card_program::event_spec::Timing::SelfBecameMonstrous,
+                cardinality: np_card_program::event_spec::Cardinality::EachMember,
                 intervening: None,
                 limit: None,
             },
@@ -1130,12 +1130,12 @@ fn lower_permanent_exerted(
     }
     Ok(AbilityKind::Triggered {
         event: TriggerEvent::Subscription(
-            _np_rules_native::game::events::Subscription {
-                source: _np_rules_native::game::events::SourceRoster::Battlefield,
-                timing: _np_rules_native::game::events::Timing::SelfExerted {
+            np_card_program::event_spec::Subscription {
+                source: np_card_program::event_spec::SourceRoster::Battlefield,
+                timing: np_card_program::event_spec::Timing::SelfExerted {
                     linked_program: linked_program.to_owned(),
                 },
-                cardinality: _np_rules_native::game::events::Cardinality::EachMember,
+                cardinality: np_card_program::event_spec::Cardinality::EachMember,
                 intervening: None,
                 limit: None,
             },
@@ -1200,7 +1200,7 @@ mod diag_surface_tests {
         assert!(matches!(run_lower(6, &ability).unwrap(),
             Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subscriptions) })
                 if subscriptions.len() == 2 && matches!(subscriptions[1].timing,
-                    _np_rules_native::game::events::Timing::SpellCast {
+                    np_card_program::event_spec::Timing::SpellCast {
                         has_x_cost: true, caster_x_cost_spell_number: Some(1), ..
                     })
         ));
@@ -1241,7 +1241,7 @@ mod diag_surface_tests {
             Some(AbilityKind::Triggered {
                 event: TriggerEvent::Subscriptions(subscriptions),
             }) if subscriptions.len() == 2
-                && matches!(subscriptions[1].timing, _np_rules_native::game::events::Timing::Expend { threshold: 4 })
+                && matches!(subscriptions[1].timing, np_card_program::event_spec::Timing::Expend { threshold: 4 })
         ));
         ability.event_condition.as_mut().unwrap()["event_subscriptions"][1]["condition"]["all"][2]["value"] =
             json!(5);
@@ -1278,12 +1278,12 @@ mod diag_surface_tests {
             lowered,
             AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(
-                    _np_rules_native::game::events::Subscription {
-                        source: _np_rules_native::game::events::SourceRoster::Battlefield,
-                        timing: _np_rules_native::game::events::Timing::SelfExerted {
+                    np_card_program::event_spec::Subscription {
+                        source: np_card_program::event_spec::SourceRoster::Battlefield,
+                        timing: np_card_program::event_spec::Timing::SelfExerted {
                             linked_program: key.to_owned(),
                         },
-                        cardinality: _np_rules_native::game::events::Cardinality::EachMember,
+                        cardinality: np_card_program::event_spec::Cardinality::EachMember,
                         intervening: None,
                         limit: None,
                     }

@@ -12,7 +12,7 @@ pub(super) fn lower_kicked_entry_destruction(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::ControllerRelation;
+    use np_card_program::artifacts::ControllerRelation;
     let fail = || err("kicked destruction requires its own untargeted entry trigger");
     require_exact_keys(map, &["op", "set", "source", "kicked_entry_destruction"])?;
     let ability = require_ability(ctx)?;
@@ -142,7 +142,7 @@ pub(super) fn lower_destroy_target_players_permanents(
     set: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{AbilityKind, ActivationAccess, ActivationResult,
+    use np_card_program::artifacts::{AbilityKind, ActivationAccess, ActivationResult,
         ActivationTiming, CardType, ObjectPredicate};
     let followup = map.get("followup");
     let ability = require_ability(ctx)?;
@@ -216,7 +216,7 @@ pub(super) fn lower_destroy_target_players_permanents(
         regeneration: parse_regeneration(map)?,
     };
     if let Some(followup) = followup {
-        use _np_rules_native::game::artifacts::instruction::DestroyAllFollowup;
+        use np_card_program::artifacts::instruction::DestroyAllFollowup;
         let fail = || {
             err("targeted destruction result requires the same opponent cohort and actor life loss")
         };

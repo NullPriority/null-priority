@@ -1,10 +1,10 @@
 //! The Enlist cost and its reflexive effect share the same pinned source span.
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, LibraryInstruction, Operation, TargetRequirement, TriggerEvent,
     quantity::{AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic},
 };
-use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
 use serde_json::{Value, json};
 
 use super::context::{LoweringContext, LoweringResult, err};
@@ -15,7 +15,7 @@ const REFLEXIVE: &str = "combat.enlist.reflexive";
 const OBSERVER: &str = "combat.enlist";
 
 pub(super) fn has_compiled_pair(
-    abilities: &[_np_rules_native::game::artifacts::AbilityDefinition],
+    abilities: &[np_card_program::artifacts::AbilityDefinition],
 ) -> bool {
     abilities.iter().any(|ability| {
         let AbilityKind::EnlistAsAttacks { linked_program } = &ability.kind else {
@@ -292,7 +292,7 @@ mod tests {
 #[cfg(test)]
 mod keyword_tests {
     use super::*;
-    use _np_rules_native::game::artifacts::AbilityDefinition;
+    use np_card_program::artifacts::AbilityDefinition;
 
     fn ability(id: &str, kind: AbilityKind, instructions: Vec<Operation>) -> AbilityDefinition {
         AbilityDefinition {

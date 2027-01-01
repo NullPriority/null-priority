@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, StackCopySource, StackCopyTargetMode,
 };
 
@@ -568,7 +568,7 @@ mod tests {
         );
         // StackAbility and StackSpellOrAbility match admission.rs `is_stack()`
         let ability_targets = [TargetRequirement::StackAbility {
-            kind: _np_rules_native::game::artifacts::action_targets::StackAbilityKind::Any,
+            kind: np_card_program::artifacts::action_targets::StackAbilityKind::Any,
             source_predicate: None,
         }];
         let spell_or_ability_targets = [TargetRequirement::StackSpellOrAbility {

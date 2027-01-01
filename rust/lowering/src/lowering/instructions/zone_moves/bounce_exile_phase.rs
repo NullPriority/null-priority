@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{LoweringContext, LoweringResult};
 
@@ -41,8 +41,8 @@ pub(crate) fn lower_return_permanent_targets_to_owner_hand(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     fn make_ctx(

@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, cast_permissions::CascadeGrant};
+use np_card_program::artifacts::{AbilityKind, CardType, cast_permissions::CascadeGrant};
 
 const HANDLER: &str = "rule.spell.cascade.battlefield-grant.v1";
 const EVENT: &str = "spell.cast.keyword.grant";

@@ -2,10 +2,10 @@
 
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::continuous::{AttachedFormChange, RecipientBinding};
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, ControllerRelation, Keyword, ObjectPredicate};
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::continuous::{AttachedFormChange, RecipientBinding};
+use np_card_program::artifacts::{AbilityKind, CardType, ControllerRelation, Keyword, ObjectPredicate};
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;

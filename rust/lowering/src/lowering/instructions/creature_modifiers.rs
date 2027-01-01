@@ -3,13 +3,13 @@
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source, str_field};
 use crate::lowering::input::AbilityIR;
 use crate::lowering::targets::is_creature_target_list;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::instruction::{
     CreatureCohortModifierPlan as Cohort, CreatureModifierPlan as Target,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardType, ControllerRelation, ObjectPredicate, Operation, TargetRequirement, TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 pub(super) fn lower_fixed_creature_modifier(

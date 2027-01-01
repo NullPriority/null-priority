@@ -1,5 +1,6 @@
 //! Copiable base and face-down status of exact object occurrences.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use std::collections::BTreeSet;
 
 use crate::game::artifacts::instruction::TokenCopyException;

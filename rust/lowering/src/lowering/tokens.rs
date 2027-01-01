@@ -1,7 +1,7 @@
 //! Lower closed fixed creature, artifact-creature (e.g. Germ), and predefined
 //! ability token definitions (Treasure, Gold, Food, Clue, Map, Shard).
 //!
-//! Uses `_np_rules_native::game::artifacts::token::PREDEFINED_TOKENS` as the single
+//! Uses `np_card_program::artifacts::token::PREDEFINED_TOKENS` as the single
 //! declarative source of truth and aligns byte-for-byte with
 //! `artifacts::token::is_exact_ability_token` and `validate_for_pack`.
 
@@ -33,23 +33,23 @@ use super::context::{
     mana_color_from_symbol, require_keys,
 };
 use super::input::parse_type_line;
-use _np_rules_native::game::artifacts::activation::{
+use np_card_program::artifacts::activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
     ManaColorDomain, ManaOutput, ManaSpendRestriction,
 };
-use _np_rules_native::game::artifacts::instruction::TokenCleanup;
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::token::{
+use np_card_program::artifacts::instruction::TokenCleanup;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::token::{
     PredefinedTokenKind, TokenDefinition, blood_discard_cost, predefined_token_by_profile,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, BasicLandDestination, CardId, CardType, CounterKind,
     ImpulseDuration, InstructionPath, Keyword, LibraryInstruction, ManaColor, ManaCost, Operation,
     TargetRequirement, TriggerEvent,
 };
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 const FIXED_TOKEN_KEYS: &[&str] = &["op", "controller", "name", "quantity", "characteristics"];
 const OPTIONAL_DEFAULT_FALSE_FLAGS: &[&str] = &["tapped", "attacking"];
@@ -637,7 +637,7 @@ fn lower_predefined_ability_token(
         && ctx.has_capability("stack.counter.controller_followup")
         && ctx.instruction_path().is_some_and(|path| {
             matches!(path.children(), [child] if child.slot == 0
-                && child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Then)
+                && child.branch == np_card_program::artifacts::instruction_path::InstructionBranch::Then)
                 && ctx.current_ability.is_some_and(|ab| ab.event == "resolve" && ab.active_zone == "stack"
                     && ab.effects.get(path.root()) == Some(&serde_json::json!({
                         "op":"resolve_stack_counter_followup","stack":"$target.0","schema_version":3,"result":"treasure"
@@ -708,7 +708,7 @@ fn lower_predefined_ability_token(
     let (token_id, parent_ability, instruction_path) = token_id_for_context(ctx)?;
     let (targets, instructions, result, costs) = match spec.subtype {
         "" if fixed_single_color => (Vec::new(), Vec::new(),
-            _np_rules_native::game::artifacts::token::exact_three_of_one_color(), None),
+            np_card_program::artifacts::token::exact_three_of_one_color(), None),
         "treasure" | "gold" => (Vec::new(), Vec::new(), any_color_mana_result(), None),
         subtype if subtype == "heartwood" || sacrifice_mana_life => (
             Vec::new(),
@@ -820,9 +820,9 @@ fn lower_predefined_ability_token(
                 cost,
                 result,
                 spend_restriction,
-                requirements: _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements {
+                requirements: np_card_program::artifacts::activation_requirements::ActivationRequirements {
                     mana_life_gain: sacrifice_mana_life.then_some(
-                        _np_rules_native::game::artifacts::activation_requirements::ManaLifeGain::TwoAfterSourceSacrifice),
+                        np_card_program::artifacts::activation_requirements::ManaLifeGain::TwoAfterSourceSacrifice),
                     ..Default::default()
                 },
             },
@@ -1095,7 +1095,7 @@ fn token_stat_definitions(
     token_id: &str,
     fragment: &Value,
 ) -> LoweringResult<Vec<AbilityDefinition>> {
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::quantity::{
         DefinedStat, EffectiveStat, QueryDomain, QueryQuantity, QueryReduction,
     };
     use serde_json::json;
@@ -2041,10 +2041,10 @@ struct NormalizedAbility<'a> {
     kind: &'a AbilityKind,
     targets: &'a [TargetRequirement],
     instructions: &'a [Operation],
-    costs: Option<&'a _np_rules_native::game::artifacts::CostSpec>,
-    modes: &'a [_np_rules_native::game::artifacts::ModeDefinition],
+    costs: Option<&'a np_card_program::artifacts::CostSpec>,
+    modes: &'a [np_card_program::artifacts::ModeDefinition],
     mode_count: Option<u16>,
-    target_groups: &'a [_np_rules_native::game::artifacts::TargetGroup],
+    target_groups: &'a [np_card_program::artifacts::TargetGroup],
 }
 
 fn token_characteristics<'a>(token: &'a TokenDefinition) -> NormalizedTokenCharacteristics<'a> {
@@ -2570,8 +2570,8 @@ mod tests {
 
     #[test]
     fn subtype_less_sacrifice_mana_derivative_preserves_the_exact_life_rider() {
-        use _np_rules_native::game::artifacts::activation_requirements::ManaLifeGain;
-        use _np_rules_native::game::artifacts::instruction::RecipientRef;
+        use np_card_program::artifacts::activation_requirements::ManaLifeGain;
+        use np_card_program::artifacts::instruction::RecipientRef;
         let (record, program) = test_record_program(vec![
             "token.creation.fixed_definition", "mana.activated.fixed_life_gain",
         ]);
@@ -2673,7 +2673,7 @@ mod tests {
             let rule = check(&program, &fragment).unwrap().unwrap();
             assert!(matches!(rule.kind, AbilityKind::Triggered { .. }));
             assert_eq!(rule.instructions, [Operation::AddSourceCounters {
-                kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne, count: 1,
+                kind: np_card_program::artifacts::CounterKind::PlusOnePlusOne, count: 1,
             }]);
             assert!(rule.targets.is_empty());
             let mut bad = fragment.clone();
@@ -3555,7 +3555,7 @@ mod tests {
 
     #[test]
     fn indestructible_restricted_mana_token_retains_its_subtype_and_cost() {
-        use _np_rules_native::game::artifacts::Operation;
+        use np_card_program::artifacts::Operation;
 
         let (record, program) = test_record_program(vec![
             "token.creation.fixed_definition",
@@ -3806,7 +3806,7 @@ mod tests {
 
         // Nested instruction path produces `token:v4:...` and retains `instruction_path`.
         let nested_ctx = ctx_0.with_instruction_child(
-            _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Optional,
+            np_card_program::artifacts::instruction_path::InstructionBranch::Optional,
             0,
         );
         let nested_voja = lower_fixed_token(&nested_ctx, &voja).unwrap();
@@ -4430,8 +4430,8 @@ mod tests {
 
     #[test]
     fn modal_derivative_tokens_emit_v6m_ids_and_gate_on_v6() {
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-        use _np_rules_native::game::artifacts::projection::modal_derivative_id;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::projection::modal_derivative_id;
 
         let (record, program) = test_record_program(vec![
             "token.creation.fixed_definition",

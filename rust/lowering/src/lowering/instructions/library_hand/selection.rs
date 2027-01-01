@@ -3,20 +3,20 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::instruction_path::EffectCondition;
+use np_card_program::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, PublicCondition, QueryDomain, QueryQuantity,
 };
-use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ObjectPredicate};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ObjectPredicate};
+use np_card_program::artifacts::{
     ApnapAction, ApnapSelection, ApnapZone, CardType, ImpulseDuration, LibraryInstruction,
     LibraryRestDestination, LibrarySelection,
     LibrarySelectionMax, MillPlayer, RemainderOrder, RevealUntilSelectedDestination,
     RevealUntilSelection, TokenDefinition, VariableSelectedDestination, VariableSelectionPolicy,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, exact_keys, is_spell_source, str_field,
@@ -66,7 +66,7 @@ pub(crate) fn lower_printed_paid_library_lookup(
     {
         return Err(err("filtered library activation requires its exact untargeted lookup"));
     }
-    use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
+    use np_card_program::artifacts::object_predicate::ManaValueFilter;
     Ok(Operation::Library {
         instruction: LibraryInstruction::Selection {
             selection: LibrarySelection::TopFilteredToHandAndRest {
@@ -130,8 +130,8 @@ pub(in crate::lowering::instructions) fn lower_artifact_scaled_library_selection
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     use crate::lowering::activations::{matches_printed_legacy_activation, printed_activation_line};
-    use _np_rules_native::game::artifacts::{ControllerRelation};
-    use _np_rules_native::game::artifacts::quantity::QueryReduction;
+    use np_card_program::artifacts::{ControllerRelation};
+    use np_card_program::artifacts::quantity::QueryReduction;
     let ability = ctx.current_ability.ok_or_else(|| err("missing library selection source"))?;
     let raw = serde_json::json!({"op":"p2_b3_30_muzzio_look_x","p2_b3_30_version":1,"player":"$controller"});
     if !matches_printed_legacy_activation(ctx, ability, &raw, "activation.muzzio.look_x_put_artifact")
@@ -345,7 +345,7 @@ pub(crate) fn lower_fixed_library_selection(
         return Ok(Operation::Library { instruction: LibraryInstruction::RevealTopToHandLoseManaValue });
     }
 
-    use _np_rules_native::game::artifacts::RevealedTopLife;
+    use np_card_program::artifacts::RevealedTopLife;
     let life_result = match (map.get("schema_version").and_then(Value::as_u64),
         str_field(map, "life_gain"), str_field(map, "life_result"))
     {
@@ -1270,7 +1270,7 @@ pub(crate) fn lower_reveal_until(
                 let (stop_count, stop_count_expr) = match stop_count {
                     StopCountSpec::Fixed(n) => (n, None),
                     StopCountSpec::X => {
-                        use _np_rules_native::game::artifacts::cost::AnnouncedXLimit;
+                        use np_card_program::artifacts::cost::AnnouncedXLimit;
                         let ability = ctx.current_ability.ok_or_else(|| err("missing X spell frame"))?;
                         if !is_spell_source(ctx)
                             || !_targets.is_empty()
@@ -1337,7 +1337,7 @@ pub(crate) fn lower_reveal_until(
                     predicate_groups.push(lowered_group);
                 }
                 if class_level {
-                    use _np_rules_native::game::artifacts::CardType;
+                    use np_card_program::artifacts::CardType;
                     let artifacts = ObjectPredicate {
                         zones: vec![Zone::Library], types_any: vec![CardType::Artifact],
                         ..ObjectPredicate::default()
@@ -1365,7 +1365,7 @@ pub(crate) fn lower_reveal_until(
                 if schema_version == 3 {
                     let lands = ObjectPredicate {
                         zones: vec![Zone::Library],
-                        types_any: vec![_np_rules_native::game::artifacts::CardType::Land],
+                        types_any: vec![np_card_program::artifacts::CardType::Land],
                         ..ObjectPredicate::default()
                     };
                     if selection != RevealUntilSelection::Matching
@@ -1769,17 +1769,17 @@ pub(crate) fn lower_discover(
         }
         let token = crate::lowering::tokens::lower_predefined_treasure_token(ctx, derivatives)?;
         return Ok(Operation::Discover {
-            amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(i32::from(amount)),
+            amount: np_card_program::artifacts::quantity::AmountExpr::Fixed(i32::from(amount)),
             tapped_treasure_difference: Some(token),
         });
     }
     match spec.amount {
         DiscoverAmountSpec::Fixed(n) => Ok(Operation::Discover {
-            amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(i32::from(n)),
+            amount: np_card_program::artifacts::quantity::AmountExpr::Fixed(i32::from(n)),
             tapped_treasure_difference: None,
         }),
         DiscoverAmountSpec::Dynamic(dyn_spec) => {
-            use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+            use np_card_program::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
             if dyn_spec.kind == "scalar_effect_amount" && dyn_spec.schema_version == 1
                 && dyn_spec.payload.get("origin").and_then(Value::as_str) == Some("source_characteristic")
                 && dyn_spec.payload.get("characteristic").and_then(Value::as_str) == Some("toughness")
@@ -1812,8 +1812,8 @@ pub(crate) fn lower_discover(
                     ctx.schema_version,
                 )?;
                 if amount
-                    == _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
-                        _np_rules_native::game::artifacts::quantity::BoundAmountRef::CommittedCastManaValue,
+                    == np_card_program::artifacts::quantity::AmountExpr::Captured(
+                        np_card_program::artifacts::quantity::BoundAmountRef::CommittedCastManaValue,
                     )
                 {
                     return Ok(Operation::Discover { amount, tapped_treasure_difference: None });
@@ -1835,7 +1835,7 @@ mod tests {
         lower_choose_owner_library_position, lower_look_at_top, lower_order_library_top,
         lower_scry, lower_shuffle, lower_shuffle_controller_library,
     };
-    use _np_rules_native::game::artifacts::{CardType, MillPlayer};
+    use np_card_program::artifacts::{CardType, MillPlayer};
     use serde_json::json;
 
     #[test]
@@ -1921,7 +1921,7 @@ mod tests {
 
     #[test]
     fn reveal_top_life_results_keep_the_damaged_player_distinct_from_the_recipients() {
-        use _np_rules_native::game::artifacts::RevealedTopLife;
+        use np_card_program::artifacts::RevealedTopLife;
         for (event, field, version, value, result) in [
             ("damage.dealt.self", "life_gain", 13, "revealed_top_mana_value", RevealedTopLife::ControllerGain),
             ("damage.dealt", "life_result", 31, "lose_life_each_opponent", RevealedTopLife::OpponentsLose),
@@ -3016,7 +3016,7 @@ mod tests {
                     Operation::Conditional {
                         condition: EffectCondition::PublicCondition(
                             PublicCondition::ControllerDevotionAtLeastLibrarySize {
-                                color: _np_rules_native::game::artifacts::ManaColor::Blue,
+                                color: np_card_program::artifacts::ManaColor::Blue,
                             }
                         ),
                         ..
@@ -3248,22 +3248,22 @@ mod tests {
                 &mut derivs,
             )
             .expect("choose_owner_library_position must lower to ChooseOption in v6"),
-            _np_rules_native::game::artifacts::instruction::Operation::ChooseOption {
-                player: _np_rules_native::game::artifacts::instruction::RecipientRef::TargetOwner {
+            np_card_program::artifacts::instruction::Operation::ChooseOption {
+                player: np_card_program::artifacts::instruction::RecipientRef::TargetOwner {
                     slot: 0,
                 },
                 target: Some(0),
                 options: vec![
                     vec![
-                        _np_rules_native::game::artifacts::instruction::Operation::MoveToOwnerLibrary {
+                        np_card_program::artifacts::instruction::Operation::MoveToOwnerLibrary {
                             target: 0,
-                            position: _np_rules_native::game::state::LibraryPosition::Top,
+                            position: np_game_types::object::LibraryPosition::Top,
                         },
                     ],
                     vec![
-                        _np_rules_native::game::artifacts::instruction::Operation::MoveToOwnerLibrary {
+                        np_card_program::artifacts::instruction::Operation::MoveToOwnerLibrary {
                             target: 0,
-                            position: _np_rules_native::game::state::LibraryPosition::Bottom,
+                            position: np_game_types::object::LibraryPosition::Bottom,
                         },
                     ],
                 ],
@@ -3279,7 +3279,7 @@ mod tests {
         assert_eq!(
             lower_discover(&v6_ctx, disc.as_object().unwrap(), &[], &mut derivs).unwrap(),
             Operation::Discover {
-                amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(4),
+                amount: np_card_program::artifacts::quantity::AmountExpr::Fixed(4),
                 tapped_treasure_difference: None,
             }
         );

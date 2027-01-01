@@ -2,12 +2,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     ApnapAction, ApnapSelection, ApnapZone, CardType, ObjectPredicate, RecipientRef, TokenDefinition,
 };
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{LinkedReturnDestination, Operation};
-use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{LinkedReturnDestination, Operation};
+use np_game_types::object::ExileLinkLifetime;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
@@ -196,9 +197,9 @@ fn fail_missing(op: &str, variant: &str) -> LoweringResult<Operation> {
 /// `exile_land_search_version`).
 pub(crate) fn lower_optional_exile_power_life(
     ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         optional_exile_power_life_body, optional_exile_power_life_groups,
     };
     let Some(ability) = ctx.current_ability else { return Ok(None); };
@@ -704,7 +705,7 @@ pub(crate) fn lower_choose_target_player_graveyard_exile(
         .and_then(Value::as_object)
         .ok_or_else(|| err("choose_target_player_graveyard_exile `selection` must be an object"))?;
     if let Some(result) = sel.get("result") {
-        use _np_rules_native::game::artifacts::instruction::ChooseGraveyardReturnSpec;
+        use np_card_program::artifacts::instruction::ChooseGraveyardReturnSpec;
 
         require_exact_keys(sel, &["kind", "schema_version", "result"], "graveyard exile with result")?;
         let result = result.as_object().ok_or_else(|| err("graveyard exile result must be an object"))?;
@@ -809,8 +810,8 @@ pub(crate) fn lower_exile_public_graveyard_card_branch(
         })
         && ctx.current_mode.is_none() && ctx.instruction_child_depth == 0
     {
-        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::instruction_path::EffectCondition;
+        use np_card_program::artifacts::CardType;
         return Ok(Operation::Sequence { body: vec![
             Operation::Exile { target: 0 },
             Operation::Conditional {
@@ -843,7 +844,7 @@ pub(crate) fn lower_exile_public_graveyard_card_branch(
         })
     {
         return Ok(Operation::ExileGraveyardGroupWithLife {
-            outcome: _np_rules_native::game::artifacts::instruction::GraveyardExileLife::GainTwoIfCreatureOtherwiseBoostSource,
+            outcome: np_card_program::artifacts::instruction::GraveyardExileLife::GainTwoIfCreatureOtherwiseBoostSource,
         });
     }
     fail_missing(
@@ -933,7 +934,7 @@ pub(crate) fn lower_exile_opponents_graveyards_for_turn_cast(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
 
     fn make_ctx(
@@ -1458,7 +1459,7 @@ mod tests {
 
     #[test]
     fn targeted_graveyard_exile_lowers_the_committed_creature_life_result() {
-        use _np_rules_native::game::artifacts::instruction::ChooseGraveyardReturnSpec;
+        use np_card_program::artifacts::instruction::ChooseGraveyardReturnSpec;
         let (record, mut program) = make_ctx(6, "activate", "battlefield",
             vec!["choice.affected_player.graveyard_exile_creature_life"], vec![], None);
         program.abilities[0].provenance["template_id"] = json!("target-player-graveyard-exile-choice-result-v2");
@@ -1546,7 +1547,7 @@ mod tests {
 
     #[test]
     fn linked_exile_return_companion_lowers_entry_counters() {
-        use _np_rules_native::game::artifacts::instruction::{CounterKind, LinkedEntryCounter};
+        use np_card_program::artifacts::instruction::{CounterKind, LinkedEntryCounter};
         let (r, p) = make_ctx(6, "resolve", "stack", vec![], vec![], None);
         let base = LoweringContext::new(&r, &p, 6);
         let ctx = base

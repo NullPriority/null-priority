@@ -2,7 +2,7 @@
 
 use super::super::helpers::{has_all_caps, require_ability};
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CounterKind, Operation, TargetRequirement, TokenDefinition,
 };
 use serde_json::{Map, Value, json};

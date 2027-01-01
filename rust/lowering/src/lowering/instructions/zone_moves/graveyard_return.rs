@@ -4,14 +4,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::{CardType, ControllerRelation};
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::{CardType, ControllerRelation};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     ChooseGraveyardReturnSpec as NativeChooseGraveyardReturnSpec, GraveyardReturnActor,
     GraveyardReturnDestination, Operation, OptionalPaymentCost, RecipientRef,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::predicates::lower_object_predicate;
@@ -786,7 +786,7 @@ mod tests {
     use crate::lowering::instructions::zone_moves::unearth::{
         is_graveyard_self_battlefield_admitted, lower_unearth,
     };
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
     use serde_json::json;
 
     fn make_ctx(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {
@@ -895,8 +895,8 @@ mod tests {
 
     #[test]
     fn suspected_return_rejects_another_incarnation_binding() {
-        use _np_rules_native::game::artifacts::AbilityKind;
-        use _np_rules_native::game::artifacts::instruction::ReanimateCreatureRider;
+        use np_card_program::artifacts::AbilityKind;
+        use np_card_program::artifacts::instruction::ReanimateCreatureRider;
         let (record, mut program) = make_ctx("resolve", "stack", vec![
             "keyword_action.suspect", "target.revalidate_resolution", "zone.reanimate.fixed_target",
         ]);

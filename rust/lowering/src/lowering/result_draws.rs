@@ -2,10 +2,10 @@
 
 use super::context::{LoweringContext, LoweringResult, err};
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::action_targets::TargetGroup;
-use _np_rules_native::game::artifacts::entry::BasicLandType;
-use _np_rules_native::game::artifacts::instruction::DrawResultSource;
-use _np_rules_native::game::artifacts::{AbilityKind, Operation, TargetRequirement};
+use np_card_program::artifacts::action_targets::TargetGroup;
+use np_card_program::artifacts::entry::BasicLandType;
+use np_card_program::artifacts::instruction::DrawResultSource;
+use np_card_program::artifacts::{AbilityKind, Operation, TargetRequirement};
 use serde_json::{Value, json};
 
 // Combat impulse and joint draw share a marker key. Leave the impulse

@@ -1,11 +1,11 @@
 //! A single resolving body observes both its source's entry and its own declared attack.
 
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{ObjectPredicate, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::{ObjectPredicate, TriggerEvent};
+use np_card_program::event_spec::{
     AttackSubject, Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::json;
 
 pub(super) fn lower(schema_version: u16, ability: &AbilityIR) -> Option<TriggerEvent> {

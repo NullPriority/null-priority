@@ -1,5 +1,6 @@
 //! Fixed and selectable mana producers grouped by their one-use physical source.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::resources::{Funds, SpendScope};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 

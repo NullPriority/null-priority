@@ -2,13 +2,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{DeathExileScope, Operation};
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{DeathExileScope, Operation};
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, AmountExpr, BoundAmountRef, QueryDomain, QueryQuantity, QueryReduction,
 };
-use _np_rules_native::game::artifacts::recipient::RecipientRef;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::recipient::RecipientRef;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{
     err, is_spell_source, req_field, require_exact_instruction_fields as require_exact_keys,

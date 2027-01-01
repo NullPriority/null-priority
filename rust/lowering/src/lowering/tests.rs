@@ -47,7 +47,7 @@
 
     #[test]
     fn opponent_top_reveal_uses_its_exact_cast_timing_in_ability_lowering() {
-        use _np_rules_native::game::events::Timing;
+        use np_card_program::event_spec::Timing;
         let record = base_record("Top reveal fixture", "Enchantment", Some("{4}{G}{G}"));
         let mut program = base_program();
         program.faces[0].type_line = record.type_line.clone();
@@ -86,7 +86,7 @@
 
     #[test]
     fn library_action_trigger_requires_exact_controller_and_pair() {
-        use _np_rules_native::game::events::{LibraryTiming, Timing};
+        use np_card_program::event_spec::{LibraryTiming, Timing};
 
         let controller = json!({"field":"player","op":"eq","value":"$source.controller"});
         let mut ability = AbilityIR {
@@ -113,7 +113,7 @@
         else { panic!("expected scry subscription") };
         assert_eq!(
             event.subscriptions()[0].limit,
-            Some(_np_rules_native::game::events::UsageLimit::OncePerTurnLiveIncarnation)
+            Some(np_card_program::event_spec::UsageLimit::OncePerTurnLiveIncarnation)
         );
         ability.trigger_limit.as_mut().unwrap()["schema_version"] = json!(2);
         assert!(lower_library_action_trigger(6, &ability).is_err());
@@ -142,7 +142,7 @@
 
     #[test]
     fn graveyard_surveil_subscription_requires_the_original_owners_action() {
-        use _np_rules_native::game::events::{LibraryTiming, SourceRoster, Timing};
+        use np_card_program::event_spec::{LibraryTiming, SourceRoster, Timing};
         let mut ability = AbilityIR {
             event: "player.surveilled".into(),
             active_zone: "graveyard".into(),
@@ -168,8 +168,8 @@
 
     #[test]
     fn opponent_own_library_search_requires_divergent_player_and_exact_search_roles() {
-        use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-        use _np_rules_native::game::events::{LibraryTiming, Timing};
+        use np_card_program::artifacts::trigger::PlayerRelation;
+        use np_card_program::event_spec::{LibraryTiming, Timing};
 
         let mut ability = AbilityIR {
             event: "library.searched".into(),
@@ -345,7 +345,7 @@
 
     #[test]
     fn mana_loss_conversion_requires_the_captured_printed_color_and_scope() {
-        use _np_rules_native::game::artifacts::ManaColor;
+        use np_card_program::artifacts::ManaColor;
         let cases = [
             (r##"Omnath, Locus of the Void"##, r##"Omnath gets +1/+1 for each unspent mana you have.
 If you would lose unspent mana, that mana becomes colorless instead.
@@ -408,7 +408,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
             ..Default::default()
         };
         assert!(matches!(lower_mana_step_retention(6, &ability),
-            Ok(AbilityKind::RetainControllerMana { color: _np_rules_native::game::artifacts::ManaColor::Red })));
+            Ok(AbilityKind::RetainControllerMana { color: np_card_program::artifacts::ManaColor::Red })));
         assert!(lower_mana_step_retention(5, &ability).is_err());
         ability.handlers[0]["mode"] = json!("all_players_keep_mana");
         assert!(lower_mana_step_retention(6, &ability).is_err());
@@ -1710,12 +1710,12 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
         let fight_op = Operation::CreaturePowerDamage {
             source: 0,
             recipient: 1,
-            mode: _np_rules_native::game::combat::creature_damage::CreatureDamageMode::Fight,
+            mode: np_card_program::combat_spec::creature_damage::CreatureDamageMode::Fight,
         };
         let bite_op = Operation::CreaturePowerDamage {
             source: 0,
             recipient: 1,
-            mode: _np_rules_native::game::combat::creature_damage::CreatureDamageMode::OneSided,
+            mode: np_card_program::combat_spec::creature_damage::CreatureDamageMode::OneSided,
         };
         assert!(
             finalize_card_definition(
@@ -2297,14 +2297,14 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
         let stat_offset_1 = make_ability(
             format!("{ORACLE_ID}:stat:t"),
             AbilityKind::StatDefinition {
-                definition: _np_rules_native::game::artifacts::DefinedStat {
-                    characteristic: _np_rules_native::game::artifacts::EffectiveStat::Toughness,
-                    quantity: _np_rules_native::game::artifacts::QueryQuantity {
+                definition: np_card_program::artifacts::DefinedStat {
+                    characteristic: np_card_program::artifacts::EffectiveStat::Toughness,
+                    quantity: np_card_program::artifacts::QueryQuantity {
                         domain:
-                            _np_rules_native::game::artifacts::quantity::QueryDomain::Battlefield,
-                        predicate: _np_rules_native::game::artifacts::ObjectPredicate::default(),
+                            np_card_program::artifacts::quantity::QueryDomain::Battlefield,
+                        predicate: np_card_program::artifacts::ObjectPredicate::default(),
                         reduction:
-                            _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+                            np_card_program::artifacts::quantity::QueryReduction::Count,
                     },
                     offset: 1,
                 },
@@ -2580,10 +2580,10 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
             make_ability(
                 format!("{ORACLE_ID}:ab:chan"),
                 AbilityKind::Activated {
-                    activation: _np_rules_native::game::artifacts::activation::ActivationSpec {
+                    activation: np_card_program::artifacts::activation::ActivationSpec {
                         access,
-                        timing: _np_rules_native::game::artifacts::activation::ActivationTiming::Priority,
-                        cost: _np_rules_native::game::artifacts::activation::ActivationCost {
+                        timing: np_card_program::artifacts::activation::ActivationTiming::Priority,
+                        cost: np_card_program::artifacts::activation::ActivationCost {
                             mana: ManaCost {
                                 generic: 1,
                                 colored: [0; 6],
@@ -2600,9 +2600,9 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
                             selected_cost: None,
                             station: None,
                         },
-                        result: _np_rules_native::game::artifacts::activation::ActivationResult::Stack,
+                        result: np_card_program::artifacts::activation::ActivationResult::Stack,
                         spend_restriction: None,
-                        requirements: _np_rules_native::game::artifacts::ActivationRequirements::default(),
+                        requirements: np_card_program::artifacts::ActivationRequirements::default(),
                     },
                 },
                 vec![],
@@ -2655,11 +2655,11 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
             make_ability(
                 format!("{ORACLE_ID}:static:mult"),
                 AbilityKind::DamageRule {
-                    rule: _np_rules_native::game::artifacts::DamageRule::Multiply {
+                    rule: np_card_program::artifacts::DamageRule::Multiply {
                         factor,
-                        source: _np_rules_native::game::artifacts::ObjectPredicate::default(),
+                        source: np_card_program::artifacts::ObjectPredicate::default(),
                         recipient:
-                            _np_rules_native::game::artifacts::damage_rules::DamageRecipientPredicate::Any,
+                            np_card_program::artifacts::damage_rules::DamageRecipientPredicate::Any,
                         combat: None,
                     },
                 },
@@ -2713,13 +2713,13 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
         };
         assert_eq!(
             cast_permission_keyword(&make_alt(
-                _np_rules_native::game::artifacts::cast_permissions::AlternativeCastCondition::ControllerCastAnotherSpell
+                np_card_program::artifacts::cast_permissions::AlternativeCastCondition::ControllerCastAnotherSpell
             )),
             Some("surge")
         );
         assert_eq!(
             cast_permission_keyword(&make_alt(
-                _np_rules_native::game::artifacts::cast_permissions::AlternativeCastCondition::Always
+                np_card_program::artifacts::cast_permissions::AlternativeCastCondition::Always
             )),
             None
         );
@@ -2774,7 +2774,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn stack_counter_and_price_follow_distinct_pinned_targets() {
-        use _np_rules_native::game::artifacts::object_predicate::{StackItemFilter, TargetPredicateFilter};
+        use np_card_program::artifacts::object_predicate::{StackItemFilter, TargetPredicateFilter};
         let mut record = base_record("Not of This World", "Kindred Instant — Eldrazi", Some("{7}"));
         record.oracle_text = concat!(
             "Counter target spell or ability that targets a permanent you control.\n",
@@ -3263,11 +3263,11 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
             make_ability(
                 format!("{ORACLE_ID}:static:mult"),
                 AbilityKind::DamageRule {
-                    rule: _np_rules_native::game::artifacts::DamageRule::Multiply {
+                    rule: np_card_program::artifacts::DamageRule::Multiply {
                         factor,
-                        source: _np_rules_native::game::artifacts::ObjectPredicate::default(),
+                        source: np_card_program::artifacts::ObjectPredicate::default(),
                         recipient:
-                            _np_rules_native::game::artifacts::damage_rules::DamageRecipientPredicate::Any,
+                            np_card_program::artifacts::damage_rules::DamageRecipientPredicate::Any,
                         combat: None,
                     },
                 },
@@ -3317,15 +3317,15 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
                 generic: 0,
                 colored: [0; 6],
             },
-            object_cost: _np_rules_native::game::artifacts::selected_cost::SelectedCost {
-                operation: _np_rules_native::game::artifacts::selected_cost::SelectedOperation::Sacrifice,
-                access: _np_rules_native::game::artifacts::selected_cost::PayerAccess::ControlledBattlefield,
+            object_cost: np_card_program::artifacts::selected_cost::SelectedCost {
+                operation: np_card_program::artifacts::selected_cost::SelectedOperation::Sacrifice,
+                access: np_card_program::artifacts::selected_cost::PayerAccess::ControlledBattlefield,
                 source_relation:
-                    _np_rules_native::game::artifacts::selected_cost::SourceRelation::Eligible,
+                    np_card_program::artifacts::selected_cost::SourceRelation::Eligible,
                 count: 3,
                 predicate: None,
             },
-            condition: _np_rules_native::game::artifacts::cast_permissions::AlternativeCastCondition::Always,
+            condition: np_card_program::artifacts::cast_permissions::AlternativeCastCondition::Always,
         };
         for handler_id in [
             "casting.flashback.fixed-creature-sacrifice.v1",
@@ -3412,7 +3412,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn uniform_x_damage_keeps_cardinality_and_does_not_split_the_total() {
-        use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
+        use np_card_program::artifacts::allocated_damage::AllocatedDamage;
         let rec = base_record("Damage", "Sorcery", Some("{X}{X}{X}{R}{R}"));
         let prog = base_program();
         let mut ab = AbilityIR {
@@ -3445,7 +3445,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn untap_and_modify_preserves_its_authored_target_minimum() {
-        use _np_rules_native::game::artifacts::action_targets::TargetCount;
+        use np_card_program::artifacts::action_targets::TargetCount;
         let effects = [
             json!({"op":"untap_targets","cards":"$targets","maximum_targets":2}),
             json!({"op":"apply_source_characteristics_until_end_of_turn","cards":"$targets",
@@ -3469,7 +3469,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn selected_player_life_spell_routes_its_complete_any_number_group() {
-        use _np_rules_native::game::artifacts::action_targets::TargetCount;
+        use np_card_program::artifacts::action_targets::TargetCount;
         let schema = json!({
             "categories":["player"], "count_parameter":{
                 "parameter":"any_number","schema_version":2,"selection":"up_to"
@@ -3492,7 +3492,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn x_destruction_with_token_result_keeps_up_to_x_group() {
-        use _np_rules_native::game::artifacts::action_targets::TargetCount;
+        use np_card_program::artifacts::action_targets::TargetCount;
         let schema = json!({
             "categories": ["permanent"],
             "count_parameter": { "parameter": "x", "schema_version": 1, "selection": "up_to" },
@@ -3529,7 +3529,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn exact_x_destroy_uses_one_group_and_never_flattens_the_count() {
-        use _np_rules_native::game::artifacts::action_targets::TargetCount;
+        use np_card_program::artifacts::action_targets::TargetCount;
         let record = base_record("Test source", "Creature", Some("{1}{R}"));
         let program = base_program();
         let ability = AbilityIR::default();
@@ -3558,10 +3558,10 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
         assert!(matches!(&groups[0].requirement, TargetRequirement::Object { predicate }
             if predicate.types_any == [CardType::Land]));
         assert!(exact_x_destroy_groups(&ctx, &schema, &effects, None).is_err());
-        use _np_rules_native::game::artifacts::cost::ObjectCost;
-        use _np_rules_native::game::artifacts::selected_cost::{SelectedCost, SourceRelation};
-        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::cost::ObjectCost;
+        use np_card_program::artifacts::selected_cost::{SelectedCost, SourceRelation};
+        use np_card_program::artifacts::{CardType, ObjectPredicate};
+        use np_game_types::object::Zone;
         let mut counted = CostSpec { announced_x_objects: true, ..Default::default() };
         assert!(exact_x_destroy_groups(&ctx, &schema, &effects, Some(&counted)).is_err());
         counted.objects.push(ObjectCost::Selected {
@@ -3616,10 +3616,10 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
             event: TriggerEvent::SelfEnteredBattlefield,
         };
         let stack_activated = AbilityKind::Activated {
-            activation: _np_rules_native::game::artifacts::activation::ActivationSpec {
-                access: _np_rules_native::game::artifacts::activation::ActivationAccess::BattlefieldController,
-                timing: _np_rules_native::game::artifacts::activation::ActivationTiming::Priority,
-                cost: _np_rules_native::game::artifacts::activation::ActivationCost {
+            activation: np_card_program::artifacts::activation::ActivationSpec {
+                access: np_card_program::artifacts::activation::ActivationAccess::BattlefieldController,
+                timing: np_card_program::artifacts::activation::ActivationTiming::Priority,
+                cost: np_card_program::artifacts::activation::ActivationCost {
                     mana: ManaCost {
                         generic: 1,
                         colored: [0; 6],
@@ -3636,9 +3636,9 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
                     selected_cost: None,
                     station: None,
                 },
-                result: _np_rules_native::game::artifacts::activation::ActivationResult::Stack,
+                result: np_card_program::artifacts::activation::ActivationResult::Stack,
                 spend_restriction: None,
-                requirements: _np_rules_native::game::artifacts::ActivationRequirements::default(),
+                requirements: np_card_program::artifacts::ActivationRequirements::default(),
             },
         };
         let non_resolving = AbilityKind::UnlimitedHandSize;
@@ -3924,8 +3924,8 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn lowers_vivid_marsh_stacked_self_tapped_counter_entry_v2() {
-        use _np_rules_native::game::artifacts::entry::EntryRule;
-        use _np_rules_native::game::artifacts::instruction::CounterKind;
+        use np_card_program::artifacts::entry::EntryRule;
+        use np_card_program::artifacts::instruction::CounterKind;
 
         let card = base_record("Vivid Marsh", "Land", None);
         let program = base_program();
@@ -3992,8 +3992,8 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn scheduled_keyword_evidence_requires_the_typed_mill_or_blight_operation() {
-        use _np_rules_native::game::artifacts::{ApnapSelection, CounterKind};
-        use _np_rules_native::game::artifacts::ApnapAction;
+        use np_card_program::artifacts::{ApnapSelection, CounterKind};
+        use np_card_program::artifacts::ApnapAction;
         let ability = |instructions| make_ability(
             "test:scheduled-keyword".into(), AbilityKind::Triggered {
                 event: TriggerEvent::SelfEnteredBattlefield,
@@ -4015,13 +4015,13 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn hand_size_adjustment_guard_and_w7m_keyword_closures() {
-        use _np_rules_native::game::artifacts::entry::EntryRule;
-        use _np_rules_native::game::artifacts::instruction::{CounterKind, OptionalPaymentCost};
-        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, PublicCondition};
-        use _np_rules_native::game::artifacts::{HandSizeScope, ManaRetention, RecipientRef};
-        use _np_rules_native::game::events::{
+        use np_card_program::artifacts::entry::EntryRule;
+        use np_card_program::artifacts::instruction::{CounterKind, OptionalPaymentCost};
+        use np_card_program::artifacts::instruction_path::EffectCondition;
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::artifacts::quantity::{AmountExpr, PublicCondition};
+        use np_card_program::artifacts::{HandSizeScope, ManaRetention, RecipientRef};
+        use np_card_program::event_spec::{
             Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming,
         };
 
@@ -4140,10 +4140,10 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
             event: TriggerEvent::SelfAttacked,
         };
         let activated = AbilityKind::Activated {
-            activation: _np_rules_native::game::artifacts::activation::ActivationSpec {
-                access: _np_rules_native::game::artifacts::activation::ActivationAccess::BattlefieldController,
-                timing: _np_rules_native::game::artifacts::activation::ActivationTiming::Sorcery,
-                cost: _np_rules_native::game::artifacts::activation::ActivationCost {
+            activation: np_card_program::artifacts::activation::ActivationSpec {
+                access: np_card_program::artifacts::activation::ActivationAccess::BattlefieldController,
+                timing: np_card_program::artifacts::activation::ActivationTiming::Sorcery,
+                cost: np_card_program::artifacts::activation::ActivationCost {
                     mana: ManaCost {
                         generic: 2,
                         colored: [0; 6],
@@ -4160,9 +4160,9 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
                     selected_cost: None,
                     station: None,
                 },
-                result: _np_rules_native::game::artifacts::activation::ActivationResult::Stack,
+                result: np_card_program::artifacts::activation::ActivationResult::Stack,
                 spend_restriction: None,
-                requirements: _np_rules_native::game::artifacts::ActivationRequirements::default(),
+                requirements: np_card_program::artifacts::ActivationRequirements::default(),
             },
         };
         for (kw, kind, op) in [
@@ -4329,9 +4329,9 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn reconcile_persist_undying_keywords_closure_and_fail_closed() {
-        use _np_rules_native::game::artifacts::instruction::CounterKind;
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-        use _np_rules_native::game::events::{
+        use np_card_program::artifacts::instruction::CounterKind;
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::event_spec::{
             Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing,
             ZoneTiming,
         };
@@ -4491,7 +4491,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn modal_activated_stack_lowers_on_v6_and_rejects_v5() {
-        use _np_rules_native::game::artifacts::activation::{
+        use np_card_program::artifacts::activation::{
             ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
             ManaOutput,
         };
@@ -4519,7 +4519,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
                 },
                 result,
                 spend_restriction: None,
-                requirements: _np_rules_native::game::artifacts::ActivationRequirements::default(),
+                requirements: np_card_program::artifacts::ActivationRequirements::default(),
             },
         };
 
@@ -4789,31 +4789,31 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
         assert!(!commander.allow_repeat_modes);
         assert_eq!(
             commander.cast_mode_limit,
-            Some(_np_rules_native::game::artifacts::cost::CastModeLimitSpec {
+            Some(np_card_program::artifacts::cost::CastModeLimitSpec {
                 condition:
-                    _np_rules_native::game::artifacts::cost::CastModeLimitCondition::ControlsCommander,
+                    np_card_program::artifacts::cost::CastModeLimitCondition::ControlsCommander,
             })
         );
     }
 
     #[test]
     fn reconcile_power_up_learn_vanishing_double_locked_and_adversarial() {
-        use _np_rules_native::game::artifacts::activation_requirements::{
+        use np_card_program::artifacts::activation_requirements::{
             ActivationRequirements, ActivationUseLimit,
         };
-        use _np_rules_native::game::artifacts::entry::EntryRule;
-        use _np_rules_native::game::artifacts::instruction::{CounterKind, OptionalPaymentCost};
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-        use _np_rules_native::game::artifacts::recipient::RecipientRef;
-        use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::entry::EntryRule;
+        use np_card_program::artifacts::instruction::{CounterKind, OptionalPaymentCost};
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::artifacts::recipient::RecipientRef;
+        use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+        use np_card_program::artifacts::{
             ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaCost,
         };
-        use _np_rules_native::game::events::{
+        use np_card_program::event_spec::{
             Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation,
             Subscription, Timing,
         };
-        use _np_rules_native::game::scheduler::Step;
+        use np_game_types::turn::Step;
 
         // --- Power-up positive & negative (missing PowerUpOnce / pre-v6) ---
         let power_up_ab = AbilityDefinition {
@@ -5095,18 +5095,18 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn reconcile_printed_heading_keywords_positive_and_fail_closed() {
-        use _np_rules_native::game::artifacts::action_targets::{
+        use np_card_program::artifacts::action_targets::{
             AffectedSpellController, CastCostModifier,
         };
-        use _np_rules_native::game::artifacts::activation::{
+        use np_card_program::artifacts::activation::{
             ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
         };
-        use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
-        use _np_rules_native::game::artifacts::continuous::{
+        use np_card_program::artifacts::activation_requirements::ActivationRequirements;
+        use np_card_program::artifacts::continuous::{
             ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
         };
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-        use _np_rules_native::game::layers::Modifier;
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::layer_spec::Modifier;
 
         let make_src = |key: &str, ability_id: &str, face_id: Option<&str>, line: u32, template_id: &str| {
             AbilityIR {
@@ -5562,12 +5562,12 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn reconcile_reinforce_and_provoke_double_locked_and_adversarial() {
-        use _np_rules_native::game::artifacts::activation::{
+        use np_card_program::artifacts::activation::{
             ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
         };
-        use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
-        use _np_rules_native::game::artifacts::instruction::CounterKind;
-        use _np_rules_native::game::artifacts::recipient::{OptionalControlled, RecipientRef};
+        use np_card_program::artifacts::activation_requirements::ActivationRequirements;
+        use np_card_program::artifacts::instruction::CounterKind;
+        use np_card_program::artifacts::recipient::{OptionalControlled, RecipientRef};
 
         let make_card = |oracle_id: &str| {
             let mut card = base_record("Test Card", "Creature — Test", Some("{1}"));
@@ -6304,23 +6304,23 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn reconcile_wave4b_keywords_and_evoke_hand_exile_strict() {
-        use _np_rules_native::game::artifacts::cast_permissions::CastPermission;
-        use _np_rules_native::game::artifacts::cost::{
+        use np_card_program::artifacts::cast_permissions::CastPermission;
+        use np_card_program::artifacts::cost::{
             AlternativeCostOption, GiftCostSpec, GiftKind, ObjectCost,
         };
-        use _np_rules_native::game::artifacts::entry::{DrawReplacementRule, EntryRule};
-        use _np_rules_native::game::artifacts::instruction::{
+        use np_card_program::artifacts::entry::{DrawReplacementRule, EntryRule};
+        use np_card_program::artifacts::instruction::{
             ChosenCreatureTypeResult, CounterKind, CreatureTypeChoiceEffect, ReanimateFollowup,
             SourceAttachmentRelation,
         };
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::artifacts::quantity::{
             EffectiveStat, PowerAggregateReduction, PublicCondition, QueryDomain, QueryQuantity,
         };
-        use _np_rules_native::game::artifacts::action_targets::{
+        use np_card_program::artifacts::action_targets::{
             AffectedSpellController, CastCostModifier,
         };
-        use _np_rules_native::game::events::{
+        use np_card_program::event_spec::{
             Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing,
             ZoneTiming,
         };
@@ -6392,7 +6392,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
             &[make_ab("typed_keyword_sources", AbilityKind::Spell, vec![
                 Operation::Library { instruction: LibraryInstruction::ExploreEntrant },
                 Operation::Library { instruction: LibraryInstruction::Parley {
-                    reward: _np_rules_native::game::artifacts::ParleyReward::NonlandSourceCounters,
+                    reward: np_card_program::artifacts::ParleyReward::NonlandSourceCounters,
                 }},
             ], None)],
             &[],
@@ -6442,12 +6442,12 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
         let kraven_host = make_ab(
             &format!("{kraven_key}:power"),
             AbilityKind::StatDefinition {
-                definition: _np_rules_native::game::artifacts::DefinedStat {
+                definition: np_card_program::artifacts::DefinedStat {
                     characteristic: EffectiveStat::Power,
                     quantity: QueryQuantity {
                         domain: QueryDomain::Battlefield,
                         predicate: ObjectPredicate::default(),
-                        reduction: _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+                        reduction: np_card_program::artifacts::quantity::QueryReduction::Count,
                     },
                     offset: 0,
                 },
@@ -6611,7 +6611,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
         let opp_qty = QueryQuantity {
             domain: QueryDomain::OpponentCount,
             predicate: ObjectPredicate::default(),
-            reduction: _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+            reduction: np_card_program::artifacts::quantity::QueryReduction::Count,
         };
         let u_host = make_ab(
             &format!("{ORACLE_ID}:static:front:n1"),
@@ -6816,12 +6816,12 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn reconcile_wave5a_keywords_positive_and_fail_closed() {
-        use _np_rules_native::game::artifacts::cost::{
+        use np_card_program::artifacts::cost::{
             CostSpec, EntwineCostSpec, EscalateCostSpec, EscalateKind, ModeManaPriceSpec,
         };
-        use _np_rules_native::game::artifacts::entry::EntryRule;
-        use _np_rules_native::game::artifacts::quantity::AmountExpr;
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::entry::EntryRule;
+        use np_card_program::artifacts::quantity::AmountExpr;
+        use np_card_program::artifacts::{
             LibraryCardFilter, LibrarySearchDestination, LibrarySelection,
         };
 
@@ -7123,8 +7123,8 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
             Some(CostSpec {
                 entwine: Some(EntwineCostSpec {
                     mode_ids: vec![
-                        _np_rules_native::game::artifacts::cost::ModeId(0),
-                        _np_rules_native::game::artifacts::cost::ModeId(1),
+                        np_card_program::artifacts::cost::ModeId(0),
+                        np_card_program::artifacts::cost::ModeId(1),
                     ],
                     mana: ManaCost {
                         generic: 2,
@@ -7217,7 +7217,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn attached_stats_and_spell_prohibition_are_both_preserved() {
-        use _np_rules_native::game::artifacts::target_prohibition::{
+        use np_card_program::artifacts::target_prohibition::{
             TargetProhibitionAffected, TargetProhibitionSourceKind,
         };
 
@@ -7288,7 +7288,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn attached_activation_rule_two_handler_declaration_restriction_lowers() {
-        use _np_rules_native::game::artifacts::AttachedActivationScope;
+        use np_card_program::artifacts::AttachedActivationScope;
 
         for (name, scope_str, expected_scope) in [
             ("Lawmage's Binding", "all", AttachedActivationScope::All),
@@ -7438,7 +7438,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn attached_activation_rule_two_handler_vipers_kiss_lowers() {
-        use _np_rules_native::game::artifacts::AttachedActivationScope;
+        use np_card_program::artifacts::AttachedActivationScope;
 
         let mut card = base_record("Viper's Kiss", "Enchantment — Aura", Some("{B}"));
         card.oracle_text =
@@ -8110,7 +8110,7 @@ If you would lose unspent mana, that mana becomes colorless instead."##,
 
     #[test]
     fn paid_public_power_double_lowers_the_pinned_single_result() {
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             ActivationTiming, instruction::{MultipliedStat, MultiplyStatsTarget},
         };
         let mut record = base_record("Lookout, Street Fighter", "Legendary Creature — Human", Some("{3}"));

@@ -11,7 +11,7 @@ use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_keys, exact_str, is_version_one,
 };
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{ConstructionGrant, DeckConstructionRule};
+use np_card_program::artifacts::{ConstructionGrant, DeckConstructionRule};
 
 /// Canonical ability event for static deck-construction rules.
 pub(crate) const DECK_CONSTRUCTION_EVENT: &str = "deck.construction";

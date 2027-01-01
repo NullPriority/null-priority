@@ -20,8 +20,8 @@
 //! declaration, and events dispatch) are emitted as exact-context `.patch`
 //! fragments under `wave_patches/W6B-PlayerAttacked/`.
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::event_spec::{
     AttackSubject, PlayerAttackedAttacker, PlayerAttackedDefender, SourceRoster, Timing,
 };
 use serde_json::Value;
@@ -376,10 +376,10 @@ fn lower_opponent_attack_draw_or_cast(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
-    use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-    use _np_rules_native::game::events::{Cardinality, Subscription};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ControllerRelation, ObjectPredicate};
+    use np_card_program::artifacts::trigger::{PlayerRelation, TriggerEvent};
+    use np_card_program::event_spec::{Cardinality, Subscription};
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     if ability.template_id() != Some("fixed-typed-effect-opponent-attack-draw-cast-v1") {
@@ -472,9 +472,9 @@ pub(crate) fn lower_player_attacked_subscription(
 pub(crate) fn attached_player_attack_reward(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     node: &serde_json::Map<String, Value>,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
-) -> Option<_np_rules_native::game::artifacts::Operation> {
-    use _np_rules_native::game::artifacts::{Operation, RecipientRef};
+    targets: &[np_card_program::artifacts::TargetRequirement],
+) -> Option<np_card_program::artifacts::Operation> {
+    use np_card_program::artifacts::{Operation, RecipientRef};
     use serde_json::json;
 
     if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
@@ -664,8 +664,8 @@ pub(crate) fn lower_player_attacks_subscription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-    use _np_rules_native::game::events::Cardinality;
+    use np_card_program::artifacts::trigger::TriggerEvent;
+    use np_card_program::event_spec::Cardinality;
     use serde_json::json;
 
     fn make_ability(condition: Option<Value>, coverage: &[&str]) -> AbilityIR {
@@ -680,7 +680,7 @@ mod tests {
 
     #[test]
     fn opponent_attack_and_second_actions_keep_distinct_receipts() {
-        use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+        use np_card_program::artifacts::trigger::PlayerRelation;
         let mut ability = make_ability(Some(json!({"event_subscriptions":[
             {"event":"combat.player_attacked","condition":{"all":[
                 {"field":"defender","op":"eq","value":"$source.controller"},

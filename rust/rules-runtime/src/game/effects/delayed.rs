@@ -1,4 +1,4 @@
-use crate::game::artifacts::instruction::{NextCastSpellScope, TokenCleanup};
+use crate::game::artifacts::instruction::{NextCastSpellScope, NextCastSpellScopeExt, TokenCleanup};
 use crate::game::artifacts::Catalog;
 use crate::game::events::{self, EventError, EventId, EventKind, TriggerSpec};
 use crate::game::scheduler::{self, SchedulerEvent, Step};

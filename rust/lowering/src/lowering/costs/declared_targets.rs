@@ -6,9 +6,9 @@ use super::{FIXED_SPELL_COST_REDUCTION_EVENT, TARGETED_FIXED_GENERIC_CAPABILITY,
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate;
-use _np_rules_native::game::artifacts::action_targets::{AffectedSpellController, CastPriceRule};
-use _np_rules_native::game::artifacts::{CastCostModifier, ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::{AffectedSpellController, CastPriceRule};
+use np_card_program::artifacts::{CastCostModifier, ControllerRelation, ObjectPredicate};
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 
 fn spell_query(ctx: &LoweringContext<'_>, raw: &Value) -> LoweringResult<ObjectPredicate> {

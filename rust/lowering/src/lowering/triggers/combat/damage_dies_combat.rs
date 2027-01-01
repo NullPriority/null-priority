@@ -5,15 +5,15 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TriggerEvent;
-use _np_rules_native::game::artifacts::damage_filter::{
+use np_card_program::artifacts::TriggerEvent;
+use np_card_program::artifacts::damage_filter::{
     DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
 };
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::event_spec::{
     AttackSubject, Cardinality, SourceRoster, Subscription, Timing, ZoneTiming,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringResult, err};
 use crate::lowering::input::AbilityIR;
@@ -1000,7 +1000,7 @@ pub(crate) fn classify_missing_trigger(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     use serde_json::json;
 
     fn make_ability(event: &str, active_zone: &str, condition: Option<Value>) -> AbilityIR {

@@ -1,6 +1,6 @@
 //! Validate the paired as-drawn reveal and linked cast descriptors (CR 702.94).
 
-use _np_rules_native::game::artifacts::ManaCost;
+use np_card_program::artifacts::ManaCost;
 use serde_json::{Value, json};
 
 use super::context::{LoweringContext, LoweringError, LoweringResult, has_exact_keys};
@@ -176,13 +176,13 @@ pub(super) fn validate_pair(
 }
 
 pub(super) fn reveal_source_slot(
-    card: &_np_rules_native::game::artifacts::CardDefinition,
+    card: &np_card_program::artifacts::CardDefinition,
     reveal: &super::AbilityFinding,
     findings: &[super::AbilityFinding],
     version: u16,
-) -> Result<_np_rules_native::game::artifacts::projection::ProjectionSourceSlot, String> {
+) -> Result<np_card_program::artifacts::projection::ProjectionSourceSlot, String> {
     use super::CardStatus;
-    use _np_rules_native::game::artifacts::{AbilityKind, CastPermission, projection};
+    use np_card_program::artifacts::{AbilityKind, CastPermission, projection};
 
     let invalid = || {
         format!(
@@ -247,7 +247,7 @@ pub(super) fn reveal_source_slot(
     {
         return Err(invalid());
     }
-    let digest = |program: &_np_rules_native::game::artifacts::AbilityDefinition| {
+    let digest = |program: &np_card_program::artifacts::AbilityDefinition| {
         let raw = serde_json::to_value(program).map_err(|_| invalid())?;
         projection::canonical_json_sha256(&raw, "").map_err(|_| invalid())
     };

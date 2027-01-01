@@ -2,10 +2,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, require_v6};
 use crate::lowering::costs::announced_x::parse_announced_x_activation_cost;
@@ -254,7 +254,7 @@ mod tests {
             lower_amass(&ctx_v6, as_map(&cast_x), &[], &mut derivs).unwrap(),
             Operation::Amass {
                 amount: AmountExpr::Captured(
-                    _np_rules_native::game::artifacts::quantity::BoundAmountRef::AnnouncedX
+                    np_card_program::artifacts::quantity::BoundAmountRef::AnnouncedX
                 ),
                 subtype
             } if subtype == "Orc"

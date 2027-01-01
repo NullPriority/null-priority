@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation};
-use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind, TokenDefinition};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation};
+use np_card_program::artifacts::{AbilityDefinition, AbilityKind, TokenDefinition};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, str_field};
 use crate::lowering::input::AbilityIR;
@@ -87,7 +87,7 @@ fn matches_dread_source(source: &AbilityIR, native: &AbilityDefinition) -> Optio
     let counters = source.has_capability(COUNTERS_CAPABILITY)
         && source.event == "room.door_unlocked"
         && matches!(native.kind, AbilityKind::Triggered {
-            event: _np_rules_native::game::artifacts::TriggerEvent::SelfRoomUnlocked { door: Some(_) },
+            event: np_card_program::artifacts::TriggerEvent::SelfRoomUnlocked { door: Some(_) },
         });
     let mut present = matches_dread_body(&source.effects, &native.instructions, counters)?;
     if !native.modes.is_empty() {
@@ -264,7 +264,7 @@ pub(crate) fn lower_manifest(
             && let Some(rider) = map["manifest_result_counters"].as_object()
             && exact_keys(rider, &["count","schema_version"]) && rider["schema_version"].as_u64() == Some(1)
         {
-            use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+            use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
             let amount = match rider["count"].as_i64() {
                 Some(n @ (1 | 2)) => AmountExpr::Fixed(n as i32),
                 None if rider["count"] == serde_json::json!({
@@ -473,8 +473,8 @@ mod tests {
 
     #[test]
     fn manifest_dread_closure_requires_the_exact_native_mode_and_rider() {
-        use _np_rules_native::game::artifacts::{ModeDefinition, TriggerEvent};
-        use _np_rules_native::game::artifacts::cost::ModeId;
+        use np_card_program::artifacts::{ModeDefinition, TriggerEvent};
+        use np_card_program::artifacts::cost::ModeId;
         use serde_json::json;
         let key = "witness:spell:front";
         let dread = json!({"op": "manifest_card", "mode": "dread", "player": "$controller"});
@@ -495,7 +495,7 @@ mod tests {
                     id: ModeId(0), targets: vec![TargetRequirement::StackSpell {
                         exclude_self: true, predicate: None,
                     }], instructions: vec![Operation::CounterStackTarget {
-                        target: 0, destination: _np_rules_native::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+                        target: 0, destination: np_card_program::artifacts::instruction::CounterTargetDestination::Graveyard,
                     }], target_groups: vec![], distinct_this_turn: false,
                 },
                 ModeDefinition {
@@ -544,7 +544,7 @@ mod tests {
             "manifest_result_counters": {"count": 3, "schema_version": 1}})];
         source.event = "room.door_unlocked".into();
         source.capability_dependencies.push(COUNTERS_CAPABILITY.into());
-        native.kind = AbilityKind::Triggered { event: TriggerEvent::SelfRoomUnlocked { door: Some(_np_rules_native::game::state::RoomDoor::Right) } };
+        native.kind = AbilityKind::Triggered { event: TriggerEvent::SelfRoomUnlocked { door: Some(np_game_types::object::RoomDoor::Right) } };
         native.instructions = vec![Operation::ManifestDreadWithCounters { count: 3 }];
         assert_eq!(check(&source, &native, true).len(), 2);
         native.instructions = vec![Operation::ManifestDreadWithCounters { count: 1 }];

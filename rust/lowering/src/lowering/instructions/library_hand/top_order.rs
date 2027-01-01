@@ -3,13 +3,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::recipient::OptionalControlled;
+use np_card_program::artifacts::{
     LibraryInstruction, LibrarySelection, TokenDefinition,
 };
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::state::LibraryPosition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_game_types::object::LibraryPosition;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, exact_keys, is_spell_source, str_field,

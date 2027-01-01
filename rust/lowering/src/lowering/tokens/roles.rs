@@ -1,7 +1,7 @@
 //! Targeted Roles with a token-local modifier and an optional graveyard trigger.
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::{CardType, Operation, TargetRequirement, TokenDefinition};
-use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+use np_card_program::artifacts::{CardType, Operation, TargetRequirement, TokenDefinition};
+use np_card_program::artifacts::action_targets::TargetGroup;
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::input::{AbilityIR, CardProgram, FaceIR};
 use super::{RoleTokenKind, parse_create_role_token_spec};
@@ -252,7 +252,7 @@ pub(crate) fn lower_grouped_wicked_role(
                 && first["then"] == "discard" && first["zone"] == "hand"
                 && first["prompt"].as_str().is_some_and(|prompt| !prompt.trim().is_empty())
                 && crate::lowering::predicates::lower_object_predicate_ext(
-                    &first["predicate"], Some(&[_np_rules_native::game::state::Zone::Hand]),
+                    &first["predicate"], Some(&[np_game_types::object::Zone::Hand]),
                     None, None, ctx.schema_version, false, false, false,
                 )? == selection.predicate
         }
@@ -281,7 +281,7 @@ pub(crate) fn lower_create_role_token(
     let target_ok = match targets {
         [TargetRequirement::Creature] => true,
         [TargetRequirement::Object { predicate }] => {
-            predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+            predicate.zones == [np_game_types::object::Zone::Battlefield]
                 && (predicate.types_all.contains(&CardType::Creature)
                     || predicate.types_any == [CardType::Creature])
         }

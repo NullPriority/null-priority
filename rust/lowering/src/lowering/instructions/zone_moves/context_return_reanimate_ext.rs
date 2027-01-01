@@ -14,7 +14,7 @@ use crate::lowering::instructions::zone_moves::reanimation_reanimate_ext::{
     REF_CONTROLLER, parse_inner_sv, require_sentinel,
 };
 use crate::lowering::quantities::lower_counter_kind;
-use _np_rules_native::game::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::instruction::CounterKind;
 
 pub(crate) const REF_CONTEXT_CARD: &str = "$context.card";
 pub(crate) const REF_CONTEXT_OWNER: &str = "$context.owner";

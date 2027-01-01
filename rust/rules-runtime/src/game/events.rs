@@ -9,6 +9,8 @@ mod board_mana;
 mod combat_observers;
 pub(crate) mod chosen_type;
 pub use subscriptions::ChosenTypeEntryRecipient;
+pub use draw_progress::DrawReplacementSpecRuntime;
+pub use tap::TapManaScopeRuntime;
 pub(crate) mod committed_tokens;
 pub(crate) use combat_observers::{controlled_player_hit, controlled_trample_damage_total, received_combat_damage};
 pub(crate) use combat_observers::is_trample_damage_cohort;

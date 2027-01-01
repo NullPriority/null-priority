@@ -2,11 +2,11 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, UntapLandsControllerScope};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, UntapLandsControllerScope};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, str_field};
 use crate::lowering::targets::is_permanent_target_list;
@@ -133,9 +133,9 @@ pub(crate) fn lower_announced_tap(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
     use serde_json::json;
     require_exact_keys("tap_targets", map,
         &["op", "cards", "announced_target_count", "maximum_targets"])?;
@@ -416,7 +416,7 @@ pub(crate) fn lower_prohibit_next_untap_player_scope(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     let expected = serde_json::json!({"op":"prohibit_next_untap","player":"$controller","schema_version":2,"scope":"lands"});
     let gain = serde_json::json!({"op":"gain_control","card":"$target.0","controller":"$controller",
         "duration":"zone_object","source":"$source"});
@@ -425,7 +425,7 @@ pub(crate) fn lower_prohibit_next_untap_player_scope(
         && expected.as_object() == Some(map)
         && ctx.current_ability.is_some_and(|ability| ability.effects == [gain,expected.clone()])
         && matches!(targets,[TargetRequirement::Object {predicate}]
-            if predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+            if predicate.zones == [np_game_types::object::Zone::Battlefield]
                 && predicate.types_any.len() == 3 && [CardType::Artifact,CardType::Creature,CardType::Enchantment]
                     .iter().all(|kind|predicate.types_any.contains(kind)))
         && ["continuous.control.fixed_resolution","target.revalidate_resolution","untap.step.prohibit_next_controller",
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn announced_tap_keeps_exact_x_and_distinct_controller_counts_separate() {
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
         let (record, program) = make_ctx_data();
         for x in [true, false] {
             let mut group = TargetGroup::new(TargetGroupId(0), creature_target(), if x {

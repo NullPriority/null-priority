@@ -1,22 +1,22 @@
 //! Life, life-batch, set-life-total, and Wave 8 life-op lowering handlers split
 //! from `w7_inst_life.rs`.
 //!
-//! Strictly reuses existing `_np_rules_native::game::artifacts::*` types and matches
+//! Strictly reuses existing `np_card_program::artifacts::*` types and matches
 //! `effects/admission.rs` admission invariants verbatim. Does not invent mirror structs,
 //! dispatch on card names, or silently drop unsupported fields.
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     Operation, SetLifeTotalValue, SourceLifeExchangeCharacteristic,
 };
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope,
 };
-use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
-use _np_rules_native::game::artifacts::{ObjectPredicate, TokenDefinition};
+use np_card_program::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
+use np_card_program::artifacts::{ObjectPredicate, TokenDefinition};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, is_spell_source,

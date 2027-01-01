@@ -12,11 +12,11 @@
 //! the parsed `ZoneGraveyardObserverFilter`. Any predicate not losslessly
 //! represented on `DiesObserverFilter` fails closed (`Ok(None)`).
 
-use _np_rules_native::game::artifacts::TriggerEvent;
-use _np_rules_native::game::events::death_observers::{
+use np_card_program::artifacts::TriggerEvent;
+use np_card_program::event_spec::death_observers::{
     DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter, ToughnessBound,
 };
-use _np_rules_native::game::events::SourceRoster;
+use np_card_program::event_spec::SourceRoster;
 
 use crate::lowering::context::LoweringResult;
 use crate::lowering::input::AbilityIR;
@@ -53,7 +53,7 @@ pub(crate) fn lower_attached_permanent_graveyard_observer(
     }
 
     let filter = lowered.filter;
-    if filter.previous_controller != _np_rules_native::game::events::death_observers::DiesControllerRelation::Any
+    if filter.previous_controller != np_card_program::event_spec::death_observers::DiesControllerRelation::Any
         || !filter.types_all.is_empty()
         || !filter.outer_types_any.is_empty()
         || filter.power.is_some()
@@ -114,7 +114,7 @@ pub(crate) fn lower_attached_permanent_graveyard_observer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     use serde_json::{Value, json};
 
     fn make_ability(event: &str, active_zone: &str, event_condition: Value) -> AbilityIR {

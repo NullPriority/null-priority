@@ -4,12 +4,12 @@ use serde_json::{Map, Value};
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::continuous::RecipientBinding;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::continuous::RecipientBinding;
+use np_card_program::artifacts::{
     AbilityKind, CardType, ControllerRelation, ManaColor, ObjectPredicate,
 };
-use _np_rules_native::game::combat::BandQuality;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::BandQuality;
+use np_game_types::object::Zone;
 
 use super::common::{RecipientKind, has_exact_keys, require_capabilities};
 use super::query::lower_receivers;

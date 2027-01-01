@@ -4,13 +4,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, SourceAttachmentRelation};
-use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::{Keyword, ManaColor, TokenDefinition};
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, SourceAttachmentRelation};
+use np_card_program::artifacts::protection::ProtectionQuality;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::{Keyword, ManaColor, TokenDefinition};
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     err, exact_i32, is_spell_source, req_field,
@@ -35,9 +35,9 @@ use super::optional_modifier_keywords;
 pub(crate) fn lower_attackers_with_food_entry_bonus(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, CombatStateFilter, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
-    use _np_rules_native::game::layers::Modifier;
+    use np_card_program::artifacts::{CardType, CombatStateFilter, ObjectPredicate};
+    use np_game_types::object::Zone;
+    use np_card_program::layer_spec::Modifier;
     use serde_json::json;
     let invalid = || err("attacker bonus requires its exact self attack, public Food entry and ordered modifiers");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
@@ -81,7 +81,7 @@ pub(crate) fn lower_defending_creature_stats(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ControllerSeatBinding, ObjectPredicate};
+    use np_card_program::artifacts::{CardType, ControllerSeatBinding, ObjectPredicate};
     use serde_json::json;
     let ability = require_ability(ctx)?;
     require_exact_keys(map, &["op", "predicate", "power", "toughness", "event_player_set_version"])?;
@@ -122,7 +122,7 @@ pub(crate) fn lower_defending_creature_stats(
 #[test]
 fn defender_creature_stats_require_the_qualified_attacker_and_exact_set() {
     use crate::lowering::input::{CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::ControllerSeatBinding;
+    use np_card_program::artifacts::ControllerSeatBinding;
     use serde_json::json;
     let mut ability = AbilityIR {
         event: "creature.attacks".into(), active_zone: "battlefield".into(),
@@ -1696,7 +1696,7 @@ mod tests {
 pub(super) fn lower_other_attacking_creatures_source_power(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{
+    use np_card_program::artifacts::{
         CardType, ObjectPredicate, quantity::{AmountExpr, EffectiveStat, ObjectRead},
         object_predicate::CombatStateFilter,
     };

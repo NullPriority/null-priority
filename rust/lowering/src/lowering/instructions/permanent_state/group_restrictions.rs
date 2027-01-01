@@ -2,7 +2,7 @@
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     Operation, RecipientRef, TargetGroup, TargetRequirement,
     action_targets::TargetGroupId,
     instruction::CreatureClauseAction,

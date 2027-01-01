@@ -3,10 +3,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::{LibraryInstruction, MillPlayer, TokenDefinition};
-use _np_rules_native::game::state::LibraryPosition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::{LibraryInstruction, MillPlayer, TokenDefinition};
+use np_game_types::object::LibraryPosition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
 use crate::lowering::instructions::zone_moves::reanimation_reanimate_gy::{
@@ -259,10 +259,10 @@ mod tests {
     use crate::lowering::instructions::zone_moves::exile_reanimate_gy::{
         lower_exile_from_graveyard, lower_exile_graveyard,
     };
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::instruction::PublicZoneSelection;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::instruction::PublicZoneSelection;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     fn make_ctx(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {

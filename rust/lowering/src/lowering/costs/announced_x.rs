@@ -59,8 +59,8 @@ use crate::lowering::context::{
 use crate::lowering::instructions::damage_life::allocated_damage::{
     DamageAllocationSpec, parse_damage_allocation_spec,
 };
-use _np_rules_native::game::artifacts::ManaCost;
-use _np_rules_native::game::artifacts::action_targets::TargetCount;
+use np_card_program::artifacts::ManaCost;
+use np_card_program::artifacts::action_targets::TargetCount;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -737,7 +737,7 @@ pub(crate) fn parse_granted_announced_x_fragment(
 mod tests {
     use super::*;
     use serde_json::json;
-    use _np_rules_native::game::artifacts::TargetDivisionTotal;
+    use np_card_program::artifacts::TargetDivisionTotal;
     use crate::lowering::instructions::damage_life::allocated_damage::{
         DamageAllocationAmountKind, DamageAllocationAmountSpec, DamageAllocationSpec,
         parse_damage_allocation_spec,

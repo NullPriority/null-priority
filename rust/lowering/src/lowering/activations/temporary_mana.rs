@@ -1,10 +1,10 @@
 //! Exact resolving-spell grants for the two fixed land mana configurations.
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardType, ControllerRelation, ManaColor, ObjectPredicate, Operation,
     continuous::TemporaryLandMana,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 
 use super::catalog::{

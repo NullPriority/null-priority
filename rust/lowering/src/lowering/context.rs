@@ -1,12 +1,12 @@
 //! Scoped lowering context, error/result types, projection outputs, and strict JSON helpers.
 //!
-//! Directly reuses `_np_rules_native::game::artifacts::*` as the single source of truth.
+//! Directly reuses `np_card_program::artifacts::*` as the single source of truth.
 
-pub(crate) use _np_rules_native::game::artifacts::instruction_path::MAX_CHILD_DEPTH;
-use _np_rules_native::game::artifacts::instruction_path::{
+pub(crate) use np_card_program::artifacts::instruction_path::MAX_CHILD_DEPTH;
+use np_card_program::artifacts::instruction_path::{
     InstructionBranch, InstructionChild, InstructionPath,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardDefinition, CardType, Keyword, ManaColor, TokenDefinition,
 };
 use serde::{Deserialize, Serialize};

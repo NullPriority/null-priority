@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::{LibraryInstruction, TokenDefinition};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::{LibraryInstruction, TokenDefinition};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, str_field};
 use crate::lowering::targets::is_creature_target_list;
@@ -270,10 +270,10 @@ mod tests {
 
     #[test]
     fn lowers_self_explore_with_ability_targets_deadeye_tracker_shape() {
-        use _np_rules_native::game::artifacts::ObjectPredicate;
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
-        use _np_rules_native::game::artifacts::object_predicate::SeatRelation;
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::ObjectPredicate;
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use np_card_program::artifacts::object_predicate::SeatRelation;
+        use np_game_types::object::Zone;
 
         let explore = json!({
             "op": "explore",

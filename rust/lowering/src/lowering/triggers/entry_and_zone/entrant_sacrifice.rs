@@ -2,9 +2,9 @@
 
 use crate::lowering::context::LoweringResult;
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, ObjectPredicate};
-use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{AbilityKind, CardType, ObjectPredicate};
+use np_card_program::event_spec::{SourceRoster, SubjectRelation, Timing, ZoneTiming};
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 fn expected() -> Value {

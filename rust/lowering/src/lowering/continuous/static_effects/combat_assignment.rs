@@ -7,8 +7,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, has_exact_keys,

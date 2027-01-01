@@ -3,11 +3,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::continuous::HexproofQuality;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::{CardType, ManaColor, TokenDefinition};
-use _np_rules_native::game::combat::BandQuality;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::continuous::HexproofQuality;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::{CardType, ManaColor, TokenDefinition};
+use np_card_program::combat_spec::BandQuality;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 

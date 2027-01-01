@@ -2,7 +2,7 @@
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::ManaCost;
+use np_card_program::artifacts::ManaCost;
 use serde_json::{Value, json};
 
 const CAPABILITY: &str = "casting.alternative_cost.awaken_fixed_mana";

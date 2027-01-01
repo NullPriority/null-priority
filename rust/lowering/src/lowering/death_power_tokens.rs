@@ -2,11 +2,11 @@
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::AbilityIR;
 use super::tokens::{lower_fixed_token, register_token};
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, ObjectPredicate, Operation, TargetRequirement, TokenDefinition, TriggerEvent};
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+use np_card_program::artifacts::{AbilityKind, CardType, ObjectPredicate, Operation, TargetRequirement, TokenDefinition, TriggerEvent};
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+use np_game_types::object::Zone;
 use serde_json::{Map, Value};
 
 pub(super) fn has_source_death_power(ability: &AbilityIR) -> bool {

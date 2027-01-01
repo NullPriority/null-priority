@@ -13,8 +13,8 @@
 
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::cost::CostSlotId;
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::cost::CostSlotId;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
 use super::{
     PaidObjectProvider, PaidObjectSlot, lower_amount_with_paid_object, resolve_paid_sacrifice_slot,
@@ -136,7 +136,7 @@ pub(crate) fn validate_activation_paid_object_amount(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::quantity::{
         AmountArithmetic, PaidObjectCharacteristic, RoundingMode,
     };
     use serde_json::json;

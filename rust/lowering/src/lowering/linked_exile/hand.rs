@@ -7,10 +7,10 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{LinkedReturnDestination, Operation};
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::state::ExileLinkLifetime;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{LinkedReturnDestination, Operation};
+use np_card_program::artifacts::TokenDefinition;
+use np_game_types::object::ExileLinkLifetime;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 
@@ -234,11 +234,11 @@ pub(crate) fn lower_etb_hand_exile_until_ltb(
         return Err(err("etb_hand_exile_until_ltb requires schema version 6+"));
     }
     let parsed = validate_etb_hand_exile_until_ltb(map, targets)?;
-    use _np_rules_native::game::artifacts::instruction::{
+    use np_card_program::artifacts::instruction::{
         HandChooser, HandInspectionAction, HandInspectionTarget, HandVisibility,
     };
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ObjectPredicate};
+    use np_game_types::object::Zone;
     let ability = ctx.current_ability.ok_or_else(|| err("hand exile requires an entering source"))?;
     if ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
         || !ability.has_capability("choice.target_hand.fixed_inspection_move")

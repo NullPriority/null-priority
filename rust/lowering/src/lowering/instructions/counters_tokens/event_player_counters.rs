@@ -1,11 +1,11 @@
 //! Exact life-cycle and combat occurrence bindings for player counters.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     Operation, RecipientRef, TargetRequirement,
     quantity::{AmountExpr, EffectiveStat, ObjectRead},
 };
-use _np_rules_native::game::state::PlayerCounterName;
+use np_game_types::counter::PlayerCounterName;
 use serde_json::{Map, Value, json};
 
 pub(super) fn lower(
@@ -122,9 +122,9 @@ pub(super) fn lower(
 pub(super) fn is_cycling_counter_modifier_pair(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    group: &_np_rules_native::game::artifacts::action_targets::TargetGroup,
+    group: &np_card_program::artifacts::action_targets::TargetGroup,
 ) -> bool {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+    use np_card_program::artifacts::action_targets::TargetCount;
     let Some(ability) = ctx.current_ability else {
         return false;
     };
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn cycling_counter_bundle_reuses_one_optional_group() {
-        use _np_rules_native::game::artifacts::action_targets::{
+        use np_card_program::artifacts::action_targets::{
             TargetCount, TargetGroup, TargetGroupId,
         };
         let first = json!({"op":"place_counters_on_targets","amount":2,"cards":"$targets",

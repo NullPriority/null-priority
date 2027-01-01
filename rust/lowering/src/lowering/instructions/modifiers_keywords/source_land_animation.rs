@@ -1,7 +1,7 @@
 //! Decode a source-bound, derived-base temporary land animation.
 
 use super::*;
-use _np_rules_native::game::artifacts::instruction::LandAnimationBase;
+use np_card_program::artifacts::instruction::LandAnimationBase;
 use serde_json::json;
 
 pub(super) fn lower(
@@ -130,11 +130,11 @@ pub(in crate::lowering) fn lower_announced_land(
     ctx: &LoweringContext<'_>,
     effect: &Value,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::TargetGroup],
+    groups: &[np_card_program::artifacts::TargetGroup],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
-    use _np_rules_native::game::artifacts::quantity::{EffectiveStat, ObjectRead};
-    use _np_rules_native::game::artifacts::{ControllerRelation, TargetGroup};
+    use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use np_card_program::artifacts::quantity::{EffectiveStat, ObjectRead};
+    use np_card_program::artifacts::{ControllerRelation, TargetGroup};
     let Some(ability) = ctx.current_ability else {
         return Ok(None);
     };

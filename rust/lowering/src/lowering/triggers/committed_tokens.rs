@@ -1,8 +1,11 @@
 use super::common::{build_subscription, condition_opt, non_null_opt};
 use crate::lowering::{context::{LoweringError, LoweringResult}, input::AbilityIR};
-use _np_rules_native::game::{
-    artifacts::{AbilityKind, TriggerEvent}, events::{Cardinality, SourceRoster, Subscription, Timing},
-};
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::TriggerEvent;
+use np_card_program::event_spec::Cardinality;
+use np_card_program::event_spec::SourceRoster;
+use np_card_program::event_spec::Subscription;
+use np_card_program::event_spec::Timing;
 use serde_json::json;
 
 pub(super) fn lower(version: u16, ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
@@ -82,9 +85,9 @@ fn lower_cast_or_land_entry(version: u16, ability: &AbilityIR) -> LoweringResult
         limit: None, intervening: None,
     };
     let timings = if from_exile {
-        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-        use _np_rules_native::game::events::{SubjectRelation, ZoneTiming};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use np_card_program::event_spec::{SubjectRelation, ZoneTiming};
+        use np_game_types::object::Zone;
         [
             Timing::CastFromExile,
             Timing::ZoneFiltered {
@@ -109,8 +112,8 @@ fn lower_cast_or_land_entry(version: u16, ability: &AbilityIR) -> LoweringResult
 }
 
 pub(in crate::lowering) fn lower_optional_artifact_creature_death(version: u16, ability: &AbilityIR) -> Option<AbilityKind> {
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::events::death_observers::{
+    use np_card_program::artifacts::CardType;
+    use np_card_program::event_spec::death_observers::{
         DiesControllerRelation, DiesObserverFilter, DiesSubjectFilter,
     };
     let expected = json!({"any":[
@@ -153,7 +156,7 @@ pub(in crate::lowering) fn lower_optional_artifact_creature_death(version: u16, 
 }
 
 fn lower_source_or_commander(version: u16, ability: &AbilityIR) -> LoweringResult<AbilityKind> {
-    use _np_rules_native::game::events::AttackSubject;
+    use np_card_program::event_spec::AttackSubject;
     let expected = json!({"all":[
         {"field":"controller","op":"eq","value":"$source.controller"},
         {"field":"declared_source_or_own_commander","op":"truthy","value":true}

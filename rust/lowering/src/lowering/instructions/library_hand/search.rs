@@ -67,13 +67,13 @@
 //!    and subtype-rejection arms of `lower_search`.
 
 use crate::lowering::context::{card_type_from_name, mana_color_from_symbol};
-use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
+use np_card_program::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::{
     BasicLandDestination, CardType, LandPlacement, LandSearch, LandSelector, LibraryCardFilter,
     LibraryInstruction, LibrarySearchDestination, LibrarySearchRule, LibrarySelection, ManaColor, TokenDefinition,
 };
@@ -238,8 +238,8 @@ fn require_v6_search_source(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
             || !ctx.has_capability("library.search.fixed_counted")
             || !ctx.has_capability("effect.choice.optional_fixed")
             || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
-                Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
-                    event: _np_rules_native::game::artifacts::TriggerEvent::SelfSpellCast,
+                Some(np_card_program::artifacts::AbilityKind::Triggered {
+                    event: np_card_program::artifacts::TriggerEvent::SelfSpellCast,
                 }))
         {
             return Err(err("stack source search requires its exact self-cast and optional colorless search"));
@@ -254,7 +254,7 @@ fn require_v6_search_source(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
         && ability.event == crate::lowering::layouts_extra::EVENT_CLASS_LEVEL_CHANGED_SELF
     {
         if !matches!(crate::lowering::layouts_extra::lower_class_level_change_trigger(ctx, ability)?,
-            Some(_np_rules_native::game::artifacts::AbilityKind::Triggered { .. }))
+            Some(np_card_program::artifacts::AbilityKind::Triggered { .. }))
             || !ctx.has_capability("library.search.fixed_counted")
             || !ctx.has_capability("permanent.class.fixed_lifecycle")
         {
@@ -269,8 +269,8 @@ fn require_v6_search_source(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
 fn is_exact_renowned_equipment_search(
     ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR,
 ) -> LoweringResult<bool> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::Timing;
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::Timing;
     let expected = serde_json::json!({
         "op":"offer_optional_effect","player":"$controller","effects":[{
             "op":"search","zone":"library","count":{"minimum":1,"maximum":1},
@@ -292,7 +292,7 @@ fn is_exact_renowned_equipment_search(
 
 #[test]
 fn renowned_equipment_search_binds_the_receipt_and_revealed_hand_destination() {
-    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    use np_card_program::artifacts::instruction_path::InstructionBranch;
     use crate::lowering::input::{AbilityIR, CardRecord, CardProgram};
     use serde_json::json;
     let mut ability = AbilityIR {
@@ -1751,8 +1751,8 @@ pub(crate) fn try_lower_search_library_v6(
 fn optional_self_cast_search_preserves_its_revealed_colorless_creature_filter() {
     use serde_json::json;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-    use _np_rules_native::game::artifacts::object_predicate::ManaValueFilter;
+    use np_card_program::artifacts::instruction_path::InstructionBranch;
+    use np_card_program::artifacts::object_predicate::ManaValueFilter;
 
     let node = json!({
         "op":"search","zone":"library","count":{"minimum":1,"maximum":1},

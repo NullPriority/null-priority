@@ -2,14 +2,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::instruction_path::EffectCondition;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, ZoneScope,
 };
-use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
@@ -495,12 +495,12 @@ pub(crate) fn lower_win_game(
         return Err(err("win_game does not accept announced targets"));
     }
     if map.contains_key("shared_artifact_name_win_threshold") {
-        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-        use _np_rules_native::game::artifacts::quantity::{
+        use np_card_program::artifacts::instruction_path::EffectCondition;
+        use np_card_program::artifacts::quantity::{
             ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
         };
-        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-        use _np_rules_native::game::state::Zone;
+        use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use np_game_types::object::Zone;
         use serde_json::json;
 
         let ability = ctx.current_ability.ok_or_else(|| err("shared name win lacks its upkeep source"))?;

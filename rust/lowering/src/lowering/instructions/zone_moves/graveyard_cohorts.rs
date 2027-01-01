@@ -16,7 +16,7 @@ pub(super) fn lower_own_artifact_return_with_haste(
         BattlefieldControllerMode, PublicZoneDestination, SeatRelationMode,
         parse_public_zone_battlefield_set_v6,
     };
-    use _np_rules_native::game::artifacts::instruction::{
+    use np_card_program::artifacts::instruction::{
         PublicZoneFollowup, PublicZoneFollowupAction, PublicZoneRelationAxis, PublicZoneSeatScope,
     };
     let bad =
@@ -181,10 +181,10 @@ pub(super) fn lower_own_graveyard_creatures_by_power(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::{
+    use np_card_program::artifacts::instruction::{
         PublicZoneRelationAxis, PublicZoneSeatScope,
     };
-    use _np_rules_native::game::artifacts::object_predicate::PowerBound;
+    use np_card_program::artifacts::object_predicate::PowerBound;
 
     let fail = || err("graveyard power return requires one untargeted owner-scoped move");
     require_exact_keys(map, &["op", "source", "set"])?;
@@ -363,7 +363,7 @@ pub(in crate::lowering::instructions) fn lower_small_graveyard_creatures_then_co
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6
         || ctx.instruction_child_depth != 0

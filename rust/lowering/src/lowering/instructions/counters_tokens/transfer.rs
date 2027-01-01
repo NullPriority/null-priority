@@ -4,9 +4,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, require_v6, str_field,
@@ -454,7 +454,7 @@ pub(crate) fn lower_double_counters(
 
 #[cfg(test)]
 mod tests {
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
     use super::*;
     use super::super::support::{as_map, make_ctx_data};
     use serde_json::json;

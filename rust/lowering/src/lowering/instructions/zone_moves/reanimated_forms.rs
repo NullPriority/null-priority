@@ -1,6 +1,6 @@
 //! Exact fixed reanimation forms that take effect as the graveyard card arrives.
 
-use _np_rules_native::game::artifacts::instruction::{Operation, ReanimatedForm};
+use np_card_program::artifacts::instruction::{Operation, ReanimatedForm};
 use serde_json::{Map, Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};

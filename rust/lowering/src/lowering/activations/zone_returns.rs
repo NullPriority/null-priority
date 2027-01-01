@@ -3,11 +3,11 @@
 use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::{AbilityIR, parse_type_line};
-use _np_rules_native::game::artifacts::activation::ActivationAccess;
-use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
-use _np_rules_native::game::artifacts::cost::CostSpec;
-use _np_rules_native::game::artifacts::{CounterKind, ManaCost};
-use _np_rules_native::game::artifacts::instruction::LinkedEntryCounter;
+use np_card_program::artifacts::activation::ActivationAccess;
+use np_card_program::artifacts::activation_requirements::ActivationRequirements;
+use np_card_program::artifacts::cost::CostSpec;
+use np_card_program::artifacts::{CounterKind, ManaCost};
+use np_card_program::artifacts::instruction::LinkedEntryCounter;
 
 use super::catalog::{ActivationFlags, SELF_ZONE_MOVE, mana_is_nonzero};
 

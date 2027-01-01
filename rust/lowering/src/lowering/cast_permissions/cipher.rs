@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::input::AbilityIR;
@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn cipher_graveyard_cast_prefix_fails_in_lowering() {
-        use _np_rules_native::game::artifacts::instruction::{
+        use np_card_program::artifacts::instruction::{
             GraveyardSpellExile, GraveyardSpellOwner, GraveyardSpellPayment, GraveyardSpellSource,
         };
         let graveyard_cast = Operation::CastTargetedGraveyardSpell {
@@ -346,7 +346,7 @@ mod tests {
             payment: GraveyardSpellPayment::WithoutManaCost,
             exile_on_graveyard: GraveyardSpellExile::None,
             mana_value_max: None,
-            types_any: vec![_np_rules_native::game::artifacts::CardType::Sorcery],
+            types_any: vec![np_card_program::artifacts::CardType::Sorcery],
             subtype: None,
             allow_land_play: false,
         };

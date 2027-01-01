@@ -5,8 +5,8 @@
 //! no mutable game state, catalog admission, scheduler, or execution machinery.
 //! Existing runtime paths reexport these exact types for compatibility.
 //!
-//! This foundation allows authored programs to stop depending on the execution
-//! engine in a later extraction. It does not by itself remove that dependency.
+//! Authored programs and the execution engine consume these same values without
+//! depending on one another for identities, object vocabulary, or error contracts.
 
 #![forbid(unsafe_code)]
 
@@ -14,6 +14,7 @@ pub mod card;
 pub mod counter;
 pub mod error;
 pub mod identity;
+pub mod markers;
 pub mod object;
 pub mod target;
 pub mod turn;

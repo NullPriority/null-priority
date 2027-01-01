@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{EventObjectRef, Operation};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{EventObjectRef, Operation};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
@@ -20,7 +20,7 @@ fn lower_untap_snapshot(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
     use serde_json::json;
-    use _np_rules_native::game::artifacts::instruction::UntapSnapshotScope;
+    use np_card_program::artifacts::instruction::UntapSnapshotScope;
     let invalid = || err("untap prohibition requires an exact resolving spell and authored cohort");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     if !crate::lowering::context::is_spell_source(ctx) || ctx.current_mode.is_some()
@@ -153,9 +153,9 @@ pub(crate) fn lower_prohibit_next_untap(
             Ok(Operation::ProhibitNextUntap { target, steps })
         }
         "$event.block_counterpart" if targets.is_empty() && map.len() == 2 => {
-            use _np_rules_native::game::artifacts::{AbilityKind, CardType, ObjectPredicate, TriggerEvent};
-            use _np_rules_native::game::events::{Subscription, Timing};
-            use _np_rules_native::game::state::Zone;
+            use np_card_program::artifacts::{AbilityKind, CardType, ObjectPredicate, TriggerEvent};
+            use np_card_program::event_spec::{Subscription, Timing};
+            use np_game_types::object::Zone;
             let ability = ctx.current_ability.ok_or_else(|| err("block counterpart lacks ability"))?;
             if ability.event != "creature.blocks"
                 || ability.active_zone != "battlefield"
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn untap_snapshot_blocks_the_exact_set_and_target_role() {
-        use _np_rules_native::game::artifacts::instruction::UntapSnapshotScope;
+        use np_card_program::artifacts::instruction::UntapSnapshotScope;
         for (filter, required, shape) in [
             ("lands", TargetRequirement::Player, UntapSnapshotScope::TargetPlayerLands),
             ("creatures_and_lands", TargetRequirement::OpponentPlayer, UntapSnapshotScope::TargetOpponentCreaturesAndLands),

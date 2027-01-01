@@ -25,7 +25,7 @@
 //!                }
 //!                crate::lowering::w8_counter_event_obj::CounterPlacementLoweringOutcome::NeedsRuntimeVariant(spec) => {
 //!                    // Wire `spec` into the new additive `Operation` variant once added to
-//!                    // `_np_rules_native::game::artifacts::instruction::Operation`.
+//!                    // `np_card_program::artifacts::instruction::Operation`.
 //!                    let _ = spec;
 //!                }
 //!            }
@@ -92,7 +92,7 @@ use serde_json::{Map, Value};
 
 use crate::lowering::context::{LoweringError, LoweringResult, exact_str, exact_u32};
 use crate::lowering::quantities::lower_counter_kind;
-use _np_rules_native::game::artifacts::instruction::{CounterKind, Operation};
+use np_card_program::artifacts::instruction::{CounterKind, Operation};
 
 /// Exact required keys for every `place_counters` instruction in this wave.
 const PLACE_COUNTERS_KEYS: &[&str] = &["op", "card", "counter", "amount", "source"];
@@ -679,7 +679,7 @@ mod tests {
 
     #[test]
     fn graveyard_activated_target_lowers_directly_and_rejects_non_target_bindings() {
-        use _np_rules_native::game::artifacts::instruction::CounterKeyword;
+        use np_card_program::artifacts::instruction::CounterKeyword;
 
         for (counter_name, expected_kind) in [
             (

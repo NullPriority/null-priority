@@ -1,5 +1,6 @@
 //! Non-targeted Aura placement on the original creature-arrival incarnation.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use crate::game::artifacts::{AuraEnchant, CardType, Catalog};
 use crate::game::attachments::{AuraEntry, AuraEntryProgress, PreparedAuraAttachment, prepare_aura_entry};
 use crate::game::events::{self, EventKind, ZoneDraft, ZoneProposal};

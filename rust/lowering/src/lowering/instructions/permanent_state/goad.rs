@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{GoadCreatureScope, Operation};
-use _np_rules_native::game::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{GoadCreatureScope, Operation};
+use np_card_program::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::targets::is_creature_target_list;
@@ -238,9 +238,9 @@ mod tests {
         handler(&ctx, map, targets, &mut derivatives)
     }
 
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::CardType;
+    use np_game_types::object::Zone;
     use crate::lowering::instructions::library_hand::manifest::lower_manifest;
     use crate::lowering::instructions::permanent_state::detain::lower_detain;
     use crate::lowering::instructions::permanent_state::suspect::lower_suspect;
@@ -705,7 +705,7 @@ mod tests {
                 &[],
             )
             .unwrap(),
-            _np_rules_native::game::artifacts::instruction::Operation::ManifestTopAttachSourceAsAura
+            np_card_program::artifacts::instruction::Operation::ManifestTopAttachSourceAsAura
         );
         assert!(run_handler(
             lower_manifest,

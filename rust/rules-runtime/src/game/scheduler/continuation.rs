@@ -1,3 +1,4 @@
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::choices::{cleanup_discard_count, decision_for};
 use super::turn::directed_from;
 use super::types::AfterChecks;

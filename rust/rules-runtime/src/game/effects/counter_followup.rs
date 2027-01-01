@@ -2,6 +2,7 @@
 //! LKI snapshots, CR 701.5a uncounterable handling, and optional destination
 //! replacements that always route physical cards to their owner's zone.
 
+use crate::game::effects::cast_permissions::StaticCastRuleSpecRuntime;
 use super::{EffectProgress, InstructionOutcome, bindings, completed, invalid_state};
 use crate::game::actions;
 use crate::game::artifacts::instruction_path::InstructionPath;

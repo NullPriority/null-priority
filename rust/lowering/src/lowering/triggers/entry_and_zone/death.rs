@@ -6,7 +6,7 @@
 //! 1. **Existing `DiesObserverFilter` lowering** ([`lower_dies_observer`],
 //!    [`lower_dies_observer_condition`]): lowers exact Wave 5/6 `creature.dies`
 //!    K1/K3/K4/K5 envelopes directly into
-//!    [`_np_rules_native::game::events::death_observers::DiesObserverFilter`].
+//!    [`np_card_program::event_spec::death_observers::DiesObserverFilter`].
 //! 2. **Expanded Wave 6 `ZoneGraveyardObserverFilter` lowering**
 //!    ([`lower_zone_graveyard_observer`], [`lower_zone_graveyard_observer_condition`]):
 //!    losslessly lowers both `creature.dies` and `permanent.graveyard` envelopes
@@ -76,13 +76,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::{CardType, CounterKind};
-use _np_rules_native::game::events::death_observers::{
+use np_card_program::artifacts::{CardType, CounterKind};
+use np_card_program::event_spec::death_observers::{
     DiesControllerRelation, DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter,
     ToughnessBound,
 };
-use _np_rules_native::game::events::{InterveningCondition, SourceRoster};
-use _np_rules_native::game::state::Zone;
+use np_card_program::event_spec::{InterveningCondition, SourceRoster};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
 use crate::lowering::input::AbilityIR;

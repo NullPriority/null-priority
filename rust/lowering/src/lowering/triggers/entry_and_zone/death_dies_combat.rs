@@ -2,17 +2,17 @@
 
 use serde_json::Value;
 
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, ManaValueFilter, ObjectPredicate, PowerBound, SeatRelation,
 };
-use _np_rules_native::game::artifacts::{CardType, TriggerEvent};
-use _np_rules_native::game::events::death_observers::{
+use np_card_program::artifacts::{CardType, TriggerEvent};
+use np_card_program::event_spec::death_observers::{
     DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter,
 };
-use _np_rules_native::game::events::{
+use np_card_program::event_spec::{
     Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::LoweringResult;
 use crate::lowering::input::AbilityIR;
@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn lowers_luminous_broodmoth_negated_keyword_dies_trigger() {
-        use _np_rules_native::game::artifacts::Keyword;
+        use np_card_program::artifacts::Keyword;
 
         // Luminous Broodmoth (real corpus shape)
         let broodmoth = make_ability(

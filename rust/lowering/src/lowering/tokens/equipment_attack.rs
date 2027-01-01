@@ -2,10 +2,10 @@
 
 use serde_json::{Value, json};
 
-use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
-use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind, CardType, ObjectPredicate, Operation, TargetRequirement, TriggerEvent};
-use _np_rules_native::game::events::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::ControllerSeatBinding;
+use np_card_program::artifacts::{AbilityDefinition, AbilityKind, CardType, ObjectPredicate, Operation, TargetRequirement, TriggerEvent};
+use np_card_program::event_spec::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;

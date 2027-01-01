@@ -1,8 +1,8 @@
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::instruction::PublicObjectChoice;
-use _np_rules_native::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone,
+use np_card_program::artifacts::instruction::PublicObjectChoice;
+use np_card_program::artifacts::{ApnapAction, ApnapSelection, ApnapZone,
     ObjectPredicate, Operation, RecipientRef, TargetRequirement, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 pub(crate) fn lower(

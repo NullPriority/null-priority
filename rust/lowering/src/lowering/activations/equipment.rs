@@ -5,8 +5,8 @@ use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::costs::checked_mana_vector;
 use crate::lowering::input::{AbilityIR, parse_type_line};
-use _np_rules_native::game::artifacts::activation_requirements::AttachmentActivation;
-use _np_rules_native::game::artifacts::ManaCost;
+use np_card_program::artifacts::activation_requirements::AttachmentActivation;
+use np_card_program::artifacts::ManaCost;
 
 use super::catalog::{ActivationFlags, EQUIP_CAPABILITY, GRANTED_EQUIP_CAPABILITIES, PLANESWALKER_EQUIP_CAPABILITY, RECONFIGURE_CAPABILITY, RESTRICTED_EQUIP_CAPABILITY, SourceMeta, catalog_matches, expected_cost_schema, handler_id, mana_cost_to_json, mana_is_nonzero};
 

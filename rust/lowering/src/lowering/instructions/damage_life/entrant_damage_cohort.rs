@@ -1,13 +1,13 @@
 //! One authenticated resolution cohort receives damage followed by tapping.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::recipient::{DamageBatch, DamageBatchFollowup};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::recipient::{DamageBatch, DamageBatchFollowup};
+use np_card_program::artifacts::{
     CardType, ControllerRelation, Keyword, ObjectPredicate, Operation, RecipientRef,
     TargetRequirement, TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 pub(crate) fn lower(

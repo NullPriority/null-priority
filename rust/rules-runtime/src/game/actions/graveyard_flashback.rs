@@ -9,27 +9,7 @@ use crate::game::scheduler::{SchedulerEvent, StackEntry};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::Error;
 
-pub(in crate::game) fn modal_grant_mode(ability: &crate::game::artifacts::AbilityDefinition) -> Option<ModeId> {
-    if !matches!(ability.kind, crate::game::artifacts::AbilityKind::Spell)
-        || ability.allow_repeat_modes || ability.effective_mode_bounds() != Some((1, 2))
-        || !ability.costs.as_ref().and_then(|cost| cost.cast_mode_limit)
-            .is_some_and(|limit| limit.condition == CastModeLimitCondition::ControlsCommander)
-    {
-        return None;
-    }
-    let [redraw, grant] = ability.modes.as_slice() else { return None; };
-    if [redraw, grant].iter().any(|mode| !mode.targets.is_empty() || !mode.target_groups.is_empty())
-        || !matches!(redraw.instructions.as_slice(), [Operation::OptionalWholeHandRedraw {
-            plan: OptionalHandRedrawPlan::Table { draw: 5, damage_to_discarding_opponents: None },
-        }])
-        || !matches!(grant.instructions.as_slice(), [Operation::GrantCastPermission {
-            grant: CastPermissionGrant::GrantOwnGraveyardFlashback { target: None },
-        }])
-    {
-        return None;
-    }
-    Some(grant.id)
-}
+pub(in crate::game) use np_card_program::vocabulary::graveyard_flashback::modal_grant_mode;
 
 pub(in crate::game) fn disclosed_modes(catalog: &Catalog, entry: &StackEntry) -> Vec<ModeId> {
     if !entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))

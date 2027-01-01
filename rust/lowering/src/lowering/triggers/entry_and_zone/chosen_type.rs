@@ -2,8 +2,8 @@
 
 use crate::lowering::context::{LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::trigger::TriggerEvent;
+use np_card_program::event_spec::{
     AttackSubject, Cardinality, ChosenTypeEntryRecipient, SourceRoster, Subscription, Timing,
 };
 use serde_json::{Value, json};

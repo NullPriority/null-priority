@@ -1,13 +1,13 @@
 //! Exact controlled tapped permanent and tapped land arrival subscriptions.
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardType, ControllerRelation, ObjectPredicate, TriggerEvent,
 };
-use _np_rules_native::game::events::{
+use np_card_program::event_spec::{
     Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Value, json};
 
 pub(super) fn lower(

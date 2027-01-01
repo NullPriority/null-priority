@@ -24,13 +24,14 @@ use super::{
     try_lower_decayed_static_keyword, untap_and_modify_creatures, untap_and_modify_target_schema,
     validate_modal_ability_branch_exclusivity, verified_cycling_shadow,
 };
-use _np_rules_native::game::artifacts::cost::ConspireCostSpec;
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::cost::ConspireCostSpec;
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, AuraEnchant, CardLayout, CardType,
     CastPermission, CostSpec, Keyword, ManaCost, ModeDefinition, ModeId, Operation,
     TargetRequirement, TokenDefinition, TriggerEvent,
 };
-use _np_rules_native::game::state::{LibraryPosition, Zone};
+use np_game_types::object::LibraryPosition;
+use np_game_types::object::Zone;
 use serde_json::Value;
 
 pub(super) struct AbilityOutcome {
@@ -154,7 +155,7 @@ fn lower_single_ability_body<'a>(
             return Err(LoweringError::native("Awaken ordinary body has independent cost or companion authority"));
         }
         let normal = ordinary.ability.ok_or_else(|| LoweringError::native("Awaken lost the ordinary spell"))?;
-        let paid = _np_rules_native::game::artifacts::awaken::paid_program(
+        let paid = np_card_program::artifacts::awaken::paid_program(
             &normal, ability.key.clone(), pair.mana, pair.count,
         ).map_err(|error| LoweringError::native(error.detail))?;
         let mut outcome = AbilityOutcome::executable(face_id, paid, vec![]);
@@ -223,10 +224,10 @@ fn lower_single_ability_body<'a>(
     if v6 && ability.event == "permanent.enter.self"
         && ability.has_capability("keyword.squad.fixed_mana_and_discard")
     {
-        use _np_rules_native::game::artifacts::cost::{CostSlotId, PaidEntryCopyCostSpec, PaidEntryCopyKeyword, RepeatableAddon};
-        use _np_rules_native::game::artifacts::instruction::CopySpecOrigin;
-        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+        use np_card_program::artifacts::cost::{CostSlotId, PaidEntryCopyCostSpec, PaidEntryCopyKeyword, RepeatableAddon};
+        use np_card_program::artifacts::instruction::CopySpecOrigin;
+        use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
         // The legacy opcode is a closed versioned wire descriptor. Neither
         // identity nor display text is consulted to infer a price.
         if header.is_land || header.is_spell_form || implicit_spell_cost.is_some()
@@ -244,7 +245,7 @@ fn lower_single_ability_body<'a>(
         }
         let slot = CostSlotId(0);
         let price = CostSpec {
-            addons: vec![RepeatableAddon { slot, mana: _np_rules_native::game::artifacts::ManaCost {
+            addons: vec![RepeatableAddon { slot, mana: np_card_program::artifacts::ManaCost {
                 generic:1, colored:[0;6],
             }}],
             paid_entry_copy: Some(PaidEntryCopyCostSpec {
@@ -267,7 +268,7 @@ fn lower_single_ability_body<'a>(
         *implicit_spell_cost = Some(price);
         return Ok(AbilityOutcome::executable(face_id, make_ability(
             ability.key.clone(), AbilityKind::Triggered {
-                event:_np_rules_native::game::artifacts::TriggerEvent::Subscription(subscription),
+                event:np_card_program::artifacts::TriggerEvent::Subscription(subscription),
             }, vec![], vec![operation], None, vec![], None,
         ), vec!["squad".into()]));
     }
@@ -423,7 +424,7 @@ fn lower_single_ability_body<'a>(
                     cast_permission_keyword_for_ability(ability, permission)
                 }
                 AbilityKind::StaticActionPermission {
-                    permission: _np_rules_native::game::effects::static_permissions::StaticActionPermission::MayhemOwnLand,
+                    permission: np_card_program::permission_spec::static_permissions::StaticActionPermission::MayhemOwnLand,
                 } => Some("mayhem"),
                 _ => None,
             };
@@ -442,7 +443,7 @@ fn lower_single_ability_body<'a>(
                     format!("{}:evoke-entry", ability.key),
                     AbilityKind::Triggered {
                         event: TriggerEvent::Subscription(
-                            _np_rules_native::game::artifacts::cast_permissions::evoke_entry_subscription(),
+                            np_card_program::artifacts::cast_permissions::evoke_entry_subscription(),
                         ),
                     },
                     vec![],
@@ -492,7 +493,7 @@ fn lower_single_ability_body<'a>(
                         let pseudo_keywords = if matches!(
                             &first,
                             AbilityKind::Entry {
-                                rule: _np_rules_native::game::artifacts::entry::EntryRule::MadnessDiscard { .. }
+                                rule: np_card_program::artifacts::entry::EntryRule::MadnessDiscard { .. }
                             }
                         ) {
                             vec!["madness".to_string()]
@@ -510,11 +511,11 @@ fn lower_single_ability_body<'a>(
                     for kind in std::iter::once(first).chain(rest) {
                         let suffix = match &kind {
                             AbilityKind::Entry {
-                                rule: _np_rules_native::game::artifacts::entry::EntryRule::Tapped,
+                                rule: np_card_program::artifacts::entry::EntryRule::Tapped,
                             } => "tapped",
                             AbilityKind::Entry {
                                 rule:
-                                    _np_rules_native::game::artifacts::entry::EntryRule::Counters {
+                                    np_card_program::artifacts::entry::EntryRule::Counters {
                                         ..
                                     },
                             } => "counters",
@@ -675,7 +676,7 @@ fn lower_single_ability_body<'a>(
                     outcome.qualified_tags.push(kw.label().to_ascii_lowercase());
                 }
                 for granted in &modifier.granted_abilities {
-                    use _np_rules_native::game::artifacts::GrantedAbility;
+                    use np_card_program::artifacts::GrantedAbility;
                     let tag = match granted {
                         GrantedAbility::Keyword(kw) => Some(kw.label().to_ascii_lowercase()),
                         GrantedAbility::Flash => Some("flash".to_owned()),
@@ -699,7 +700,7 @@ fn lower_single_ability_body<'a>(
                     && modifier.all_creature_types
                     && matches!(
                         modifier.base.recipients,
-                        _np_rules_native::game::artifacts::RecipientBinding::SourceAllZones { .. }
+                        np_card_program::artifacts::RecipientBinding::SourceAllZones { .. }
                     )
                     && !outcome.qualified_tags.iter().any(|t| t == "changeling")
                 {
@@ -1173,7 +1174,7 @@ fn lower_single_ability_body<'a>(
         }
         match activations::lower_fixed_activation_ban(&spec)? {
             AbilityKind::AttachedActivationRule { scope } => {
-                use _np_rules_native::game::artifacts::{UntapStepRule, UntapStepRuleKind};
+                use np_card_program::artifacts::{UntapStepRule, UntapStepRuleKind};
                 if !bestow_granted::is_attached_or_bestow_source(&ctx)?
                     || !ctx.program.abilities.iter().any(|other| {
                         ctx.is_current_face(other) && other.handlers.iter().any(|h| matches!(
@@ -1449,7 +1450,7 @@ fn lower_single_ability_body<'a>(
     } else if v6 && ability.event == "permanent.enter.self"
         && ability.has_coverage("gift") && ability.has_capability("casting.additional_cost.gift_card_spell")
     {
-        use _np_rules_native::game::artifacts::cost::{GiftCostSpec, GiftKind};
+        use np_card_program::artifacts::cost::{GiftCostSpec, GiftKind};
         if header.is_land || header.is_spell_form || implicit_spell_cost.is_some()
             || ability.cost_schema != Some(serde_json::json!({
                 "gift_permanent_promise":{"kind":"an Octopus","schema_version":1}
@@ -1464,9 +1465,9 @@ fn lower_single_ability_body<'a>(
         let kind = triggers::lower_trigger(&ctx, &trigger)?
             .ok_or_else(|| LoweringError::native("permanent gift lacks its exact arrival trigger"))?;
         if !matches!(&kind, AbilityKind::Triggered {
-            event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
-                _np_rules_native::game::events::Subscription {
-                    intervening: Some(_np_rules_native::game::events::InterveningCondition::SourceGiftPromised), ..
+            event: np_card_program::artifacts::TriggerEvent::Subscription(
+                np_card_program::event_spec::Subscription {
+                    intervening: Some(np_card_program::event_spec::InterveningCondition::SourceGiftPromised), ..
                 }
             ),
         }) {
@@ -1477,7 +1478,7 @@ fn lower_single_ability_body<'a>(
         });
         kind
     } else if is_opponent_top_reveal(ability) && ctx.schema_version == 6 {
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+        use np_card_program::event_spec::{Cardinality, SourceRoster, Subscription, Timing};
         AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
             source: SourceRoster::Battlefield, timing: Timing::opponent_casts_a_spell(),
             cardinality: Cardinality::EachMember, limit: None, intervening: None,
@@ -1536,7 +1537,7 @@ fn lower_single_ability_body<'a>(
         })?;
         if matches!(
             rule.rule,
-            _np_rules_native::game::artifacts::DeckConstructionRuleKind::Designated { .. }
+            np_card_program::artifacts::DeckConstructionRuleKind::Designated { .. }
         ) && (header.is_spell_form || !header.legendary)
         {
             return Err(LoweringError::native(
@@ -1560,9 +1561,9 @@ fn lower_single_ability_body<'a>(
     } else if ability.has_capability("trigger.beginning_combat.investigate_per_goaded_then_ungoad") {
         keyword_dispatch::lower_combat_investigation_observer(ctx.schema_version, ability)?
     } else if ability.has_capability("library.top.source_chosen_creature_type") && ctx.schema_version == 6 {
-        use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-        use _np_rules_native::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
-        use _np_rules_native::game::scheduler::Step;
+        use np_card_program::artifacts::trigger::PlayerRelation;
+        use np_card_program::event_spec::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+        use np_game_types::turn::Step;
         if ability.event != "step.begin" || ability.active_zone != "battlefield"
             || ability.trust_level != "trusted" || ability.requires_arbiter
             || ability.target_schema.is_some() || ability.cost_schema.is_some()
@@ -1759,7 +1760,7 @@ fn lower_single_ability_body<'a>(
                 triggered.instructions.as_slice(),
                 [Operation::AttachTargetToEntry { target: 0 }]
             ) {
-                use _np_rules_native::game::artifacts::action_targets::{
+                use np_card_program::artifacts::action_targets::{
                     TargetCount, TargetGroup, TargetGroupId,
                 };
                 let [equipment]: [TargetRequirement; 1] =
@@ -1777,7 +1778,7 @@ fn lower_single_ability_body<'a>(
     }
 
     let counter_pair = instructions::counters_tokens::counter_group_pair(&ctx, ability);
-    use _np_rules_native::game::artifacts::instruction::LinkedExileSubject;
+    use np_card_program::artifacts::instruction::LinkedExileSubject;
     let delayed_blink = linked_exile::delayed_blink::parse(&ctx, ability)?;
     let exile_cohort = if let Some(group) = linked_exile::cohorts::opponent_nonland_group(&ctx, ability)? {
         Some((group, LinkedExileSubject::AnnouncedOpponentNonlands))
@@ -1789,13 +1790,13 @@ fn lower_single_ability_body<'a>(
         .then(|| instructions::permanent_state::group_restrictions::target_groups(ability)).flatten();
     let (target_requirements, target_groups): (
         Vec<TargetRequirement>,
-        Vec<_np_rules_native::game::artifacts::action_targets::TargetGroup>,
+        Vec<np_card_program::artifacts::action_targets::TargetGroup>,
     ) = match &ability.target_schema {
         _ if restriction_groups.is_some() => (Vec::new(), restriction_groups.unwrap()),
         None if v6 && matches!(kind, AbilityKind::Spell)
             && instructions::give_control::has_paid_x_control_cohort(ability) =>
         {
-            (Vec::new(), vec![_np_rules_native::game::artifacts::TargetGroup::paid_x_control_cohort()])
+            (Vec::new(), vec![np_card_program::artifacts::TargetGroup::paid_x_control_cohort()])
         }
         None if let Some(target) =
             instructions::damage_life::conditional_damage::implicit_target(&ctx) =>
@@ -1824,17 +1825,17 @@ fn lower_single_ability_body<'a>(
         }
         None if v6 && matches!(kind, AbilityKind::Spell)
             && instructions::counters_tokens::sets::has_three_scaled_creature_roles(&ctx, ability) => {
-            (Vec::new(), _np_rules_native::game::artifacts::action_targets::TargetGroup::three_distinct_creature_roles().to_vec())
+            (Vec::new(), np_card_program::artifacts::action_targets::TargetGroup::three_distinct_creature_roles().to_vec())
         }
         Some(_) if v6 && matches!(kind, AbilityKind::Spell)
             && instructions::counters_tokens::sets::has_counter_power_tax(ability) => {
-            (Vec::new(), _np_rules_native::game::artifacts::action_targets::TargetGroup::creature_and_optional_counter_spell().to_vec())
+            (Vec::new(), np_card_program::artifacts::action_targets::TargetGroup::creature_and_optional_counter_spell().to_vec())
         }
         Some(schema) if v6 && matches!(kind, AbilityKind::Spell)
             && ability.has_capability("card.return.own_graveyard_per_color") =>
         {
             let groups = targets::lower_target_groups(&ctx, schema)?;
-            if !_np_rules_native::game::artifacts::TargetGroup::own_graveyard_per_color(&groups) {
+            if !np_card_program::artifacts::TargetGroup::own_graveyard_per_color(&groups) {
                 return Err(LoweringError::native("per-color return requires five disjoint own graveyard roles"));
             }
             (Vec::new(), groups)
@@ -1846,7 +1847,7 @@ fn lower_single_ability_body<'a>(
         Some(_) if matches!(kind, AbilityKind::Activated { .. })
             && targets::opponent_graveyard_exile_then_explore(&ctx, ability) =>
         {
-            (Vec::new(), vec![_np_rules_native::game::artifacts::action_targets::TargetGroup::opposing_graveyard_pair()])
+            (Vec::new(), vec![np_card_program::artifacts::action_targets::TargetGroup::opposing_graveyard_pair()])
         }
         Some(schema) if v6 && matches!(kind, AbilityKind::Activated { .. })
             && schema.get("count_parameter").is_some()
@@ -1991,12 +1992,12 @@ fn lower_single_ability_body<'a>(
             (Vec::new(), instructions::counters_tokens::sets::lower_typed_counter_target_groups(&ctx, schema)?)
         }
         Some(_) if v6 && matches!(&kind, AbilityKind::Activated { activation }
-            if activation.access == _np_rules_native::game::artifacts::ActivationAccess::HandOwner
+            if activation.access == np_card_program::artifacts::ActivationAccess::HandOwner
                 && activation.cost.discard_source)
             && activations::channel::has_discard_source_graveyard_exile(ability) =>
         {
             (Vec::new(), vec![
-                _np_rules_native::game::artifacts::action_targets::TargetGroup::discard_source_graveyard_exile()
+                np_card_program::artifacts::action_targets::TargetGroup::discard_source_graveyard_exile()
             ])
         }
         Some(_) if let Some(group) = choose_option::mana_payment::energy_reanimation_group(&ctx, ability) => {
@@ -2039,16 +2040,16 @@ fn lower_single_ability_body<'a>(
             serde_json::json!({"op":"destroy","card":"$event.block_counterpart"}),
         ]
         && matches!(&kind, AbilityKind::Triggered {
-            event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
-                _np_rules_native::game::events::Subscription {
-                    timing: _np_rules_native::game::events::Timing::BlockPair { attacker: Some(_) },
+            event: np_card_program::artifacts::TriggerEvent::Subscription(
+                np_card_program::event_spec::Subscription {
+                    timing: np_card_program::event_spec::Timing::BlockPair { attacker: Some(_) },
                     ..
                 }),
         });
     if matches!(&kind, AbilityKind::Activated {activation}
         if activation.access == ActivationAccess::BattlefieldAnyPlayer)
     {
-        use _np_rules_native::game::artifacts::ActivationTiming;
+        use np_card_program::artifacts::ActivationTiming;
         let AbilityKind::Activated { activation } = &kind else { unreachable!() };
         if !target_requirements.is_empty() || !target_groups.is_empty() || !ability.modes.is_empty() {
             return Err(LoweringError::native("public activation cannot declare targets or modes"));
@@ -2096,7 +2097,7 @@ fn lower_single_ability_body<'a>(
     } else if destroy_block_pair {
         lowered_instructions.push(Operation::DestroyBlockingPair);
     } else if v6 && matches!(kind, AbilityKind::Spell) && untap_and_modify_creatures(&ability.effects) {
-        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+        use np_card_program::artifacts::action_targets::{TargetCount, TargetGroupId};
         let [group] = target_groups.as_slice() else {
             return Err(LoweringError::native("untap and modify needs one shared creature group"));
         };
@@ -2118,8 +2119,8 @@ fn lower_single_ability_body<'a>(
         });
     } else if let Some(selection) = delayed_blink {
         let (mut operations, child) = linked_exile::delayed_blink::lower(&ability.key, selection);
-        if selection == _np_rules_native::game::artifacts::instruction::LinkedBlinkSubject::AnnouncedNontokenCreature {
-            use _np_rules_native::game::artifacts::cost::{GiftCostSpec, GiftKind};
+        if selection == np_card_program::artifacts::instruction::LinkedBlinkSubject::AnnouncedNontokenCreature {
+            use np_card_program::artifacts::cost::{GiftCostSpec, GiftKind};
             if cost.as_ref() != Some(&CostSpec {
                 gift: Some(GiftCostSpec { kind: GiftKind::Fish }), ..Default::default()
             }) || !matches!(kind, AbilityKind::Spell) {
@@ -2138,7 +2139,7 @@ fn lower_single_ability_body<'a>(
         extra_abilities.push(child);
     } else if let Some((_, subject)) = exile_cohort {
         lowered_instructions.push(Operation::LinkedExileSetup {
-            lifetime: _np_rules_native::game::state::ExileLinkLifetime::ReturnOnSourceDeparture,
+            lifetime: np_game_types::object::ExileLinkLifetime::ReturnOnSourceDeparture,
             subject,
         });
     } else if let Some(operations) = linked_exile::cohorts::graveyard_exchange(&ctx, ability)? {
@@ -2326,9 +2327,9 @@ fn lower_single_ability_body<'a>(
 }
 
 pub(super) fn optional_departure_counter_count(
-    count: _np_rules_native::game::artifacts::action_targets::TargetCount,
+    count: np_card_program::artifacts::action_targets::TargetCount,
 ) -> bool {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
+    use np_card_program::artifacts::action_targets::TargetCount;
     count == TargetCount::up_to(1) || count == TargetCount::UpTo(1)
 }
 
@@ -2339,7 +2340,7 @@ pub(super) struct LoweredModes {
     pub(super) max_modes: Option<u16>,
     pub(super) allow_repeat_modes: bool,
     pub(super) distinct_trigger_modes_this_turn: bool,
-    pub(super) cast_mode_limit: Option<_np_rules_native::game::artifacts::cost::CastModeLimitSpec>,
+    pub(super) cast_mode_limit: Option<np_card_program::artifacts::cost::CastModeLimitSpec>,
 }
 
 pub(super) fn lower_modes(

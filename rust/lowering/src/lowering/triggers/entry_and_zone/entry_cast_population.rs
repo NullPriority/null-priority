@@ -1,7 +1,7 @@
 //! Closed population riders on the controller's source-entry cast.
 
 use crate::lowering::context::{LoweringResult, err, exact_keys, exact_u32};
-use _np_rules_native::game::events::{EntryCastPopulation, InterveningCondition};
+use np_card_program::event_spec::{EntryCastPopulation, InterveningCondition};
 use serde_json::{Map, Value};
 
 pub(super) fn lower(map: &Map<String, Value>) -> LoweringResult<Option<InterveningCondition>> {

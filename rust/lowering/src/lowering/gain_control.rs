@@ -24,10 +24,10 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::layers::Duration;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::layer_spec::Duration;
 
 use super::context::{LoweringContext, LoweringResult, err};
 
@@ -114,10 +114,10 @@ pub(super) fn lower_tap_or_control_activation(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     use crate::lowering::activations::printed_activation_line;
-    use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-    use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
-    use _np_rules_native::game::artifacts::quantity::{PublicCondition, QueryDomain, QueryQuantity, QueryReduction};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use np_card_program::artifacts::instruction_path::EffectCondition;
+    use np_card_program::artifacts::quantity::{PublicCondition, QueryDomain, QueryQuantity, QueryReduction};
+    use np_game_types::object::Zone;
     let invalid = || err("tap or control needs its exact paying activation and two printed artifact names");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     let (first, second) = named_artifact_pair(printed_activation_line(ctx, ability)).ok_or_else(invalid)?;
@@ -128,7 +128,7 @@ pub(super) fn lower_tap_or_control_activation(
         return Err(invalid());
     }
     let exists = |name: &str| PublicCondition::QuantityAtLeast {
-        subject: _np_rules_native::game::artifacts::quantity::ConditionSubject::Source,
+        subject: np_card_program::artifacts::quantity::ConditionSubject::Source,
         quantity: QueryQuantity {
             domain: QueryDomain::Battlefield, reduction: QueryReduction::Count,
             predicate: ObjectPredicate {

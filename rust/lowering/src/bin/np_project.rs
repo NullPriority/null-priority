@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use _np_rules_native::game::artifacts::{CapabilityProfile, Keyword};
+use np_card_program::artifacts::{CapabilityProfile, Keyword};
 use np_lowering::lowering::{
         CardStatus,
         context::{is_kindred_type_name, keyword_from_name},

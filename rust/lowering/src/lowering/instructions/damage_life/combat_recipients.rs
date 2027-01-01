@@ -12,8 +12,8 @@ pub(super) fn lower_damage_to_defending_player(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
-    use _np_rules_native::game::artifacts::quantity::{
+    use np_card_program::artifacts::object_predicate::ObjectStatePredicate;
+    use np_card_program::artifacts::quantity::{
         ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
     };
 
@@ -137,7 +137,7 @@ pub(super) fn lower_damage_controller_cohort(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+    use np_card_program::artifacts::object_predicate::ControllerSeatBinding;
 
     if ctx.schema_version < 6
         || !is_spell_source(ctx)
@@ -371,7 +371,7 @@ pub(super) fn lower_combat_victim_creature_damage(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::ControllerSeatBinding;
+    use np_card_program::artifacts::ControllerSeatBinding;
 
     require_exact_keys(map, &["op", "amount", "source", "groups"])?;
     let ability = require_ability(ctx)?;

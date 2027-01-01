@@ -6,10 +6,10 @@ use crate::lowering::costs::checked_mana_vector;
 use crate::lowering::input::{AbilityIR, parse_type_line};
 use crate::lowering::predicates::lower_object_predicate_ext;
 use crate::lowering::quantities::{lower_counter_kind, lower_public_condition, lower_public_query};
-use _np_rules_native::game::artifacts::activation_requirements::{ActivationManaAdjustment, ActivationManaScaling, ActivationRequirements, ActivationUseLimit, ManaAdjustmentDirection, SourceCounterCost};
-use _np_rules_native::game::artifacts::quantity::{ConditionSubject, EffectiveStat, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
-use _np_rules_native::game::artifacts::{CardType, ControllerRelation, CounterKind, ManaCost, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::activation_requirements::{ActivationManaAdjustment, ActivationManaScaling, ActivationRequirements, ActivationUseLimit, ManaAdjustmentDirection, SourceCounterCost};
+use np_card_program::artifacts::quantity::{ConditionSubject, EffectiveStat, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+use np_card_program::artifacts::{CardType, ControllerRelation, CounterKind, ManaCost, ObjectPredicate};
+use np_game_types::object::Zone;
 
 use super::catalog::{EXHAUST_ONCE_CAPABILITY, ONCE_PER_OBJECT_CAPABILITY, ONCE_PER_TURN_CAPABILITY, SOURCE_COUNTER_ANY_KIND_CAPABILITY, SOURCE_COUNTER_CAPABILITY, TWICE_PER_TURN_CAPABILITY, mana_is_nonzero};
 
@@ -381,7 +381,7 @@ fn is_current_combat_condition(value: &Value) -> bool {
 #[test]
 fn checked_phase_windows_derive_only_the_exact_controlled_step() {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::ActivationTiming;
+    use np_card_program::artifacts::ActivationTiming;
     let record=CardRecord::default();
     let program=CardProgram::default();
     let ctx=LoweringContext::new(&record,&program,6);
@@ -406,8 +406,8 @@ pub(super) fn controlled_step_window(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
     conditions: &[Value],
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::ActivationTiming>> {
-    use _np_rules_native::game::artifacts::ActivationTiming;
+) -> LoweringResult<Option<np_card_program::artifacts::ActivationTiming>> {
+    use np_card_program::artifacts::ActivationTiming;
 
     let [value] = conditions else { return Ok(None); };
     let (timing, capability) = match value.get("kind").and_then(Value::as_str) {
@@ -930,7 +930,7 @@ pub(super) fn lower_activation_conditions(
                     let predicate = lower_object_predicate_ext(
                         raw, Some(&[Zone::Battlefield]), None, None, ctx.schema_version, false, false, false,
                     )?;
-                    use _np_rules_native::game::artifacts::object_predicate::PowerBound;
+                    use np_card_program::artifacts::object_predicate::PowerBound;
                     let Some(PowerBound::AtLeast(minimum @ (3 | 4))) = predicate.power else {
                         return Err(LoweringError::native("unsupported activation power threshold"));
                     };
@@ -1356,7 +1356,7 @@ pub(super) fn lower_local_mana_adjustment(
                         zones: vec![Zone::Battlefield],
                         controller: ControllerRelation::ContextController,
                         types_all: vec![CardType::Creature],
-                        state_predicate: Some(_np_rules_native::game::artifacts::ObjectStatePredicate {
+                        state_predicate: Some(np_card_program::artifacts::ObjectStatePredicate {
                             modified: Some(true),
                             ..Default::default()
                         }),

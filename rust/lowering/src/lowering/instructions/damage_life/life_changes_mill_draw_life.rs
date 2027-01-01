@@ -21,9 +21,9 @@ use crate::lowering::instructions::library_hand::mill_mill_draw_life::{
     DynamicAmountSpec, MillDrawLifeOutcome, is_single_player_target, parse_dynamic_amount_spec,
     req_positive_u32_field, req_str_field, require_w8_schema_version,
 };
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::recipient::RecipientRef;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::recipient::RecipientRef;
 
 // ---------------------------------------------------------------------------
 // Constants

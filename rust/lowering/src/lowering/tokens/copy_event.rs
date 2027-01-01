@@ -25,8 +25,8 @@
 //!   (15 cards / 15 occurrences; e.g. *Angel of Sanctions*, *Vizier of Many Faces*,
 //!   *Heart-Piercer Manticore*, *Honored Hydra*, *Temmet, Vizier of Naktamun*)
 //!
-//! Reuses `_np_rules_native::game::artifacts::instruction::{TokenCleanup, TokenCopyException,
-//! TokenKeywordDuration}` and `_np_rules_native::game::artifacts::{CardType, Keyword, ManaColor}` directly.
+//! Reuses `np_card_program::artifacts::instruction::{TokenCleanup, TokenCopyException,
+//! TokenKeywordDuration}` and `np_card_program::artifacts::{CardType, Keyword, ManaColor}` directly.
 //! Zero shortcuts, zero `todo!()`/`unimplemented!()`, zero card-name dispatch,
 //! zero silent fallbacks. Does NOT modify any existing file.
 
@@ -37,10 +37,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::instruction::{
     TokenCleanup, TokenCopyException, TokenKeywordDuration,
 };
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
+use np_card_program::artifacts::{CardType, Keyword, ManaColor};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, allow_keys, card_type_from_name, exact_bool,

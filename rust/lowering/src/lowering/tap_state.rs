@@ -9,13 +9,13 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope, Operation,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_game_types::object::Zone;
 
 use super::context::{LoweringContext, LoweringResult, err};
 use super::predicates::lower_object_predicate_ext;
@@ -63,7 +63,7 @@ fn lower_defending_creature_untap(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ControllerSeatBinding};
+    use np_card_program::artifacts::{CardType, ControllerSeatBinding};
     use serde_json::json;
     let ability = ctx.current_ability.ok_or_else(|| err("defending creature untap needs its attacker"))?;
     require_exact_keys(map, &["op", "source", "set", "tapped", "defending_player_untap_set_version"], "defending creature untap")?;
@@ -102,7 +102,7 @@ fn lower_paid_attack_combat(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    use np_card_program::artifacts::instruction_path::InstructionBranch;
     use serde_json::json;
 
     let ability = ctx.current_ability.ok_or_else(|| err("paid attack combat needs the source ability"))?;
@@ -142,7 +142,7 @@ fn lower_limited_modified_attack_combat(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::AbilityKind;
+    use np_card_program::artifacts::AbilityKind;
     use serde_json::json;
     let ability = ctx.current_ability.ok_or_else(|| err("extra combat requires its attack trigger"))?;
     if !targets.is_empty() || ctx.current_mode.is_some() || ctx.has_instruction_children()
@@ -368,7 +368,7 @@ pub(crate) fn lower_untap_extra_combat_after_untap(
 
     match schema_version {
         1 | 2 => {
-            use _np_rules_native::game::artifacts::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
+            use np_card_program::artifacts::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
             let ability = ctx.current_ability.ok_or_else(|| err("untap requires its resolving ability"))?;
             if !ability.has_capability("permanent.untap.effect")
                 || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
@@ -464,10 +464,10 @@ pub(super) fn lower_set_public_tap_state(
         let index=ctx.current_instruction_index.filter(|&index|
             ability.effects.get(index).and_then(Value::as_object)==Some(map))
             .ok_or_else(||err("combat hit land operation changed its clause order"))?;
-        return Ok(_np_rules_native::game::artifacts::instruction::Operation::combat_hit_land_tap_body()[index].clone());
+        return Ok(np_card_program::artifacts::instruction::Operation::combat_hit_land_tap_body()[index].clone());
     }
     if let Some(while_tapped) = map.get("while_source_remains_tapped") {
-        use _np_rules_native::game::artifacts::CardType;
+        use np_card_program::artifacts::CardType;
         let invalid = || err("tap cohort while tapped requires the exact untargeted artifact activation");
         let ability = ctx.current_ability.ok_or_else(invalid)?;
         let text = super::cast_permissions::verified_front_text(ctx, ability, "Tapped artifact cohort")?;
@@ -550,7 +550,7 @@ pub(super) fn lower_set_public_tap_state(
         let ordinary = lower_set_public_tap_state(ctx, &base, targets, _derivatives)?;
         let expected = ObjectPredicate {
             zones: vec![Zone::Battlefield],
-            types_all: vec![_np_rules_native::game::artifacts::CardType::Land],
+            types_all: vec![np_card_program::artifacts::CardType::Land],
             ..ObjectPredicate::default()
         };
         if ordinary != (Operation::SetPublicTapState {
@@ -569,7 +569,7 @@ pub(super) fn lower_set_public_tap_state(
         "untargeted_controller_untap_snapshot_version",
     ];
     if let Some(rider) = SNAPSHOT_RIDERS.iter().find(|rider| map.contains_key(**rider)) {
-        use _np_rules_native::game::artifacts::{CardType, ManaColor};
+        use np_card_program::artifacts::{CardType, ManaColor};
         let ability = ctx.current_ability.ok_or_else(|| err("tap snapshot needs its resolving ability"))?;
         let mut ordinary = map.clone();
         let version = ordinary.remove(*rider);
@@ -764,7 +764,7 @@ pub(super) fn lower_set_public_tap_state(
 mod tests {
     use super::*;
     use crate::lowering::input::{CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
     use serde_json::json;
 
     fn make_record() -> (CardRecord, CardProgram) {
@@ -901,7 +901,7 @@ mod tests {
     #[test]
     fn defender_untap_requires_the_untargeted_defending_player_reference() {
         use crate::lowering::input::AbilityIR;
-        use _np_rules_native::game::artifacts::ControllerSeatBinding;
+        use np_card_program::artifacts::ControllerSeatBinding;
         let (record, program) = make_record();
         let mut ability = AbilityIR {
             event: "creature.attacks".into(), active_zone: "battlefield".into(),
@@ -930,7 +930,7 @@ mod tests {
     #[test]
     fn paid_attack_combat_untaps_current_attackers_only_under_the_paid_branch() {
         use crate::lowering::input::AbilityIR;
-        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        use np_card_program::artifacts::instruction_path::InstructionBranch;
         let (record, program) = make_record();
         let mut ability = AbilityIR {
             event: "creature.attacks".into(), active_zone: "battlefield".into(),
@@ -1608,7 +1608,7 @@ mod tapped_artifact_cohort {
             lower_set_public_tap_state(&ctx,ability.effects[0].as_object().unwrap(),&[],&mut vec![])
         };
         assert!(matches!(lower(&program).unwrap(), Operation::TapSelectionWhileSourceRemainsTapped { predicate }
-            if predicate.exclude_source && predicate.types_all == [_np_rules_native::game::artifacts::CardType::Artifact]));
+            if predicate.exclude_source && predicate.types_all == [np_card_program::artifacts::CardType::Artifact]));
         program.abilities[0].effects[0]["set"]["exclude_source"] = json!(false);
         assert!(lower(&program).is_err());
         program.abilities[0].effects[0] = effect;

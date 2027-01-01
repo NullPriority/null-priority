@@ -1,8 +1,8 @@
 //! Exact public object selection nodes emitted by the card compiler.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::instruction::{Operation, PublicObjectChoice};
-use _np_rules_native::game::artifacts::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, PublicObjectChoice};
+use np_card_program::artifacts::TargetRequirement;
 use serde_json::{Map, Value, json};
 
 pub(in crate::lowering::choose_option) fn lower_equipped_tap_state(

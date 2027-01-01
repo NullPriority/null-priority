@@ -2,11 +2,11 @@
 
 use crate::lowering::context::{LoweringError, LoweringResult, exact_keys, exact_u32};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::{CardType, ObjectPredicate, TriggerEvent};
+use np_card_program::event_spec::{
     AttackSubject, BlockSubject, Cardinality, SourceRoster, Subscription, Timing,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 pub(crate) fn combat_participant_damage_amount(map: &Map<String, Value>) -> LoweringResult<u32> {

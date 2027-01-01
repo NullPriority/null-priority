@@ -2,14 +2,14 @@
 
 use std::path::Path;
 
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityKind, CardType, CastPermission, ControllerRelation, Keyword, ObjectPredicate,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 use np_lowering::lowering::{
     AbilityIR, CardProgram, CardRecord, CardStatus, FaceIR, lower_card_record,
     project::{ProjectionInput, decode_capture_value},

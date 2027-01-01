@@ -14,7 +14,8 @@ use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, Selection, Target};
 use serde::{Deserialize, Serialize};
 
-pub(crate) const ROOM: DungeonRoomRef = DungeonRoomRef::new(DungeonId::Undercity, 8);
+pub(crate) use np_card_program::vocabulary::dungeon::THRONE_ROOM as ROOM;
+
 const LOOK: usize = 10;
 const SLOT: &str = "throne_creature";
 

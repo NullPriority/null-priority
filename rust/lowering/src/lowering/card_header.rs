@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityKind, CardFaceDefinition, CardLayout, CardType, Keyword,
     ManaColor, ManaCost,
 };
@@ -729,10 +729,10 @@ pub(super) fn parse_stat(
                     if definition.offset == expected_offset
                         && ((axis == "power"
                             && definition.characteristic
-                                == _np_rules_native::game::artifacts::EffectiveStat::Power)
+                                == np_card_program::artifacts::EffectiveStat::Power)
                             || (axis == "toughness"
                                 && definition.characteristic
-                                    == _np_rules_native::game::artifacts::EffectiveStat::Toughness))
+                                    == np_card_program::artifacts::EffectiveStat::Toughness))
             )
         });
         if has_definition {

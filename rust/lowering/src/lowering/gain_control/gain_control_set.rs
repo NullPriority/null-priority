@@ -17,11 +17,11 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::{CardType,ObjectPredicate,TokenDefinition};
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::layers::Duration;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType,ObjectPredicate,TokenDefinition};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::layer_spec::Duration;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
 use crate::lowering::predicates::lower_object_predicate_ext;
@@ -80,7 +80,7 @@ fn reject_deferred_subfamilies(map: &Map<String, Value>) -> LoweringResult<()> {
 fn lower_announced_creature_control(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::TargetGroup;
+    use np_card_program::artifacts::TargetGroup;
     use serde_json::json;
 
     let fail = || err("announced creature control requires its complete target set and ordered result");
@@ -152,7 +152,7 @@ pub(crate) fn lower_gain_control_set(
         return lower_announced_creature_control(ctx, map, _targets);
     }
     if map.contains_key("damaged_player_artifact_control_version") {
-        use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+        use np_card_program::artifacts::object_predicate::ControllerSeatBinding;
         use crate::lowering::triggers::combat::player_hit_results::{gain_hit_players_artifacts,root};
         if !_targets.is_empty() || !root(ctx,map)
             || !ctx.current_ability.is_some_and(|ability| gain_hit_players_artifacts(ctx,ability))
@@ -272,8 +272,8 @@ pub(crate) fn lower_gain_control_set(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::artifacts::object_predicate::{PowerBound, SeatRelation};
+    use np_card_program::artifacts::CardType;
+    use np_card_program::artifacts::object_predicate::{PowerBound, SeatRelation};
     use serde_json::json;
 
     fn lower(schema_version: u16, effect: Value) -> LoweringResult<Operation> {
@@ -557,7 +557,7 @@ mod tests {
 
     #[test]
     fn damaged_player_artifact_control_uses_exact_committed_player_hit() {
-        use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+        use np_card_program::artifacts::object_predicate::ControllerSeatBinding;
         let effect = json!({
             "op": "gain_control_set", "damaged_player_artifact_control_version": 1,
             "player": "$context.target", "source": "$source",

@@ -2,7 +2,7 @@
 //!
 //! Faithfully ports `scripts/native_pack/activated_actions.py` and
 //! `scripts/native_pack/activation_extensions.py` directly onto
-//! `_np_rules_native::game::artifacts::*` with zero mirror structs.
+//! `np_card_program::artifacts::*` with zero mirror structs.
 
 mod catalog;
 mod draw_prices;
@@ -20,15 +20,15 @@ mod requirements;
 pub(crate) mod selected_costs;
 pub(crate) mod zone_returns;
 
-use _np_rules_native::game::artifacts::ManaCost;
+use np_card_program::artifacts::ManaCost;
 use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_u32, is_version_one};
 use crate::lowering::input::AbilityIR;
 use crate::lowering::targets::lower_targets;
-use _np_rules_native::game::artifacts::activation::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaColorDomain, ManaOutput, ManaSpendRestriction};
-use _np_rules_native::game::artifacts::activation_requirements::{ActivationRequirements, ActivationUseLimit, AttachmentActivation};
-use _np_rules_native::game::artifacts::cost::{CostSpec, validate_priced_mana_input};
-use _np_rules_native::game::artifacts::{AbilityKind, ManaColor, Operation, TargetRequirement};
+use np_card_program::artifacts::activation::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaColorDomain, ManaOutput, ManaSpendRestriction};
+use np_card_program::artifacts::activation_requirements::{ActivationRequirements, ActivationUseLimit, AttachmentActivation};
+use np_card_program::artifacts::cost::{CostSpec, validate_priced_mana_input};
+use np_card_program::artifacts::{AbilityKind, ManaColor, Operation, TargetRequirement};
 
 pub(super) fn lower_boast_permission(
     ctx: &LoweringContext<'_>, ability: &AbilityIR,
@@ -52,8 +52,8 @@ pub(super) fn lower_boast_permission(
 
 pub(super) fn lower_fixed_activation_ban(
     spec: &ActivationBanSpec,
-) -> LoweringResult<_np_rules_native::game::artifacts::AbilityKind> {
-    use _np_rules_native::game::artifacts::{
+) -> LoweringResult<np_card_program::artifacts::AbilityKind> {
+    use np_card_program::artifacts::{
         AbilityKind, AttachedActivationScope, BattlefieldActivationBanScope, CardType,
         PlayerActivationBanScope,
     };
@@ -513,12 +513,12 @@ fn parse_random_discard_payment(
 pub(crate) fn verified_fixed_discard_x(
     ctx: &LoweringContext<'_>,
     count: u16,
-    color: _np_rules_native::game::artifacts::ManaColor,
+    color: np_card_program::artifacts::ManaColor,
 ) -> LoweringResult<bool> {
-    use _np_rules_native::game::artifacts::{ManaCost, ObjectPredicate};
-    use _np_rules_native::game::artifacts::cost::ObjectCost;
-    use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{ManaCost, ObjectPredicate};
+    use np_card_program::artifacts::cost::ObjectCost;
+    use np_card_program::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
+    use np_game_types::object::Zone;
     let Some(ability) = ctx.current_ability else { return Ok(false); };
     if ctx.schema_version != 6 || ability.event != "activate" || ability.active_zone != "battlefield"
         || ctx.current_mode.is_some() || ctx.has_instruction_children()
@@ -987,7 +987,7 @@ pub fn lower_activation(
         {
             if let Ok(adjustment) = lower_local_mana_adjustment(ctx, raw_reduction) {
                 if adjustment.scaling.is_target_creature_power() {
-                    use _np_rules_native::game::artifacts::activation_requirements::ActivationManaScaling;
+                    use np_card_program::artifacts::activation_requirements::ActivationManaScaling;
                     let clause = match &adjustment.scaling {
                         ActivationManaScaling::TargetCreaturePower =>
                             "This ability costs {X} less to activate, where X is the power of the creature it targets.".to_owned(),
@@ -1004,7 +1004,7 @@ pub fn lower_activation(
                         return Err(LoweringError::native("activation target power price differs from its pinned source line"));
                     }
                 }
-                if let _np_rules_native::game::artifacts::activation_requirements::ActivationManaScaling::
+                if let np_card_program::artifacts::activation_requirements::ActivationManaScaling::
                     AnyOpponentNonbasicLandThreshold { minimum } = &adjustment.scaling
                 {
                     let label = "Opponent nonbasic-land activation reduction";
@@ -1176,7 +1176,7 @@ pub fn lower_activation(
                     && requirements.extra_limits.is_empty()
                     && requirements.price_options.is_empty()));
         let is_live_power_mana = matches!(&chosen_output, Some(ManaOutput::Scalar {
-            amount: _np_rules_native::game::artifacts::activation::ScalarManaAmount::SourcePowerCombination, ..
+            amount: np_card_program::artifacts::activation::ScalarManaAmount::SourcePowerCombination, ..
         })) && !graveyard && supplemental.is_none();
         let graveyard_disallowed = graveyard && ctx.schema_version < 6;
         if (!requirements.is_empty() || supplemental.is_some())
@@ -1372,11 +1372,11 @@ pub fn lower_activation(
         Some(value) if flags.mana_ability && authorities.len() == 1
             && handler_id(authorities[0]) == Some(self::mana::EXERT_MANA_SOURCE)
             && fixed_mana_aftermath.as_ref().is_some_and(|(_, rider)|
-                *rider == _np_rules_native::game::artifacts::activation_requirements::ManaAftermath::ExertSource)
+                *rider == np_card_program::artifacts::activation_requirements::ManaAftermath::ExertSource)
             && value.as_str() == Some("mana-spend-rule-v2|creature_temporary_haste") =>
         {
             Some(ManaSpendRestriction::CreatureCastRider(
-                _np_rules_native::game::artifacts::activation::CreatureCastManaRider::TemporaryHaste
+                np_card_program::artifacts::activation::CreatureCastManaRider::TemporaryHaste
             ))
         }
         Some(value) if flags.mana_ability && authorities.len() == 1
@@ -1496,7 +1496,7 @@ pub fn lower_activation(
         ctx, ability, &meta.oracle_line, meta.line_index, &meta.cost_text,
     )?;
     if scoped_max_speed {
-        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        use np_card_program::artifacts::quantity::PublicCondition;
         if requirements.condition.is_some() {
             return Err(LoweringError::native("Max Speed activation retains a second condition"));
         }
@@ -1749,7 +1749,7 @@ pub fn lower_activation(
             && chosen_output.as_ref().and_then(ManaOutput::storage_pair).is_some()
             && authorities.len() == 1 && handler_id(authorities[0]) == Some(STORAGE_SPLIT);
         let live_power_mana = matches!(&chosen_output, Some(ManaOutput::Scalar {
-            amount: _np_rules_native::game::artifacts::activation::ScalarManaAmount::SourcePowerCombination, ..
+            amount: np_card_program::artifacts::activation::ScalarManaAmount::SourcePowerCombination, ..
         }));
         if ctx.schema_version >= 6
             && !flags.tap_source
@@ -1759,7 +1759,7 @@ pub fn lower_activation(
             && !live_power_mana
             && !is_selected_cost_mana
         {
-            if spend_restriction == Some(ManaSpendRestriction::SpellFromZone(_np_rules_native::game::state::Zone::Graveyard))
+            if spend_restriction == Some(ManaSpendRestriction::SpellFromZone(np_game_types::object::Zone::Graveyard))
                 && authorities.len() == 1 && chosen_output.is_none()
                 && requirements.is_empty() && supplemental.is_none()
                 && ability.effects.is_empty() && !graveyard
@@ -2345,7 +2345,7 @@ mod zero_mana_tests {
 
     fn timed_stack_ability(sorcery_speed: bool, public_activation: Value) -> AbilityIR {
         let key = "00000000-0000-0000-0000-000000000009:ability:ab1".to_string();
-        let mana = _np_rules_native::game::artifacts::ManaCost {
+        let mana = np_card_program::artifacts::ManaCost {
             generic: 1,
             colored: [0; 6],
         };
@@ -2625,7 +2625,7 @@ mod zero_mana_tests {
         assert_eq!(q.subject_relation, ActivationBanSubjectRelation::Query);
         assert_eq!(q.predicate_types_any, vec!["artifact"]);
         assert!(matches!(lower_fixed_activation_ban(&q).unwrap(),
-            _np_rules_native::game::artifacts::AbilityKind::ProhibitArtifactActivations));
+            np_card_program::artifacts::AbilityKind::ProhibitArtifactActivations));
         let mut bad = q.clone();
         bad.prevents_untap = true;
         assert!(lower_fixed_activation_ban(&bad).is_err());
@@ -2636,7 +2636,7 @@ mod zero_mana_tests {
         assert_eq!(a.subject_relation, ActivationBanSubjectRelation::EnchantedObject);
         assert!(a.prevents_untap);
         assert!(matches!(lower_fixed_activation_ban(&a).unwrap(),
-            _np_rules_native::game::artifacts::AbilityKind::AttachedActivationRule { .. }));
+            np_card_program::artifacts::AbilityKind::AttachedActivationRule { .. }));
         let mut activation_only = a.clone();
         activation_only.prevents_untap = false;
         assert_eq!(lower_fixed_activation_ban(&activation_only).unwrap(),
@@ -2673,7 +2673,7 @@ mod zero_mana_tests {
 
     #[test]
     fn battlefield_activation_bans_bind_exact_source_scope_and_filters() {
-        use _np_rules_native::game::artifacts::{BattlefieldActivationBanScope, CardType};
+        use np_card_program::artifacts::{BattlefieldActivationBanScope, CardType};
         let (record, program) = make_ctx(vec![]);
         let ctx = LoweringContext::new(&record, &program, 6);
         let query = |scope: &str, controller: &str, predicate: Value| {
@@ -2742,7 +2742,7 @@ mod zero_mana_tests {
 
     #[test]
     fn player_activation_bans_authenticate_the_actor_and_cycling_operands() {
-        use _np_rules_native::game::artifacts::PlayerActivationBanScope;
+        use np_card_program::artifacts::PlayerActivationBanScope;
         let (record, program) = make_ctx(vec![]);
         let ctx = LoweringContext::new(&record, &program, 6);
         let mut cycling = activation_permission_ability(
@@ -2845,7 +2845,7 @@ mod zero_mana_tests {
     #[test]
     fn untap_source_battlefield_stack_activation_requires_matching_cost_schema() {
         let key = "00000000-0000-0000-0000-000000000009:ability:ab1".to_string();
-        let mana = _np_rules_native::game::artifacts::ManaCost {
+        let mana = np_card_program::artifacts::ManaCost {
             generic: 2,
             colored: [0; 6],
         };
@@ -2945,7 +2945,7 @@ mod zero_mana_tests {
         let key = "00000000-0000-0000-0000-000000000009:ability:ab1".to_string();
         let mut colored = [0u16; 6];
         colored[ManaColor::White.index()] = 1;
-        let mana = _np_rules_native::game::artifacts::ManaCost {
+        let mana = np_card_program::artifacts::ManaCost {
             generic: 1,
             colored,
         };
@@ -3020,7 +3020,7 @@ mod zero_mana_tests {
         };
         assert_eq!(
             activation.requirements.condition,
-            Some(_np_rules_native::game::artifacts::quantity::PublicCondition::SourceAttackedThisTurn)
+            Some(np_card_program::artifacts::quantity::PublicCondition::SourceAttackedThisTurn)
         );
         assert_eq!(
             activation.requirements.limit,

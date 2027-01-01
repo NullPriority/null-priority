@@ -1,5 +1,6 @@
 //! Live layer-six evaluation of a spell's own scoped conditional Flash.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::forms::EarlyFacts;
 use super::{MatchContext, public_condition_holds};
 use crate::game::artifacts::{AbilityKind, Catalog, LiveAbilityPrograms};

@@ -27,14 +27,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{ManaRetention, Operation, RecipientRef};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{ManaRetention, Operation, RecipientRef};
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardType, ManaColor, ManaSpendRestriction, TokenDefinition,
 };
 
@@ -101,9 +101,9 @@ pub(super) fn lower_mana(
         return Ok(Operation::AddManaForEntryLandSubtype {color,subtype:"mountain".into()});
     }
     let amount = if map["amount"].as_str() == Some("original_attacker_power") {
-        use _np_rules_native::game::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
-        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-        use _np_rules_native::game::events::{AttackSubject, Subscription, Timing};
+        use np_card_program::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
+        use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+        use np_card_program::event_spec::{AttackSubject, Subscription, Timing};
 
         let invalid = || LoweringError::native("retained attacker mana requires a bound attacking source or host");
         let ability = ctx.current_ability.ok_or_else(invalid)?;
@@ -476,8 +476,8 @@ mod tests {
 
     #[test]
     fn fixed_color_mana_binds_one_declared_sacrifice_receipt() {
-        use _np_rules_native::game::artifacts::cost::CostSlotId;
-        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        use np_card_program::artifacts::cost::CostSlotId;
+        use np_card_program::artifacts::quantity::PaidObjectCharacteristic;
         let node = json!({"op":"mana", "player":"$controller", "source":"$source", "color":"B",
             "amount":{"binding_id":null, "characteristic":"mana_value", "coefficient":1,
                 "history_fact":null, "kind":"scalar_effect_amount", "origin":"paid_sacrifice_mana_value",
@@ -544,8 +544,8 @@ mod tests {
         let lower = |value: &Value| lower_mana(&ctx, value.as_object().unwrap(), &[], &mut vec![]);
         assert!(matches!(lower(&effect).unwrap(), Operation::AddMana {
             amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
-                characteristic: _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic::Power,
-                read: _np_rules_native::game::artifacts::quantity::ObjectRead::CurrentOrDeparture,
+                characteristic: np_card_program::artifacts::quantity::PaidObjectCharacteristic::Power,
+                read: np_card_program::artifacts::quantity::ObjectRead::CurrentOrDeparture,
             }),
             retain_until: ManaRetention::EndOfTurn, ..
         }));
@@ -821,7 +821,7 @@ mod tests {
                     quantity: QueryQuantity {
                         domain: QueryDomain::SourceCounter {
                             counter:
-                                _np_rules_native::game::artifacts::instruction::CounterKind::Charge,
+                                np_card_program::artifacts::instruction::CounterKind::Charge,
                         },
                         predicate: ObjectPredicate::default(),
                         reduction: QueryReduction::Count,

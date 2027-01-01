@@ -65,9 +65,9 @@ use crate::lowering::context::{
     mana_color_from_symbol,
 };
 use crate::lowering::predicates::parse_card_type;
-use _np_rules_native::game::artifacts::ManaColor;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::ManaColor;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, MAX_PUBLIC_CONDITION_CHILDREN, MAX_PUBLIC_CONDITION_DEPTH, PublicCondition,
     QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
 };
@@ -1865,7 +1865,7 @@ mod tests {
             turn_history_at_least(
                 TurnMetric::PermanentsEntered {
                     scope: ZoneScope::Controller,
-                    card_type: Some(_np_rules_native::game::artifacts::CardType::Creature),
+                    card_type: Some(np_card_program::artifacts::CardType::Creature),
                     exclude_lands: false,
                 },
                 2,

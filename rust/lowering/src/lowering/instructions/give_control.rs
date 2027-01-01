@@ -28,10 +28,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{ControlTarget, Operation};
-use _np_rules_native::game::artifacts::{RecipientRef, TokenDefinition};
-use _np_rules_native::game::layers::Duration;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{ControlTarget, Operation};
+use np_card_program::artifacts::{RecipientRef, TokenDefinition};
+use np_card_program::layer_spec::Duration;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::gain_control::transfer::require_allowed_keys;
@@ -72,13 +72,13 @@ fn is_permanent_requirement(req: &TargetRequirement) -> bool {
         | TargetRequirement::Planeswalker
         | TargetRequirement::Battle => true,
         TargetRequirement::Object { predicate } => {
-            predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+            predicate.zones == [np_game_types::object::Zone::Battlefield]
         }
         TargetRequirement::ObjectAlternatives { predicates } => {
             !predicates.is_empty()
                 && predicates
                     .iter()
-                    .all(|p| p.zones == [_np_rules_native::game::state::Zone::Battlefield])
+                    .all(|p| p.zones == [np_game_types::object::Zone::Battlefield])
         }
         _ => false,
     }
@@ -197,7 +197,7 @@ fn unique_upkeep_recipient(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
 ) -> LoweringResult<RecipientRef> {
-    use _np_rules_native::game::artifacts::quantity::{PlayerMaximumMetric, is_valid_player_maximum_subtype};
+    use np_card_program::artifacts::quantity::{PlayerMaximumMetric, is_valid_player_maximum_subtype};
     use serde_json::json;
     let bad = || err("unique_player_maximum requires a matching controller upkeep condition");
     let ability = ctx.current_ability.ok_or_else(bad)?;
@@ -338,8 +338,8 @@ pub(crate) fn lower_give_control(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     fn make_ctx_data(event: &str, active_zone: &str) -> (CardRecord, CardProgram) {
@@ -660,10 +660,10 @@ pub(in crate::lowering) fn has_paid_x_control_cohort(ability: &crate::lowering::
 pub(super) fn lower_paid_x_control_cohort(
     ctx: &crate::lowering::context::LoweringContext<'_>,
     effect: &serde_json::Value,
-    targets: &[_np_rules_native::game::artifacts::TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::TargetGroup],
-) -> crate::lowering::context::LoweringResult<Option<_np_rules_native::game::artifacts::Operation>> {
-    use _np_rules_native::game::artifacts::{Operation, TargetGroup};
+    targets: &[np_card_program::artifacts::TargetRequirement],
+    groups: &[np_card_program::artifacts::TargetGroup],
+) -> crate::lowering::context::LoweringResult<Option<np_card_program::artifacts::Operation>> {
+    use np_card_program::artifacts::{Operation, TargetGroup};
     if effect["op"] != "p2_b7_28_mass_manipulation" {
         return Ok(None);
     }

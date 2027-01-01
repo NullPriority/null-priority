@@ -2,10 +2,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{CopySpecOrigin, Operation};
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{CopySpecOrigin, Operation};
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
@@ -391,8 +391,8 @@ mod tests {
 
     #[test]
     fn create_token_copy_spec_source_lowers_untargeted_and_preserves_modifiers() {
-        use _np_rules_native::game::artifacts::instruction::TokenCleanup;
-        use _np_rules_native::game::artifacts::{Keyword, ManaColor};
+        use np_card_program::artifacts::instruction::TokenCleanup;
+        use np_card_program::artifacts::{Keyword, ManaColor};
 
         // 1. Plain source self-copy (e.g. Scute Swarm)
         let scute = run_handler(
@@ -680,7 +680,7 @@ mod tests {
                 assert_eq!(exc.add_subtypes, vec!["zombie".to_string()]);
                 assert_eq!(
                     exc.set_colors,
-                    Some(vec![_np_rules_native::game::artifacts::ManaColor::White])
+                    Some(vec![np_card_program::artifacts::ManaColor::White])
                 );
             }
             other => panic!("unexpected op: {other:?}"),
@@ -725,7 +725,7 @@ mod tests {
                 assert_eq!(exc.add_subtypes, vec!["zombie".to_string()]);
                 assert_eq!(
                     exc.set_colors,
-                    Some(vec![_np_rules_native::game::artifacts::ManaColor::Black])
+                    Some(vec![np_card_program::artifacts::ManaColor::Black])
                 );
                 assert_eq!(exc.power, Some(4));
                 assert_eq!(exc.toughness, Some(4));

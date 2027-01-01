@@ -2,15 +2,15 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     NextSpellCostAmount, NextSpellCostDuration, NextSpellCostGrant, Operation,
     SourceCostCharacteristic,
 };
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     CardType, ControllerRelation, ManaColor, ObjectPredicate, TokenDefinition,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, as_u16, err, str_field};
 use crate::lowering::predicates::lower_object_predicate;

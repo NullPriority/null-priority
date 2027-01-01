@@ -3,11 +3,11 @@
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
 use crate::lowering::instructions::helpers::{has_all_caps, req_i32, req_positive_u32};
 use crate::lowering::targets::is_creature_target_list;
-use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup};
-use _np_rules_native::game::artifacts::instruction::CreatureClauseAction;
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
-use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch};
-use _np_rules_native::game::artifacts::{Operation, RecipientRef, TargetRequirement};
+use np_card_program::artifacts::action_targets::{TargetCount, TargetGroup};
+use np_card_program::artifacts::instruction::CreatureClauseAction;
+use np_card_program::artifacts::quantity::AmountExpr;
+use np_card_program::artifacts::recipient::{CompanionGain, LifeBatch};
+use np_card_program::artifacts::{Operation, RecipientRef, TargetRequirement};
 use serde_json::{Value, json};
 
 fn schema() -> Value {

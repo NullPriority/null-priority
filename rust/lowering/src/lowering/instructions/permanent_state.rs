@@ -16,11 +16,11 @@ pub(crate) mod suspect;
 pub(crate) mod untap;
 
 use serde_json::{Map, Value};
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{EventObjectRef, Operation};
-use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{EventObjectRef, Operation};
+use np_card_program::artifacts::recipient::RegenerationPolicy;
+use np_card_program::artifacts::TokenDefinition;
+use np_game_types::object::Zone;
 use super::super::combat_restrictions;
 use super::super::context::{LoweringContext, LoweringResult, as_u16, err, exact_keys, str_field};
 use super::super::predicates::lower_object_predicate_ext;
@@ -79,7 +79,7 @@ pub(super) fn lower_controlled_tap(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
     let ab = require_ability(ctx)?;
     let optional = match map.get("controlled_source_untap_restraint_version").and_then(Value::as_u64) {
@@ -131,7 +131,7 @@ pub(super) fn lower_tap(
         let raw = serde_json::json!({"op":"tap","card":"$target.0","if_tapped_add_colorless_mana_value":1});
         let valid_target = matches!(targets, [TargetRequirement::Object { predicate }]
             if predicate.tapped == Some(false)
-                && predicate.controller == _np_rules_native::game::artifacts::ControllerRelation::ContextController);
+                && predicate.controller == np_card_program::artifacts::ControllerRelation::ContextController);
         if ctx.schema_version < 6 || !is_event_zone(ctx,"resolve","stack")
             || raw.as_object() != Some(map) || !valid_target
             || !crate::lowering::targets::is_creature_target_list(targets)
@@ -397,9 +397,9 @@ pub(super) fn lower_regenerate(
 fn declaration_restriction_cap_ok(
     ctx: &LoweringContext<'_>,
     raw_restriction: &Value,
-    restriction: &_np_rules_native::game::combat::declaration_rules::DeclarationRestriction,
+    restriction: &np_card_program::combat_spec::declaration::DeclarationRestriction,
 ) -> bool {
-    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+    use np_card_program::combat_spec::declaration::DeclarationRestriction;
     if raw_restriction.is_string() {
         ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
     } else {
@@ -774,7 +774,7 @@ pub(super) fn lower_unattach(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::instruction::SourceAttachmentRelation;
+    use np_card_program::artifacts::instruction::SourceAttachmentRelation;
     use serde_json::json;
 
     fn parse_obj(value: Value) -> Map<String, Value> {
@@ -1102,7 +1102,7 @@ mod tests {
 
     #[test]
     fn tap_for_mana_value_preserves_the_untapped_controlled_creature_requirement() {
-        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
         let (record, program) = make_record_and_program();
         let mut ability = make_ability("resolve","stack");
         ability.capability_dependencies=["permanent.tap.effect","state_query.permanent.public_state_predicate",
@@ -1348,7 +1348,7 @@ mod tests {
 
     #[test]
     fn lower_declaration_restriction_checks_requirement_capabilities() {
-        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+        use np_card_program::combat_spec::declaration::DeclarationRestriction;
 
         let (record, program) = make_record_and_program();
         let targets = [TargetRequirement::Creature];
@@ -1488,7 +1488,7 @@ mod tests {
 
     #[test]
     fn lower_declaration_restriction_supports_plural_cards_targets() {
-        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+        use np_card_program::combat_spec::declaration::DeclarationRestriction;
 
         let (record, program) = make_record_and_program();
         let mut derivs = Vec::new();
@@ -1622,7 +1622,7 @@ mod tests {
     #[test]
     fn saga_restraint_requires_the_bound_chapter_and_exact_opponent_target() {
         use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use np_card_program::artifacts::{CardType, ControllerRelation, ObjectPredicate};
         let record = CardRecord::default();
         let program = CardProgram::default();
         let target = TargetRequirement::Object { predicate: ObjectPredicate {
@@ -1655,7 +1655,7 @@ mod tests {
 
     #[test]
     fn lower_untap_extra_combat_after_untap_v8_lowers_and_fails_closed() {
-        use _np_rules_native::game::artifacts::instruction::{
+        use np_card_program::artifacts::instruction::{
             ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope,
         };
 

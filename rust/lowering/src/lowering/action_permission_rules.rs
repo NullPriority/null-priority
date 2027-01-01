@@ -9,8 +9,8 @@
 //! - `permission.action.library-top-action.v2` (`qualifier: "opponent_more_lands"`,
 //!   land-only unqualified query)
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::effects::action_permission_rules::{
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::permission_spec::action_permission_rules::{
     ActionPermissionRule, HANDLER_ACTIVATE_CONTROLLED_CREATURE_AS_HASTE,
     HANDLER_CONTROLLED_PLANESWALKER_LOYALTY_TWICE, HANDLER_ENTERED_SELF_LOYALTY_INSTANT,
     HANDLER_FOREST_PLAY_OWN_GRAVEYARD, HANDLER_LIBRARY_TOP_ACTION_V2, HANDLER_SELF_LOYALTY_INSTANT,

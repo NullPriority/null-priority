@@ -73,16 +73,16 @@ use crate::lowering::context::{
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
 use crate::lowering::quantities::lower_public_query;
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, ObjectPredicate, ObjectStatePredicate, PowerBound,
 };
-use _np_rules_native::game::artifacts::quantity::QueryQuantity;
-use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::quantity::QueryQuantity;
+use np_card_program::artifacts::trigger::TriggerEvent;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::event_spec::{
     AttackSubject, Cardinality, InterveningCondition, SourceRoster, Subscription, Timing, UsageLimit,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -504,7 +504,7 @@ impl AttackTriggerSpec {
                 }
             }
             Self::QualifiedAttackBatch(batch) if batch.comparison == AttackBatchComparison::AtLeast(2) => {
-                use _np_rules_native::game::events::{PlayerAttackedAttacker, PlayerAttackedDefender};
+                use np_card_program::event_spec::{PlayerAttackedAttacker, PlayerAttackedDefender};
                 if batch.schema_version != 1 || batch.source_roster != SourceRoster::Battlefield
                     || batch.extra_intervening.is_some() || batch.exclude_source || batch.limit.is_some()
                     || batch.controller_scope != AttackControllerScope::SourceController
@@ -522,7 +522,7 @@ impl AttackTriggerSpec {
                         min_attackers: 2, per_player: true,
                     },
                     AttackBatchGrouping::Declaration if batch.predicate == (ObjectPredicate {
-                        keywords_all: vec![_np_rules_native::game::artifacts::Keyword::Flying],
+                        keywords_all: vec![np_card_program::artifacts::Keyword::Flying],
                         ..creature.clone()
                     }) => AttackSubject::TwoFlyingAttackers,
                     AttackBatchGrouping::Declaration if batch.predicate == (ObjectPredicate {
@@ -2743,14 +2743,14 @@ pub(super) fn source_attack_power_guard(
     ability: &crate::lowering::input::AbilityIR,
     clauses: &[&serde_json::Value],
     guard: &serde_json::Value,
-) -> Option<_np_rules_native::game::events::InterveningCondition> {
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-    use _np_rules_native::game::artifacts::quantity::{
+) -> Option<np_card_program::event_spec::InterveningCondition> {
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::quantity::{
         ConditionSubject, EffectiveStat, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
     };
-    use _np_rules_native::game::artifacts::CardType;
-    use _np_rules_native::game::events::InterveningCondition;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::CardType;
+    use np_card_program::event_spec::InterveningCondition;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     let self_attack = super::super::common::source_object_clause();

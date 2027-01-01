@@ -1019,4 +1019,36 @@ mod tests {
         assert_eq!(report["status"], "failed");
         assert!(violation_codes(&report).contains("missing_workspace_lints"));
     }
+
+    #[test]
+    fn current_policy_keeps_program_and_compiler_independent_of_execution() {
+        let policy: Value = serde_json::from_str(include_str!("../architecture.json"))
+            .expect("read the actual workspace policy");
+        let policy = parse_policy(&policy).expect("parse workspace policy");
+        let dir = unique_temp_dir("arch-execution-boundary");
+        let runtime = write_manifest(&dir, "np-rules-native", true);
+        for name in ["np-card-program", "np-lowering"] {
+            let manifest = write_manifest(&dir, name, true);
+            for kind in [Value::Null, json!("build"), json!("dev")] {
+                let metadata = json!({
+                    "workspace_members": ["consumer", "runtime"],
+                    "packages": [
+                        {
+                            "id": "consumer", "name": name, "manifest_path": manifest,
+                            "targets": [{"kind": ["rlib"]}],
+                            "dependencies": [{"name": "np-rules-native", "kind": kind}]
+                        },
+                        {
+                            "id": "runtime", "name": "np-rules-native", "manifest_path": runtime,
+                            "targets": [{"kind": ["rlib"]}], "dependencies": []
+                        }
+                    ]
+                });
+                let report = check_metadata(&metadata, &policy).expect("check execution edge");
+                assert!(violation_codes(&report).contains("forbidden_edge"),
+                    "execution dependency escaped policy: {name} {kind}: {report}");
+            }
+        }
+        fs::remove_dir_all(dir).expect("remove fixture manifests");
+    }
 }

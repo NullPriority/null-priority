@@ -2,7 +2,7 @@
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::{AbilityKind, EntryRule, TriggerEvent};
+use np_card_program::artifacts::{AbilityKind, EntryRule, TriggerEvent};
 use serde_json::{Value, json};
 
 fn base(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> bool {

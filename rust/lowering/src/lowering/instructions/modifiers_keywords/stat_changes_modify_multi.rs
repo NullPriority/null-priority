@@ -67,18 +67,18 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::{
+use np_card_program::artifacts::action_targets::{
     TargetCount, TargetGroup, TargetRequirement,
 };
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
     TurnMetric, ZoneScope,
 };
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::{CardType, Keyword, ManaColor};
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringError, LoweringResult, exact_bool, exact_i32, exact_keys as has_exact_keys,
@@ -1155,7 +1155,7 @@ pub(crate) fn lower_targeted_attack_flying(
     targets: &[TargetRequirement],
     groups: &[TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+    use np_card_program::artifacts::object_predicate::CombatStateFilter;
     let [group] = groups else {
         return Err(LoweringError::native("attacker flying requires one announced group"));
     };
@@ -1652,7 +1652,7 @@ mod tests {
 
     #[test]
     fn lowers_ranged_target_group_modifier_and_enforces_five_slot_cap() {
-        use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+        use np_card_program::artifacts::action_targets::TargetGroupId;
 
         let make_group = |count: TargetCount| TargetGroup {
             id: TargetGroupId(0),

@@ -16,19 +16,19 @@ pub(crate) mod scheduled_actions;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     DelayedScheduleTiming, ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider,
     ExtraCombatUntapScope, NextCastSpellScope, Operation, RecipientRef, StackCopySource,
     StackCopyTargetMode,
 };
-use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::instruction_path::InstructionBranch;
+use np_card_program::artifacts::object_predicate::ControllerRelation;
+use np_card_program::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
+use np_card_program::artifacts::{
     AbilityDefinition, AbilityId, AbilityKind, TokenDefinition, TriggerEvent,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use super::context::{
     LoweringContext, LoweringResult, MAX_CHILD_DEPTH, err, exact_bool, exact_str,
@@ -374,7 +374,7 @@ fn lower_saga_cast_rider(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<LoweredDelayedTrigger> {
-    use _np_rules_native::game::artifacts::cast_watch::SagaCastRider;
+    use np_card_program::artifacts::cast_watch::SagaCastRider;
     let fail = || err("recurring cast rider requires its exact untargeted Saga chapter");
     let (key, rider) = if map.contains_key("same_turn_spell_cast_counter") {
         ("same_turn_spell_cast_counter", SagaCastRider::Counter)
@@ -654,7 +654,7 @@ fn lower_upkeep_payment(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
 ) -> LoweringResult<LoweredDelayedTrigger> {
-    use _np_rules_native::game::artifacts::ManaCost;
+    use np_card_program::artifacts::ManaCost;
     use super::context::{exact_u16, is_spell_source};
 
     validate_common_envelope(map)?;
@@ -983,7 +983,7 @@ fn collect_from_effect_value(
                 id: companion_ability_id(ctx)?,
                 kind: AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary },
                 instructions: vec![Operation::ApplyDelayedReferredObject {
-                    action: _np_rules_native::game::artifacts::instruction::DelayedFixedObjectAction::SacrificeCreatedTokenGroup,
+                    action: np_card_program::artifacts::instruction::DelayedFixedObjectAction::SacrificeCreatedTokenGroup,
                 }],
                 targets: vec![], target_groups: vec![], costs: None, modes: vec![],
                 mode_count: None, min_modes: None, max_modes: None, allow_repeat_modes: false,
@@ -1028,7 +1028,7 @@ fn collect_from_effect_value(
         "reanimate" if map.get("schema_version").and_then(Value::as_u64) == Some(37)
             && map.get("phase").and_then(Value::as_str) == Some("schedule") =>
         {
-            use _np_rules_native::game::artifacts::instruction::DelayedFixedObjectAction;
+            use np_card_program::artifacts::instruction::DelayedFixedObjectAction;
             lower_equipped_death_return_schedule(ctx, map, targets)?;
             companions.push(AbilityDefinition {
                 id: companion_ability_id(ctx)?,
@@ -1258,7 +1258,7 @@ pub(super) fn lower_equipped_death_return_schedule(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::DelayedObjectBinding;
+    use np_card_program::artifacts::instruction::DelayedObjectBinding;
     let error = || err("delayed equipped death return requires its original equipped creature arrival");
     let ability = ctx.current_ability.ok_or_else(error)?;
     if ctx.schema_version < 6 || ctx.instruction_child_depth != 0
@@ -1327,7 +1327,7 @@ mod tests {
 
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use _np_rules_native::game::artifacts::CardType;
+    use np_card_program::artifacts::CardType;
 
     fn make_ability(key: &str, event: &str, active_zone: &str) -> AbilityIR {
         AbilityIR {
@@ -1837,7 +1837,7 @@ mod tests {
             }
         }
 
-        use _np_rules_native::game::artifacts::cast_watch::SagaCastRider;
+        use np_card_program::artifacts::cast_watch::SagaCastRider;
         for (key, chapter, rider) in [
             ("same_turn_noncreature_keyword", 3, SagaCastRider::DoubleStrike),
             ("same_turn_spell_cast_counter", 2, SagaCastRider::Counter),
@@ -1911,7 +1911,7 @@ mod tests {
     fn heal_shape_emits_delayed_boundary_companion_and_validates_v6() {
         use crate::lowering::input::FaceIR;
         use crate::lowering::{CardStatus, lower_card_record};
-        use _np_rules_native::game::artifacts::{
+        use np_card_program::artifacts::{
             CapabilityProfile, projection::validate_lowered_card_for_profile,
         };
 
@@ -2246,7 +2246,7 @@ mod tests {
 
     #[test]
     fn collects_end_of_combat_remove_counters_companion_and_rejects_invalid() {
-        use _np_rules_native::game::artifacts::instruction::CounterKind;
+        use np_card_program::artifacts::instruction::CounterKind;
 
         let record = CardRecord::default();
         let program = CardProgram::default();

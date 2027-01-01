@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::{ColoredHandFollowup, ManaColor, TokenDefinition};
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::{ColoredHandFollowup, ManaColor, TokenDefinition};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, exact_bool, exact_i32, exact_keys as has_exact_keys,
@@ -315,16 +315,16 @@ pub(crate) fn lower_inspect_target_library(
     }
     let mode = match spec.mode {
         TargetLibraryInspectionMode::Look => {
-            _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::Look
+            np_card_program::artifacts::instruction::TargetLibraryInspectionMode::Look
         }
         TargetLibraryInspectionMode::MayGraveyard => {
-            _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::MayGraveyard
+            np_card_program::artifacts::instruction::TargetLibraryInspectionMode::MayGraveyard
         }
         TargetLibraryInspectionMode::OneGraveyard => {
-            _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::OneGraveyard
+            np_card_program::artifacts::instruction::TargetLibraryInspectionMode::OneGraveyard
         }
         TargetLibraryInspectionMode::OneExile => {
-            _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::OneExile
+            np_card_program::artifacts::instruction::TargetLibraryInspectionMode::OneExile
         }
     };
     let op = Operation::InspectTargetLibrary {
@@ -1512,7 +1512,7 @@ mod tests {
                 vec![TargetRequirement::Player],
                 &look_caps[..],
                 1u16,
-                _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::Look,
+                np_card_program::artifacts::instruction::TargetLibraryInspectionMode::Look,
                 false,
             ),
             (
@@ -1522,7 +1522,7 @@ mod tests {
                 vec![TargetRequirement::OpponentPlayer],
                 &move_caps[..],
                 2u16,
-                _np_rules_native::game::artifacts::instruction::TargetLibraryInspectionMode::OneExile,
+                np_card_program::artifacts::instruction::TargetLibraryInspectionMode::OneExile,
                 true,
             ),
         ] {

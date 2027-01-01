@@ -2,22 +2,22 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     BoundedHandCastLimit, BoundedHandCastOrigin, Operation,
 };
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::CardType;
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::CardType;
 #[cfg(test)]
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
 };
 #[cfg(test)]
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::{
     ControllerRelation, ObjectPredicate, TokenDefinition,
 };
 #[cfg(test)]
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
@@ -72,8 +72,8 @@ pub(super) fn lower_attacking_instant_or_sorcery(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::events::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::event_spec::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
     use serde_json::json;
 
     let ability = ctx.current_ability.ok_or_else(|| err("hand cast requires its attack trigger"))?;
@@ -149,8 +149,8 @@ pub(super) fn lower_bounded_hand_cast(
             && extract_mana_value_limit(spec)?.as_str() == Some("$x") =>
             (hand, BoundedHandCastLimit::Amount(AmountExpr::Captured(BoundAmountRef::AnnouncedX)), Vec::new()),
         Some(6 | 9) if equipment && extract_mana_value_limit(spec)?.as_str() == Some("$context.amount") => {
-            use _np_rules_native::game::artifacts::AbilityKind;
-            use _np_rules_native::game::events::Timing;
+            use np_card_program::artifacts::AbilityKind;
+            use np_card_program::event_spec::Timing;
             let canonical = matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
                 Some(AbilityKind::Triggered { event }) if matches!(event.subscriptions(), [sub]
                     if sub.timing == Timing::EquippedCombatDamageToPlayer));

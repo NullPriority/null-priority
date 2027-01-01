@@ -5,14 +5,14 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
-use _np_rules_native::game::artifacts::recipient::{
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{Operation, RecipientRef};
+use np_card_program::artifacts::object_predicate::ControllerRelation;
+use np_card_program::artifacts::recipient::{
     DestructionBatch, RegenerationPolicy, RelativePowerScope,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, is_spell_source,
@@ -97,9 +97,9 @@ pub(in crate::lowering) fn is_paid_modal_relic_destruction(node: &Value) -> bool
 
 pub(in crate::lowering::instructions) fn lower_paid_modal_relic_destruction(
     ctx: &LoweringContext<'_>, node: &Value, targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, action_targets::{TargetCount, TargetGroup, TargetGroupId}};
+    use np_card_program::artifacts::{CardType, ObjectPredicate, action_targets::{TargetCount, TargetGroup, TargetGroupId}};
     let invalid = || err("modal relic destruction requires the declared up-to-X target role");
     let [group] = groups else { return Err(invalid()); };
     let ability = ctx.current_ability.ok_or_else(invalid)?;
@@ -192,7 +192,7 @@ pub(crate) fn lower_destroy_targets(
             Some(2) if ability.event == "permanent.enter.self" && ability.active_zone == "battlefield"
                 && ctx.current_instruction_index == Some(0)
                 && ctx.instruction_path().is_some_and(|path| matches!(path.children(),
-                    [child] if child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Optional
+                    [child] if child.branch == np_card_program::artifacts::instruction_path::InstructionBranch::Optional
                         && child.slot == 0))
                 && ability.has_capability("permanent.destroy.optional_target_graveyard_controller_tokens")
                 && ability.has_capability("effect.choice.optional_fixed")
@@ -324,7 +324,7 @@ pub(crate) fn lower_destroy_targets(
         )));
     }
     if targets.is_empty() && ctx.schema_version >= 6 && !has_target_roles {
-        use _np_rules_native::game::artifacts::action_targets::TargetCount;
+        use np_card_program::artifacts::action_targets::TargetCount;
         let ability = ctx.current_ability.ok_or_else(|| err("missing destroy group owner"))?;
         let schema = ability.target_schema.as_ref().ok_or_else(|| err("missing destroy group schema"))?;
         if !crate::lowering::bounded_destruction_group(schema, &ability.effects)
@@ -420,12 +420,12 @@ fn follows_target_creature_count_loss(
     {
         return false;
     }
-    use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+    use np_card_program::artifacts::quantity::AmountExpr;
     let predicate = ObjectPredicate {
         zones: vec![Zone::Battlefield],
         controller: ControllerRelation::ContextController,
-        types_all: vec![_np_rules_native::game::artifacts::CardType::Creature],
+        types_all: vec![np_card_program::artifacts::CardType::Creature],
         ..ObjectPredicate::default()
     };
     first.get("amount").is_some_and(|raw| crate::lowering::quantities::lower_amount(raw, ctx.schema_version)
@@ -650,11 +650,11 @@ pub(crate) fn lower_destroy_all_source_incarnation(
         predicate.mana_value = Some(lower_mana_value_filter(&selector["mana_value_filter"])?);
     }
     if count_loss_sweep {
-        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+        use np_card_program::artifacts::object_predicate::ObjectPredicate;
         if source_incarnation_exclusion || regeneration != RegenerationPolicy::Allowed
             || predicate != (ObjectPredicate {
                 zones: vec![Zone::Battlefield],
-                types_all: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                types_all: vec![np_card_program::artifacts::CardType::Creature],
                 ..ObjectPredicate::default()
             })
         {
@@ -677,7 +677,7 @@ fn lower_creatures_missing_a_color(
     selector: &Map<String, Value>,
     regeneration: RegenerationPolicy,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::{CardType, ManaColor, ObjectPredicate};
+    use np_card_program::artifacts::{CardType, ManaColor, ObjectPredicate};
     let fail = || err("missing-color destruction needs its unqualified creature sweep");
     require_exact_keys(map, &["op","source","set"], "missing-color destruction")?;
     require_exact_keys(selector, &["missing_color_version","controller_relation","exclude_source",
@@ -868,7 +868,7 @@ pub(crate) fn lower_remove_ability_fragment_guard(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::AbilityKind;
+    use np_card_program::artifacts::AbilityKind;
     let invalid = || err("ability suspension needs a unique printed unconditional self-prevention rule");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     if self_prevention_suspension_price(ctx, ability).is_none() || !targets.is_empty()
@@ -914,7 +914,7 @@ mod tests {
         lower_upkeep_destroy_least_power_self_sac_guard, lower_ward_v3_sacrifice_scope_guard,
         lower_zone_change_sacrifice_price_guard,
     };
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
 
     #[test]
@@ -981,7 +981,7 @@ mod tests {
 
     #[test]
     fn registered_least_power_body_preserves_untargeted_controller_upkeep() {
-        use _np_rules_native::game::artifacts::instruction::PublicObjectChoice;
+        use np_card_program::artifacts::instruction::PublicObjectChoice;
         let node = json!({
             "op":"upkeep_destroy_least_power_self_sac","upkeep_destroy_least_power_self_sac_version":1,
             "upkeep_destroy_least_power_self_sac":{"controller":"$controller","regeneration_prohibited":true,

@@ -40,13 +40,14 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::CardType;
+use np_card_program::artifacts::TokenDefinition;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::{
     LinkedBattlefieldSet, LinkedEntryCounter, LinkedExileSubject, Operation, SameNameExileScope,
 };
-use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
+use np_game_types::object::ExileLinkLifetime;
+use np_game_types::object::Zone;
 
 use super::context::{LoweringContext, LoweringResult, err};
 
@@ -338,7 +339,7 @@ pub(super) fn lower_post_return_subtype_counter(
     if ability.template_id() != Some("linked-return-subtype-counter-v1") {
         return Ok(None);
     }
-    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use np_card_program::artifacts::instruction::CounterKind;
 
     let invalid = || err("invalid linked post-return subtype-counter clause");
     if ctx.schema_version != 6 || ability.event != "resolve" || ability.active_zone != "stack"
@@ -378,7 +379,9 @@ fn lower_entrant_departure_exile(
     ctx: &LoweringContext<'_>, ability: &super::input::AbilityIR,
     map: &Map<String, Value>, spec: &Map<String, Value>, targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::{artifacts::{AbilityKind, TriggerEvent}, events::EntryComparison};
+    use np_card_program::artifacts::AbilityKind;
+    use np_card_program::artifacts::TriggerEvent;
+    use np_card_program::event_spec::EntryComparison;
     use serde_json::json;
     let invalid = || err("entrant exile requires its intervening comparison and paired source departure");
     let binding = req_str(map, "binding_id", "entrant exile")?;
@@ -1029,7 +1032,7 @@ pub(super) fn lower_linked_exile_setup(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use np_card_program::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
 
     #[test]
@@ -1064,7 +1067,7 @@ mod tests {
 
     #[test]
     fn post_return_counter_requires_the_exact_ordered_source_triplet() {
-        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        use np_card_program::artifacts::object_predicate::ControllerRelation;
         let spec = json!({
             "controller": "owner", "entry_counters": [], "keywords": [], "schema_version": 17,
             "tapped": false, "timing": "immediate",
@@ -1096,7 +1099,7 @@ mod tests {
 
     #[test]
     fn linked_same_name_requires_exact_opponent_nonland_and_matching_return() {
-        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        use np_card_program::artifacts::object_predicate::ControllerRelation;
         let target = TargetRequirement::Object { predicate: ObjectPredicate {
             zones: vec![Zone::Battlefield],
             types_none: vec![CardType::Land],

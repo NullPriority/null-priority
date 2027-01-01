@@ -6,8 +6,8 @@ use super::super::common::{
 };
 use super::super::{COVERAGE_BATCH, COVERAGE_INTERVENING, COVERAGE_MULTI_EVENT};
 use crate::lowering::{context::LoweringResult, input::AbilityIR};
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::events::{SourceRoster, Timing};
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::event_spec::{SourceRoster, Timing};
 use serde_json::json;
 
 pub(in crate::lowering::triggers) fn lower(

@@ -1,3 +1,4 @@
+use crate::game::artifacts::CardDefinitionExt as _;
 use super::damage::CounterRemovalSpec;
 use super::{
     DamageModifier, DamageModifierEffect, DamageProposal, DamageScope, DamageSource, DamageTarget,

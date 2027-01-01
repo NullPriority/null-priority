@@ -1,7 +1,7 @@
 //! Resolve a mandatory blight choice through the existing public counter selection.
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::{ApnapSelection, Operation, TargetRequirement, TokenDefinition};
+use np_card_program::artifacts::{ApnapSelection, Operation, TargetRequirement, TokenDefinition};
 use serde_json::{Map, Value, json};
 
 pub(super) fn lower(

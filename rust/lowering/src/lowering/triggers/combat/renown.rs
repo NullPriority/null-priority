@@ -9,10 +9,10 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::AbilityKind;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::event_spec::{
     InterveningCondition, SelfCombatDamageRecipient, SourceRoster, Timing,
 };
 
@@ -173,8 +173,8 @@ fn parse_renown_effect(raw: &Value) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::trigger::TriggerEvent;
-    use _np_rules_native::game::events::{Cardinality, Subscription};
+    use np_card_program::artifacts::trigger::TriggerEvent;
+    use np_card_program::event_spec::{Cardinality, Subscription};
     use serde_json::json;
 
     use crate::lowering::instructions::counters_tokens::support::{as_map, make_ctx_data};

@@ -2,7 +2,7 @@
 
 use super::{exact_keys, require_ability, str_field};
 use crate::lowering::context::{LoweringContext, LoweringResult, err, is_spell_source};
-use _np_rules_native::game::artifacts::{Operation, TargetRequirement};
+use np_card_program::artifacts::{Operation, TargetRequirement};
 use serde_json::{Map, Value};
 
 pub(super) fn lower(

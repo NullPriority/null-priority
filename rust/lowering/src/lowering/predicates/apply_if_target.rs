@@ -13,11 +13,11 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::quantity::PublicCondition;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::CardType;
+use np_card_program::artifacts::quantity::PublicCondition;
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys};
 use crate::lowering::predicates::lower_object_predicate;
@@ -267,7 +267,7 @@ pub(crate) fn lower_target_scope_condition(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::object_predicate::PowerBound;
+    use np_card_program::artifacts::object_predicate::PowerBound;
     use serde_json::json;
 
     #[test]

@@ -62,8 +62,8 @@ use crate::lowering::context::{
     LoweringError, LoweringResult, exact_i32, exact_str, exact_u32, is_version_one,
     exact_keys as has_exact_keys,};
 use crate::lowering::quantities::amount_binding_id;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::{
     AmountArithmetic, AmountExpr, ObjectRead, PaidObjectCharacteristic, QueryDomain,
     QueryQuantity, QueryReduction, RoundingMode, TurnMetric, ZoneScope,
 };

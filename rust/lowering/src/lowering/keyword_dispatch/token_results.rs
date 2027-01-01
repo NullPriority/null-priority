@@ -4,9 +4,9 @@ use super::{
     AbilityDefinition, AbilityIR, AbilityKind, CardProgram, CardRecord, Operation, TokenDefinition,
     bound_source, exact_span, heading_face_oracle_text,
 };
-use _np_rules_native::game::artifacts::cost::{CostSpec, GiftCostSpec, GiftKind};
-use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor, RecipientRef, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::cost::{CostSpec, GiftCostSpec, GiftKind};
+use np_card_program::artifacts::{CardType, Keyword, ManaColor, RecipientRef, TriggerEvent};
+use np_card_program::event_spec::{
     Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing,
     ZoneTiming,
 };
@@ -235,8 +235,8 @@ fn saga_creates_vigilant_legend(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::ObjectPredicate;
-    use _np_rules_native::game::state::Zone;
+    use np_card_program::artifacts::ObjectPredicate;
+    use np_game_types::object::Zone;
     use serde_json::json;
 
     const TEST_ID: &str = "44000000-0000-4000-8000-000000000019";
@@ -475,8 +475,8 @@ pub(super) fn reconcile_replacement_map(
 }
 
 fn has_exact_additional_map(ability: &AbilityDefinition) -> bool {
-    use _np_rules_native::game::artifacts::{TokenReplacementEffect, TokenReplacementQuantity};
-    use _np_rules_native::game::artifacts::TokenReplacementController;
+    use np_card_program::artifacts::{TokenReplacementEffect, TokenReplacementQuantity};
+    use np_card_program::artifacts::TokenReplacementController;
     matches!(&ability.kind, AbilityKind::TokenCreationReplacement { rule }
         if rule.filter.controller == TokenReplacementController::SourceController
             && rule.filter.types_all == [CardType::Artifact] && rule.filter.subtypes_all.is_empty()
@@ -523,8 +523,8 @@ pub(super) fn reconcile_granted_food(
                     predicate, token: None, mana_value_at_most: None, equipped: None },
                 limit: None, intervening: None,
             })
-        } if *predicate == _np_rules_native::game::artifacts::ObjectPredicate {
-            zones: vec![_np_rules_native::game::state::Zone::Battlefield], ..Default::default()
+        } if *predicate == np_card_program::artifacts::ObjectPredicate {
+            zones: vec![np_game_types::object::Zone::Battlefield], ..Default::default()
         }) || !child.targets.is_empty() || !child.target_groups.is_empty() || child.has_mode_shape()
         {
             return false;
@@ -563,15 +563,15 @@ fn replacement_map_proof_requires_executable_profile_and_controller_scope() {
     );
     assert!(has_exact_additional_map(&ability));
     let AbilityKind::TokenCreationReplacement { rule } = &mut ability.kind else { unreachable!(); };
-    let _np_rules_native::game::artifacts::TokenReplacementEffect::AddTokens { token, .. } = &mut rule.effect
+    let np_card_program::artifacts::TokenReplacementEffect::AddTokens { token, .. } = &mut rule.effect
         else { unreachable!(); };
     let profile = token.ability_profile.take();
     let mut wrong_scope = ability.clone();
     assert!(!has_exact_additional_map(&ability));
     let AbilityKind::TokenCreationReplacement { rule } = &mut wrong_scope.kind else { unreachable!(); };
-    let _np_rules_native::game::artifacts::TokenReplacementEffect::AddTokens { token, .. } = &mut rule.effect
+    let np_card_program::artifacts::TokenReplacementEffect::AddTokens { token, .. } = &mut rule.effect
         else { unreachable!(); };
     token.ability_profile = profile;
-    rule.filter.controller = _np_rules_native::game::artifacts::TokenReplacementController::Any;
+    rule.filter.controller = np_card_program::artifacts::TokenReplacementController::Any;
     assert!(!has_exact_additional_map(&wrong_scope));
 }

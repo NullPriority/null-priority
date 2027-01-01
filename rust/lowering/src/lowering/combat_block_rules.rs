@@ -15,16 +15,16 @@
 //! condition holds, and `combat/declaration_rules.rs` already rejects blocking in
 //! both `blocker_allows_own_declaration` and `block_evasion_rejection`.
 
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::continuous::{
     ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
 };
-use _np_rules_native::game::artifacts::instruction::CounterKind;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::quantity::PublicCondition;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::quantity::PublicCondition;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 use serde_json::Value;
 
 use super::context::{

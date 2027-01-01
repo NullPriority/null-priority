@@ -66,7 +66,7 @@ mod creature_type;
 mod creature_modifiers;
 mod land_animation;
 /// CR 205.3m vocabulary shared by creature-type choices and the native lowerer.
-pub const CREATURE_SUBTYPES: &[&str] = creature_type::TYPES;
+pub use np_card_program::vocabulary::CREATURE_SUBTYPES;
 pub(crate) mod counter_followup;
 mod cumulative_upkeep;
 mod death_combat;
@@ -1211,9 +1211,7 @@ fn invalid_state(error: impl std::fmt::Display) -> Error {
     Error::new(ErrorCode::InvalidState, error.to_string())
 }
 
-fn invalid_artifact(detail: impl Into<String>) -> Error {
-    Error::new(ErrorCode::InvalidArtifact, detail)
-}
+use np_card_program::admission::invalid_artifact;
 
 fn effect_error(entry: &StackEntry, error: impl Into<Error>) -> Error {
     error.into().with_context(ErrorContext {
@@ -1224,19 +1222,11 @@ fn effect_error(entry: &StackEntry, error: impl Into<Error>) -> Error {
     })
 }
 
-fn stack_activation(kind: &AbilityKind) -> bool {
-    matches!(
-        kind,
-        AbilityKind::Activated { activation } | AbilityKind::GrantedEquip { activation }
-            if activation.result == ActivationResult::Stack
-    )
-}
+use np_card_program::vocabulary::activation::stack_activation;
 
 /// A complete ordered expansion of CR 205.3m, matching the existing
 /// creature-type choice domain. Omitted, duplicate and foreign entries fail.
-pub fn complete_creature_subtype_sequence<'a>(names: impl Iterator<Item = &'a str>) -> bool {
-    names.map(str::to_ascii_lowercase).eq(creature_type::TYPES.iter().copied())
-}
+pub use np_card_program::vocabulary::complete_creature_subtype_sequence;
 
 pub fn uses_trigger_context(ability: &AbilityDefinition) -> bool {
     ability.instructions.iter().any(|instruction| {

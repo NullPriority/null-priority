@@ -1,3 +1,5 @@
+use crate::game::artifacts::CardDefinitionExt as _;
+use crate::game::effects::cast_permissions::StaticCastRuleSpecRuntime;
 use super::choices::{
     action_allowed_under_split_second, cleanup_discard_count, decode_damage_replacement,
     decode_destruction_replacement, objects_for, priority_context, selected_commander_move,

@@ -1,3 +1,4 @@
+use crate::game::artifacts::CardDefinitionExt as _;
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;

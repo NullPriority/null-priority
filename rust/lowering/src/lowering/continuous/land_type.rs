@@ -19,11 +19,11 @@ use super::common::{
     require_capabilities,
 };
 
-use _np_rules_native::game::artifacts::continuous::{AttachedFormChange, RecipientBinding};
-use _np_rules_native::game::artifacts::entry::BasicLandType;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::continuous::{AttachedFormChange, RecipientBinding};
+use np_card_program::artifacts::entry::BasicLandType;
+use np_card_program::artifacts::object_predicate::ObjectPredicate;
+use np_card_program::artifacts::{AbilityKind, CardType};
+use np_game_types::object::Zone;
 
 pub(super) const HANDLER_BASIC_LAND_TYPE_SETTING: &str =
     "continuous.basic_land_type.fixed-setting.v1";

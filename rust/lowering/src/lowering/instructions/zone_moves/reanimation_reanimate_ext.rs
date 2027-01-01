@@ -79,7 +79,7 @@ use crate::lowering::instructions::zone_moves::reattachment::{
     parse_linked_aura_reanimate_op,
 };
 use crate::lowering::quantities::lower_counter_kind;
-use _np_rules_native::game::artifacts::instruction::CounterKind;
+use np_card_program::artifacts::instruction::CounterKind;
 
 /// Exact sentinel strings referenced by extended `reanimate` instructions.
 pub(crate) const REF_TARGET_0: &str = "$target.0";

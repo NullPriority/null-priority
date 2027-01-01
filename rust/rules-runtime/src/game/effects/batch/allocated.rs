@@ -7,7 +7,7 @@ use super::{
 };
 use crate::game::artifacts::Catalog;
 use crate::game::artifacts::action_targets::{DamageShare, DeclaredTargetGroup, TargetGroup, TargetGroupId};
-use crate::game::artifacts::allocated_damage::AllocatedDamage;
+use crate::game::artifacts::allocated_damage::{AllocatedDamage, AllocatedDamageExt};
 use crate::game::artifacts::cost::CostDeclaration;
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::events::{DamageProposal, DamageSource, DamageTarget};

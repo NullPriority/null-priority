@@ -5,13 +5,13 @@ use serde_json::{Map, Value};
 use crate::lowering::context::is_spell_source;
 use crate::lowering::instructions::helpers::has_all_caps;
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
-use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
-use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::action_targets::TargetRequirement;
+use np_card_program::artifacts::instruction::Operation;
+use np_card_program::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use np_card_program::artifacts::recipient::{DamageBatch, RecipientRef};
+use np_card_program::artifacts::{CardType, TokenDefinition};
+use np_game_types::object::Zone;
 
 use crate::lowering::context::{
     err, req_field, require_exact_instruction_fields as require_exact_keys, str_field,
@@ -34,9 +34,9 @@ pub(crate) fn req_array<'a>(map: &'a Map<String, Value>, key: &str) -> LoweringR
 /// The source under the three-way graveyard trigger remains the permanent,
 /// never the creature or card whose movement supplied the occurrence.
 pub(super) fn has_bound_creature_graveyard_triggers(ctx: &LoweringContext<'_>) -> LoweringResult<bool> {
-    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
-    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
-    use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
+    use np_card_program::artifacts::{AbilityKind, TriggerEvent};
+    use np_card_program::artifacts::trigger::PlayerRelation;
+    use np_card_program::event_spec::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
 
     let ability = require_ability(ctx)?;
     let Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subscriptions) }) =
@@ -246,14 +246,14 @@ fn lower_w8_grouped_scoped_damage(
                 )));
             }
             let base = AmountExpr::Captured(
-                _np_rules_native::game::artifacts::quantity::BoundAmountRef::CommittedEventAmount,
+                np_card_program::artifacts::quantity::BoundAmountRef::CommittedEventAmount,
             );
             if coefficient == 1 {
                 base
             } else {
                 AmountExpr::Adjusted {
                     expr: Box::new(base),
-                    arithmetic: _np_rules_native::game::artifacts::quantity::AmountArithmetic {
+                    arithmetic: np_card_program::artifacts::quantity::AmountArithmetic {
                         multiplier: i32::try_from(coefficient).map_err(|_| {
                             err("damage_fixed_set committed_event_amount coefficient overflows i32")
                         })?,
@@ -413,7 +413,7 @@ fn saga_other_permanents_damage(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+    use np_card_program::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
 
     let Some(ability) = ctx.current_ability else { return Ok(None); };
     if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
@@ -473,9 +473,9 @@ pub(crate) fn lower_modal_fixed_roles(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::allocated_damage::{AllocatedDamage, RoleDamage};
+    use np_card_program::artifacts::allocated_damage::{AllocatedDamage, RoleDamage};
     use crate::lowering::targets::is_creature_target_list;
     let mode = ctx.current_mode.ok_or_else(|| err("missing modal damage role"))?;
     let ability = require_ability(ctx)?;
@@ -519,10 +519,10 @@ pub(crate) fn lower_bounded_spell_x_damage(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    groups: &[np_card_program::artifacts::action_targets::TargetGroup],
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::action_targets::TargetCount;
-    use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
+    use np_card_program::artifacts::action_targets::TargetCount;
+    use np_card_program::artifacts::allocated_damage::AllocatedDamage;
     let ability = require_ability(ctx)?;
     let [group] = groups else { return Err(err("bounded X damage requires one group")) };
     let raw = serde_json::json!({"op":"damage_fixed_set","source":"$source","spell_x_each_target_version":1});
@@ -552,8 +552,8 @@ fn attack_counter_then_modified_damage(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Option<Operation>> {
-    use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
-    use _np_rules_native::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+    use np_card_program::artifacts::object_predicate::ObjectStatePredicate;
+    use np_card_program::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
     use serde_json::json;
 
     let Some(ability) = ctx.current_ability else { return Ok(None) };
@@ -695,8 +695,8 @@ pub(crate) fn lower_damage_batch_w9(
                         .map(|(i, &amount)| {
                             u16::try_from(i)
                                 .map(|id| {
-                                    _np_rules_native::game::artifacts::allocated_damage::RoleDamage {
-                                        group: _np_rules_native::game::artifacts::action_targets::TargetGroupId(id),
+                                    np_card_program::artifacts::allocated_damage::RoleDamage {
+                                        group: np_card_program::artifacts::action_targets::TargetGroupId(id),
                                         amount,
                                     }
                                 })
@@ -706,7 +706,7 @@ pub(crate) fn lower_damage_batch_w9(
                         })
                         .collect::<LoweringResult<Vec<_>>>()?;
                     Ok(Operation::AllocatedDamage {
-                        allocation: _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage::FixedTargetRoles {
+                        allocation: np_card_program::artifacts::allocated_damage::AllocatedDamage::FixedTargetRoles {
                             roles,
                         },
                     })
@@ -769,8 +769,8 @@ pub(crate) fn lower_damage_batch_w9(
             ));
         }
         return Ok(Operation::AllocatedDamage {
-            allocation: _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage::EachTarget {
-                group: _np_rules_native::game::artifacts::action_targets::TargetGroupId(0),
+            allocation: np_card_program::artifacts::allocated_damage::AllocatedDamage::EachTarget {
+                group: np_card_program::artifacts::action_targets::TargetGroupId(0),
                 amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
             },
         });
@@ -852,7 +852,7 @@ pub(crate) fn lower_damage_batch_w9(
                         && ["damage.amount.positive", "damage.batch.fixed_set", "damage.result.multitype_permanent",
                             "damage.result.player_life", "target.revalidate_resolution"].iter().all(|cap| ctx.has_capability(cap))
                     {
-                        use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+                        use np_card_program::artifacts::object_predicate::ControllerSeatBinding;
                         let mut predicate = lower_object_predicate_ext(
                             query, Some(&[Zone::Battlefield]), Some(ControllerRelation::Any),
                             Some(false), ctx.schema_version, false, false, false,
@@ -1036,9 +1036,9 @@ mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use crate::lowering::instructions::damage_life::targeted_damage::lower_damage_w9;
-    use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
-    use _np_rules_native::game::artifacts::allocated_damage::{AllocatedDamage, RoleDamage};
-    use _np_rules_native::game::artifacts::instruction::DeathExileScope;
+    use np_card_program::artifacts::action_targets::TargetGroupId;
+    use np_card_program::artifacts::allocated_damage::{AllocatedDamage, RoleDamage};
+    use np_card_program::artifacts::instruction::DeathExileScope;
     use serde_json::json;
 
     fn ability_with(event: &str, zone: &str, caps: &[&str], coverage: &[&str]) -> AbilityIR {

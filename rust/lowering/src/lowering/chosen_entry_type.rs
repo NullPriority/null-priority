@@ -2,7 +2,7 @@
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::input::AbilityIR;
-use _np_rules_native::game::artifacts::{AbilityKind, EntryRule};
+use np_card_program::artifacts::{AbilityKind, EntryRule};
 use serde_json::{Value, json};
 
 const ENTRY: &str = "replacement.zone.entry-self-chosen-subtype.v5";

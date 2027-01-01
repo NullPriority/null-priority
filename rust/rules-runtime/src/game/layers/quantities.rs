@@ -1,5 +1,6 @@
 //! Shared public reductions at the requested layer boundary.
 
+use crate::game::artifacts::CardDefinitionExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::facts::battlefield_card;

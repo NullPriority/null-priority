@@ -1,11 +1,11 @@
 //! Optional draw tied to the defender carried by a source's attack trigger.
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::instruction::{
     Operation, RecipientRef, RemoveFromCombatSubject,
 };
-use _np_rules_native::game::artifacts::recipient::OptionalControlled;
-use _np_rules_native::game::artifacts::{AbilityKind, TargetRequirement, TriggerEvent};
-use _np_rules_native::game::events::{
+use np_card_program::artifacts::recipient::OptionalControlled;
+use np_card_program::artifacts::{AbilityKind, TargetRequirement, TriggerEvent};
+use np_card_program::event_spec::{
     AttackSubject, Cardinality, SourceRoster, Subscription, Timing,
 };
 use serde_json::{Map, Value, json};
@@ -122,9 +122,9 @@ fn attack_draw_choice_keeps_the_defender_as_chooser_and_the_controller_as_drawer
 /// Lower closed player-scoped draw or matching token offers (CR 101.4, 121.2c).
 pub(super) fn lower_seat_offer(
     ctx: &LoweringContext<'_>, raw: &Map<String, Value>, targets: &[TargetRequirement],
-    derivatives: &mut Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+    derivatives: &mut Vec<np_card_program::artifacts::TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    use _np_rules_native::game::artifacts::instruction::{DrawOffer, DrawOfferResult, DrawOfferSeats};
+    use np_card_program::artifacts::instruction::{DrawOffer, DrawOfferResult, DrawOfferSeats};
     let invalid = || err("seat draw offer requires its exact affected players, result and source");
     let ability = ctx.current_ability.ok_or_else(invalid)?;
     let index = ctx.current_instruction_index.ok_or_else(invalid)?;
@@ -234,8 +234,8 @@ pub(crate) fn reconcile_tempting_offer_keyword(
     program: &crate::lowering::input::CardProgram,
     schema_version: u16,
     face: &str,
-    abilities: &[_np_rules_native::game::artifacts::AbilityDefinition],
-    derivatives: &[_np_rules_native::game::artifacts::TokenDefinition],
+    abilities: &[np_card_program::artifacts::AbilityDefinition],
+    derivatives: &[np_card_program::artifacts::TokenDefinition],
     expected: &std::collections::BTreeSet<String>,
     actual: &mut std::collections::BTreeSet<String>,
 ) {
@@ -261,11 +261,11 @@ pub(crate) fn reconcile_tempting_offer_keyword(
 fn matches_tempting_spell(
     ctx: &LoweringContext<'_>,
     source: &crate::lowering::input::AbilityIR,
-    native: &_np_rules_native::game::artifacts::AbilityDefinition,
-    derivatives: &[_np_rules_native::game::artifacts::TokenDefinition],
+    native: &np_card_program::artifacts::AbilityDefinition,
+    derivatives: &[np_card_program::artifacts::TokenDefinition],
 ) -> bool {
-    use _np_rules_native::game::artifacts::instruction::{DrawOffer, DrawOfferResult, DrawOfferSeats};
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::instruction::{DrawOffer, DrawOfferResult, DrawOfferSeats};
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
     if !matches!(native.kind, AbilityKind::Spell) || native.has_mode_shape()
         || !native.targets.is_empty() || !native.target_groups.is_empty()
         || source.event != "resolve" || source.active_zone != "stack"
@@ -308,11 +308,11 @@ fn matches_tempting_spell(
 mod seat_offer_tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::instruction::{DrawOffer, DrawOfferResult, DrawOfferSeats};
+    use np_card_program::artifacts::instruction::{DrawOffer, DrawOfferResult, DrawOfferSeats};
 
     #[test]
     fn tempting_offer_keyword_requires_the_entire_same_face_body_and_token_definitions() {
-        use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind};
+        use np_card_program::artifacts::{AbilityDefinition, AbilityKind};
         let id = "46000000-0000-4000-8000-0000000008e6";
         let key = format!("{id}:spell:front");
         let token = json!({"op":"create_token","controller":"$controller","name":"Offer Token","quantity":1,
@@ -347,7 +347,7 @@ mod seat_offer_tests {
             modes: vec![], mode_count: None, min_modes: None, max_modes: None,
             allow_repeat_modes: false, target_groups: vec![],
         };
-        let check = |face: &str, native: &AbilityDefinition, tokens: &[_np_rules_native::game::artifacts::TokenDefinition]| {
+        let check = |face: &str, native: &AbilityDefinition, tokens: &[np_card_program::artifacts::TokenDefinition]| {
             let expected = std::collections::BTreeSet::from(["tempting offer".to_owned()]);
             let mut actual = std::collections::BTreeSet::new();
             reconcile_tempting_offer_keyword(&record, &program, 6, face,

@@ -8,22 +8,22 @@ use super::super::context::{
 };
 use super::super::input::{AbilityIR, parse_type_line};
 
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
-use _np_rules_native::game::artifacts::continuous::{
+use np_card_program::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
+use np_card_program::artifacts::continuous::{
     AttachedFormChange, ContinuousModifier, GrantedAbility, HexproofQuality, LevelerBands,
     QualifiedContinuousModifier, RecipientBinding, RecipientQuantityModifier,
 };
-use _np_rules_native::game::artifacts::object_predicate::{
+use np_card_program::artifacts::object_predicate::{
     ControllerRelation, ObjectPredicate, SeatRelation,
 };
-use _np_rules_native::game::artifacts::protection::ProtectionQuality;
-use _np_rules_native::game::artifacts::quantity::{
+use np_card_program::artifacts::protection::ProtectionQuality;
+use np_card_program::artifacts::quantity::{
     ConditionSubject, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
     QueryReduction,
 };
-use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
-use _np_rules_native::game::layers::Modifier;
-use _np_rules_native::game::state::Zone;
+use np_card_program::combat_spec::declaration::DeclarationRestriction;
+use np_card_program::layer_spec::Modifier;
+use np_game_types::object::Zone;
 
 pub(super) const ATTACHMENT_MODIFIER_KEYS: &[&str] = &[
     "add_abilities",

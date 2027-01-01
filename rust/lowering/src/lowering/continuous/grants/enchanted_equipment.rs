@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::continuous::{ContinuousModifier, RecipientBinding};
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::continuous::{ContinuousModifier, RecipientBinding};
+use np_card_program::artifacts::{AbilityKind, CardType, ObjectPredicate};
+use np_game_types::object::Zone;
 
 use super::super::common::{require_capabilities, require_static_shell, source_face_types};
 use super::super::{EVENT_EVALUATE, HANDLER_CONDITIONAL_V2};

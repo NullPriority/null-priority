@@ -13,17 +13,17 @@ use crate::lowering::costs::checked_mana_vector;
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
 use crate::lowering::quantities::{lower_counter_kind, lower_public_query};
-use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
-use _np_rules_native::game::artifacts::activation::{ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction, checked_mana_bundle_sum};
-use _np_rules_native::game::artifacts::mana_combination::infer_combination_output;
-use _np_rules_native::game::artifacts::cost::ObjectCost;
-use _np_rules_native::game::artifacts::selected_cost::{SelectedOperation, SourceRelation};
-use _np_rules_native::game::artifacts::{
+use np_card_program::artifacts::action_targets::AffectedSpellController;
+use np_card_program::artifacts::activation::{ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction, checked_mana_bundle_sum};
+use np_card_program::artifacts::mana_combination::infer_combination_output;
+use np_card_program::artifacts::cost::ObjectCost;
+use np_card_program::artifacts::selected_cost::{SelectedOperation, SourceRelation};
+use np_card_program::artifacts::{
     AbilityKind, ActivationAbilityScope, ActivationCostModifier, ActivationSubjectRelation,
     ActivationTargetCondition, ActivationTargetRelation, CardType, ControllerRelation,
     CounterKind, ManaColor, ManaCost,
 };
-use _np_rules_native::game::state::Zone;
+use np_game_types::object::Zone;
 
 use super::catalog::{CHOSEN_COLOR, CHOSEN_COLOR_CAPABILITY, COLOR_KEYS, CONTROLLED_CREATURE_THRESHOLD_CAPABILITY, CONTROLLED_LAND_SUBTYPE_PAIR_CAPABILITY, FIXED, FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, FIXED_RESULT, IDENTITY, PUBLIC_QUANTITY, PUBLIC_QUANTITY_MANA_CAPABILITY, RESTRICTED_MANA_CAPABILITY, SourceMeta, handler_id, mana_cost_to_json, mana_is_nonzero, parse_color_bundle, parse_handler_envelope};
 use super::selected_costs::{expected_compact_choice, lower_single_selected_choice};
@@ -121,7 +121,7 @@ pub(super) fn parse_source_bound_spend_restriction(
     Ok(Some(restriction))
 }
 
-pub(super) fn is_life_paid_graveyard_mana(meta: &SourceMeta, cost: &_np_rules_native::game::artifacts::ActivationCost) -> bool {
+pub(super) fn is_life_paid_graveyard_mana(meta: &SourceMeta, cost: &np_card_program::artifacts::ActivationCost) -> bool {
     meta.cost_text == "Pay 1 life"
         && meta.effect_text == "Add {C}. Spend this mana only to cast a spell from your graveyard."
         && !mana_is_nonzero(cost.mana) && cost.life_payment == 1
@@ -718,8 +718,8 @@ pub(super) fn fixed_life_gain(
     raw: &Map<String, Value>,
     meta: &SourceMeta,
     mana: ManaCost,
-) -> LoweringResult<(ManaOutput, _np_rules_native::game::artifacts::activation_requirements::ManaLifeGain)> {
-    use _np_rules_native::game::artifacts::activation_requirements::ManaLifeGain;
+) -> LoweringResult<(ManaOutput, np_card_program::artifacts::activation_requirements::ManaLifeGain)> {
+    use np_card_program::artifacts::activation_requirements::ManaLifeGain;
     let (version, amount, rider) = match meta.effect_text.as_str() {
         "Add {C}. You gain 1 life." => (3, 1, ManaLifeGain::One),
         "Add {G}{G}. You gain 2 life." => (3, 2, ManaLifeGain::Two),
@@ -765,8 +765,8 @@ pub(super) fn lower_fixed_mana_aftermath(
     raw: &Map<String, Value>,
     meta: &SourceMeta,
     mana: ManaCost,
-) -> LoweringResult<Option<(ManaOutput, _np_rules_native::game::artifacts::activation_requirements::ManaAftermath)>> {
-    use _np_rules_native::game::artifacts::activation_requirements::ManaAftermath;
+) -> LoweringResult<Option<(ManaOutput, np_card_program::artifacts::activation_requirements::ManaAftermath)>> {
+    use np_card_program::artifacts::activation_requirements::ManaAftermath;
     let Some(raw_result) = raw.get("fixed_mana_result").and_then(Value::as_object) else {
         return Ok(None);
     };
@@ -970,8 +970,8 @@ pub(super) fn parse_fixed_typed_spend_restriction(
     {
         return Err(LoweringError::native("typed fixed mana lacks its spending capability"));
     }
-    use _np_rules_native::game::artifacts::activation::ChosenCreatureTypeSpend as Rule;
-    use _np_rules_native::game::artifacts::activation::CreatureCastManaRider as Rider;
+    use np_card_program::artifacts::activation::ChosenCreatureTypeSpend as Rule;
+    use np_card_program::artifacts::activation::CreatureCastManaRider as Rider;
     match (raw.as_str(), meta.effect_text.as_str()) {
         (Some("mana-spend-rule-v2|creature_haste"),
             "Add {C}. If that mana is spent on a creature spell, it gains haste.")
@@ -1071,14 +1071,14 @@ pub(super) fn lower_mana_result(
                 LoweringError::native("fixed mana provider has no declared output modes")
             })?;
             let output = lower_fixed_modes(raw_modes)?;
-            use _np_rules_native::game::artifacts::activation::ChosenCreatureTypeSpend as Rule;
+            use np_card_program::artifacts::activation::ChosenCreatureTypeSpend as Rule;
             let scope = if typed {
                 Some(parse_fixed_typed_spend_restriction(ctx.schema_version, ability, meta,
                     raw.get("mana_spend_restriction").unwrap_or(&Value::Null))?)
             } else {
                 None
             };
-            use _np_rules_native::game::artifacts::activation::CreatureCastManaRider as Rider;
+            use np_card_program::artifacts::activation::CreatureCastManaRider as Rider;
             let matching_output = match scope {
                 Some(ManaSpendRestriction::CreatureCastRider(rider)) => !mana_is_nonzero(mana)
                     && tap_source && match rider {
@@ -1226,8 +1226,8 @@ pub(super) fn lower_mana_result(
         }
 
         Some("ability.activated.mana.color-set.v1") => {
-            use _np_rules_native::game::artifacts::ObjectPredicate;
-            use _np_rules_native::game::artifacts::object_predicate::SeatRelation;
+            use np_card_program::artifacts::ObjectPredicate;
+            use np_card_program::artifacts::object_predicate::SeatRelation;
 
             if ctx.schema_version < 6
                 || !ability.has_capability("mana.activated.color_set")
@@ -1577,7 +1577,7 @@ fn source_power_combination(
     meta: &SourceMeta,
     mana: ManaCost,
 ) -> LoweringResult<Option<ManaOutput>> {
-    use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+    use np_card_program::artifacts::activation::ScalarManaAmount;
     let clause = format!(
         "Add X mana in any combination of {{U}} and/or {{R}}, where X is {}'s power. Activate only during your turn and only once each turn.",
         ctx.record.name,
@@ -1625,7 +1625,7 @@ fn defender_combination(
     meta: &SourceMeta,
     mana: ManaCost,
 ) -> LoweringResult<Option<ManaOutput>> {
-    use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+    use np_card_program::artifacts::activation::ScalarManaAmount;
     const CLAUSE: &str = "Add X mana in any combination of colors, where X is the number of creatures you control with defender.";
     if meta.effect_text != CLAUSE {
         return Ok(None);
@@ -1669,7 +1669,7 @@ fn defender_combination(
 #[test]
 fn captured_live_mana_distributions_require_exact_amount_domain_and_timing() {
     use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
-    use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+    use np_card_program::artifacts::activation::ScalarManaAmount;
     let cases: [(&str, &str, &str, &[&str], &str, ScalarManaAmount); 2] = [
         (
             r##"Axebane Guardian"##,
@@ -1793,7 +1793,7 @@ pub(super) fn public_quantity_mana(
         )?;
     }
     if output.get("selection").and_then(Value::as_str) == Some("combination") {
-        use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+        use np_card_program::artifacts::activation::ScalarManaAmount;
         if let Some(output) = source_power_combination(ctx, ability, descriptor, meta, mana)? {
             return Ok(output);
         }
@@ -1853,8 +1853,8 @@ pub(super) fn public_quantity_mana(
             if output.get("selection").and_then(Value::as_str) == Some("choose_one")
                 && output.get("colors") == Some(&json!(["B","G","R","U","W"])) =>
         {
-            use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
-            use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction, TurnMetric};
+            use np_card_program::artifacts::activation::ScalarManaAmount;
+            use np_card_program::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction, TurnMetric};
             let expected = json!({"kind":"public_quantity_mana","schema_version":1,
                 "selection":"choose_one","restriction":null,"colors":["B","G","R","U","W"],
                 "amount":{"kind":"opponents_attacked_this_turn","schema_version":1}});
@@ -2005,8 +2005,8 @@ pub(super) fn public_quantity_mana(
             "exclude_source":false,"mana_colors":[],"multiplier":1,"offset":0,
             "query":null,"reduction":"total_counters","schema_version":2,
         }) && ability.has_capability("quantity_expression.public_counter_total") => {
-            use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
-            use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+            use np_card_program::artifacts::activation::ScalarManaAmount;
+            use np_card_program::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
             let color = parse_single_fixed_color(output, "source total counter mana")?;
             let Some(symbol) = output["colors"].get(0).and_then(Value::as_str) else {
                 return Err(LoweringError::native("source counter mana lacks its printed output color"));
@@ -2027,7 +2027,7 @@ pub(super) fn public_quantity_mana(
         _ if amount.get("scope").and_then(Value::as_str) == Some("source_counter")
             && amount.get("counter_name").and_then(Value::as_str) == Some("time") =>
         {
-            use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+            use np_card_program::artifacts::activation::ScalarManaAmount;
             let expected = json!({"kind":"public_quantity_mana","schema_version":1,
                 "selection":"fixed","restriction":null,"colors":["C"],
                 "amount":{"scope":"source_counter","counter_name":"time","schema_version":1,
@@ -2424,7 +2424,7 @@ pub(super) fn lower_activation_cost_modifier(
         let modifier = ActivationCostModifier {
             ability_scope:ActivationAbilityScope::Loyalty, affected_controller:AffectedSpellController::Opponents,
             subject_relation:ActivationSubjectRelation::Query,
-            predicate:_np_rules_native::game::artifacts::ObjectPredicate {
+            predicate:np_card_program::artifacts::ObjectPredicate {
                 zones:vec![Zone::Battlefield],types_all:vec![CardType::Planeswalker],..Default::default()
             },
             generic_increase:1,generic_reduction:0,minimum_mana:0,source_is_provider:false,
@@ -2638,7 +2638,7 @@ pub(super) fn lower_activation_cost_modifier(
 #[cfg(test)]
 mod selected_cost_v3_tests {
     use super::*;
-    use _np_rules_native::game::artifacts::selected_cost::{
+    use np_card_program::artifacts::selected_cost::{
         PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
     };
 
@@ -2722,7 +2722,7 @@ mod selected_cost_v3_tests {
 
     #[test]
     fn fixed_mana_aftermath_requires_both_exact_counter_price_and_output() {
-        use _np_rules_native::game::artifacts::activation_requirements::ManaAftermath;
+        use np_card_program::artifacts::activation_requirements::ManaAftermath;
         let record = crate::lowering::input::CardRecord::default();
         let program = crate::lowering::input::CardProgram::default();
         let prices = ManaCost { generic: 0, colored: [0; 6] };
@@ -4156,8 +4156,8 @@ mod selected_cost_v3_tests {
     #[test]
     fn total_counter_mana_uses_the_exact_source_and_printed_color() {
         use crate::lowering::input::{CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
-        use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryQuantity};
+        use np_card_program::artifacts::activation::ScalarManaAmount;
+        use np_card_program::artifacts::quantity::{QueryDomain, QueryQuantity};
         let record = CardRecord::default();
         let program = CardProgram::default();
         let ctx = LoweringContext::new(&record, &program, 6);
@@ -4204,8 +4204,8 @@ mod selected_cost_v3_tests {
     #[test]
     fn attack_history_mana_offers_one_real_color_and_uses_the_declared_turn_metric() {
         use crate::lowering::input::{CardProgram, CardRecord};
-        use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
-        use _np_rules_native::game::artifacts::quantity::{QueryDomain,TurnMetric};
+        use np_card_program::artifacts::activation::ScalarManaAmount;
+        use np_card_program::artifacts::quantity::{QueryDomain,TurnMetric};
         let (record, program)=(CardRecord::default(), CardProgram::default());
         let ctx=LoweringContext::new(&record,&program,6);
         let mut ability=AbilityIR::default();
@@ -4240,7 +4240,7 @@ mod selected_cost_v3_tests {
 
     #[test]
     fn mana_cast_riders_lower_only_the_exact_printed_consequences_and_producer_costs() {
-        use _np_rules_native::game::artifacts::activation::CreatureCastManaRider as Rider;
+        use np_card_program::artifacts::activation::CreatureCastManaRider as Rider;
         for (key, cost, text, capability, expected) in [
             ("creature_haste", "{T}, Pay 3 life",
                 "Add {C}. If that mana is spent on a creature spell, it gains haste.",
@@ -4749,8 +4749,8 @@ pub(super) fn lower_exert_mana_source(
     raw: &Map<String,Value>,
     meta: &SourceMeta,
     mana: ManaCost,
-) -> LoweringResult<(ManaOutput, _np_rules_native::game::artifacts::activation_requirements::ManaAftermath)> {
-    use _np_rules_native::game::artifacts::activation_requirements::ManaAftermath;
+) -> LoweringResult<(ManaOutput, np_card_program::artifacts::activation_requirements::ManaAftermath)> {
+    use np_card_program::artifacts::activation_requirements::ManaAftermath;
     let result=json!({"kind":"exert_mana_source","schema_version":5,"amount":0});
     let restriction="mana-spend-rule-v2|creature_temporary_haste";
     let modes=json!([{"bundle":{"B":0,"C":0,"G":0,"R":2,"U":0,"W":0}}]);
@@ -4785,7 +4785,7 @@ mod exert_mana_tests {
 
     #[test]
     fn exert_mana_preserves_the_paid_red_input_and_exact_source_cost() {
-        use _np_rules_native::game::artifacts::activation_requirements::ManaAftermath;
+        use np_card_program::artifacts::activation_requirements::ManaAftermath;
         let record=CardRecord::default();
         let program=CardProgram::default();
         let ctx=LoweringContext::new(&record,&program,6);

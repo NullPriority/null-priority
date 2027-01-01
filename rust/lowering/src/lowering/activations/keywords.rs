@@ -4,11 +4,11 @@ use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_u32, is_version_one};
 use crate::lowering::costs::{checked_mana_vector, parse_printed_mana_cost};
 use crate::lowering::input::AbilityIR;
-use _np_rules_native::game::artifacts::activation::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaOutput};
-use _np_rules_native::game::artifacts::activation_requirements::{ActivationRequirements, ActivationUseLimit};
-use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, CombatStateFilter, ControllerRelation, ManaCost, ObjectPredicate};
-use _np_rules_native::game::state::Zone;
+use np_card_program::artifacts::activation::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, ManaOutput};
+use np_card_program::artifacts::activation_requirements::{ActivationRequirements, ActivationUseLimit};
+use np_card_program::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
+use np_card_program::artifacts::{AbilityKind, CardType, CombatStateFilter, ControllerRelation, ManaCost, ObjectPredicate};
+use np_game_types::object::Zone;
 
 use super::catalog::{ActivationFlags, CATALOG, COUNTER_KEYWORD_CAPABILITY, CREW, CREW_CAPABILITY, CYCLING, ENCORE, ENCORE_CAPABILITY, FIXED_COUNTER_KEYWORD, FIXED_MANA_OUTPUT_CAPABILITY, GRAVEYARD_COPY, GRAVEYARD_COPY_CAPABILITY, HAND_EXILE_MANA, HAND_EXILE_MANA_CAPABILITY, ONCE_PER_TURN_CAPABILITY, SourceMeta, TYPECYCLING, TYPECYCLING_CAPABILITY, UNEARTH, UNEARTH_CAPABILITY, base_cost, catalog_matches, expected_catalog_map, expected_cost_schema, extract_metadata, handler_id, mana_cost_to_json, mana_is_nonzero, parse_catalog_context, parse_handler_envelope, partition_handlers, require_ordinary_cost_text, stack_activation_for_version};
 use super::mana::lower_fixed_modes;
@@ -1753,7 +1753,7 @@ mod tests {
     fn hand_discard_damage_keeps_activation_price_and_combat_target() {
         use crate::lowering::instructions::lower_instruction;
         use crate::lowering::targets::lower_targets;
-        use _np_rules_native::game::artifacts::instruction::Operation;
+        use np_card_program::artifacts::instruction::Operation;
         let mana = ManaCost { generic: 2, colored: [1, 0, 0, 0, 0, 0] };
         let mana_json = mana_cost_to_json(mana);
         // Eiganjo, Seat of the Empire's captured Channel descriptor.
@@ -1830,7 +1830,7 @@ mod tests {
         assert_eq!(activation.cost.mana, mana);
         assert!(activation.requirements.local_mana_adjustment.is_some());
         let targets = lower_targets(&ctx, &target).unwrap();
-        assert!(matches!(targets.as_slice(), [_np_rules_native::game::artifacts::TargetRequirement::Object { predicate }]
+        assert!(matches!(targets.as_slice(), [np_card_program::artifacts::TargetRequirement::Object { predicate }]
             if predicate.combat_state
                 == Some(CombatStateFilter::AttackingOrBlocking)));
         assert_eq!(
@@ -1956,8 +1956,8 @@ mod tests {
         assert_eq!(lower(&ab).unwrap().unwrap().x_units,1);
         let bound = ctx.for_ability(&prog.abilities[0]).unwrap();
         let op = crate::lowering::instructions::lower_instruction(&bound,&ab.effects[0],
-            &[_np_rules_native::game::artifacts::TargetRequirement::Creature]).unwrap();
-        assert!(matches!(op,_np_rules_native::game::artifacts::Operation::AddCountersAmount { target:0,.. }));
+            &[np_card_program::artifacts::TargetRequirement::Creature]).unwrap();
+        assert!(matches!(op,np_card_program::artifacts::Operation::AddCountersAmount { target:0,.. }));
         ab.effects[0]["amount"]["coefficient"] = json!(2);
         assert!(lower(&ab).is_err());
         ab.effects[0]["amount"]["coefficient"] = json!(1);
@@ -2012,7 +2012,7 @@ mod tests {
         let groups = crate::lowering::targets::lower_target_groups(&bound,&schema).unwrap();
         assert!(matches!(crate::lowering::instructions::lower_instruction_with_groups(
             &bound, &modifier.effects[0], &[], &groups, &mut vec![]).unwrap(),
-            _np_rules_native::game::artifacts::Operation::ModifyAnnouncedCreatures { .. }));
+            np_card_program::artifacts::Operation::ModifyAnnouncedCreatures { .. }));
         let mut damage = ab.clone();
         damage.target_schema = None;
         damage.handlers[0]["ability"]["target_schema"] = Value::Null;
@@ -2027,7 +2027,7 @@ mod tests {
         let bound = ctx.for_ability(&damage).unwrap().for_instruction(0);
         assert!(matches!(crate::lowering::instructions::lower_instruction_with_groups(
             &bound, &damage.effects[0], &[], &[], &mut vec![]).unwrap(),
-            _np_rules_native::game::artifacts::Operation::DamageBatch { .. }));
+            np_card_program::artifacts::Operation::DamageBatch { .. }));
         for mutation in 0..4 {
             let mut bad = ab.clone();
             match mutation {

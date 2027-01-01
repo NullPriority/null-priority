@@ -170,116 +170,20 @@ fn recover_source(
     .then_some(source)
 }
 
-pub(crate) fn is_end_step_source_shuffle(
-    ability: &crate::game::artifacts::AbilityDefinition,
-) -> bool {
-    use crate::game::artifacts::{AbilityKind, Operation};
-    use crate::game::artifacts::trigger::PlayerRelation;
-    use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Timing};
-    use crate::game::scheduler::Step;
-    ability.targets.is_empty() && ability.target_groups.is_empty() && !ability.has_mode_shape()
-        && matches!(ability.instructions.as_slice(), [Operation::MoveSourceToOwnerZone {
-            destination: Zone::Library, position: Some(LibraryPosition::Shuffle),
-        }])
-        && matches!(&ability.kind, AbilityKind::Triggered { event }
-            if matches!(event.subscriptions(), [sub]
-                if sub.source == SourceRoster::Battlefield
-                    && sub.cardinality == Cardinality::EachMember
-                    && sub.limit.is_none() && sub.intervening.is_none()
-                    && sub.timing == (Timing::Step {
-                        step: Step::End, player: StepPlayer::Controller(PlayerRelation::Any),
-                        only_first_postcombat_main: false,
-                    })))
-}
+pub(crate) use np_card_program::vocabulary::move_library::is_end_step_source_shuffle;
 
-pub(super) fn is_graveyard_death_source_exile(ability: &crate::game::artifacts::AbilityDefinition) -> bool {
-    use crate::game::artifacts::{AbilityKind, Operation, TriggerEvent};
-    use crate::game::events::{InterveningCondition, SourceRoster};
-    use crate::game::events::death_observers::{DiesObserverFilter, DiesOwnerRelation};
-    ability.targets.is_empty() && ability.target_groups.is_empty() && ability.costs.is_none()
-        && !ability.has_mode_shape()
-        && ability.instructions == [Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None }]
-        && matches!(&ability.kind, AbilityKind::Triggered {
-            event: TriggerEvent::DiesObserverFiltered {
-                source: SourceRoster::Graveyard, filter,
-                intervening: Some(InterveningCondition::SourceInZone { zone: Zone::Graveyard }),
-            },
-        } if *filter == (DiesObserverFilter { require_creature: true, owner: DiesOwnerRelation::NotSourceOwner,
-            ..Default::default() }))
-}
+pub(super) use np_card_program::vocabulary::move_library::is_graveyard_death_source_exile;
 
 /// The battlefield form with an owner-relative death condition has no
 /// graveyard source or intervening condition. Only its exact body can exile
 /// the observing battlefield incarnation.
-pub(super) fn is_opponent_death_battlefield_source_exile(
-    ability: &crate::game::artifacts::AbilityDefinition,
-) -> bool {
-    use crate::game::artifacts::{AbilityKind, Operation, TriggerEvent};
-    use crate::game::events::SourceRoster;
-    use crate::game::events::death_observers::{DiesObserverFilter, DiesOwnerRelation};
-    direct_source_exile(ability)
-        && matches!(&ability.kind, AbilityKind::Triggered {
-            event: TriggerEvent::DiesObserverFiltered {
-                source: SourceRoster::Battlefield, filter, intervening: None,
-            },
-        } if *filter == (DiesObserverFilter {
-            owner: DiesOwnerRelation::NotSourceController, ..Default::default()
-        }))
-}
+pub(super) use np_card_program::vocabulary::move_library::is_opponent_death_battlefield_source_exile;
 
-pub(super) fn is_opponent_target_source_exile(
-    ability: &crate::game::artifacts::AbilityDefinition,
-) -> bool {
-    use crate::game::artifacts::{AbilityKind, trigger::PlayerRelation};
-    use crate::game::events::{BecameTargetSubject, Cardinality, SourceRoster, Timing};
-    direct_source_exile(ability)
-        && matches!(&ability.kind, AbilityKind::Triggered { event }
-            if matches!(event.subscriptions(), [sub]
-                if sub.source == SourceRoster::Battlefield
-                    && sub.cardinality == Cardinality::EachMember
-                    && sub.limit.is_none() && sub.intervening.is_none()
-                    && matches!(&sub.timing, Timing::BecameTarget {
-                        subject: BecameTargetSubject::Source,
-                        stack_controller: PlayerRelation::Opponent,
-                        stack_kinds, first_time_each_turn: false,
-                    } if stack_kinds.is_empty())))
-}
+pub(super) use np_card_program::vocabulary::move_library::is_opponent_target_source_exile;
 
-fn direct_source_exile(ability: &crate::game::artifacts::AbilityDefinition) -> bool {
-    use crate::game::artifacts::Operation;
-    ability.targets.is_empty() && ability.target_groups.is_empty() && ability.costs.is_none()
-        && !ability.has_mode_shape()
-        && ability.instructions == [Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None }]
-}
 
-pub(super) fn is_counter_reset_source_exile(
-    ability: &crate::game::artifacts::AbilityDefinition,
-) -> bool {
-    use crate::game::artifacts::{AbilityKind, ObjectPredicate, Operation, RecipientRef};
-    use crate::game::artifacts::instruction::RecycleLibraryPlacement;
-    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing};
-    ability.targets.is_empty() && ability.target_groups.is_empty() && ability.costs.is_none()
-        && !ability.has_mode_shape()
-        && matches!(ability.instructions.as_slice(), [
-            Operation::RecycleGraveyardsIntoLibraries {
-                players: RecipientRef::Controller, include_hand: true, include_source: false,
-                nonland_only: false, return_owned_commanders: false, placement: RecycleLibraryPlacement::Shuffle,
-            },
-            Operation::Draw { amount: 7 },
-            Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None },
-        ])
-        && matches!(&ability.kind, AbilityKind::Triggered { event }
-            if matches!(event.subscriptions(), [sub]
-                if sub.source == SourceRoster::Battlefield
-                    && sub.cardinality == Cardinality::EachMember
-                    && sub.limit.is_none() && sub.intervening.is_none()
-                    && matches!(&sub.timing, Timing::CounterPlaced {
-                        subject: SubjectRelation::Source, predicate, counter: Some(counter),
-                        per_counter: false, threshold: Some(12), actor_controller: false,
-                    } if counter == "hour" && *predicate == (ObjectPredicate {
-                        zones: vec![Zone::Battlefield], ..ObjectPredicate::default()
-                    }))))
-}
+
+pub(super) use np_card_program::vocabulary::move_library::is_counter_reset_source_exile;
 
 fn graveyard_death_exile_source(
     state: &State, catalog: &Catalog, entry: &StackEntry, destination: Zone, path: &InstructionPath,

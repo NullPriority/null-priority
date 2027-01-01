@@ -4,11 +4,12 @@ use crate::lowering::{
     context::{LoweringContext, LoweringResult, err},
     input::AbilityIR,
 };
-use _np_rules_native::game::artifacts::instruction::{
+use np_card_program::artifacts::instruction::{
     LinkedExileSubject, LinkedReturnDestination, Operation,
 };
-use _np_rules_native::game::artifacts::{ControllerRelation, TargetRequirement};
-use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
+use np_card_program::artifacts::{ControllerRelation, TargetRequirement};
+use np_game_types::object::ExileLinkLifetime;
+use np_game_types::object::Zone;
 use serde_json::{Map, Value, json};
 
 fn shell(ability: &AbilityIR, field: &str) -> bool {

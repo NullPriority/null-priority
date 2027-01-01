@@ -163,9 +163,9 @@ pub(super) fn lower_colorless_spell(
     map: &serde_json::Map<String,serde_json::Value>,
     target: &serde_json::Map<String,serde_json::Value>,
     is_v2: bool,
-) -> LoweringResult<_np_rules_native::game::artifacts::AbilityKind> {
-    use _np_rules_native::game::artifacts::{AbilityKind, CharacteristicDefinition, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+) -> LoweringResult<np_card_program::artifacts::AbilityKind> {
+    use np_card_program::artifacts::{AbilityKind, CharacteristicDefinition, ObjectPredicate};
+    use np_game_types::object::Zone;
     use serde_json::json;
     let reject = || LoweringError::native(
         "battlefield fixed public setting on instant/sorcery requires an all-zones characteristic-defining ability"
@@ -195,10 +195,10 @@ pub(crate) fn lower_battlefield_chosen_type(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
     handler: &serde_json::Value,
-) -> LoweringResult<_np_rules_native::game::artifacts::AbilityKind> {
-    use _np_rules_native::game::artifacts::continuous::{AttachedFormChange, CrossZoneTypeAddition, RecipientBinding};
-    use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
-    use _np_rules_native::game::state::Zone;
+) -> LoweringResult<np_card_program::artifacts::AbilityKind> {
+    use np_card_program::artifacts::continuous::{AttachedFormChange, CrossZoneTypeAddition, RecipientBinding};
+    use np_card_program::artifacts::{ControllerRelation, ObjectPredicate};
+    use np_game_types::object::Zone;
     use super::super::common::{ContinuousQualifiers, build_envelope, empty_modifier};
     let id = "continuous.characteristics.controlled-chosen-subtype.v1";
     require_v6(ctx, id)?;
@@ -265,8 +265,8 @@ pub(crate) fn lower_fixed_creature_subtypes_cda_v1(
 /// Existing checked CDA fragments become typed native source definitions.
 pub(crate) fn lower_source_characteristic_definition(
     ctx: &LoweringContext<'_>, ability: &AbilityIR,
-) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
-    use _np_rules_native::game::artifacts::{AbilityKind, CharacteristicDefinition};
+) -> LoweringResult<Option<np_card_program::artifacts::AbilityKind>> {
+    use np_card_program::artifacts::{AbilityKind, CharacteristicDefinition};
 
     const NONBASIC: &str = "ability.static.all-nonbasic-land-types-definition.v1";
     let [handler] = ability.handlers.as_slice() else { return Ok(None) };
@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn source_cda_emits_native_all_colors_only_on_its_pinned_clause() {
-        use _np_rules_native::game::artifacts::{AbilityKind, CharacteristicDefinition};
+        use np_card_program::artifacts::{AbilityKind, CharacteristicDefinition};
 
         let mut record = CardRecord {
             layout: "normal".into(), name: "Transguild Courier".into(),
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn colorless_spell_definition_requires_printed_unconditional_self_scope() {
-        use _np_rules_native::game::artifacts::{AbilityKind, CharacteristicDefinition};
+        use np_card_program::artifacts::{AbilityKind, CharacteristicDefinition};
         let record = CardRecord {
             name: "Test Spell".into(), oracle_text: "Test Spell is colorless.\nDraw a card.".into(),
             ..Default::default()

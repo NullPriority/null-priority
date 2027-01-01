@@ -1,10 +1,10 @@
 use super::*;
 use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-use _np_rules_native::game::artifacts::activation_requirements::{ActivationPriceOption, PriceOptionId, SourceCounterCost};
-use _np_rules_native::game::artifacts::cost::ObjectCost;
-use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
-use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
-use _np_rules_native::game::artifacts::{CardType, CounterKind, ManaCost, ObjectPredicate};
+use np_card_program::artifacts::activation_requirements::{ActivationPriceOption, PriceOptionId, SourceCounterCost};
+use np_card_program::artifacts::cost::ObjectCost;
+use np_card_program::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+use np_card_program::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
+use np_card_program::artifacts::{CardType, CounterKind, ManaCost, ObjectPredicate};
 use super::catalog::{ActivationFlags, COUNTER_KEYWORD_CAPABILITY, CREW_CAPABILITY, ENCORE, ENCORE_CAPABILITY, EQUIP_CAPABILITY, EXHAUST_ONCE_CAPABILITY, FIXED, FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, GRAVEYARD_COPY, GRAVEYARD_COPY_CAPABILITY, MANA_COST_OPTIONS_CAPABILITY, ONCE_PER_OBJECT_CAPABILITY, ONCE_PER_TURN_CAPABILITY, PLANESWALKER_EQUIP_CAPABILITY, PUBLIC_QUANTITY_MANA_CAPABILITY, RESTRICTED_EQUIP_CAPABILITY, RESTRICTED_MANA_CAPABILITY, SELECTED_TAP_CAPABILITY, SELECTED_ZONE_CHANGE_CAPABILITY, SOURCE_COUNTER_CAPABILITY, TWICE_PER_TURN_CAPABILITY, TYPECYCLING, TYPECYCLING_CAPABILITY, UNEARTH, UNEARTH_CAPABILITY, expected_catalog_map, extract_metadata};
 use super::equipment::{attach_source_effect, restricted_equip_requirement, restricted_equip_target_schema, unattach_source_effect};
 use super::keywords::crew_effect;
@@ -451,8 +451,8 @@ fn lowers_selected_object_costs_including_tap_other_and_tap_multiple() {
 
 #[test]
 fn announced_loyalty_binds_damage_filter_and_target_count() {
-    use _np_rules_native::game::artifacts::{LibraryInstruction, LibrarySelection, Operation};
-    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use np_card_program::artifacts::{LibraryInstruction, LibrarySelection, Operation};
+    use np_card_program::artifacts::quantity::{AmountExpr, BoundAmountRef};
     for (effect, schema, capabilities) in [
         (json!({"amount":{"coefficient":1,"kind":"cast_x_effect_amount","schema_version":1},"groups":[{"controller_relation":"any","kind":"permanents","query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"target_controller":null}],"op":"damage_fixed_set","source":"$source"}), json!(null), vec!["activation.loyalty.announced_x", "damage.amount.positive", "damage.batch.fixed_set", "damage.result.multitype_permanent", "damage.source.stack_current_or_lki", "quantity_expression.declared_effect_amount"]),
         (json!({"count":{"maximum":1,"minimum":1},"destination":"battlefield","op":"search","reveal":false,"schema_version":2,"selector":{"mana_value":{"maximum":{"coefficient":1,"kind":"cast_x_effect_amount","schema_version":1}},"types":["artifact"]},"shuffle_after":true,"shuffle_before_placement":false,"zone":"library"}), json!(null), vec!["activation.loyalty.announced_x", "library.search.fixed_counted", "quantity_expression.declared_effect_amount"]),
@@ -499,7 +499,7 @@ fn announced_loyalty_binds_damage_filter_and_target_count() {
                 assert_eq!(groups.len(), 1);
                 let mut wrong_groups = groups.clone();
                 wrong_groups[0].requirement =
-                    _np_rules_native::game::artifacts::TargetRequirement::Creature;
+                    np_card_program::artifacts::TargetRequirement::Creature;
                 assert!(crate::lowering::instructions::lower_instruction_with_groups(
                     &ctx, &effect, &[], &wrong_groups, &mut Vec::new(),
                 ).is_err());
@@ -5371,7 +5371,7 @@ fn exhaust_waterbend_requires_the_typed_limit_and_large_price() {
     };
     assert_eq!(activation.requirements.waterbend, Some(20));
     assert_eq!(activation.requirements.limit,
-        Some(_np_rules_native::game::artifacts::activation_requirements::ActivationUseLimit::ExhaustOnce));
+        Some(np_card_program::artifacts::activation_requirements::ActivationUseLimit::ExhaustOnce));
     ability.cost_schema.as_mut().unwrap()["waterbend"]["generic"] = json!(19);
     assert!(lower_activation(&ctx, &ability).is_err());
 }
@@ -5401,7 +5401,7 @@ fn waterbend_requires_exact_fixed_price_and_capability() {
 
 #[test]
 fn source_counter_placement_cost_requires_exact_activation_and_matching_descriptors() {
-    use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment;
+    use np_card_program::artifacts::activation_requirements::ActivationSourcePayment;
     let field = "source_counter_placement_cost";
     let placement = json!({"schema_version":1,"recipient_scope":"source","counter_name":"-1/-1"});
     let raw = [(field, placement)];
@@ -5445,7 +5445,7 @@ fn source_counter_placement_cost_requires_exact_activation_and_matching_descript
 
 #[test]
 fn lowers_verified_source_payment_and_rejects_catalog_drift() {
-    use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment;
+    use np_card_program::artifacts::activation_requirements::ActivationSourcePayment;
     for (field, capability, tap, kind) in [
         ("source_hand_return", "activation.source_zone_change.owner_hand", false, ActivationSourcePayment::ReturnToOwnerHand),
         ("source_hand_return", "activation.source_zone_change.owner_hand", true, ActivationSourcePayment::ReturnToOwnerHand),
@@ -5474,7 +5474,7 @@ fn lowers_verified_source_payment_and_rejects_catalog_drift() {
 
 #[test]
 fn payer_cost_catalog_matches_price_and_rejects_siblings() {
-    use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment as Price;
+    use np_card_program::artifacts::activation_requirements::ActivationSourcePayment as Price;
     for (field, descriptor, expected, caps) in [
         ("discard_hand",json!(true),Price::DiscardHand,vec!["zone.discard.whole_hand","zone.change.destination_replacement"]),
         ("mill_library_cost",json!(1),Price::MillOne,vec!["activation.library_mill.fixed_cost","mana.production.fixed_resolution"]),
@@ -6711,7 +6711,7 @@ fn lower_fixed_modes_supports_uniform_multiple_of_one_color_and_rejects_mixed_am
 
 #[test]
 fn lower_fixed_modes_supports_complete_combinations_and_rejects_incomplete_sets() {
-    use _np_rules_native::game::artifacts::mana_combination::expand_combination_bundles;
+    use np_card_program::artifacts::mana_combination::expand_combination_bundles;
 
     let modes_json = |bundles: &[[u32; 6]]| -> Value {
         Value::Array(
@@ -7108,7 +7108,7 @@ fn lowers_station_activation_and_fails_closed_on_bad_shapes() {
 
 #[test]
 fn lowers_v6_combination_mana_shapes_and_rejects_pre_v6() {
-    use _np_rules_native::game::artifacts::mana_combination::expand_combination_bundles;
+    use np_card_program::artifacts::mana_combination::expand_combination_bundles;
 
     let modes_for = |amount: u32, colors: &[ManaColor], distinct_colors: bool| -> Value {
         let bundles = expand_combination_bundles(amount, colors, distinct_colors)

@@ -1,5 +1,9 @@
 include Cargo.toml Cargo.lock rust-toolchain.toml clippy.toml
-include rust/game-types/Cargo.toml rust/mana/Cargo.toml rust/rules-runtime/Cargo.toml rust/python/Cargo.toml rust/lowering/Cargo.toml rust/ai/Cargo.toml rust/sim/Cargo.toml rust/game-api/Cargo.toml rust/browser-runtime/Cargo.toml rust/game-api/bench-pyo3/Cargo.toml rust/game-api/python-host/Cargo.toml xtask/Cargo.toml
+include rust/card-program/Cargo.toml rust/engine-conformance/Cargo.toml rust/game-types/Cargo.toml rust/mana/Cargo.toml rust/rules-runtime/Cargo.toml rust/python/Cargo.toml rust/lowering/Cargo.toml rust/ai/Cargo.toml rust/sim/Cargo.toml rust/game-api/Cargo.toml rust/browser-runtime/Cargo.toml rust/game-api/bench-pyo3/Cargo.toml rust/game-api/python-host/Cargo.toml xtask/Cargo.toml
+recursive-include rust/card-program/src *.rs
+recursive-include rust/card-program/tests *.rs *.json *.jsonl
+recursive-include rust/engine-conformance/src *.rs
+recursive-include rust/engine-conformance/tests *.rs *.json *.jsonl
 recursive-include rust/game-types/src *.rs
 recursive-include rust/game-types/tests *.rs
 recursive-include rust/mana/src *.rs
