@@ -495,7 +495,7 @@ pub(crate) fn active_granted_abilities(
     let Some(card) = battlefield_card(read.state, source)? else {
         return Ok(Vec::new());
     };
-    let early = early_facts(read.state, read.catalog, card)?;
+    let early = read.early(card)?;
     let sources = read.static_sources()?;
     let mut values = modifiers::current_values(read.state, card, &early, sources)?;
     if card.face_down {
@@ -529,7 +529,7 @@ pub(crate) fn active_ward_abilities(
     source: ObjectRef,
 ) -> Result<Vec<crate::game::artifacts::continuous::GrantedAbility>, Error> {
     let Some(card) = battlefield_card(read.state, source)? else { return Ok(Vec::new()) };
-    let early = early_facts(read.state, read.catalog, card)?;
+    let early = read.early(card)?;
     let values = modifiers::current_values(read.state, card, &early, read.static_sources()?)?;
     Ok(values.granted_abilities.into_iter().filter(|ability| ability.is_ward()).collect())
 }
@@ -568,7 +568,7 @@ pub(crate) fn active_source_abilities_for_intrinsic_mana<'a>(
     let Some(card) = battlefield_card(read.state, source)? else {
         return Ok(None);
     };
-    let early = early_facts(read.state, read.catalog, card)?;
+    let early = read.early(card)?;
     let Some(owner) = early.printed else {
         return Ok(None);
     };
@@ -602,7 +602,7 @@ pub(crate) fn has_active_activated_tap_ability(
     if card.face_down {
         return Ok(false);
     }
-    let early = early_facts(read.state, read.catalog, card)?;
+    let early = read.early(card)?;
     if early.ability_loss_at.is_none()
         && let Some(owner) = early.printed
         && owner.live_programs(card).iter().any(|ability| {
@@ -655,7 +655,7 @@ pub(crate) fn granted_as_unblocked(
     let Some(card) = battlefield_card(read.state, source)? else {
         return Ok(false);
     };
-    let early = early_facts(read.state, read.catalog, card)?;
+    let early = read.early(card)?;
     let values = modifiers::current_values(read.state, card, &early, read.static_sources()?)?;
     Ok(values.granted_abilities.contains(
         &crate::game::artifacts::continuous::GrantedAbility::AssignCombatDamageAsUnblocked,

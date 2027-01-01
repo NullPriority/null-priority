@@ -1492,6 +1492,7 @@ fn early_facts_with_animation<'a>(
         for source in state
             .battlefield()
             .filter(|source| !source.phased_out && !source.face_down)
+            .filter(|source| catalog.may_supply_global_form(&source.definition))
         {
             if (!source.attachments.is_empty() || state.continuous_effects.iter().any(|effect|
                 effect.target == source.reference()

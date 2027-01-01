@@ -439,16 +439,16 @@ pub(super) fn activation_ban_blocks(
 /// Check active battlefield prohibitions using the actual activating player.
 /// The source's controller may differ for a public activation.
 pub(super) fn activation_rule_blocks(
-    state: &State,
-    catalog: &Catalog,
+    read: &CharacteristicRead<'_>,
     actor: SeatId,
     source: ObjectRef,
     is_mana_ability: bool,
     is_loyalty_ability: bool,
     is_cycling_ability: bool,
 ) -> Result<bool, Error> {
+    let state = read.state();
+    let catalog = read.catalog();
     let source_card = state.object(source)?;
-    let read = CharacteristicRead::new(state, catalog);
     let candidate = ActivationBanCandidate {
         actor,
         active_player: state.active_player(),
@@ -468,7 +468,7 @@ pub(super) fn activation_rule_blocks(
     };
     for permanent in state.battlefield() {
         let ban_source_ref = permanent.reference();
-        let active = active_source_abilities(&read, ban_source_ref)?;
+        let active = active_source_abilities(read, ban_source_ref)?;
         if active.as_ref().is_some_and(|abilities| abilities.programs.iter().any(|a| matches!(
             a.kind, AbilityKind::ProhibitOpponentActivationsDuringControllerTurn
         ))) && activation_ban_blocks(state, catalog, permanent, None, &opponent_rule, &candidate)? {
@@ -553,7 +553,7 @@ fn attached_activation_rule_blocks(
     mana: bool,
     loyalty: bool,
 ) -> Result<bool, Error> {
-    activation_rule_blocks(state, catalog, state.object(source)?.controller, source, mana, loyalty, false)
+    activation_rule_blocks(&CharacteristicRead::new(state, catalog), state.object(source)?.controller, source, mana, loyalty, false)
 }
 
 #[cfg(test)]
@@ -1277,18 +1277,18 @@ mod tests {
             zone: Zone::Battlefield, tapped: false, commander: false,
         }, ObjectKind::Card).unwrap();
         let turn_rule = place_player_ban(&mut state, turn_id);
-        assert!(activation_rule_blocks(&state, &catalog, SeatId(1), creature, true, false, false).unwrap());
-        assert!(!activation_rule_blocks(&state, &catalog, SeatId(0), creature, true, false, false).unwrap());
+        assert!(activation_rule_blocks(&CharacteristicRead::new(&state, &catalog), SeatId(1), creature, true, false, false).unwrap());
+        assert!(!activation_rule_blocks(&CharacteristicRead::new(&state, &catalog), SeatId(0), creature, true, false, false).unwrap());
         state.object_mut(turn_rule).unwrap().phased_out = true;
-        assert!(!activation_rule_blocks(&state, &catalog, SeatId(1), creature, true, false, false).unwrap());
+        assert!(!activation_rule_blocks(&CharacteristicRead::new(&state, &catalog), SeatId(1), creature, true, false, false).unwrap());
 
         place_player_ban(&mut state, cycling_id);
         let hand_card = state.insert_card(FixtureCard {
             definition: target_id.into(), owner: SeatId(1), controller: SeatId(1), zone: Zone::Hand,
             tapped: false, commander: false,
         }, ObjectKind::Card).unwrap();
-        assert!(activation_rule_blocks(&state, &catalog, SeatId(1), hand_card, false, false, true).unwrap());
-        assert!(!activation_rule_blocks(&state, &catalog, SeatId(1), hand_card, false, false, false).unwrap());
+        assert!(activation_rule_blocks(&CharacteristicRead::new(&state, &catalog), SeatId(1), hand_card, false, false, true).unwrap());
+        assert!(!activation_rule_blocks(&CharacteristicRead::new(&state, &catalog), SeatId(1), hand_card, false, false, false).unwrap());
 
         state.scheduler.turn.number = 1;
         let boost = place_player_ban(&mut state, boast_id);

@@ -234,7 +234,7 @@ pub(super) fn discover_in(
             let ActivationResult::Mana(output) = &spec.result else {
                 continue;
             };
-            if !activation::available(state, catalog, player, card, spec, &ability.id, None)?
+            if !activation::available_in(frame, player, card, spec, &ability.id, None)?
                 || spec.cost.has_non_mana_payment()
                 || spec.requirements.source_counter.is_some()
                 || !spec.requirements.price_options.is_empty()
