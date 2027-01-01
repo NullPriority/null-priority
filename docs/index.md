@@ -108,6 +108,7 @@ define rules authority or become a production runtime dependency.
 - [Locate an owner and verify a caller](../.agents/skills/null-priority-card-family-consolidation/references/ownership.md)
 - [Card family consolidation skill](../.agents/skills/null-priority-card-family-consolidation/SKILL.md)
 - [Native rules build](../rust/rules-runtime/README.md)
+- [Rust compiler and runtime conformance](../rust/engine-conformance/README.md)
 - [Batch Rust migration tools](../rust/migration/README.md)
 - [Interaction coverage](testing/interaction-coverage.md)
 - [Replay testing](testing/replay.md)

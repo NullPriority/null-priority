@@ -590,7 +590,7 @@ impl LibraryInstruction {
         }
     }
 
-    pub(crate) fn requires_v6(self) -> bool {
+    pub fn requires_v6(self) -> bool {
         match self {
             Self::SearchTargetControllerBasic { .. }
             | Self::SearchTargetControllerLandWithBasicType { .. }

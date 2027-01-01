@@ -76,6 +76,6 @@ pub(crate) use fixture_definitions::{fixture_ability, fixture_card_provenance, f
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
-pub(crate) use fixtures::{fixture_catalog, fixture_catalog_v6, fixture_catalog_with_tokens, fixture_catalog_v6_with_tokens};
+pub(crate) use fixtures::{derivative_id, derivative_id_for_mode, fixture_catalog, fixture_catalog_v6, fixture_catalog_with_tokens, fixture_catalog_v6_with_tokens};
 #[cfg(test)]
 mod tests;

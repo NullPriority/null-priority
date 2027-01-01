@@ -3,6 +3,23 @@
 use super::*;
 use np_card_program::vocabulary::dungeon::{DungeonId, ORDINARY_DUNGEONS};
 
+pub(crate) fn derivative_id(
+    ability: &str,
+    path: &InstructionPath,
+) -> Result<String, ArtifactError> {
+    np_card_program::artifacts::projection::derivative_id(ability, path)
+        .map_err(|error| ArtifactError::new(error.to_string()))
+}
+
+pub(crate) fn derivative_id_for_mode(
+    ability: &str,
+    mode_index: usize,
+    path: &InstructionPath,
+) -> Result<String, ArtifactError> {
+    np_card_program::artifacts::projection::modal_derivative_id(ability, mode_index, path)
+        .map_err(|error| ArtifactError::new(error.to_string()))
+}
+
 fn inspected(model: InspectionCatalog) -> Catalog {
     Catalog { registry: model.into_registry() }
 }

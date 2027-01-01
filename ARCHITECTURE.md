@@ -35,6 +35,16 @@ allowed package edges and keeps Python bindings out of the native engine.
 Run `cargo run --locked -p xtask -- arch` after changing a package boundary.
 The native CI lane and Rust quick-gate plan run the same checker.
 
+Implementation crates target 5,000–15,000 lines of authored production Rust.
+Inventory tests, generated code and examples separately, while retaining each
+package's full source total. Small foundations and composition facades can stay
+below that range. Larger existing owners remain measured architecture debt;
+recursive schema types need an explicit dependency-based justification for an
+exception. Keep the graph wide and shallow: stable values at the bottom,
+sibling mechanic owners above them, and thin composition packages at the top.
+Split at ownership and change boundaries, preserving one implementation for
+each rule and the existing serialization, event-order and admission contracts.
+
 | Owner | Responsibility and boundary |
 | --- | --- |
 | `np-game-types` | Shared identities, card/object/turn vocabulary, target addresses and pure errors. It depends on serde, with no mutable state or execution machinery. Runtime reexports preserve caller paths. |

@@ -1,3 +1,12 @@
+---
+title: "Engine conformance"
+status: "current"
+authoritative_source: "rust/engine-conformance/Cargo.toml and tests/projected_pack.rs"
+verified: "2027-01-01"
+audience: "Rust engine contributors"
+maintenance: "hand-maintained"
+---
+
 # Engine conformance
 
 This package tests verified compiler output through the public rules runtime.

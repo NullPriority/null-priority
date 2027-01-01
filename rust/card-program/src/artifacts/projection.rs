@@ -23,7 +23,7 @@
 //!   - [`canonical_json_sha256`]
 //!   - [`is_admitted_slot_face`], [`is_cycling_ability`], [`ability_has_scry`],
 //!     [`is_ordinary_equip_ability`], [`build_card_source_slots`], [`build_source_slot_receipt`]
-//!   - [`modal_derivative_id`]
+//!   - [`derivative_id`], [`modal_derivative_id`]
 //!
 //! ## Kept `pub(crate)` (MUST NOT be exposed outside `np-card-program`)
 //! - `Catalog::from_lowered_card` — synthetic catalog builder (could bypass pack receipts if leaked)
@@ -51,6 +51,7 @@ use super::{
     build_synthetic_catalog, derivative_id_for_mode, fingerprint, prepare_synthetic_catalog,
     sha256_hex, source_slots, stamp_token_digests, validation,
 };
+use super::derivative_address::derivative_id as raw_derivative_id;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -1052,6 +1053,18 @@ pub fn assemble_verified_pack_json(
             decks: receipt.decks,
         },
     ))
+}
+
+/// Compute the canonical nonmodal derivative identifier for an authored path.
+///
+/// Delegates to the artifact loader's address implementation without exposing
+/// derivative-address internals or granting pack admission authority.
+pub fn derivative_id(
+    ability: &str,
+    path: &InstructionPath,
+) -> Result<String, ProjectionIssue> {
+    raw_derivative_id(ability, path)
+        .map_err(|error| ProjectionIssue::digest(error.to_string()))
 }
 
 /// Compute the canonical v6 modal derivative identifier (`"token:v6m:<sha256>"`)

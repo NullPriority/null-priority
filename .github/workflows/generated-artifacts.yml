@@ -1053,6 +1053,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          architecture: x64
       - name: Verify native build input and cache contracts
         run: python -m unittest rust.migration.test_build_native
       - name: Run shared value and mana solver tests
