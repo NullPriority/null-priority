@@ -1021,9 +1021,9 @@ jobs:
     name: Generated / Native E2E tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/native-game-target
     steps:
+      - name: Set the native Cargo target directory
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/native-game-target" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_sha || (github.event_name == 'workflow_dispatch' && inputs.ref) || (github.event_name == 'pull_request' && github.event.pull_request.head.sha) || github.sha }}
