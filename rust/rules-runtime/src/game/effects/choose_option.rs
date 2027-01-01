@@ -1004,6 +1004,12 @@ impl ChooseOptionRequest {
             });
         }
         let op = path::operation_at(catalog, entry, &self.path)?;
+        if op.is_target_color_choice() {
+            return Ok(ChoiceSlot {
+                id: CHOOSE_OPTION.into(), min: 1, max: 1,
+                options: ["W","U","B","R","G"].into_iter().map(|id| ChoiceValue::Option { id:id.into() }).collect(),
+            });
+        }
         if is_resolution_choice(op) {
             return resolution_slot(state, catalog, entry, op)?.map(|(_, slot)| slot)
                 .ok_or_else(|| invalid_state("Resolution choice lost its candidates"));
@@ -1073,26 +1079,33 @@ impl ChooseOptionRequest {
                 .ok_or_else(||slot_error("Counter kind is not available"))?;
             return transfer_one(state,catalog,entry,kind);
         }
-        let index = if is_hand_putback_choice(actual) {
-            let [choice] = selection.choices.as_slice() else { return Err(slot_error("expected hand placement")); };
-            let [ChoiceValue::Option { id }] = choice.values.as_slice() else { return Err(slot_error("expected placement")); };
-            match (choice.slot.as_str(), id.as_str()) {
-                (CHOOSE_OPTION, "top") => 0,
-                (CHOOSE_OPTION, "bottom") => 1,
-                _ => return Err(slot_error("unoffered placement")),
-            }
+        let index = if actual.is_target_color_choice() {
+            let index = decode_resolution_choice(&self.slot(state,catalog,entry)?, selection)?
+                .ok_or_else(|| slot_error("Expected one available color"))?;
+            u16::try_from(index).map_err(|_| slot_error("Color index exceeds bounds"))?
         } else {
-            decode_option_index(selection, option_count)?
-        };
-        let index = if actual.is_counter_library_choice() {
-            let [choice] = selection.choices.as_slice() else { return Err(slot_error("missing library position")); };
-            match choice.values.as_slice() {
-                [ChoiceValue::Option { id }] if choice.slot == CHOOSE_OPTION && id == "library_top" => 0,
-                [ChoiceValue::Option { id }] if choice.slot == CHOOSE_OPTION && id == "library_bottom" => 1,
-                _ => return Err(slot_error("invalid library position")),
-            }
-        } else {
-            decode_option_index(selection, option_count)?
+            let index = if is_hand_putback_choice(actual) {
+                let [choice] = selection.choices.as_slice() else { return Err(slot_error("expected hand placement")); };
+                let [ChoiceValue::Option { id }] = choice.values.as_slice() else { return Err(slot_error("expected placement")); };
+                match (choice.slot.as_str(), id.as_str()) {
+                    (CHOOSE_OPTION, "top") => 0,
+                    (CHOOSE_OPTION, "bottom") => 1,
+                    _ => return Err(slot_error("unoffered placement")),
+                }
+            } else {
+                decode_option_index(selection, option_count)?
+            };
+            let index = if actual.is_counter_library_choice() {
+                let [choice] = selection.choices.as_slice() else { return Err(slot_error("missing library position")); };
+                match choice.values.as_slice() {
+                    [ChoiceValue::Option { id }] if choice.slot == CHOOSE_OPTION && id == "library_top" => 0,
+                    [ChoiceValue::Option { id }] if choice.slot == CHOOSE_OPTION && id == "library_bottom" => 1,
+                    _ => return Err(slot_error("invalid library position")),
+                }
+            } else {
+                decode_option_index(selection, option_count)?
+            };
+            index
         };
         if let Operation::CollectiveSourceDamage { opponents_only, .. } = actual {
             use crate::game::{events, scheduler};
@@ -1248,6 +1261,32 @@ mod tests {
     use crate::game::wire::{ChoiceInput, Target};
 
     const SOURCE_ID: &str = "60000000-0000-0000-0000-000000000001";
+
+    #[test]
+    fn five_color_choice_preserves_authored_color_ids_and_rejects_numeric_aliases() {
+        let color_branch = |color| vec![Operation::ModifyTargetCharacteristics {
+            target:0, until_controller_next_turn:false, derived_base:None, persistent:true,
+            base_power:None,base_toughness:None,card_types:None,colors:Some(vec![color]),
+            subtypes:None,keywords:vec![],retain_types:false,retain_creature_subtypes:false,remove_all_abilities:false,
+        }];
+        let mut op=Operation::ChooseOption {
+            player:RecipientRef::Controller,target:Some(0),
+            options:[ManaColor::White,ManaColor::Blue,ManaColor::Black,ManaColor::Red,ManaColor::Green]
+                .into_iter().map(color_branch).collect(),
+        };
+        assert!(op.is_target_color_choice());
+        let Operation::ChooseOption { options,.. } = &mut op else { panic!("expected color choice") };
+        options.swap(0,1);
+        assert!(!op.is_target_color_choice());
+
+        let slot=ChoiceSlot { id:CHOOSE_OPTION.into(),min:1,max:1,
+            options:["W","U","B","R","G"].into_iter().map(|id|ChoiceValue::Option{id:id.into()}).collect() };
+        let choice=|value|Selection {
+            choices:vec![ChoiceInput{slot:CHOOSE_OPTION.into(),values:vec![value]}], ..Default::default()
+        };
+        assert_eq!(decode_resolution_choice(&slot,&choice(ChoiceValue::Option{id:"R".into()})).unwrap(),Some(3));
+        assert!(decode_resolution_choice(&slot,&choice(ChoiceValue::Option{id:"3".into()})).is_err());
+    }
 
     fn choose_option_op(target: Option<u8>) -> Operation {
         Operation::ChooseOption {

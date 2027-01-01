@@ -522,6 +522,11 @@ fn lower_predefined_ability_token(
     )?;
     let profile_name = match raw_profile_name {
         "two_sac_scry_one_draw_card_v1" => "two_sac_scry_one_draw_one_v1",
+        "tap_colorless_restricted_v1"
+            if chars.get("type_line").and_then(Value::as_str) == Some("Token Artifact \u{2014} Vibranium") =>
+        {
+            "tap_add_colorless_nonartifact_restriction_indestructible_v1"
+        }
         "tap_colorless_restricted_v1" => "tap_add_colorless_nonartifact_restriction_v1",
         "one_tap_discard_sac_draw_card_v1" => "one_tap_sac_discard_draw_card_v1",
         "tap_sac_impulse_one_v1" => "tap_sac_exile_top_play_this_turn_v1",
@@ -612,6 +617,12 @@ fn lower_predefined_ability_token(
         && ctx.has_capability("token.creation.fixed_definition")
         && ctx.has_capability("mana.activated.fixed_output")
         && ctx.has_capability(spec.capability);
+    if spec.subtype == "vibranium"
+        && (token_keywords != [Keyword::Indestructible]
+            || !ctx.has_capability("permanent.indestructible.ordinary"))
+    {
+        return Err(LoweringError::native(spec.error));
+    }
     if chars["type_line"].as_str() != Some(spec.type_line)
         || !is_version_one(&chars["literal_token_name_version"])
         || chars["display_text"].as_str() != Some(spec.display_text)
@@ -715,7 +726,7 @@ fn lower_predefined_ability_token(
             ActivationResult::Stack,
             None,
         ),
-        "powerstone" => (
+        "powerstone" | "vibranium" => (
             Vec::new(),
             Vec::new(),
             ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
@@ -1105,7 +1116,11 @@ fn token_trigger_companion(
     let op = effect.get("op").and_then(Value::as_str);
     if !matches!((child.event.as_str(), op),
         ("creature.dies.self", Some("create_token" | "modify_stats_until_end_of_turn"))
-        | ("creature.attacks", Some("offer_optional_effect" | "surveil"))
+        | ("creature.attacks", Some("offer_optional_effect" | "surveil"
+            | "grant_keyword_until_end_of_turn" | "destroy"))
+        | ("life.gained" | "land.enter", Some("place_counters"))
+        | ("spell.cast", Some("damage"))
+        | ("creature.blocks", Some("prohibit_next_untap"))
         | ("damage.dealt.self", Some("place_player_counters" | "gain_control")))
     {
         return Ok(None);
@@ -1167,6 +1182,12 @@ fn lower_fixed_creature_token(
             "fixed creature token lacks token.creation.fixed_definition capability",
         ));
     }
+    lower_fixed_creature_token_definition(ctx, chars, name, raw_chars)
+}
+
+fn lower_fixed_creature_token_definition(
+    ctx: &LoweringContext<'_>, chars: &Map<String, Value>, name: &str, raw_chars: &Value,
+) -> LoweringResult<TokenDefinition> {
     require_keys(
         raw_chars,
         CREATURE_REQUIRED_KEYS,
@@ -2155,7 +2176,7 @@ pub(super) fn parse_create_token_then_counters_spec(
 /// Closed set of predefined CR 303.7 Role token names observed in the corpus
 /// (`27/27` occurrences).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RoleTokenKind {
+pub(crate) enum RoleTokenKind {
     Cursed,
     Monster,
     Royal,
@@ -2184,7 +2205,7 @@ impl RoleTokenKind {
 /// corpus JSON shape (`27/27` occurrences), ready for Wave 4B wiring into
 /// `Operation::CreateAttachedRoleToken`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CreateRoleTokenSpec {
+pub(crate) struct CreateRoleTokenSpec {
     pub role: RoleTokenKind,
     pub aura_target_ref: String,
     pub static_semantic_key: String,
@@ -2200,7 +2221,7 @@ pub(super) struct CreateRoleTokenSpec {
 /// `type_line == "Token Enchantment â€” Aura Role"`, `colors == []`, and exact
 /// `ability_fragments` (`enchant` + `static_component`, plus the exact
 /// graveyard-to-life-loss `granted_triggered` fragment for `Wicked`).
-pub(super) fn parse_create_role_token_spec(
+pub(crate) fn parse_create_role_token_spec(
     raw: &Value,
     schema_version: u16,
 ) -> LoweringResult<CreateRoleTokenSpec> {
@@ -2481,6 +2502,56 @@ mod tests {
         let mut bad = fragment;
         bad["value"]["semantic_key"] = json!("different-card:trigger:front:n1:granted:token:1");
         assert!(token_trigger_companion(&ctx, "token:parent:0", &bad).is_err());
+    }
+
+    #[test]
+    fn token_counter_companion_uses_its_exact_controlled_occurrence() {
+        for (event, template, event_cap, condition) in [
+            ("life.gained", "fixed-counter-controller-life-gain-trigger-v1",
+                "trigger.event.normalized_life_gain",
+                json!({"field":"player","op":"eq","value":"$source.controller"})),
+            ("land.enter", "fixed-counter-controlled-land-entry-trigger-v1",
+                "trigger.event.normalized_zone_change",
+                json!({"field":"controller","op":"eq","value":"$source.controller"})),
+        ] {
+            let (record, mut program) = test_record_program(vec!["token.creation.typed_ability_definition"]);
+            let fragment = json!({"kind":"granted_triggered","value":{
+                "schema_version":1, "event":event, "ability_id":"trigger:front:n1:granted:token:1",
+                "semantic_key":"card-1:trigger:front:n1:granted:token:1",
+                "label":"Put a +1/+1 counter on this token."
+            }});
+            program.abilities.push(AbilityIR {
+                key: "card-1:trigger:front:n1:granted:token:1".into(),
+                ability_id: "trigger:front:n1:granted:token:1".into(),
+                event: event.into(), active_zone: "battlefield".into(),
+                face_id: Some("front".into()), trust_level: "trusted".into(),
+                provenance: json!({"granted_only":true, "template_id":template}),
+                coverage: ["generated_oracle_ir","granted_triggered_ability","fixed-counter-event-trigger",
+                    "trigger-event-normalized-life-gain","trigger-event-normalized-zone-change"]
+                    .into_iter().map(str::to_owned).collect(),
+                capability_dependencies: ["counter.producer.fixed_effect","counter.producer.fixed_event_trigger",
+                    "trigger.placement.apnap",event_cap].into_iter().map(str::to_owned).collect(),
+                event_condition: Some(condition),
+                effects: vec![json!({"op":"place_counters","amount":1,"counter":"+1/+1",
+                    "card":"$source.zone_object","source":"$source"})],
+                ..Default::default()
+            });
+            let check = |program: &CardProgram, fragment: &Value| {
+                let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+                token_trigger_companion(&ctx, "token:parent:0", fragment)
+            };
+            let rule = check(&program, &fragment).unwrap().unwrap();
+            assert!(matches!(rule.kind, AbilityKind::Triggered { .. }));
+            assert_eq!(rule.instructions, [Operation::AddSourceCounters {
+                kind: _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne, count: 1,
+            }]);
+            assert!(rule.targets.is_empty());
+            let mut bad = fragment.clone();
+            bad["value"]["event"] = json!("creature.attacks");
+            assert!(check(&program, &bad).is_err());
+            program.abilities[1].provenance["granted_only"] = json!(false);
+            assert!(check(&program, &fragment).is_err());
+        }
     }
 
     #[test]
@@ -3319,7 +3390,7 @@ mod tests {
         assert!(lower_fixed_token(&ctx_v5, &powerstone).is_err());
 
         // Powerstone profile alias (`tap_colorless_restricted_v1`) lowers identically,
-        // while Vibranium variant with extra subtype/keywords still fails closed.
+        // while the distinct indestructible artifact needs its own capabilities.
         let powerstone_alias = json!({
             "op": "create_token",
             "controller": "$controller",
@@ -3350,6 +3421,64 @@ mod tests {
             }
         });
         assert!(lower_fixed_token(&ctx_v6, &vibranium).is_err());
+    }
+
+    #[test]
+    fn indestructible_restricted_mana_token_retains_its_subtype_and_cost() {
+        use _np_rules_native::game::artifacts::Operation;
+
+        let (record, program) = test_record_program(vec![
+            "token.creation.fixed_definition",
+            "mana.activated.restricted_fixed_output",
+            "permanent.indestructible.ordinary",
+        ]);
+        let token = json!({
+            "op":"create_token","controller":"$controller","name":"Vibranium Token","quantity":1,"tapped":true,
+            "characteristics":{
+                "type_line":"Token Artifact \u{2014} Vibranium","literal_token_name_version":1,
+                "keywords":["Indestructible"],
+                "activated_ability_profile":"tap_colorless_restricted_v1",
+                "display_text":"{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."
+            }
+        });
+        let ctx = LoweringContext::new(&record,&program,6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_fixed_token(&ctx, &token).is_err());
+        let lower = |effect: &Value| {
+            let mut authored = program.clone();
+            authored.abilities[0].effects = vec![effect.clone()];
+            let ctx = LoweringContext::new(&record, &authored, 6)
+                .for_ability(&authored.abilities[0]).unwrap().for_instruction(0);
+            let mut derivatives = Vec::new();
+            let operation = crate::lowering::instructions::lower_instruction_with_derivatives(
+                &ctx, effect, &[], &mut derivatives,
+            )?;
+            Ok::<_, crate::lowering::context::LoweringError>((operation, derivatives))
+        };
+        let (operation, derivatives) = lower(&token).unwrap();
+        let [result] = derivatives.as_slice() else { panic!("one restricted-mana token derivative") };
+        assert_eq!(result.parent_ability, program.abilities[0].key);
+        assert!(matches!(operation, Operation::CreateToken {
+            token: id, count: 1, recipient: None, tapped: true, attacking: false, cleanup: None,
+        } if id == result.id));
+        assert_eq!(result.subtypes, ["vibranium"]);
+        assert_eq!(result.keywords, [Keyword::Indestructible]);
+        assert!(result.validate_for_pack(6));
+        assert!(!result.validate_for_pack(5));
+        let [ability]=result.abilities.as_slice() else {panic!("one mana ability");};
+        assert!(matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.cost.tap_source && !activation.cost.sacrifice_source
+                && activation.spend_restriction == Some(ManaSpendRestriction::NonartifactSpellProhibited)
+                && activation.result == ActivationResult::Mana(ManaOutput::FixedBundle([0,0,0,0,0,1]))));
+        let mut wrong=token.clone();
+        wrong["characteristics"]["keywords"]=json!([]);
+        assert!(lower(&wrong).is_err());
+        wrong=token.clone();
+        wrong["characteristics"]["display_text"]=json!("{T}: Add {C}.");
+        assert!(lower(&wrong).is_err());
+        wrong=token;
+        wrong["characteristics"]["type_line"]=json!("Token Artifact");
+        assert!(lower(&wrong).is_err());
     }
 
     #[test]

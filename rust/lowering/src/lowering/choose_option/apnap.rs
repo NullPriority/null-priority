@@ -6,13 +6,75 @@ use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
 use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
 use _np_rules_native::game::artifacts::{
-    ApnapAction, ApnapSelection, ApnapZone, HandSelection, TokenDefinition,
+    ApnapAction, ApnapSelection, ApnapZone, CardType, HandSelection, TokenDefinition,
 };
 use _np_rules_native::game::state::Zone;
 
 use crate::lowering::choose_option::modes::missing_variant;
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::predicates::lower_object_predicate_ext;
+
+pub(crate) fn lower_rounded_third_choice(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, RoundingMode};
+    use serde_json::json;
+
+    let invalid = || err("rounded-third choice requires the ordered all-player life, hand, creature and land rounds");
+    let ab = ctx.current_ability.ok_or_else(invalid)?;
+    let third = json!({"kind":"third_quantity","divisor":3,"rounding":"up","schema_version":1});
+    let Some(slot @ (1..=3)) = ctx.current_instruction_index else { return Err(invalid()); };
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+        || !targets.is_empty() || ab.target_schema.is_some() || ctx.has_instruction_children()
+        || ab.effects.len() != 4 || ab.effects[slot].as_object() != Some(map)
+        || ab.effects[0] != json!({"op":"lose_life","scope":"all_active_players","amount":third})
+        || !ctx.has_capability("resolution.effect_program.rounded_third_player_rounds")
+        || !ctx.has_capability("choice.affected_player.fixed_discard")
+        || !ctx.has_capability("choice.affected_player.fixed_sacrifice")
+        || !ctx.has_capability("zone.change.destination_replacement")
+    {
+        return Err(invalid());
+    }
+    let mut selected = None;
+    for (position, clause) in ab.effects.iter().enumerate().skip(1) {
+        let node = clause.as_object().ok_or_else(invalid)?;
+        let hand = position == 1;
+        let zone = if hand { "hand" } else { "battlefield" };
+        let action = if hand { "discard" } else { "sacrifice" };
+        if !crate::lowering::context::exact_keys(node, &["op","actor","players","zone","predicate","count","then","hidden","prompt"])
+            || str_field(node, "op") != Some("choose_cards_apnap") || str_field(node, "actor") != Some("$controller")
+            || str_field(node, "players") != Some("all") || str_field(node, "zone") != Some(zone)
+            || str_field(node, "then") != Some(action) || node["count"] != third
+            || !matches!(node["hidden"].as_bool(), Some(value) if value || !hand)
+            || str_field(node, "prompt").is_none_or(|prompt| prompt.trim().is_empty())
+        {
+            return Err(invalid());
+        }
+        let (zone, action, types) = match position {
+            1 => (ApnapZone::Hand, ApnapAction::Discard, vec![]),
+            2 => (ApnapZone::Battlefield, ApnapAction::Sacrifice, vec![CardType::Creature]),
+            3 => (ApnapZone::Battlefield, ApnapAction::Sacrifice, vec![CardType::Land]),
+            _ => return Err(invalid()),
+        };
+        let predicate = lower_object_predicate_ext(&node["predicate"], Some(&[zone.as_zone()]),
+            None, None, ctx.schema_version, true, true, true)?;
+        if predicate != (ObjectPredicate { zones: vec![zone.as_zone()], types_all: types, ..Default::default() }) {
+            return Err(invalid());
+        }
+        if position == slot {
+            let selection = ApnapSelection {
+                players: RecipientRef::AllPlayers, zone, predicate, count: 1,
+                count_expr: Some(AmountExpr::FractionOfSubject { divisor: 3, rounding: RoundingMode::Up }),
+                minimum: None, alternative_discard: None, hidden: hand, action,
+            };
+            selection.validate().map_err(|_| invalid())?;
+            // Historical captures marked every staged round hidden. Only the
+            // hand is private; a battlefield sacrifice remains a public choice.
+            selected = Some(selection);
+        }
+    }
+    Ok(Operation::ChooseCardsApnap { selection: selected.ok_or_else(invalid)? })
+}
 
 pub(crate) fn as_positive_u16(value: &Value) -> Option<u16> {
     let raw = value.as_u64()?;
@@ -142,6 +204,13 @@ pub(crate) fn lower_choose_cards_apnap_w7(
                 }
                 RecipientRef::ContextPlayer
             }
+            Some("$context.player") if crate::lowering::current_opponent_own_library_search(ctx)
+                && zone == ApnapZone::Battlefield && action == ApnapAction::Sacrifice
+                && ctx.has_capability("resolution.event_player.fixed_sacrifice")
+                && ctx.has_capability("choice.affected_player.fixed_sacrifice") =>
+            {
+                RecipientRef::ContextPlayer
+            }
             Some("$context.controller") => {
                 let event = ctx.current_ability.map(|a| a.event.as_str()).unwrap_or("");
                 if event != "spell.cast" {
@@ -245,6 +314,16 @@ pub(crate) fn lower_choose_cards_apnap_w7(
         true,
         true,
     )?;
+
+    if players_val == &serde_json::json!(["$context.player"])
+        && (hidden || !targets.is_empty() || count != 1 || map.contains_key("target")
+            || predicate != (ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }))
+    {
+        return Err(err("own-library searcher must choose one creature they control"));
+    }
 
     // Target-independent V6 controller hand discard may follow a targeted
     // instruction in the same ability (e.g. Statute of Denial).
@@ -356,6 +435,42 @@ mod tests {
 
     fn as_map(value: &Value) -> &Map<String, Value> {
         value.as_object().expect("fixture must be JSON object")
+    }
+
+    #[test]
+    fn rounded_third_choice_stages_private_hand_then_public_permanent_rounds() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, RoundingMode};
+        let raw = json!([{"amount":{"divisor":3,"kind":"third_quantity","rounding":"up","schema_version":1},"op":"lose_life","scope":"all_active_players"},{"actor":"$controller","count":{"divisor":3,"kind":"third_quantity","rounding":"up","schema_version":1},"hidden":true,"op":"choose_cards_apnap","players":"all","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["hand"]},"prompt":"Choose the required card(s) to discard.","then":"discard","zone":"hand"},{"actor":"$controller","count":{"divisor":3,"kind":"third_quantity","rounding":"up","schema_version":1},"hidden":true,"op":"choose_cards_apnap","players":"all","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"prompt":"Choose the required permanent(s) to sacrifice.","then":"sacrifice","zone":"battlefield"},{"actor":"$controller","count":{"divisor":3,"kind":"third_quantity","rounding":"up","schema_version":1},"hidden":true,"op":"choose_cards_apnap","players":"all","predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["land"],"types_any":[],"zones":["battlefield"]},"prompt":"Choose the required permanent(s) to sacrifice.","then":"sacrifice","zone":"battlefield"}]);
+        let caps = json!(["choice.affected_player.fixed_discard","choice.affected_player.fixed_sacrifice","life.change.effect","life.loss.third_current_player","resolution.effect_program.bound_references","resolution.effect_program.closed_components","resolution.effect_program.rounded_third_player_rounds","zone.change.destination_replacement"]);
+        let mut ab = AbilityIR { event: "resolve".into(), active_zone: "stack".into(),
+            effects: raw.as_array().unwrap().clone(),
+            capability_dependencies: caps.as_array().unwrap().iter()
+                .map(|cap| cap.as_str().unwrap().into()).collect(), ..Default::default() };
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let check = |ability: &AbilityIR, slot| {
+            let mut ctx = LoweringContext::new(&record,&program,6).for_instruction(slot);
+            ctx.current_ability = Some(ability);
+            lower_rounded_third_choice(&ctx, ability.effects[slot].as_object().unwrap(), &[])
+        };
+        for (slot, zone, hidden) in [(1, ApnapZone::Hand, true), (2, ApnapZone::Battlefield, false),
+            (3, ApnapZone::Battlefield, false)] {
+            let Operation::ChooseCardsApnap { selection } = check(&ab,slot).unwrap()
+                else { panic!("missing staged player round"); };
+            assert_eq!((selection.zone,selection.hidden,selection.players),(zone,hidden,RecipientRef::AllPlayers));
+            assert_eq!(selection.count_expr,Some(AmountExpr::FractionOfSubject { divisor: 3, rounding: RoundingMode::Up }));
+        }
+        // The source capture uses this boolean on every round. Omitting
+        // an authored field cannot rewrite the closed sequence.
+        let mut malformed = ab.clone();
+        malformed.effects[2].as_object_mut().unwrap().remove("hidden");
+        assert!(check(&malformed, 1).is_err());
+        malformed = ab.clone();
+        malformed.effects[1]["hidden"] = json!(false);
+        assert!(check(&malformed, 1).is_err());
+        ab.effects.swap(2,3);
+        assert!(check(&ab,1).is_err());
     }
 
     #[test]

@@ -6,9 +6,103 @@ use crate::lowering::input::{AbilityIR, parse_type_line};
 use _np_rules_native::game::artifacts::activation::ActivationAccess;
 use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
 use _np_rules_native::game::artifacts::cost::CostSpec;
-use _np_rules_native::game::artifacts::ManaCost;
+use _np_rules_native::game::artifacts::{CounterKind, ManaCost};
+use _np_rules_native::game::artifacts::instruction::LinkedEntryCounter;
 
 use super::catalog::{ActivationFlags, SELF_ZONE_MOVE, mana_is_nonzero};
+
+/// The fixed entry counter is duplicated in the effect and in the bound
+/// activation authority. Validate both copies before evaluating either side.
+pub(crate) fn fixed_graveyard_entry_counter(
+    ability: &AbilityIR,
+    effect: &Value,
+) -> Option<(bool, LinkedEntryCounter)> {
+    let map = effect.as_object()?;
+    let counter = map.get("self_entry_counter")?;
+    let tapped = map.get("tapped")?.as_bool()?;
+    if ability.event != "activate" || ability.active_zone != "graveyard"
+        || ability.template_id() != Some("activated-self-zone-move-v1")
+        || !["zone.self_move.activated", "zone.self_move.fixed_entry_counter",
+            "counter.producer.effect_entry"].iter().all(|cap| ability.has_capability(cap))
+        || ability.effects.as_slice() != [effect.clone()]
+        || *effect != json!({
+            "op":"self_zone_move","origin":"graveyard","destination":"battlefield",
+            "source_form":"card","tapped":tapped,"self_entry_counter":counter
+        })
+    {
+        return None;
+    }
+    let count = counter.get("amount")?.as_u64()
+        .and_then(|n| u32::try_from(n).ok()).filter(|count| *count > 0)?;
+    let kind = if *counter == json!({"amount":count,"counter_name":"+1/+1","version":1}) {
+        CounterKind::PlusOnePlusOne
+    } else if *counter == json!({"amount":1,"counter_name":"finality","version":2})
+        && ability.has_capability("counter.rule.finality")
+    {
+        CounterKind::Finality
+    } else {
+        return None;
+    };
+    let mut handlers = ability.handlers.iter().filter(|handler|
+        handler.get("handler_id").and_then(Value::as_str) == Some(SELF_ZONE_MOVE));
+    let handler = handlers.next()?;
+    if handlers.next().is_some() {
+        return None;
+    }
+    let stock = handler.pointer("/move/ability")?;
+    if *handler != json!({
+        "event":"activate","handler_id":SELF_ZONE_MOVE,"requires_complete_card_program":true,
+        "schema_version":1,"move":{
+            "ability":stock,"origin":"graveyard","destination":"battlefield",
+            "requires_complete_card_program":true,"schema_version":3,"source_form":"card",
+            "tapped":tapped,"entry_counter":counter
+        }
+    }) {
+        return None;
+    }
+    Some((tapped, LinkedEntryCounter { kind, count }))
+}
+
+pub(crate) fn graveyard_return_has_fixed_followup(ability: &AbilityIR, first: &Value) -> bool {
+    let [departure, followup] = ability.effects.as_slice() else { return false };
+    let kind = if *followup == json!({
+        "op":"schedule_turn_skip","player":"$controller","spec":{
+            "boundary":"turn","count":1,"scope":"next"
+        }
+    }) && ability.has_capability("turn.boundary.scheduled_skip") {
+        "skip_next_turn"
+    } else if *followup == json!({"op":"lose_life","player":"$controller","amount":1})
+        && ability.has_capability("life.change.effect")
+    {
+        "lose_one_life"
+    } else {
+        return false;
+    };
+    if ability.event != "activate" || ability.active_zone != "graveyard"
+        || ability.template_id() != Some("activated-self-zone-move-v1")
+        || !ability.has_capability("zone.self_move.activated")
+        || !ability.has_capability("zone.self_move.fixed_player_followup")
+        || first != departure
+        || *departure != json!({
+            "op":"self_zone_move","origin":"graveyard","destination":"battlefield",
+            "source_form":"card","tapped":true,"self_entry_followup":{"kind":kind,"version":1}
+        })
+    {
+        return false;
+    }
+    let mut handlers = ability.handlers.iter().filter(|handler|
+        handler.get("handler_id").and_then(Value::as_str) == Some(SELF_ZONE_MOVE));
+    let Some(handler) = handlers.next() else { return false };
+    let Some(stock) = handler.pointer("/move/ability") else { return false };
+    handlers.next().is_none() && *handler == json!({
+        "event":"activate","handler_id":SELF_ZONE_MOVE,"requires_complete_card_program":true,
+        "schema_version":1,"move":{
+            "ability":stock,"origin":"graveyard","destination":"battlefield",
+            "requires_complete_card_program":true,"schema_version":2,"source_form":"card",
+            "tapped":true,"followup":kind
+        }
+    })
+}
 
 pub(super) fn own_graveyard_return(
     ability: &AbilityIR,
@@ -50,6 +144,11 @@ pub(super) fn own_graveyard_return(
             "tapped": true,
         },
     });
+    let effect = ability.effects.first();
+    let fixed_counter_bound = schema_version >= 6 && effect.is_some_and(|effect| {
+        fixed_graveyard_entry_counter(ability, effect).is_some()
+            && descriptor.pointer("/move/ability") == Some(&Value::Object(stock_shadow.clone()))
+    });
     let expected_untapped = json!({
         "event": "activate",
         "handler_id": SELF_ZONE_MOVE,
@@ -65,7 +164,12 @@ pub(super) fn own_graveyard_return(
             "tapped": false,
         },
     });
-    let descriptor_ok = descriptor == &expected_tapped || descriptor == &expected_untapped;
+    let fixed_followup_bound = schema_version >= 6 && effect.is_some_and(|effect| {
+        graveyard_return_has_fixed_followup(ability, effect)
+            && descriptor.pointer("/move/ability") == expected_tapped.pointer("/move/ability")
+    });
+    let descriptor_ok = fixed_counter_bound || fixed_followup_bound
+        || descriptor == &expected_tapped || descriptor == &expected_untapped;
     let sorcery_ok = raw.get("sorcery_speed") == Some(&json!(false))
         || (schema_version >= 6 && raw.get("sorcery_speed") == Some(&json!(true)));
     let payment_ok = mana_is_nonzero(mana)
@@ -84,7 +188,7 @@ pub(super) fn own_graveyard_return(
         || !payment_ok
         || ability.target_schema.is_some()
         || raw.get("target_schema") != Some(&Value::Null)
-        || ability.effects.len() != 1
+        || (ability.effects.len() != 1 && !fixed_followup_bound)
         || ability.effects[0].get("op").and_then(Value::as_str) != Some("self_zone_move")
     {
         return Err(LoweringError::native(

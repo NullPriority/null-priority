@@ -424,6 +424,154 @@ pub(crate) fn lower_place_counters_on_set(
     }
 }
 
+pub(crate) fn is_typed_group_counter_effect(effects: &[Value]) -> bool {
+    effects == [serde_json::json!({
+        "op":"put_counters_on_grouped_targets", "etb_grouped_target_counters_version":1,
+        "groups":[
+            {"amount":1,"counter_name":"+1/+1","group_id":"creatures","target_type":"creature"},
+            {"amount":1,"counter_name":"charge","group_id":"artifacts","target_type":"artifact"},
+        ]
+    })]
+}
+
+/// The source says "target creatures" and "target artifacts" as two clauses.
+/// Local distinctness is enforced by group decoding. An artifact creature can
+/// be chosen in both clauses and gets both kinds in the same counter batch.
+pub(crate) fn lower_typed_counter_target_groups(
+    ctx: &LoweringContext<'_>, raw: &Value,
+) -> LoweringResult<Vec<TargetGroup>> {
+    let ability = require_ability(ctx)?;
+    let count = serde_json::json!({"parameter":"any_number", "schema_version":2, "selection":"up_to"});
+    let expected = serde_json::json!({"globally_distinct":false,"groups":[
+        {"categories":["permanent"],"count_parameter":count,"distinct":true,"id":"creatures",
+            "types_any":["creature"],"zones":["battlefield"]},
+        {"categories":["permanent"],"count_parameter":count,"distinct":true,"id":"artifacts",
+            "types_any":["artifact"],"zones":["battlefield"]}
+    ]});
+    if ctx.schema_version < 6 || ability.event != "permanent.enter.self"
+        || ability.active_zone != "battlefield" || !is_typed_group_counter_effect(&ability.effects)
+        || raw != &expected
+    {
+        return Err(err("grouped counters require independently counted creature and artifact entry clauses"));
+    }
+    // Current general lowering interprets its distinct flag across clauses.
+    // This exact envelope distinguishes local distinctness from global.
+    let mut native = expected;
+    for group in native["groups"].as_array_mut().unwrap() {
+        group.as_object_mut().unwrap().remove("distinct");
+    }
+    crate::lowering::targets::lower_target_groups(ctx, &native)
+}
+
+pub(crate) fn lower_typed_counter_groups(
+    ctx: &LoweringContext<'_>, effect: &Value, targets: &[TargetRequirement], groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    let ability = require_ability(ctx)?;
+    let raw = ability.target_schema.as_ref().ok_or_else(|| err("grouped counters lack a target schema"))?;
+    if !targets.is_empty() || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || !is_typed_group_counter_effect(std::slice::from_ref(effect))
+        || lower_typed_counter_target_groups(ctx, raw)?.as_slice() != groups
+    {
+        return Err(err("grouped counters changed a typed clause binding"));
+    }
+    Ok(Operation::PlaceCounterKindsOnAnnouncedGroups {
+        kinds: [CounterKind::PlusOnePlusOne, CounterKind::Charge],
+    })
+}
+
+/// One shared announced opponent-creature group for both ordered entry effects.
+pub(crate) fn entry_tap_then_stun_max(effects: &[Value]) -> Option<u16> {
+    let [tap, counters] = effects else { return None };
+    let count = tap["maximum_targets"].as_u64()?;
+    if count != 3 || tap != &serde_json::json!({"op":"tap_targets","cards":"$targets","maximum_targets":3})
+        || counters != &serde_json::json!({
+            "op":"place_counters_on_targets", "source":"$source", "cards":"$targets",
+            "counter":"stun", "amount":1, "maximum_targets":3, "schema_version":2
+        })
+    {
+        return None;
+    }
+    Some(3)
+}
+
+pub(crate) fn lower_entry_tap_then_stun(
+    ctx: &LoweringContext<'_>, effect: &Value, group: &TargetGroup,
+) -> LoweringResult<Option<Operation>> {
+    let Some(ability) = ctx.current_ability else { return Ok(None) };
+    let Some(max) = entry_tap_then_stun_max(&ability.effects) else { return Ok(None) };
+    if ctx.schema_version < 6 || ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
+        || ctx.current_instruction_index != Some(0) || ability.effects.first() != Some(effect)
+        || !group.count.is_up_to() || group.count.fixed_maximum() != Some(max) || group.id.0 != 0
+        || group.division.is_some() || group.division_spec.is_some()
+        || !matches!(&group.requirement, TargetRequirement::Object { predicate }
+            if predicate.zones == [Zone::Battlefield] && predicate.controller == ControllerRelation::Opponent
+                && (predicate.types_all == [CardType::Creature] || predicate.types_any == [CardType::Creature]))
+    {
+        return Err(err("entry tap and stun requires the same opponent creature group"));
+    }
+    Ok(Some(Operation::SetAnnouncedTargetsTapped { tapped: true }))
+}
+
+/// Read the amount at resolution, after priority and the announced target check.
+pub(crate) fn try_lower_resolution_counter_quantity(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+    let power = map.contains_key("source_power_self_counters");
+    let experience = map.contains_key("controller_experience_target_counter_quantity");
+    if !power && !experience { return Ok(None); }
+    let Some(ability) = ctx.current_ability else {
+        return Err(err("resolution counter quantity requires a resolving ability"));
+    };
+    if ctx.schema_version < 6 || ability.active_zone != "battlefield"
+        || ability.effects.len() != 1 || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+    {
+        return Err(err("resolution counter quantity requires one battlefield root"));
+    }
+    let body = if power {
+        let expected = serde_json::json!({
+            "op": "place_counters", "source": "$source", "card": "$source.zone_object",
+            "counter": "+1/+1", "source_power_self_counters": 1,
+            "amount": {"kind":"scalar_effect_amount", "schema_version":1, "origin":"source_characteristic",
+                "characteristic":"power", "coefficient":1, "binding_id":null, "history_fact":null}
+        });
+        if Some(map) != expected.as_object() || !targets.is_empty() || ability.event != "activate" {
+            return Err(err("source-power counters require the unchanged activating object"));
+        }
+        Operation::AddSourceCountersAmount {
+            kind: CounterKind::PlusOnePlusOne,
+            amount: AmountExpr::SourceStat { characteristic: EffectiveStat::Power, read: ObjectRead::Current },
+        }
+    } else {
+        let expected = serde_json::json!({
+            "op": "place_counters", "source": "$source", "card": "$target.0",
+            "counter": "+1/+1", "controller_experience_target_counter_quantity": 1, "amount": 1
+        });
+        let own_other = matches!(targets, [TargetRequirement::Object { predicate }]
+            if predicate.zones == [Zone::Battlefield] && predicate.exclude_source
+            && predicate.controller == ControllerRelation::ContextController
+            && (predicate.types_all == [CardType::Creature] || predicate.types_any == [CardType::Creature]));
+        if Some(map) != expected.as_object() || !own_other || ability.event != "step.begin" {
+            return Err(err("experience counters require another creature controlled by the trigger controller"));
+        }
+        Operation::AddCountersAmount {
+            target: 0, kind: CounterKind::PlusOnePlusOne,
+            amount: AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::ControllerExperienceCounters,
+                    predicate: ObjectPredicate::default(), reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            },
+        }
+    };
+    body.validate().map_err(|error| err(error.detail))?;
+    Ok(Some(body))
+}
+
 /// Lower `place_player_counters` into [`Operation::PlacePlayerCounters`].
 ///
 /// Supports fixed positive integer `amount`, `source == "$source"`, player counter
@@ -1542,6 +1690,50 @@ pub(crate) fn lower_place_counters_on_targets_with_group(
             target_groups.len()
         )));
     };
+    if group.count == (TargetCount::AnyNumber { minimum: 0 })
+        && crate::lowering::context::is_spell_source(ctx)
+        && crate::lowering::costs::lower_spell_cost(ctx, ab)?
+            .is_some_and(|cost| cost.per_target_mana.is_some())
+    {
+        let doubling = map.get("amount") == Some(&serde_json::json!({
+            "kind":"existing_named_counter_count", "schema_version":1
+        }));
+        let expected_amount = if doubling {
+            serde_json::json!({"kind":"existing_named_counter_count", "schema_version":1})
+        } else {
+            serde_json::json!(1)
+        };
+        let expected = serde_json::json!({
+            "op":"place_counters_on_targets", "source":"$source", "cards":"$targets",
+            "counter":"+1/+1", "amount":expected_amount, "schema_version":2, "announced_target_count":true,
+            "maximum_targets":{"kind":"selected_target_count", "schema_version":1}
+        });
+        if expected.as_object() != Some(map)
+            || ab.effects.as_slice() != std::slice::from_ref(&expected)
+            || !ab.has_capability("counter.producer.fixed_effect")
+            || !ab.has_capability("counter.producer.fixed_permanent_target_set_effect")
+            || !group.requirement.is_battlefield_object()
+            || group.division.is_some() || group.division_spec.is_some()
+        {
+            return Err(err("Invalid selected-target counter batch"));
+        }
+        if doubling {
+            if !ab.has_capability("counter.producer.named_doubling")
+                || !ab.has_capability("counter.producer.quantified_target_set")
+                || !crate::lowering::targets::is_creature_target_list(std::slice::from_ref(&group.requirement))
+            {
+                return Err(err("selected counter doubling needs its exact creature group"));
+            }
+            return Ok(Operation::DoubleCountersOnTargets {
+                targets: vec![], kind: Some(CounterKind::PlusOnePlusOne), announced_target_count: true,
+            });
+        }
+        return Ok(Operation::AddCountersToTargets {
+            targets: vec![], kind: CounterKind::PlusOnePlusOne,
+            count: MultiTargetCounterAmount::Fixed(1), up_to: None,
+            support_source_context: None, announced_target_count: true,
+        });
+    }
     if group.division.is_some() || group.division_spec.is_some() {
         use _np_rules_native::game::artifacts::action_targets::{TargetDivision, TargetGroupId};
         let expected = serde_json::json!({
@@ -1725,7 +1917,9 @@ pub(crate) fn lower_place_counters_on_targets_with_group(
     }
 
     let event_zone = (ab.event.as_str(), ab.active_zone.as_str());
-    if !is_admitted_batch_target_event(event_zone.0, event_zone.1) {
+    if !is_admitted_batch_target_event(event_zone.0, event_zone.1)
+        && !crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
+    {
         return Err(err(format!(
             "place_counters_on_targets lacks an admitted event/zone frame (got ({:?}, {:?}))",
             ab.event, ab.active_zone
@@ -1794,6 +1988,50 @@ pub(crate) fn lower_place_counters_on_targets_with_group(
 // Unit tests
 // ============================================================================
 
+pub(crate) fn lower_double_controller_counters(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || ctx.current_mode.is_none() || ctx.has_instruction_children()
+        || !targets.is_empty()
+        || !ctx.current_ability.is_some_and(|ability|
+            ability.event == "activate" && ability.active_zone == "battlefield")
+        || !ctx.has_capability("counter.producer.player_all_kind_doubling")
+        || !ctx.has_capability("choice.modal.fixed_nonrepeating")
+        || Value::Object(map.clone()) != serde_json::json!({
+            "op":"double_counters_on_controller","schema_version":1,"source":"$source"
+        })
+    {
+        return Err(err("controller counter doubling requires its untargeted activated mode"));
+    }
+    Ok(Operation::DoubleControllerCounters)
+}
+
+pub(crate) fn lower_increment_counter_kinds(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let has_effect = ctx.current_ability.is_some_and(|ability|
+        ability.active_zone == "battlefield"
+        && matches!(ability.event.as_str(), "permanent.enter" | "damage.dealt.self")
+        && matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map)));
+    if ctx.schema_version < 6 || !has_effect || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || !matches!(targets, [TargetRequirement::PermanentOrPlayer])
+        || !["counter.producer.target_each_kind_increment", "counter.producer.fixed_effect", "target.revalidate_resolution"]
+            .into_iter().all(|cap| ctx.has_capability(cap))
+        || Value::Object(map.clone()) != serde_json::json!({
+            "op":"increment_each_counter_kind_on_target","schema_version":1,"source":"$source","target":"$target.0"
+        })
+    {
+        return Err(err("counter-kind increment requires one announced permanent or player"));
+    }
+    Ok(Operation::IncrementTargetCounterKinds { target: 0 })
+}
+
 #[cfg(test)]
 mod tests {
     use _np_rules_native::game::artifacts::quantity::AmountExpr;
@@ -1801,6 +2039,73 @@ mod tests {
     use super::super::support::{as_map, creature_query, make_ctx_data};
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
+
+    #[test]
+    fn entry_tap_then_stun_preserves_all_three_opposing_creature_targets() {
+        use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+        let tap = json!({"op":"tap_targets","cards":"$targets","maximum_targets":3});
+        let stun = json!({
+            "op":"place_counters_on_targets", "source":"$source", "cards":"$targets",
+            "counter":"stun", "amount":1, "maximum_targets":3, "schema_version":2
+        });
+        let (rec, prog) = make_ctx_data("permanent.enter.self", "battlefield", None, vec![tap.clone(), stun.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+        let requirement = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            controller: ControllerRelation::Opponent, ..Default::default()
+        } };
+        let group = TargetGroup::new(TargetGroupId(0), requirement, TargetCount::up_to(3));
+        assert_eq!(lower_entry_tap_then_stun(&ctx.for_instruction(0), &tap, &group).unwrap(),
+            Some(Operation::SetAnnouncedTargetsTapped { tapped: true }));
+        assert!(matches!(lower_place_counters_on_targets_with_group(&ctx.for_instruction(1),
+            as_map(&stun), &[], std::slice::from_ref(&group), &mut Vec::new()).unwrap(),
+            Operation::AddCountersToTargets { targets, kind: CounterKind::Stun, up_to: Some(3), .. }
+                if targets == vec![0, 1, 2]));
+        let wrong_group = TargetGroup { count: TargetCount::UpTo(2), ..group };
+        assert!(lower_entry_tap_then_stun(&ctx.for_instruction(0), &tap, &wrong_group).is_err());
+    }
+
+    #[test]
+    fn resolution_counter_quantities_preserve_live_power_and_exact_experience_target() {
+        use _np_rules_native::game::artifacts::quantity::{EffectiveStat, ObjectRead, QueryDomain};
+        let mut power = json!({
+            "op":"place_counters", "source":"$source", "card":"$source.zone_object",
+            "counter":"+1/+1", "source_power_self_counters":1,
+            "amount":{"kind":"scalar_effect_amount","schema_version":1,"origin":"source_characteristic",
+                      "characteristic":"power","coefficient":1,"binding_id":null,"history_fact":null}
+        });
+        let (rec, prog) = make_ctx_data("activate", "battlefield", None, vec![power.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        assert!(matches!(try_lower_resolution_counter_quantity(&ctx, as_map(&power), &[]).unwrap(),
+            Some(Operation::AddSourceCountersAmount {
+                kind: CounterKind::PlusOnePlusOne,
+                amount: AmountExpr::SourceStat { characteristic: EffectiveStat::Power, read: ObjectRead::Current },
+            })
+        ));
+        power["amount"]["characteristic"] = json!("toughness");
+        assert!(try_lower_resolution_counter_quantity(&ctx, as_map(&power), &[]).is_err());
+        let experience = json!({
+            "op":"place_counters", "source":"$source", "card":"$target.0",
+            "counter":"+1/+1", "controller_experience_target_counter_quantity":1, "amount":1
+        });
+        let (rec, prog) = make_ctx_data("step.begin", "battlefield", None, vec![experience.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        let mut predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            controller: ControllerRelation::ContextController, exclude_source: true, ..Default::default()
+        };
+        assert!(matches!(
+            try_lower_resolution_counter_quantity(&ctx, as_map(&experience),
+                &[TargetRequirement::Object { predicate: predicate.clone() }]).unwrap(),
+            Some(Operation::AddCountersAmount {
+                target: 0, amount: AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }, ..
+            }) if quantity.domain == QueryDomain::ControllerExperienceCounters
+        ));
+        predicate.exclude_source = false;
+        assert!(try_lower_resolution_counter_quantity(&ctx, as_map(&experience),
+            &[TargetRequirement::Object { predicate }]).is_err());
+    }
 
     #[test]
     fn grouped_counter_clauses_preserve_optional_members_and_followup_order() {

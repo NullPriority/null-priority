@@ -115,6 +115,7 @@ fn is_resolving_ability(ctx: &LoweringContext<'_>) -> bool {
     };
     let event = ability.event.as_str();
     event.starts_with("saga.chapter.")
+        || crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
         || matches!(
             event,
             "resolve"
@@ -686,16 +687,83 @@ pub(crate) fn lower_return_permanent_targets_to_hand_if_single(
     Err(err(validated.missing_native_reason()))
 }
 
+/// The upper fixed cardinalities use a grouped declaration so the offer and
+/// command share the same distinct-object contract.
+pub(crate) fn requires_fixed_bounce_group(schema: &Value, effects: &[Value]) -> bool {
+    let Some(count @ 5..=6) = schema.get("count").and_then(Value::as_u64) else {
+        return false;
+    };
+    let [effect] = effects else { return false };
+    effect.as_object().is_some_and(|map| map.len() == 3)
+        && effect["op"] == OP_RETURN_PERMANENT_TARGETS_TO_OWNER_HAND
+        && effect["cards"] == "$targets"
+        && effect["maximum_targets"].as_u64() == Some(count)
+}
+
+/// An up-to bounce has one optional group in source order, including when its
+/// operation is behind the controller's resolution choice.
+pub(crate) fn requires_ranged_bounce_group(schema: &Value, effects: &[Value]) -> bool {
+    let Some(maximum @ 2..=4) = schema.get("up_to").and_then(Value::as_u64) else {
+        return false;
+    };
+    let Some(first) = effects.first() else { return false };
+    let node = if first["op"] == "offer_optional_effect" {
+        let Some([child]) = first["effects"].as_array().map(Vec::as_slice) else {
+            return false;
+        };
+        child
+    } else {
+        first
+    };
+    node.as_object().is_some_and(|map| map.len() == 3)
+        && node["op"] == OP_RETURN_PERMANENT_TARGETS_TO_OWNER_HAND
+        && node["cards"] == "$targets"
+        && node["maximum_targets"].as_u64() == Some(maximum)
+}
+
+pub(crate) fn try_lower_optional_group_bounce(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[TargetGroup],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Option<Operation>> {
+    let Some([child]) = map.get("effects").and_then(Value::as_array).map(Vec::as_slice) else {
+        return Ok(None);
+    };
+    if child["op"] != OP_RETURN_PERMANENT_TARGETS_TO_OWNER_HAND {
+        return Ok(None);
+    }
+    require_exact_keys(map, &["op", "player", "effects"], "optional group bounce")?;
+    if map["player"] != "$controller"
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.event == "permanent.enter.self" && ability.active_zone == "battlefield"
+        })
+        || !matches!(groups, [group] if group.count.is_up_to() && group.count.fixed_maximum() == Some(2)
+            && crate::lowering::targets::is_creature_target_list(std::slice::from_ref(&group.requirement)))
+    {
+        return Err(err("optional group bounce requires one up-to-two creature group on self entry"));
+    }
+    let body = lower_return_permanent_targets_with_group(
+        ctx, child.as_object().ok_or_else(|| err("group bounce body must be an object"))?, targets, groups, derivatives,
+    )?;
+    Ok(Some(Operation::OptionalControlled {
+        optional: _np_rules_native::game::artifacts::recipient::OptionalControlled {
+            actor: _np_rules_native::game::artifacts::RecipientRef::Controller,
+            body: vec![body],
+        },
+    }))
+}
+
 /// Lower `return_permanent_targets_to_owner_hand` backed by a single
 /// [`TargetGroup`] carrying `TargetCount::Fixed(max)`, `TargetCount::UpTo(max)`,
 /// or `TargetCount::Range { minimum, maximum }`.
 ///
-/// Expands target slots to `0..max as u8`, capped strictly within
-/// `Operation::ReturnToHandTargets::validate()` (`1..=4`). Fails closed on
+/// Expands target slots to `0..max as u8`, within the operation bound of six.
+/// Ranged groups remain limited to four. Fails closed on
 /// dynamic counts (`AnnouncedX`, `AnyNumber`, `PaidAddon`), multiple groups,
 /// non-empty flat `targets`, division specs, `$target_group.*` /
-/// `announced_target_count` / `target_roles`, mismatched `maximum_targets`, or
-/// `max > 4`.
+/// `announced_target_count` / `target_roles` or mismatched `maximum_targets`.
 pub(crate) fn lower_return_permanent_targets_with_group(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -728,6 +796,33 @@ pub(crate) fn lower_return_permanent_targets_with_group(
             "{OP_RETURN_PERMANENT_TARGETS_TO_OWNER_HAND} does not support divided target groups"
         )));
     }
+    if group.count == (TargetCount::AnyNumber { minimum: 0 }) {
+        let expected = serde_json::json!({
+            "op":"return_permanent_targets_to_owner_hand","cards":"$targets",
+            "announced_target_count":true,
+            "maximum_targets":{"kind":"selected_target_count","schema_version":1}
+        });
+        let schema = serde_json::json!({
+            "categories":["permanent"],"controller_relation":"opponent",
+            "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"},
+            "distinct_controllers":true,"retain_controller":true,
+            "types_any":["artifact","creature"],"zones":["battlefield"]
+        });
+        if ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+            || ctx.instruction_child_depth != 0
+            || !ctx.current_ability.is_some_and(|ability|
+                (ability.event.as_str(), ability.active_zone.as_str()) == ("activate", "battlefield")
+                    && ability.cost_schema.as_ref().and_then(|cost| cost.get("loyalty_delta"))
+                        .and_then(Value::as_i64).is_some()
+                    && ability.effects.as_slice() == std::slice::from_ref(&expected)
+                    && ability.target_schema.as_ref() == Some(&schema))
+            || map != expected.as_object().expect("fixed object")
+            || *group != TargetGroup::opposing_artifacts_and_creatures_per_controller()
+        {
+            return Err(err("per-opponent bounce requires exact distinct-controller loyalty targets"));
+        }
+        return Ok(Operation::ReturnDistinctOpponentPermanentsToHand);
+    }
     let max = match group.count {
         TargetCount::Fixed(max) | TargetCount::UpTo(max) => max,
         TargetCount::Range { minimum, maximum } if minimum <= maximum => maximum,
@@ -737,9 +832,10 @@ pub(crate) fn lower_return_permanent_targets_with_group(
             )));
         }
     };
-    if max == 0 || max > 4 {
+    let maximum = if matches!(group.count, TargetCount::Fixed(_)) { 6 } else { 4 };
+    if max == 0 || max > maximum {
         return Err(err(format!(
-            "{OP_RETURN_PERMANENT_TARGETS_TO_OWNER_HAND} target group max={max} exceeds Operation::ReturnToHandTargets 4-slot cap"
+            "{OP_RETURN_PERMANENT_TARGETS_TO_OWNER_HAND} target group max={max} exceeds its {maximum}-slot cap"
         )));
     }
     if !is_battlefield_permanent_target(&group.requirement) {
@@ -837,6 +933,40 @@ mod tests {
             },
             maximum_mana_value: None,
         }
+    }
+
+    #[test]
+    fn per_opponent_return_requires_a_retained_controller_choice() {
+        let (record, mut program) = make_ctx(6, "activate", "battlefield");
+        let schema = json!({
+            "categories":["permanent"],"controller_relation":"opponent",
+            "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"},
+            "distinct_controllers":true,"retain_controller":true,
+            "types_any":["artifact","creature"],"zones":["battlefield"]
+        });
+        let effect = json!({
+            "op":"return_permanent_targets_to_owner_hand","cards":"$targets",
+            "announced_target_count":true,
+            "maximum_targets":{"kind":"selected_target_count","schema_version":1}
+        });
+        let ability = &mut program.abilities[0];
+        ability.cost_schema = Some(json!({"loyalty_delta":-2}));
+        ability.target_schema = Some(schema);
+        ability.effects = vec![effect.clone()];
+        let lower = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let base = LoweringContext::new(&record, program, 6);
+            let ctx = base.for_ability(ability).unwrap().for_instruction(0);
+            let groups = crate::lowering::targets::lower_target_groups(
+                &ctx, ability.target_schema.as_ref().unwrap(),
+            ).unwrap();
+            lower_return_permanent_targets_with_group(
+                &ctx, effect.as_object().unwrap(), &[], &groups, &mut Vec::new(),
+            )
+        };
+        assert_eq!(lower(&program).unwrap(), Operation::ReturnDistinctOpponentPermanentsToHand);
+        program.abilities[0].target_schema.as_mut().unwrap()["retain_controller"] = json!(false);
+        assert!(lower(&program).is_err());
     }
 
     #[test]
@@ -1284,6 +1414,28 @@ mod tests {
     }
 
     #[test]
+    fn ranged_bounce_detects_direct_and_optional_clauses_without_flattening() {
+        let schema = json!({"categories":["permanent"],"types_any":["creature"],"up_to":2,"zones":["battlefield"]});
+        let bounce = json!({"op":"return_permanent_targets_to_owner_hand","cards":"$targets","maximum_targets":2});
+        assert!(requires_ranged_bounce_group(&schema, std::slice::from_ref(&bounce)));
+        let mut optional = json!({"op":"offer_optional_effect","player":"$controller","effects":[bounce]});
+        assert!(requires_ranged_bounce_group(&schema, std::slice::from_ref(&optional)));
+        let (rec, prog) = make_ctx(6, "permanent.enter.self", "battlefield");
+        let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
+        let groups = [TargetGroup::new(TargetGroupId(0), TargetRequirement::Creature, TargetCount::up_to(2))];
+        assert!(matches!(
+            try_lower_optional_group_bounce(&ctx, optional.as_object().unwrap(), &[], &groups, &mut Vec::new()).unwrap(),
+            Some(Operation::OptionalControlled { optional })
+                if optional.body == [Operation::ReturnToHandTargets { targets: vec![0, 1] }]
+        ));
+        optional["player"] = json!("$target.0");
+        assert!(try_lower_optional_group_bounce(&ctx, optional.as_object().unwrap(), &[], &groups, &mut Vec::new()).is_err());
+        optional["effects"][0]["maximum_targets"] = json!(3);
+        assert!(!requires_ranged_bounce_group(&schema, &[optional]));
+    }
+
+    #[test]
     fn lowers_ranged_target_group_bounce_and_enforces_four_slot_cap() {
         use _np_rules_native::game::artifacts::action_targets::TargetGroupId;
 
@@ -1411,13 +1563,14 @@ mod tests {
             }
         );
 
-        // Fixed(5) and Aether Gale shape UpTo(6) stay fail-closed (> 4 slots)
+        // Ranged groups larger than four stay closed, while an exact group
+        // keeps all six different announced objects.
         assert!(
             lower_return_permanent_targets_with_group(
                 &ctx,
                 node5.as_object().unwrap(),
                 &[],
-                &[make_group(TargetCount::Fixed(5))],
+                &[make_group(TargetCount::UpTo(5))],
                 &mut d,
             )
             .is_err()
@@ -1436,6 +1589,17 @@ mod tests {
                 &mut d,
             )
             .is_err()
+        );
+
+        assert_eq!(
+            lower_return_permanent_targets_with_group(
+                &ctx,
+                node6.as_object().unwrap(),
+                &[],
+                &[make_group(TargetCount::Fixed(6))],
+                &mut d,
+            ).unwrap(),
+            Operation::ReturnToHandTargets { targets: vec![0, 1, 2, 3, 4, 5] }
         );
 
         // Variable counts stay fail-closed

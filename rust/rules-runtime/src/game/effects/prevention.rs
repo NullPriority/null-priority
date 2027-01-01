@@ -204,8 +204,51 @@ pub(super) fn apply(
             })
         }
     };
+    if *subject == DamagePreventionSubject::CurrentCreaturesAndPlayers {
+        let DamagePreventionMode::Amount { amount: crate::game::artifacts::quantity::AmountExpr::Fixed(amount) } = mode
+        else {
+            return Err(invalid_state("current recipient shields require a fixed amount"));
+        };
+        if *amount <= 0
+            || damage_kind != DamagePreventionKind::Any
+            || application_group.is_some()
+            || scope.is_some()
+            || aftermath.is_some()
+        {
+            return Err(invalid_state("invalid current recipient shield"));
+        }
+        let mut recipients = state.live_seats().map(DamageTarget::Player).collect::<Vec<_>>();
+        let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+        for card in state.battlefield().filter(|card| !card.phased_out) {
+            let reference = card.reference();
+            if read.current(reference).map_err(|error| effect_error(entry, error))?
+                .is_some_and(|facts| facts.types.contains(&crate::game::artifacts::CardType::Creature))
+            {
+                recipients.push(DamageTarget::Object(reference));
+            }
+        }
+        let expires_after_turn = Some(scheduler::turn(state).number);
+        for target in &recipients {
+            events::register_damage_modifier(state, NewDamageModifier {
+                scope: DamageScope::Target(*target),
+                effect: DamageModifierEffect::Prevent {
+                    amount: PreventionAmount::Shield { remaining: *amount as u32 },
+                    aftermath: None,
+                },
+                label: format!("Prevent the next {amount} damage"),
+                expires_after_turn,
+                combat: None,
+                application_group: None,
+                source: None,
+                scope_filter: None,
+                aftermath_token: None,
+            }).map_err(|error| effect_error(entry, error))?;
+        }
+        return Ok(!recipients.is_empty());
+    }
     let damage_scope = match subject {
         DamagePreventionSubject::Any => DamageScope::Any,
+        DamagePreventionSubject::CurrentCreaturesAndPlayers => unreachable!(),
         DamagePreventionSubject::Controller => {
             if !state
                 .player(entry.object.controller)
@@ -312,6 +355,9 @@ fn resolve_subject_target(
 ) -> Result<Option<DamageTarget>, Error> {
     match subject {
         DamagePreventionSubject::Any => Ok(None),
+        DamagePreventionSubject::CurrentCreaturesAndPlayers => Err(invalid_state(
+            "expected one bound prevention or redirection recipient",
+        )),
         DamagePreventionSubject::Controller => {
             if !state
                 .player(entry.object.controller)
@@ -1138,6 +1184,46 @@ mod tests {
             targets_checked: true,
         };
         (catalog, state, entry, creature_a, creature_b)
+    }
+
+    #[test]
+    fn current_creature_and_player_shields_are_independent_and_incarnation_bound() {
+        let subject = DamagePreventionSubject::CurrentCreaturesAndPlayers;
+        let mode = DamagePreventionMode::Amount { amount: AmountExpr::Fixed(1) };
+        let (catalog, mut state, entry, first_creature, second_creature) = setup_with_creatures(
+            vec![],
+            Operation::CreateDamagePreventionShield {
+                subject,
+                mode: mode.clone(),
+                damage_kind: DamagePreventionKind::Any,
+                application_group: None,
+                scope: None,
+                aftermath: None,
+            },
+        );
+        assert!(apply(&mut state, &catalog, &entry, &subject, &mode,
+            DamagePreventionKind::Any, None, None, None).unwrap());
+
+        deal_damage(&mut state, &catalog, OPPONENT, 1, false);
+        deal_damage(&mut state, &catalog, OPPONENT, 1, false);
+        deal_damage(&mut state, &catalog, CASTER, 1, false);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 39);
+        assert_eq!(state.player(CASTER).unwrap().life, 40);
+
+        let new_creature = state.create_synthetic_army_token(
+            &catalog, CASTER, CASTER, entry.object.source.unwrap(), "orc".into(),
+        ).unwrap();
+        let departed = state.move_object(second_creature, Zone::Exile, None).unwrap();
+        let returned = state.move_object(departed, Zone::Battlefield, Some(OPPONENT)).unwrap();
+        assert_ne!(second_creature, returned);
+        for object in [first_creature, returned, new_creature] {
+            deal_damage_from(&mut state, &catalog, None, CASTER,
+                DamageTarget::Object(object), 1, false);
+        }
+        assert_eq!(state.object(first_creature).unwrap().marked_damage, 0);
+        assert_eq!(state.object(returned).unwrap().marked_damage, 1);
+        assert_eq!(state.object(new_creature).unwrap().marked_damage, 1);
+        assert_eq!(prevented_events(&state), vec![1, 1, 1]);
     }
 
     fn deal_damage_from(

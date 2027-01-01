@@ -667,6 +667,11 @@ fn combat_damage_assignment_amount(
     let Some(subject_facts) = read.current(subject)? else {
         return Ok(creature.power.max(0) as u32);
     };
+    if subject_facts.declaration_rules.contains(
+        &super::declaration_rules::DeclarationRestriction::AssignCombatDamageUsingToughness,
+    ) {
+        return Ok(creature.toughness.max(0) as u32);
+    }
     let active_player = state.active_player();
     for permanent in state.battlefield() {
         let source_ref = permanent.reference();
@@ -1440,6 +1445,39 @@ mod tests {
         assert!(src.keywords.infect);
         assert!(src.keywords.wither);
         assert_eq!(src.keywords.toxic, 1);
+    }
+
+    #[test]
+    fn temporary_combat_toughness_uses_current_toughness_without_setting_power() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::combat::declaration_rules::DeclarationRestriction;
+        use crate::game::layers::{add_declaration_restriction_until_end_of_turn, effective_creature, expire_end_of_turn};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, Zone};
+        let id = "00000000-0000-0000-0000-000000000563";
+        let catalog = fixture_catalog_v6(vec![as_unblocked_test_card(id,"Durable",1,4,vec![],false)]).unwrap();
+        let actor = SeatId(0);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "temporary-combat-assignment".into(), seed: 1, first_player: actor,
+            config: GameConfig::default(),
+            players: ["A","B"].into_iter().map(|label|FixturePlayer { label:label.into(),life:40 }).collect(),
+            cards: vec![FixtureCard { definition:id.into(),owner:actor,controller:actor,
+                zone:Zone::Battlefield,tapped:false,commander:false }],
+        }).unwrap();
+        let object = state.battlefield().next().unwrap().reference();
+        let amount = |state: &State| {
+            let effective = effective_creature(state,&catalog,object).unwrap().unwrap();
+            assert_eq!(effective.power,1);
+            combat_damage_assignment_amount(&catalog,state,object,&effective).unwrap()
+        };
+        assert_eq!(amount(&state),1);
+        add_declaration_restriction_until_end_of_turn(&mut state,&catalog,object,
+            DeclarationRestriction::AssignCombatDamageUsingToughness).unwrap();
+        assert_eq!(amount(&state),4);
+        crate::game::layers::add_until_end_of_turn(&mut state,&catalog,object,
+            crate::game::layers::Modifier { toughness:2,..Default::default() }).unwrap();
+        assert_eq!(amount(&state),6);
+        expire_end_of_turn(&mut state);
+        assert_eq!(amount(&state),1);
     }
 
     fn as_unblocked_test_card(

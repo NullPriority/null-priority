@@ -252,6 +252,46 @@ pub fn lower_action_permission_rule(
         return Ok(None);
     };
     let rule = match handler_id {
+        "permission.action.library-top-mana-value-life.v1" => {
+            require_battlefield_static_shell(ability, "library-top life price")?;
+            require_exact_capabilities(ability, &["library.action.top.mana_value_life", "library.action.top.static"], "library-top life price")?;
+            if !has_exact_keys(handler, &["event", "handler_id", "land_queries", "spell_queries", "schema_version"])
+                || handler["schema_version"].as_u64() != Some(1)
+                || handler["event"].as_str() != Some("action.permission")
+                || !handler["land_queries"].as_array().is_some_and(|rows|
+                    matches!(rows.as_slice(), [row] if is_unqualified_land_query(row)))
+                || !handler["spell_queries"].as_array().is_some_and(|rows|
+                    matches!(rows.as_slice(), [row] if is_unqualified_nonland_spell_query(row, None)))
+            {
+                return Err(LoweringError::native("library-top life price requires its exact unqualified land and nonland spell queries"));
+            }
+            let line = ability.source_line().ok_or_else(|| LoweringError::native("library-top life price lacks source line"))?;
+            super::cast_permissions::verify_front_source_line(ctx, ability, u64::from(line),
+                "You may play lands and cast spells from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.",
+                "library-top life price")?;
+            ActionPermissionRule::LibraryTopLife
+        }
+        "permission.action.mulligan-redraw.v1" => {
+            require_exact_capabilities(ability, &["game.opening_hand.exile_and_redraw"], "mulligan redraw")?;
+            if ability.active_zone != "hand" || ability.event_condition.is_some()
+                || ability.cost_schema.is_some() || ability.target_schema.is_some()
+                || ability.trigger_limit.is_some() || ability.destination.is_some()
+                || !ability.effects.is_empty() || !ability.modes.is_empty()
+                || !has_exact_keys(handler, &["event", "handler_id", "permission",
+                    "requires_complete_card_program", "schema_version"])
+                || handler["schema_version"].as_u64() != Some(1)
+                || handler["event"].as_str() != Some("action.permission")
+                || handler["permission"].as_str() != Some("mulligan_redraw")
+                || handler["requires_complete_card_program"].as_bool() != Some(true)
+            {
+                return Err(LoweringError::native("mulligan redraw requires its exact hand source contract"));
+            }
+            let line = ability.source_line().ok_or_else(|| LoweringError::native("mulligan redraw lacks source line"))?;
+            super::cast_permissions::verify_front_source_line(ctx, ability, u64::from(line),
+                "Any time you could mulligan and this card is in your hand, you may exile all the cards from your hand, then draw that many cards. (You can do this in addition to taking mulligans.)",
+                "mulligan redraw")?;
+            ActionPermissionRule::OpeningHandExileRedraw
+        }
         HANDLER_FOREST_PLAY_OWN_GRAVEYARD => lower_simple_permission(
             ability,
             handler,

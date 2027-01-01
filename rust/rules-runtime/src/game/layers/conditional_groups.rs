@@ -392,6 +392,10 @@ fn fold_member(
             ability,
             GrantedAbility::WardGeneric { .. }
                 | GrantedAbility::WardLife { .. }
+                | GrantedAbility::WardCollectEvidence { .. }
+                | GrantedAbility::WardDiscardOrGeneric { .. }
+                | GrantedAbility::WardDiscardOne
+                | GrantedAbility::WardSacrifice { .. }
                 | GrantedAbility::WardSacrificePermanent
         );
         if is_ward || !out.granted_abilities.contains(ability) {

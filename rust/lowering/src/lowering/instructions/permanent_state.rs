@@ -121,6 +121,22 @@ pub(super) fn lower_tap(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("if_tapped_add_colorless_mana_value") {
+        let raw = serde_json::json!({"op":"tap","card":"$target.0","if_tapped_add_colorless_mana_value":1});
+        let valid_target = matches!(targets, [TargetRequirement::Object { predicate }]
+            if predicate.tapped == Some(false)
+                && predicate.controller == _np_rules_native::game::artifacts::ControllerRelation::ContextController);
+        if ctx.schema_version < 6 || !is_event_zone(ctx,"resolve","stack")
+            || raw.as_object() != Some(map) || !valid_target
+            || !crate::lowering::targets::is_creature_target_list(targets)
+            || !ctx.has_capability("state_query.permanent.public_state_predicate")
+            || !ctx.has_capability("permanent.tap.effect") || !ctx.has_capability("target.revalidate_resolution")
+            || !ctx.has_capability("mana.production.fixed_resolution")
+        {
+            return Err(err("tap-for-mana-value needs its exact untapped controlled creature"));
+        }
+        return Ok(Operation::TapTargetForManaValue);
+    }
     if map.contains_key("controlled_source_untap_restraint_version") {
         return lower_controlled_tap(ctx, map, targets, &[]);
     }
@@ -231,7 +247,7 @@ pub(super) fn lower_untap(
         return Err(err("untap requires schema version 6+"));
     }
     if map.contains_key("extra_combat_after_untap") {
-        return crate::lowering::tap_state::lower_untap_extra_combat_after_untap(map, targets);
+        return crate::lowering::tap_state::lower_untap_extra_combat_after_untap(ctx, map, targets);
     }
     if crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map) {
         return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
@@ -253,10 +269,18 @@ pub(super) fn lower_untap(
         }
         return Ok(Operation::UntapSource);
     }
-    // Untap target permanent (mirrors TapTarget for schema_version >= 6).
     if card == "$target.0" && targets.len() == 1 {
         require_resolving_source(ctx, true, true)?;
         return Ok(Operation::UntapTarget { target: 0 });
+    }
+    // Use the same flat-slot binding as other fixed target-group consumers.
+    if card.starts_with("$target_group.") {
+        require_resolving_source(ctx, true, true)?;
+        let target = super::damage_life::resolve_target_group_slot_ref(ctx, card, targets)?;
+        if !is_permanent_target_list(&targets[usize::from(target)..=usize::from(target)]) {
+            return Err(err("untap requires a battlefield permanent target"));
+        }
+        return Ok(Operation::UntapTarget { target });
     }
     Err(err("untap lacks an admitted source or target binding"))
 }
@@ -528,12 +552,19 @@ pub(super) fn lower_attach_source(
             ("resolve", "stack") if !to_source => false,
             _ => return Err(err("targeted equipment requires a battlefield activation or spell")),
         };
+        let aura_or_equipment = map.get("targeted_equipment_version").and_then(Value::as_u64) == Some(2)
+            && str_field(map, "attachment_kind") == Some("aura_or_equipment")
+            && controlled && !to_source
+            && ctx.has_capability("attachment.action.controlled_aura_or_equipment")
+            && ctx.has_capability("attachment.aura.simple_object")
+            && ctx.has_capability("attachment.aura.typed_restriction");
+        let equipment_only = map.get("targeted_equipment_version").and_then(Value::as_u64) == Some(1)
+            && str_field(map, "attachment_kind") == Some("equipment")
+            && ctx.has_capability("attachment.action.targeted_equipment");
         if ctx.schema_version < 6
-            || map.get("targeted_equipment_version").and_then(Value::as_u64) != Some(1)
+            || !(aura_or_equipment || equipment_only)
             || str_field(map, "op") != Some("attach")
             || str_field(map, "source") != Some("$target_group.target_0")
-            || str_field(map, "attachment_kind") != Some("equipment")
-            || !ctx.has_capability("attachment.action.targeted_equipment")
             || !ctx.has_capability("attachment.action.fixed_source")
             || !ctx.has_capability("target.revalidate_resolution")
             || ability.effects.len() != 1
@@ -547,6 +578,9 @@ pub(super) fn lower_attach_source(
             "id": "target_0", "count": 1, "categories": ["permanent"],
             "zones": ["battlefield"], "subtypes_any": ["equipment"]
         })];
+        if aura_or_equipment {
+            groups[0]["subtypes_any"] = serde_json::json!(["aura", "equipment"]);
+        }
         if !to_source {
             groups.push(serde_json::json!({
                 "id": "target_1", "count": 1, "categories": ["permanent"],
@@ -558,12 +592,21 @@ pub(super) fn lower_attach_source(
                 group["controller_relation"] = Value::from("you");
             }
         }
+        let targets_match = if aura_or_equipment {
+            Operation::controlled_aura_or_equipment_targets_match(targets)
+        } else {
+            Operation::equipment_targets_match(targets, controlled, to_source)
+        };
         if ability.target_schema.as_ref() != Some(&serde_json::json!({"groups": groups}))
-            || !Operation::equipment_targets_match(targets, controlled, to_source)
+            || !targets_match
         {
             return Err(err("invalid targeted equipment groups or target domains"));
         }
-        return Ok(Operation::AttachTargetEquipment { to_source });
+        return Ok(if aura_or_equipment {
+            Operation::AttachTargetAuraOrEquipment
+        } else {
+            Operation::AttachTargetEquipment { to_source }
+        });
     }
     if map.contains_key("entry_attachment_version") {
         if ctx.schema_version < 6 {
@@ -608,6 +651,26 @@ pub(super) fn lower_attach_source(
         return Ok(op);
     }
     require_exact_keys(map, &["op", "source", "target", "attachment_kind"])?;
+    if str_field(map, "attachment_kind") == Some("aura") {
+        let ability = ctx.current_ability.ok_or_else(|| err("Aura relocation needs its activation"))?;
+        let type_line = ctx.face.map_or(ctx.record.type_line.as_str(), |face| face.type_line.as_str());
+        let (_, types, subtypes) = crate::lowering::input::parse_type_line(type_line);
+        let aura = types.iter().any(|value| value == "enchantment")
+            && subtypes.iter().any(|value| value == "aura");
+        if ctx.schema_version < 6 || !aura
+            || ability.event != "activate" || ability.active_zone != "battlefield"
+            || !crate::lowering::targets::is_creature_target_list(targets)
+            || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+            || str_field(map, "op") != Some("attach")
+            || str_field(map, "source") != Some("$source.zone_object")
+            || str_field(map, "target") != Some("$target.0")
+            || !ctx.has_capability("attachment.action.fixed_source")
+            || !ctx.has_capability("target.revalidate_resolution")
+        {
+            return Err(err("Aura relocation requires its own battlefield activation and one creature target"));
+        }
+        return Ok(Operation::AttachSourceAura);
+    }
     let has_attach_cap = ctx.has_capability("attachment.action.fixed_source")
         || (ctx.schema_version >= 6
             && ctx.has_capability("attachment.reconfigure.fixed_mana")
@@ -885,6 +948,49 @@ mod tests {
     }
 
     #[test]
+    fn controlled_aura_or_equipment_requires_ordered_two_target_binding() {
+        let (record, program) = make_record_and_program();
+        let mut ability = make_ability("activate", "battlefield");
+        let schema = json!({"groups":[
+            {"categories":["permanent"], "controller_relation":"you", "count":1,
+                "id":"target_0", "subtypes_any":["aura","equipment"], "zones":["battlefield"]},
+            {"categories":["permanent"], "controller_relation":"you", "count":1,
+                "id":"target_1", "types_any":["creature"], "zones":["battlefield"]}
+        ]});
+        ability.target_schema = Some(schema.clone());
+        ability.effects = vec![json!({
+            "attachment_kind":"aura_or_equipment","op":"attach",
+            "source":"$target_group.target_0","target":"$target_group.target_1",
+            "targeted_equipment_version":2,
+        })];
+        ability.capability_dependencies = [
+            "attachment.action.controlled_aura_or_equipment", "attachment.action.fixed_source",
+            "attachment.aura.simple_object", "attachment.aura.typed_restriction", "target.revalidate_resolution",
+        ].into_iter().map(str::to_owned).collect();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let targets = crate::lowering::targets::lower_targets(&ctx, &schema).unwrap();
+        let lower = |ability: &AbilityIR, slots: &[TargetRequirement]| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            lower_attach_source(&ctx, ability.effects[0].as_object().unwrap(), slots, &mut vec![])
+        };
+        let result = lower(&ability, &targets).unwrap();
+        result.validate().unwrap();
+        assert_eq!(result, Operation::AttachTargetAuraOrEquipment);
+        assert_eq!(result.target_slots(), vec![0, 1]);
+        assert!(lower(&ability, &[targets[1].clone(), targets[0].clone()]).is_err());
+        let mut bad = ability.clone();
+        bad.target_schema.as_mut().unwrap()["groups"][0]["count"] = json!(2);
+        assert!(lower(&bad, &targets).is_err());
+        let mut bad = ability.clone();
+        bad.effects[0]["target"] = json!("$source.zone_object");
+        assert!(lower(&bad, &targets).is_err());
+        let mut bad = ability;
+        bad.capability_dependencies.retain(|capability| capability != "attachment.aura.typed_restriction");
+        assert!(lower(&bad, &targets).is_err());
+    }
+
+    #[test]
     fn lower_attach_source_routes_entry_attachment_versions_and_bounds() {
         let (record, program) = make_record_and_program();
         let ctx_v6 = LoweringContext::new(&record, &program, 6);
@@ -932,6 +1038,47 @@ mod tests {
         assert!(lower_attach_source(&ctx_v6, &v2, &[], &mut derivs).is_err());
         assert!(lower_attach_source(&ctx_v5, &v1, &[], &mut derivs).is_err());
         assert!(lower_attach_source(&ctx_v5, &v2, &[TargetRequirement::Creature], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn tap_for_mana_value_preserves_the_untapped_controlled_creature_requirement() {
+        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        let (record, program) = make_record_and_program();
+        let mut ability = make_ability("resolve","stack");
+        ability.capability_dependencies=["permanent.tap.effect","state_query.permanent.public_state_predicate",
+            "target.revalidate_resolution","mana.production.fixed_resolution"].map(str::to_owned).to_vec();
+        let mut ctx=LoweringContext::new(&record,&program,6);
+        ctx.current_ability=Some(&ability);
+        let mut predicate=ObjectPredicate {zones:vec![Zone::Battlefield],
+            types_any:vec![CardType::Creature],controller:ControllerRelation::ContextController,
+            tapped:Some(false),..ObjectPredicate::default()};
+        let node=parse_obj(json!({"op":"tap","card":"$target.0","if_tapped_add_colorless_mana_value":1}));
+        assert_eq!(lower_tap(&ctx,&node,&[TargetRequirement::Object {predicate:predicate.clone()}],&mut vec![])
+            .unwrap(),Operation::TapTargetForManaValue);
+        predicate.tapped=None;
+        assert!(lower_tap(&ctx,&node,&[TargetRequirement::Object {predicate}],&mut vec![]).is_err());
+    }
+
+    #[test]
+    fn aura_relocation_requires_the_fixed_source_and_exact_creature_role() {
+        let (mut record, mut program) = make_record_and_program();
+        record.type_line = "Enchantment — Aura".into();
+        for face in &mut program.faces {
+            face.type_line = record.type_line.clone();
+        }
+        let mut ability = make_ability("activate", "battlefield");
+        ability.capability_dependencies = ["attachment.action.fixed_source","target.revalidate_resolution"].map(str::to_owned).to_vec();
+        ability.effects = vec![json!({"op":"attach","attachment_kind":"aura",
+            "source":"$source.zone_object","target":"$target.0"})];
+        let lower = |ability: &AbilityIR, targets: &[TargetRequirement]| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            lower_attach_source(&ctx, ability.effects[0].as_object().unwrap(), targets, &mut Vec::new())
+        };
+        assert_eq!(lower(&ability, &[TargetRequirement::Creature]).unwrap(), Operation::AttachSourceAura);
+        assert!(lower(&ability, &[TargetRequirement::Player]).is_err());
+        ability.effects[0]["target"] = json!("$target.1");
+        assert!(lower(&ability, &[TargetRequirement::Creature]).is_err());
     }
 
     #[test]

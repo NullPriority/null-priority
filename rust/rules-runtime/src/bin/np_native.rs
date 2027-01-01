@@ -1751,6 +1751,11 @@ fn keyword_wire_name(keyword: Keyword) -> &'static str {
         Keyword::Intimidate => "intimidate",
         Keyword::Islandwalk => "islandwalk",
         Keyword::LegendaryLandwalk => "legendary_landwalk",
+        Keyword::Desertwalk => "desertwalk",
+        Keyword::NonbasicLandwalk => "nonbasic_landwalk",
+        Keyword::SnowForestwalk => "snow_forestwalk",
+        Keyword::SnowLandwalk => "snow_landwalk",
+        Keyword::SnowSwampwalk => "snow_swampwalk",
         Keyword::Melee => "melee",
         Keyword::Modular => "modular",
         Keyword::Mountainwalk => "mountainwalk",
@@ -1796,6 +1801,7 @@ fn card_type_wire_name(card_type: CardType) -> &'static str {
         CardType::Planeswalker => "planeswalker",
         CardType::Battle => "battle",
         CardType::Kindred => "kindred",
+        CardType::Dungeon => "dungeon",
     }
 }
 

@@ -117,6 +117,49 @@ pub(crate) fn try_lower_search_shuffle_targeted(
     Ok(None)
 }
 
+pub(crate) fn lower_target_player_top_search(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < MIN_SCHEMA_VERSION
+        || !exact_keys(map, &["op", "targeted_players", "targeted_search_round"])
+        || str_field(map, "op") != Some("search")
+        || str_field(map, "targeted_players") != Some("$targets")
+        || map["targeted_search_round"].as_u64() != Some(2)
+        || !matches!(targets, [TargetRequirement::Player])
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.event == "activate"
+                && ability.active_zone == "battlefield"
+                && ability.template_id() == Some("boast-target-player-private-library-top-search-v1")
+                && ability.cost_schema.as_ref().is_some_and(|cost| {
+                    cost.get("boast") == Some(&Value::Bool(true))
+                        && cost.get("activation_limit").and_then(Value::as_str) == Some("once_per_turn")
+                })
+        })
+        || !ctx.has_capability("activation.boast.fixed_restrictions")
+        || !ctx.has_capability("activation.usage.once_per_turn")
+        || !ctx.has_capability("library.search.target_player_private_top")
+        || !ctx.has_capability("target.revalidate_resolution")
+    {
+        return Err(err("private top search requires one announced player and the exact search round"));
+    }
+    Ok(Operation::Library {
+        instruction: LibraryInstruction::Selection {
+            selection: LibrarySelection::SearchTargetedLibrary {
+                filter: LibraryCardFilter::default(),
+                min_count: 1,
+                max_count: 1,
+                destination: LibrarySearchDestination::LibraryTop,
+                reveal: false,
+                library_player_slot: Some(0),
+                name_target_slot: None,
+                actor_is_library_player: true,
+            },
+        },
+    })
+}
+
 fn lower_targeted_library_exile(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],

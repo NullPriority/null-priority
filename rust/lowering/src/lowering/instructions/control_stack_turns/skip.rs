@@ -5,7 +5,7 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef, TurnSkipScope};
 use _np_rules_native::game::scheduler::SkippableBoundary;
 
@@ -13,6 +13,51 @@ use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, is_spell_source, str_field,
 };
 use crate::lowering::continuous::attachment::type_changes::require_exact_keys;
+
+pub(crate) fn has_targeted_untap_skip_and_tap(ability: &crate::lowering::input::AbilityIR) -> bool {
+    let schema = serde_json::json!({
+        "groups":[
+            {"categories":["player"],"count":1,"id":"target_0","player_relation":"any","zones":["player"]},
+            {"categories":["permanent"],"id":"target_1","up_to":5,"zones":["battlefield"]}
+        ],
+        "same_player_groups":[["target_0","target_1"]]
+    });
+    let body = [
+        serde_json::json!({"op":"schedule_turn_skip","player":"$target_group.target_0.0",
+            "spec":{"boundary":"untap","count":1,"scope":"next"}}),
+        serde_json::json!({"op":"tap_targets","cards":"$target_group.target_1","maximum_targets":5}),
+    ];
+    (ability.event.as_str(), ability.active_zone.as_str()) == ("creature.dies.self", "battlefield")
+        && ability.target_schema.as_ref() == Some(&schema)
+        && ability.effects == body
+        && ["turn.boundary.scheduled_skip", "turn.boundary.target_player_untap_skip_and_tap",
+            "permanent.tap.effect", "target.revalidate_resolution"]
+            .into_iter().all(|capability| ability.has_capability(capability))
+}
+
+pub(crate) fn lower_targeted_untap_skip_and_tap(
+    ctx: &LoweringContext<'_>,
+    node: &Value,
+    targets: &[TargetRequirement],
+    groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    let ability = ctx.current_ability.ok_or_else(|| err("missing grouped untap skip source"))?;
+    let slot = ctx.current_instruction_index.ok_or_else(|| err("missing grouped untap skip instruction"))?;
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !targets.is_empty() || groups != TargetGroup::player_and_permanents_for_untap_skip()
+        || !has_targeted_untap_skip_and_tap(ability) || ability.effects.get(slot) != Some(node)
+    {
+        return Err(err("grouped untap skip requires its exact player and controlled permanent roles"));
+    }
+    match slot {
+        0 => Ok(Operation::ScheduleTurnSkip {
+            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            boundary: SkippableBoundary::UntapStep, count: 1, scope: TurnSkipScope::Next,
+        }),
+        1 => Ok(Operation::TapAnnouncedPermanentsOfTargetPlayer),
+        _ => Err(err("grouped untap skip has no instruction for this slot")),
+    }
+}
 
 /// Strictly lowers `schedule_turn_skip` onto [`Operation::SkipNextTurn`] or
 /// [`Operation::ScheduleTurnSkip`].
@@ -195,6 +240,37 @@ mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
+
+    #[test]
+    fn untap_skip_binds_required_player_and_optional_permanents_independently() {
+        let skip = json!({"op":"schedule_turn_skip","player":"$target_group.target_0.0",
+            "spec":{"boundary":"untap","count":1,"scope":"next"}});
+        let tap = json!({"op":"tap_targets","cards":"$target_group.target_1","maximum_targets":5});
+        let (record, mut program) = make_ctx_data("creature.dies.self", "battlefield", &[
+            "turn.boundary.scheduled_skip", "turn.boundary.target_player_untap_skip_and_tap",
+            "permanent.tap.effect", "target.revalidate_resolution",
+        ], vec![skip.clone(), tap.clone()]);
+        program.abilities[0].target_schema = Some(json!({
+            "groups":[
+                {"categories":["player"],"count":1,"id":"target_0","player_relation":"any","zones":["player"]},
+                {"categories":["permanent"],"id":"target_1","up_to":5,"zones":["battlefield"]}
+            ],
+            "same_player_groups":[["target_0","target_1"]]
+        }));
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let mut groups = crate::lowering::targets::lower_target_groups(
+            &ctx, program.abilities[0].target_schema.as_ref().unwrap(),
+        ).unwrap();
+        assert_eq!(lower_targeted_untap_skip_and_tap(&ctx.for_instruction(0), &skip, &[], &groups).unwrap(),
+            Operation::ScheduleTurnSkip {
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                boundary: SkippableBoundary::UntapStep, count: 1, scope: TurnSkipScope::Next,
+            });
+        assert_eq!(lower_targeted_untap_skip_and_tap(&ctx.for_instruction(1), &tap, &[], &groups).unwrap(),
+            Operation::TapAnnouncedPermanentsOfTargetPlayer);
+        groups[1].same_player_group = None;
+        assert!(lower_targeted_untap_skip_and_tap(&ctx.for_instruction(1), &tap, &[], &groups).is_err());
+    }
 
     fn make_ctx_data(
         event: &str,

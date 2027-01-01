@@ -60,11 +60,19 @@ pub enum CanonicalEffect {
         opponents_only: bool,
     },
     DamageOpponentsByArrivalCount,
+    LoseLifeByPlayerCount { predicate: super::ObjectPredicate, multiplier: u32 },
     AttackerDamageEachOpponent { amount: u32 },
     RepeatCombatDamageToOtherOpponents,
     DamageBlockCounterpart { amount: u32 },
+    DamageEntryObject { amount: u32 },
+    DamageCombatParticipant { amount: u32 },
+    DamageSourceAttachment { amount: u32 },
+    DamageToCommittedTarget { amount: u32 },
+    DamageToDamagedCreatureController { amount: AmountExpr, include_ability_controller: bool },
+    DamageToDefendingPlayer { amount: AmountExpr },
     DestroySource,
     DestroyBlockingPair,
+    DrawForAttackAvoidingController,
     Draw {
         amount: Magnitude,
         recipient: RecipientRef,
@@ -108,11 +116,15 @@ pub(crate) fn normalize_with_controller_damage_authority(
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
             source: DamageAuthority::OccurrenceObject,
         }),
-        Operation::DamageAmount { amount, target } => CanonicalEffect::Damage(DamageOperand {
+        Operation::TargetedDamageWithLifeGain { amount, target }
+        | Operation::TargetedDamageWithExcessLifeGain { amount, target }
+        | Operation::DamageAmount { amount, target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Expression(amount),
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
             source: DamageAuthority::TargetedSource,
         }),
+        Operation::LoseLifeByPlayerCount { predicate, multiplier } =>
+            CanonicalEffect::LoseLifeByPlayerCount { predicate, multiplier },
         Operation::DamageByPlayerCount { predicate, multiplier, opponents_only } =>
             CanonicalEffect::DamageByPlayerCount { predicate, multiplier, opponents_only },
         Operation::DamageOpponentsByArrivalCount => CanonicalEffect::DamageOpponentsByArrivalCount,
@@ -128,6 +140,30 @@ pub(crate) fn normalize_with_controller_damage_authority(
                 return Err(invalid("block counterpart damage must be positive"));
             }
             CanonicalEffect::DamageBlockCounterpart { amount }
+        }
+        Operation::DamageToDamagedCreatureController { amount, include_ability_controller } =>
+            CanonicalEffect::DamageToDamagedCreatureController { amount, include_ability_controller },
+        Operation::DamageCombatParticipant { amount } => {
+            if amount == 0 { return Err(invalid("combat participant damage must be positive")); }
+            CanonicalEffect::DamageCombatParticipant { amount }
+        }
+        Operation::DamageEntryObject { amount } => {
+            if amount == 0 {
+                return Err(invalid("entrant damage must be positive"));
+            }
+            CanonicalEffect::DamageEntryObject { amount }
+        }
+        Operation::DamageToCommittedTarget { amount } => {
+            if amount == 0 {
+                return Err(invalid("committed-recipient damage must be positive"));
+            }
+            CanonicalEffect::DamageToCommittedTarget { amount }
+        }
+        Operation::DamageSourceAttachment { amount } => {
+            if amount == 0 {
+                return Err(invalid("attachment damage must be positive"));
+            }
+            CanonicalEffect::DamageSourceAttachment { amount }
         }
         Operation::DamageTo { amount, recipient } => {
             let authority = match recipient {
@@ -151,12 +187,19 @@ pub(crate) fn normalize_with_controller_damage_authority(
                 source: authority,
             })
         }
+        Operation::DamageToAmount { amount, recipient: RecipientRef::DeclaredAttack } =>
+            CanonicalEffect::DamageToDefendingPlayer { amount },
         Operation::DamageToAmount { amount, recipient } => {
             let authority = match recipient {
                 RecipientRef::Controller if matches!(&amount, AmountExpr::Captured(
                     super::quantity::BoundAmountRef::CommittedEventAmount
                 )) => DamageAuthority::FixedSetSource,
+                RecipientRef::Controller if matches!(&amount, AmountExpr::Adjusted { .. }) =>
+                    DamageAuthority::FixedSetSource,
                 RecipientRef::ContextPlayer => DamageAuthority::FixedSetSource,
+                RecipientRef::OccurrenceController if matches!(&amount,
+                    AmountExpr::Captured(super::quantity::BoundAmountRef::CommittedEventAmount)) =>
+                    DamageAuthority::FixedSetSource,
                 RecipientRef::TargetController { slot: 0 } => DamageAuthority::TargetedSource,
                 _ => {
                     return Err(invalid(
@@ -170,7 +213,7 @@ pub(crate) fn normalize_with_controller_damage_authority(
                 source: authority,
             })
         }
-        Operation::DamageBatch { batch } => {
+        Operation::DamageBatch { batch } | Operation::DamageBatchWithFollowup { batch, .. } => {
             if !batch.has_closed_groups() {
                 return Err(invalid(
                     "damage set groups are outside the normalized scope",
@@ -191,10 +234,14 @@ pub(crate) fn normalize_with_controller_damage_authority(
             recipient: PowerDamageParticipant::Target(recipient),
             mode,
         },
-        Operation::Draw { amount } => CanonicalEffect::Draw {
-            amount: Magnitude::Fixed(amount),
-            recipient: RecipientRef::Controller,
-        },
+        Operation::DrawForAttackAvoidingController => CanonicalEffect::DrawForAttackAvoidingController,
+        draw @ Operation::Draw { amount } => {
+            draw.validate()?;
+            CanonicalEffect::Draw {
+                amount: Magnitude::Fixed(amount),
+                recipient: RecipientRef::Controller,
+            }
+        }
         Operation::DrawFor { amount, recipient } => CanonicalEffect::Draw {
             amount: Magnitude::Fixed(amount),
             recipient,
@@ -266,6 +313,15 @@ mod tests {
     use crate::game::artifacts::allocated_damage::AllocatedDamage;
     use crate::game::artifacts::instruction::{CopySpecOrigin, LinkedReturnDestination};
     use crate::game::state::ExileLinkLifetime;
+
+    #[test]
+    fn normalization_rejects_zero_fixed_draw() {
+        assert!(normalize(Operation::Draw { amount: 0 }).is_err());
+        assert_eq!(normalize(Operation::Draw { amount: 1 }).unwrap(), CanonicalEffect::Draw {
+            amount: Magnitude::Fixed(1),
+            recipient: RecipientRef::Controller,
+        });
+    }
 
     #[test]
     fn normalize_validates_allocated_damage_and_preserves_other_ops() {

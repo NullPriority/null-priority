@@ -146,7 +146,8 @@ fn has_battlefield_top_library_land_permission(
             continue;
         };
         if active.programs.iter().any(|program| {
-            crate::game::layers::class_level_ability_active(
+            crate::game::layers::component_ability_active(
+                state,
                 card,
                 active.registry_owner,
                 &program.id,
@@ -178,7 +179,8 @@ fn collect_own_graveyard_land_permissions(
             continue;
         };
         for program in active.programs {
-            if !crate::game::layers::class_level_ability_active(
+            if !crate::game::layers::component_ability_active(
+                state,
                 card,
                 active.registry_owner,
                 &program.id,
@@ -238,7 +240,11 @@ pub(super) fn eligible_land_play(
         Zone::Hand if card.owner == actor => None,
         Zone::Exile => {
             let grant = state.play_permission(actor, source)?;
-            if grant.price == crate::game::state::PermittedPlayPrice::WithoutBaseManaCostOnly {
+            if matches!(grant.price,
+                crate::game::state::PermittedPlayPrice::WithoutBaseManaCostOnly
+                    | crate::game::state::PermittedPlayPrice::PrintedSpellOnly
+                    | crate::game::state::PermittedPlayPrice::AirbendTwo)
+            {
                 return None;
             }
             Some(grant.id)
@@ -991,6 +997,9 @@ mod tests {
         temporary.scheduler.turn.number = 1;
         temporary.scheduler.turn.active = SeatId(0);
         temporary.scheduler.turn.step = crate::game::scheduler::Step::PrecombatMain;
+        temporary.grant_graveyard_cast_with_exile(SeatId(0)).unwrap();
+        assert!(temporary.graveyard_exile_this_turn(SeatId(0)));
+        assert!(prepare_land_play(&temporary, &catalog, SeatId(0), ctx, first_gy_ref).is_err());
         temporary.grant_graveyard_play_with_exile(SeatId(0)).unwrap();
         assert!(prepare_land_play(&temporary, &catalog, SeatId(0), ctx, first_gy_ref).is_ok());
         assert!(prepare_land_play(&temporary, &catalog, SeatId(0), ctx, p1_gy_ref).is_err());

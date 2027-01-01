@@ -85,9 +85,9 @@ pub fn counter_name(kind: CounterKind) -> &'static str {
 
 fn current_count(state: &State, object: ObjectRef, kind: CounterKind) -> Result<u32, EventError> {
     let card = state.object(object)?;
-    if card.zone != Zone::Battlefield || card.phased_out {
+    if !state.counter_subject_is_live(card, kind) {
         return Err(EventError::Invalid(
-            "counter placement or removal needs a live exact permanent",
+            "counter placement or removal needs a supported live object",
         ));
     }
     Ok(card
@@ -301,7 +301,12 @@ pub(crate) fn commit_counters_recording_types(
         for result in &prepared.results {
             let update = result.update;
             if result.actor.is_some() && update.after > update.before && !types.contains_key(&update.object) {
-                types.insert(update.object, placement_creature_fact(state, catalog, update.object)?);
+                let was_creature = if state.object(update.object)?.zone == Zone::Exile {
+                    None
+                } else {
+                    placement_creature_fact(state, catalog, update.object)?
+                };
+                types.insert(update.object, was_creature);
             }
         }
     }
@@ -373,6 +378,13 @@ pub(super) fn discover_removed_counters(
             let before = receipt.update.before;
             let after = receipt.update.after;
             discover_counter_removed(state, catalog, event, subject, counter, amount, before, after)?;
+            if receipt.update.counter == CounterKind::Time && after == 0 && before > 0
+                && state.object(subject).is_ok_and(|card| card.zone == Zone::Exile)
+            {
+                super::occurrences::enqueue_suspend(
+                    state, catalog, subject, event, super::TriggerContext::CounterRemoved { event, subject },
+                )?;
+            }
         }
     }
     Ok(())

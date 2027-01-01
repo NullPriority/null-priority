@@ -399,6 +399,37 @@ pub(crate) fn execute_double_counters_on_set(
     Ok(completed(!receipts.is_empty()))
 }
 
+pub(super) fn place_kinds_on_announced_groups(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, kinds: &[CounterKind; 2],
+) -> Result<EffectProgress, Error> {
+    if !entry.targets_checked {
+        return Err(invalid_state("grouped counters lack target preflight"));
+    }
+    let ability = super::resolution_ability(catalog, entry)?
+        .ok_or_else(|| invalid_state("grouped counters lack their authored ability"))?;
+    let [first, second] = ability.target_groups.as_slice() else {
+        return Err(invalid_state("grouped counters lost their two authored clauses"));
+    };
+    let mut legs = Vec::new();
+    let mut offset = 0usize;
+    for (group, &counter) in [first, second].into_iter().zip(kinds) {
+        let members = super::bindings::bound_target_group(entry, group.id.0)?;
+        for local in 0..members.len() {
+            if let Some(object) = super::bindings::legal_target_object(state, catalog, entry, offset + local)? {
+                legs.push(events::ResolvedCounterLeg {
+                    object,
+                    counter,
+                    direction: events::CounterDirection::Place,
+                    amount: 1,
+                    cause: super::cause(entry),
+                });
+            }
+        }
+        offset += members.len();
+    }
+    Ok(completed(super::commit_counter_legs(state, catalog, entry, legs)?))
+}
+
 pub(super) fn apply_creature_clause(
     state: &mut State, catalog: &Catalog, entry: &StackEntry,
     domain: &crate::game::artifacts::action_targets::TargetGroup,
@@ -431,7 +462,7 @@ pub(super) fn apply_creature_clause(
             CounterKind::PlusOnePlusOne, amount);
     }
     let [(slot, object)] = members.as_slice() else {
-        return Err(invalid_state("control rider requires exactly one live creature"));
+        return Err(invalid_state("creature clause needs exactly one live recipient"));
     };
     let changed = match action {
         CreatureClauseAction::GainControlUntilEndOfTurn => {
@@ -445,6 +476,9 @@ pub(super) fn apply_creature_clause(
         CreatureClauseAction::Untap => events::commit_ordinary_tap(
             state, catalog, *object, false, events::CommittedTapCause::Effect,
         ).map_err(|error| effect_error(entry, error))?.is_some(),
+        CreatureClauseAction::ModifyFixedStats { power, toughness } => super::modifiers::modify_target(
+            state, catalog, entry, *object, &Modifier { power, toughness, ..Default::default() }, None,
+        )?,
         CreatureClauseAction::HasteUntilEndOfTurn => super::modifiers::modify_target(
             state, catalog, entry, *object, &Modifier {
                 granted_abilities: vec![], power: 0, toughness: 0,

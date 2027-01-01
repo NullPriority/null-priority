@@ -28,6 +28,8 @@ pub struct ActivationRequirements {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mana_life_gain: Option<ManaLifeGain>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_aftermath: Option<ManaAftermath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mana_self_damage: Option<u32>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub skip_actor_untap: bool,
@@ -37,6 +39,9 @@ pub struct ActivationRequirements {
     pub local_mana_adjustment: Option<ActivationManaAdjustment>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub forecast: bool,
+    /// Printed Boast, distinct from another once-per-turn attack-gated ability.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub boast: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saddle_threshold: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,6 +49,41 @@ pub struct ActivationRequirements {
     /// Generic portion payable by tapping controlled creatures and artifacts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waterbend: Option<u16>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pay_mana_of_source_chosen_color: bool,
+}
+
+/// Ordered effects that happen after the mana has been produced.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManaAftermath {
+    PlaceCounter(CounterKind),
+    SacrificeWhenCounterEmpty(CounterKind),
+    EachPlayerLosesOneLife,
+}
+
+impl ManaAftermath {
+    pub fn matches_output(self, output: &super::activation::ManaOutput) -> bool {
+        use super::activation::{ManaColorDomain, ManaOutput};
+        use super::ManaColor;
+        let any_color = matches!(output, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+            if colors.as_slice() == &ManaColor::ALL[..5]);
+        match self {
+            Self::PlaceCounter(CounterKind::Nest | CounterKind::Pressure)
+            | Self::SacrificeWhenCounterEmpty(CounterKind::Mining)
+            | Self::EachPlayerLosesOneLife => any_color,
+            Self::PlaceCounter(CounterKind::Stash | CounterKind::Charge) =>
+                matches!(output, ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
+            Self::PlaceCounter(CounterKind::Point) =>
+                matches!(output, ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+            Self::SacrificeWhenCounterEmpty(CounterKind::Depletion) => matches!(
+                output, ManaOutput::FixedBundle(bundle)
+                    if bundle[5] == 0 && bundle.iter().filter(|n| **n == 2).count() == 1
+                        && bundle.iter().all(|n| matches!(n, 0 | 2))
+            ),
+            _ => false,
+        }
+    }
 }
 
 /// Tap-mana life gains with a closed amount, condition and output pairing.
@@ -82,6 +122,7 @@ pub enum ActivationSourcePayment {
     DiscardHand,
     MillOne,
     HalfLifeUp,
+    CommanderIdentityLife,
 }
 
 impl ActivationSourcePayment {
@@ -97,6 +138,8 @@ pub enum PayerCostReceipt {
     DiscardHand { count: u16, batch: Option<EventId> },
     MillOne { action: EventId },
     HalfLifeUp { basis: i32, paid: Option<EventId> },
+    CommanderIdentityLife { amount: u32, paid: Option<EventId> },
+    SourceChosenColorMana { color: super::ManaColor },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -117,6 +160,14 @@ pub enum ActivationManaScaling {
     MaxCreaturePower,
     ControllerModifiedCreatures,
     ControllerRadCounters,
+    TargetCreaturePower,
+    TargetCreaturePowerAtMost { maximum: i32 },
+}
+
+impl ActivationManaScaling {
+    pub fn is_target_creature_power(&self) -> bool {
+        matches!(self, Self::TargetCreaturePower | Self::TargetCreaturePowerAtMost { .. })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -138,6 +189,14 @@ impl ActivationManaAdjustment {
         match &self.scaling {
             ActivationManaScaling::PublicCondition { condition } => condition.validate()?,
             ActivationManaScaling::QueryQuantity { quantity } => quantity.validate()?,
+            ActivationManaScaling::TargetCreaturePower | ActivationManaScaling::TargetCreaturePowerAtMost { .. } => {
+                if self.direction != ManaAdjustmentDirection::Reduce
+                    || self.mana.generic != 1 || self.mana.colored != [0; 6]
+                {
+                    return Err(Error::new(ErrorCode::InvalidArtifact,
+                        "target power adjusts only generic mana by the declared unit reduction"));
+                }
+            }
             ActivationManaScaling::SourceCounter { .. }
             | ActivationManaScaling::DistinctBasicLandTypes
             | ActivationManaScaling::DistinctPublicNames
@@ -361,13 +420,14 @@ impl ActivationRequirements {
     }
 
     pub fn requires_v6(&self) -> bool {
-        self.minimum_source_power.is_some()
+        self.boast || self.minimum_source_power.is_some()
             || self.limit.is_some()
             || !self.extra_limits.is_empty()
             || !self.price_options.is_empty()
             || self.attachment.is_some()
             || self.mana_self_damage.is_some()
             || self.mana_life_gain.is_some()
+            || self.mana_aftermath.is_some()
             || self.skip_actor_untap
             || self.class_level_equals.is_some()
             || self.local_mana_adjustment.is_some()
@@ -375,6 +435,7 @@ impl ActivationRequirements {
             || self.saddle_threshold.is_some()
             || self.source_payment.is_some()
             || self.waterbend.is_some()
+            || self.pay_mana_of_source_chosen_color
             || self.condition.as_ref().and_then(Self::activation_flyer_query).is_some()
             || self
                 .condition
@@ -583,6 +644,18 @@ impl ActivationRequirements {
             && self != &(Self { mana_life_gain: self.mana_life_gain, ..Self::default() })
         {
             return Err(Error::new(ErrorCode::InvalidArtifact, "mana life gain cannot combine with other riders"));
+        }
+        if let Some(rider) = self.mana_aftermath {
+            let source_counter = match rider {
+                ManaAftermath::SacrificeWhenCounterEmpty(counter @ (CounterKind::Mining | CounterKind::Depletion)) =>
+                    Some(SourceCounterCost { counter, amount: 1, any_kind: false }),
+                ManaAftermath::SacrificeWhenCounterEmpty(_) =>
+                    return Err(Error::new(ErrorCode::InvalidArtifact, "unsupported mana depletion counter")),
+                _ => None,
+            };
+            if self != &(Self { mana_aftermath: Some(rider), source_counter, ..Self::default() }) {
+                return Err(Error::new(ErrorCode::InvalidArtifact, "mana aftermath requires its isolated exact price"));
+            }
         }
         self.validate_source_counter()?;
         self.validate_mana_self_damage()?;

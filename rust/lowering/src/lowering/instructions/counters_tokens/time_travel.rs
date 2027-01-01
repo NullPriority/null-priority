@@ -22,6 +22,50 @@ fn require_exact_keys(map: &Map<String, Value>, expected: &[&str]) -> LoweringRe
     Ok(())
 }
 
+pub(crate) fn lower_adjust_time_counters(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CounterKind, action_targets::SuspendedBattlefieldBranch as Branch};
+    require_exact_keys(map, &["op","amount","card","direction","schema_version","scope","source"])?;
+    let ability = ctx.current_ability.ok_or_else(|| err("time counters require an enclosing ability"))?;
+    if ctx.schema_version != 6 || ctx.current_mode.is_none() || ctx.has_instruction_children()
+        || !matches!((ability.event.as_str(), ability.active_zone.as_str()),
+            ("resolve","stack") | ("permanent.enter.self","battlefield") | ("permanent.turned_face_up","battlefield"))
+        || !ctx.has_capability("target.revalidate_resolution")
+        || map["amount"].as_u64() != Some(2) || map["schema_version"].as_u64() != Some(1)
+        || str_field(map,"card") != Some("$target.0") || str_field(map,"scope") != Some("target")
+        || str_field(map,"source") != Some("$source")
+    {
+        return Err(err("time counter adjustment lacks its exact announced target and source"));
+    }
+    match (str_field(map,"direction"), targets) {
+        (Some("remove"), [TargetRequirement::PermanentOrSuspended { battlefield: Branch::AnyPermanent }]) =>
+            Ok(Operation::RemoveCounters { target: Some(0), kind: CounterKind::Time, count: 2 }),
+        (Some("add"), [TargetRequirement::PermanentOrSuspended { battlefield: Branch::PermanentWithTimeCounter }]) =>
+            Ok(Operation::AddCounters { target: 0, kind: CounterKind::Time, count: 2 }),
+        _ => Err(err("placement needs a permanent with a time counter or a suspended card")),
+    }
+}
+
+pub(crate) fn lower_return_nonland_or_suspended(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+    require_exact_keys(map, &["op","schema_version","source","target"])?;
+    if ctx.schema_version != 6 || !crate::lowering::context::is_spell_source(ctx)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || map["schema_version"].as_u64() != Some(1)
+        || str_field(map,"target") != Some("$target.0") || str_field(map,"source") != Some("$source")
+        || !ctx.has_capability("target.revalidate_resolution")
+        || !matches!(targets, [TargetRequirement::PermanentOrSuspended { battlefield: Branch::NonlandPermanent }])
+    {
+        return Err(err("return needs its exact nonland permanent or suspended card target"));
+    }
+    Ok(Operation::ReturnToHandTargets { targets: vec![0] })
+}
+
 /// Fail-closed handler for `time_travel` (CR 701.55).
 pub(crate) fn lower_time_travel(
     ctx: &LoweringContext<'_>,

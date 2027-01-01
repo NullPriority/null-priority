@@ -588,6 +588,32 @@ pub struct DamageDraft {
     modifiers: Vec<DamageModifier>,
 }
 
+impl DamageDraft {
+    /// Sum only original rows of this instruction from its authenticated source.
+    /// Separate damage created by a replacement is not "damage dealt this way".
+    pub(crate) fn original_dealt_by(&self, source: Option<ObjectRef>) -> Result<u32, EventError> {
+        self.results.iter().filter(|row| row.parent.is_none() && row.proposal.source.object == source)
+            .try_fold(0u32, |total, row| total.checked_add(row.amount)
+                .ok_or(EventError::Invalid("original dealt damage exceeds u32")))
+    }
+    pub(crate) fn original_positive_damage(
+        &self, source: Option<ObjectRef>,
+    ) -> impl Iterator<Item = (DamageTarget, u32, bool)> + '_ {
+        self.results.iter()
+            .filter(move |row| row.parent.is_none() && row.amount > 0 && row.proposal.source.object == source)
+            .map(|row| (row.current, row.amount, row.proposal.source.keywords.deathtouch))
+    }
+
+    pub(crate) fn original_damaged_creatures(&self) -> Vec<ObjectRef> {
+        self.results.iter().filter_map(|row| {
+            let DamageTarget::Object(object) = row.current else { return None };
+            (row.parent.is_none() && row.amount > 0
+                && self.basis.objects.iter().any(|facts| facts.object == object && facts.is_creature))
+                .then_some(object)
+        }).collect::<BTreeSet<_>>().into_iter().collect()
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DamageProgress {
     Complete(DamageDraft),
@@ -642,6 +668,7 @@ const fn card_type_token(card_type: CardType) -> &'static str {
         CardType::Planeswalker => "planeswalker",
         CardType::Battle => "battle",
         CardType::Kindred => "kindred",
+        CardType::Dungeon => "dungeon",
     }
 }
 
@@ -2507,6 +2534,7 @@ mod protection_tests {
             recipient_exclude_self: false,
             include_controller: false,
             linked: None,
+            qualified_recipients: None,
             combat: Some(true),
             application_group: Some("fog-static".into()),
         };
@@ -4246,6 +4274,32 @@ fn commit_damage_transaction(
         };
         damage_events.insert(row.id, root);
         if row.amount > 0 {
+            if catalog.schema_version() >= 6
+                && let DamageTarget::Object(creature) = row.current
+                && draft.basis.objects.iter().any(|facts| facts.object == creature && facts.is_creature)
+            {
+                let mut providers = Vec::new();
+                for &provider in &state.object(creature)?.attachments {
+                    let card = state.object(provider)?;
+                    let observes = !card.face_down && catalog.card(&card.definition).is_some_and(|definition| {
+                        definition.abilities.iter().any(|ability| {
+                            matches!(&ability.kind, crate::game::artifacts::AbilityKind::Triggered {
+                                event: crate::game::artifacts::TriggerEvent::DamageDealtFiltered { filter, .. }
+                            } if filter.recipient.includes_attached_creature())
+                        })
+                    });
+                    if observes
+                        && crate::game::attachments::current_object_attachment(state, provider)
+                            .map_err(EventError::Dependency)?
+                            .is_some_and(|link| link.recipient == creature)
+                    {
+                        providers.push(provider);
+                    }
+                }
+                if !providers.is_empty() {
+                    emit_caused(state, root, EventKind::DamageRecipientAttachments { creature, providers })?;
+                }
+            }
             if let (Some(source), DamageTarget::Object(target)) =
                 (row.proposal.source.object, row.current)
             {

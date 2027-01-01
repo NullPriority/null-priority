@@ -305,6 +305,21 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         });
     }
     let (code, actor, summary, importance) = match &event.kind {
+        EventKind::InitiativeChanged { previous, current, .. } => (
+            "initiative.changed",
+            current.or(*previous).and_then(actor),
+            current.map_or_else(|| "The initiative left the game.".to_owned(),
+                |seat| format!("{} took the initiative.", player(seat))),
+            2,
+        ),
+        EventKind::DungeonEntered { owner, visit, .. } => (
+            "dungeon.venture", actor(*owner),
+            format!("{} entered {}.", player(*owner), visit.room.label()), 2,
+        ),
+        EventKind::DungeonCompleted { owner, visit, .. } => (
+            "dungeon.completed", actor(*owner),
+            format!("{} completed {}.", player(*owner), visit.room.dungeon.display_name()), 2,
+        ),
         EventKind::Scheduler(kind) => match kind {
             SchedulerEvent::PriorityControlEdited { .. }
             | SchedulerEvent::PriorityOpportunity { .. }
@@ -321,14 +336,29 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::EffectChoiceAccepted { .. }
             | SchedulerEvent::EffectObjectsAccepted { .. }
             | SchedulerEvent::StackConcluded { .. }
-            | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::SpellPlaced { .. }
+            | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::StackSingleTargetChanged { .. } | SchedulerEvent::SpellPlaced { .. }
+            | SchedulerEvent::PreparedCopyMade { .. } | SchedulerEvent::CipherCopyMade { .. }
+            | SchedulerEvent::HarmonizeCostLocked { .. }
+            | SchedulerEvent::CommanderFlashbackLocked { .. }
+            | SchedulerEvent::ResolutionCastCommitted { .. }
+            | SchedulerEvent::RunestoneLandPlayed { .. }
+            | SchedulerEvent::RunestoneClosed { .. }
             | SchedulerEvent::StackNoteAuthored { .. }
             | SchedulerEvent::TriggerDeclared { .. }
             | SchedulerEvent::TriggerCopyDeclared { .. }
+            | SchedulerEvent::WardObserved { .. }
+            | SchedulerEvent::WardAnswered { .. }
             | SchedulerEvent::TurnDepartureReconciled { .. }
             | SchedulerEvent::DepartedTurnVisited { .. }
             | SchedulerEvent::BeginningPhaseAdvanced { .. }
             | SchedulerEvent::ExtraCombatAdvanced { .. }
+            | SchedulerEvent::DiscoverShuffledTarget { .. }
+            | SchedulerEvent::DiscoverScan { .. }
+            | SchedulerEvent::CascadeScan { .. }
+            | SchedulerEvent::CascadeGrantsLocked { .. }
+            | SchedulerEvent::CascadeFinished { .. }
+            | SchedulerEvent::DiscoverDeclined { .. }
+            | SchedulerEvent::CreatedTokenGroupCleanup { .. }
             | SchedulerEvent::TurnAgendaInitialized { .. }
             | SchedulerEvent::ExtraTurnDeparted { .. }
             | SchedulerEvent::TurnEntryBegan { .. } => return None,
@@ -480,9 +510,17 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             SchedulerEvent::MulliganRound { .. }
             | SchedulerEvent::Kept { .. }
             | SchedulerEvent::MulliganDeclared { .. }
+            | SchedulerEvent::OpeningHandExileRedraw { .. }
+            | SchedulerEvent::LibraryTopLifeAuthorized { .. }
             | SchedulerEvent::MulliganRedrawn { .. } => return None,
         },
         EventKind::Combat(kind) => match kind {
+            CombatEvent::Enlisted { receipt } => (
+                "combat.enlist",
+                actor(receipt.controller),
+                format!("{} paid an enlist cost.", player(receipt.controller)),
+                1,
+            ),
             CombatEvent::AttackersDeclared {
                 player: seat,
                 attackers,
@@ -563,6 +601,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 0,
             )
         }
+        EventKind::PermanentTransformed { after, .. } => (
+            "permanent.transform",
+            actor(after.controller),
+            format!("{} transformed.", after.name),
+            1,
+        ),
         EventKind::TapChanged { before, tapped, .. } => {
             public_alias(state, before.reference)?;
             (
@@ -595,6 +639,16 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("A permanent became monstrous {amount}."),
             1,
         ),
+        EventKind::RoomUnlocked { controller, door, unlocked_mask, .. } => (
+            "permanent.room_unlocked",
+            actor(*controller),
+            if *unlocked_mask == 3 {
+                format!("{} unlocked a Room's {:?} door and fully unlocked the Room.", player(*controller), door)
+            } else {
+                format!("{} unlocked a Room's {:?} door.", player(*controller), door)
+            },
+            1,
+        ),
         EventKind::ClassLevelChanged {
             controller, level, ..
         } => (
@@ -609,6 +663,26 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} exerted a permanent.", player(*controller)),
             1,
         ),
+        EventKind::HandExileSpecialAction { seat, action, .. } => match action {
+            crate::game::wire::ExileForLaterKind::Foretell => (
+                "card.foretell",
+                actor(*seat),
+                format!("{} foretold a card.", player(*seat)),
+                1,
+            ),
+            crate::game::wire::ExileForLaterKind::Plot => (
+                "card.plot",
+                actor(*seat),
+                format!("{} plotted a card.", player(*seat)),
+                1,
+            ),
+            crate::game::wire::ExileForLaterKind::Suspend => (
+                "card.suspend",
+                actor(*seat),
+                format!("{} suspended a card.", player(*seat)),
+                1,
+            ),
+        },
         EventKind::AbilityActivated { seat, .. } => (
             "stack.activate",
             actor(*seat),
@@ -621,6 +695,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} undid a mana activation.", player(*seat)),
             0,
         ),
+        EventKind::SpellManaPaid { .. } => return None,
         EventKind::ResolutionManaPaid { payer, spent, .. } => (
             "mana.resolve_payment",
             actor(*payer),
@@ -638,6 +713,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 "{} paid {amount} life to activate an ability.",
                 player(*seat)
             ),
+            1,
+        ),
+        EventKind::TurnedFaceUp { controller, .. } => (
+            "permanent.turned_face_up",
+            actor(*controller),
+            format!("{} turned a permanent face up.", player(*controller)),
             1,
         ),
         EventKind::ObjectManifested { controller, .. } => (
@@ -688,6 +769,22 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             "library.reveal",
             actor(*owner),
             format!("{} revealed {} cards.", player(*owner), contents.len()),
+            1,
+        ),
+        EventKind::ForetoldCardsRevealed { owner, contents } => (
+            "card.reveal_foretold",
+            actor(*owner),
+            format!("{} revealed their foretold cards: {}.", player(*owner),
+                contents.iter().filter_map(|face| catalog.card(&face.definition))
+                    .map(|card| card.name.as_str()).collect::<Vec<_>>().join(", ")),
+            1,
+        ),
+        EventKind::DisguiseRevealed { owner, contents } => (
+            "card.reveal_disguise",
+            actor(*owner),
+            format!("{} revealed their face-down cards: {}.", player(*owner),
+                contents.iter().filter_map(|face| catalog.card(&face.definition))
+                    .map(|card| card.name.as_str()).collect::<Vec<_>>().join(", ")),
             1,
         ),
         EventKind::HandRevealed { owner, contents } => (
@@ -757,6 +854,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 1,
             )
         }
+        EventKind::PlayerSpeedChanged { seat, after, .. } => (
+            "player.speed",
+            actor(*seat),
+            format!("{} has speed {after}.", player(*seat)),
+            1,
+        ),
         EventKind::LifeGained { seat, amount, .. } => (
             "life.gain",
             actor(*seat),
@@ -768,6 +871,10 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             actor(*seat),
             format!("{} lost {amount} life.", player(*seat)),
             1,
+        ),
+        EventKind::SpellModifiersGranted { controller, .. } => (
+            "spell.modifiers_granted", actor(*controller),
+            format!("{} gained casting benefits this turn.", player(*controller)), 1,
         ),
         EventKind::AttackerBecameBlocked { .. } => (
             "combat.became_blocked", None, "An attacking creature became blocked.".into(), 1,
@@ -791,6 +898,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             active,
             phased_in,
             phased_out,
+            ..
         } => (
             "permanent.phase",
             actor(*active),
@@ -920,25 +1028,33 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         | EventKind::UmbraArmorApplied { .. }
         | EventKind::StateBased(_)
         | EventKind::TriggerDiscovered { .. }
+        | EventKind::DamageRecipientAttachments { .. }
         | EventKind::CounterPlaced { .. }
         | EventKind::CounterRemoved { .. }
         | EventKind::DamageReplaced { .. }
         | EventKind::DamagePrevented { .. }
+        | EventKind::FixedAlternateAuthorized { .. }
+        | EventKind::HauntLinked { .. }
         | EventKind::DelayedTriggerFired { .. } => return None,
     };
     let (source, target) = match &event.kind {
+        EventKind::Combat(CombatEvent::Enlisted { receipt }) =>
+            (Some(receipt.attacker), Some(receipt.donor)),
         EventKind::AttackerBecameBlocked { attacker, .. } => (None, Some(*attacker)),
         EventKind::CreatureKept { creature, .. } => (None, Some(*creature)),
         EventKind::PermanentGoaded { permanent, .. } => (None, Some(*permanent)),
         EventKind::Mutated { permanent, .. } => (None, Some(*permanent)),
         EventKind::Exploited { source, sacrificed, .. } => (Some(*source), Some(*sacrificed)),
         EventKind::BecameMonstrous { permanent, .. }
+        | EventKind::TurnedFaceUp { permanent, .. }
         | EventKind::ClassLevelChanged { permanent, .. }
+        | EventKind::RoomUnlocked { permanent, .. }
         | EventKind::PermanentExerted { permanent, .. } => (Some(*permanent), None),
         EventKind::TriggeredManaProduced {
             provider, producer, ..
         } => (Some(*provider), Some(*producer)),
         EventKind::TapChanged { before, .. } => (Some(before.reference), None),
+        EventKind::PermanentTransformed { after, .. } => (Some(after.reference), None),
         EventKind::AttachmentChanged { source, target, .. } => (Some(*source), Some(*target)),
         EventKind::PlayerAttachmentChanged { source, .. } => (Some(*source), None),
         EventKind::SoulbondPaired { first, second, .. } => (Some(*first), Some(*second)),

@@ -7,6 +7,8 @@
 //! all zone movement runs through the ordinary `events::prepare_zone_with_options`
 //! / `events::commit_zone_change_with_demands` pipeline.
 
+pub(super) mod cohorts;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::bindings;
@@ -15,14 +17,17 @@ use super::{
     EffectProgress, InstructionOutcome, cause, completed, effect_error, finish_zone_change,
     invalid_artifact, invalid_state,
 };
-use crate::game::artifacts::Catalog;
-use crate::game::artifacts::instruction::{LinkedEntryCounter, LinkedExileSubject, LinkedReturnDestination};
+use crate::game::artifacts::{CardType, Catalog};
+use crate::game::layers;
+use crate::game::artifacts::instruction::{
+    LinkedBattlefieldSet, LinkedEntryCounter, LinkedExileSubject, LinkedReturnDestination, SameNameExileScope,
+};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::events::{
     self, DepartureDemand, EventId, ZoneArrival, ZoneContinuation, ZoneOptions, ZoneProgress,
     ZoneProposal,
 };
-use crate::game::scheduler::{StackEntry, Step};
+use crate::game::scheduler::{StackEntry, StackKind, Step};
 use crate::game::state::{ExileLinkLifetime, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, Target};
 
@@ -70,9 +75,39 @@ fn source_on_battlefield(state: &State, object: ObjectRef) -> bool {
         .is_ok_and(|card| card.zone == Zone::Battlefield)
 }
 
-fn validate_subject(subject: &LinkedExileSubject) -> Result<(), Error> {
+fn validate_subject(subject: &LinkedExileSubject, lifetime: ExileLinkLifetime) -> Result<(), Error> {
     match subject {
         LinkedExileSubject::SourceObject => Ok(()),
+        LinkedExileSubject::AnnouncedOpponentNonlands => {
+            if lifetime != ExileLinkLifetime::ReturnOnSourceDeparture {
+                return Err(invalid_artifact("announced opponent exile requires source departure"));
+            }
+            Ok(())
+        }
+        LinkedExileSubject::GraveyardCreatures => {
+            if lifetime != ExileLinkLifetime::LinkedSourceEffect {
+                return Err(invalid_artifact("graveyard exile cohort requires linked source"));
+            }
+            Ok(())
+        }
+        LinkedExileSubject::CombatDamageSource => {
+            if lifetime != ExileLinkLifetime::LinkedSourceEffect {
+                return Err(invalid_artifact("combat damage source blink requires linked source lifetime"));
+            }
+            Ok(())
+        }
+        LinkedExileSubject::SameNameNonlands { .. } => {
+            if lifetime != ExileLinkLifetime::ReturnOnSourceDeparture {
+                return Err(invalid_artifact("same-name linked exile requires a source-departure duration"));
+            }
+            Ok(())
+        }
+        LinkedExileSubject::BattlefieldSet { .. } => {
+            if lifetime != ExileLinkLifetime::LinkedSourceEffect {
+                return Err(invalid_artifact("battlefield-set linked exile requires linked source lifetime"));
+            }
+            Ok(())
+        }
         LinkedExileSubject::Targets { slots } => {
             if slots.is_empty() {
                 return Err(invalid_artifact(
@@ -90,6 +125,86 @@ fn validate_subject(subject: &LinkedExileSubject) -> Result<(), Error> {
             Ok(())
         }
     }
+}
+
+fn event_combat_damage_source(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<Option<ObjectRef>, Error> {
+    if entry.object.kind != StackKind::TriggeredAbility || !entry.object.targets.is_empty() {
+        return Err(invalid_artifact("combat damage source blink requires an untargeted trigger"));
+    }
+    let events::TriggerContext::Damage { event } = entry.trigger_context else {
+        return Err(invalid_state("combat damage source blink requires a damage member receipt"));
+    };
+    if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
+        return Err(invalid_state("combat damage source blink changed its damage occurrence"));
+    }
+    let Some(events::EventKind::Damage {
+        combat: true, source, target: events::DamageTarget::Player(_), dealt,
+        combat_source, ..
+    }) = events::event_at(state, event).map(|row| &row.kind) else {
+        return Err(invalid_state("combat damage source blink lacks the recorded combat damage"));
+    };
+    if *dealt == 0 || source.controller != entry.object.controller
+        || !combat_source.as_ref().is_some_and(|facts| facts.creature)
+    {
+        return Err(invalid_state("combat damage source blink changed its creature or controller receipt"));
+    }
+    let reference = source.object.ok_or_else(|| invalid_state("combat damage source has no occurrence"))?;
+    Ok(state.object(reference).is_ok_and(|card|
+        card.zone == Zone::Battlefield && !card.phased_out
+    ).then_some(reference))
+}
+
+fn same_name_nonland_proposals(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    scope: SameNameExileScope,
+) -> Result<Vec<ZoneProposal>, Error> {
+    if entry.object.kind != StackKind::TriggeredAbility || entry.object.targets.len() != 1 {
+        return Err(invalid_artifact("same-name linked exile requires one announced trigger target"));
+    }
+    let Some(target) = bindings::current_bound_target(state, entry, 0)? else {
+        return Ok(Vec::new());
+    };
+    let Target::Object { object: anchor } = target else {
+        return Err(invalid_artifact("same-name linked exile needs a permanent anchor"));
+    };
+    let card = state.object(anchor).map_err(|error| effect_error(entry, error))?;
+    if card.zone != Zone::Battlefield || card.phased_out {
+        return Ok(Vec::new());
+    }
+    let read = layers::CharacteristicRead::new(state, catalog);
+    let Some(anchor_facts) = read.current(anchor)? else {
+        return Ok(Vec::new());
+    };
+    if anchor_facts.has_type(CardType::Land)
+        || anchor_facts.controller == entry.object.controller
+        || !state.player(anchor_facts.controller).is_ok_and(|player| player.in_game)
+    {
+        return Ok(Vec::new());
+    }
+
+    let mut proposals = Vec::new();
+    for card in state.battlefield().filter(|card| !card.phased_out) {
+        let object = card.reference();
+        let Some(facts) = read.current(object)? else { continue };
+        let eligible_controller = match scope {
+            SameNameExileScope::Opponents =>
+                facts.controller != entry.object.controller
+                    && state.player(facts.controller).is_ok_and(|player| player.in_game),
+            SameNameExileScope::AnchorController => facts.controller == anchor_facts.controller,
+        };
+        if eligible_controller && !facts.has_type(CardType::Land)
+            && (object == anchor || crate::game::events::shares_public_name(&anchor_facts.name, &facts.name))
+        {
+            proposals.push(ZoneProposal::for_object(state, object, Zone::Exile, None)
+                .map_err(|error| effect_error(entry, error))?);
+        }
+    }
+    Ok(proposals)
 }
 
 /// Build the ordinary exile `ZoneProposal`s for `Operation::LinkedExileSetup`.
@@ -117,7 +232,7 @@ pub(crate) fn linked_exile_setup_proposals(
             "linked exile setup requires artifact schema 6",
         ));
     }
-    validate_subject(subject)?;
+    validate_subject(subject, lifetime)?;
     let source = entry
         .object
         .source
@@ -143,11 +258,56 @@ pub(crate) fn linked_exile_setup_proposals(
             }
         }
         ExileLinkLifetime::LinkedSourceEffect => {}
+        ExileLinkLifetime::Encoded { .. } => {
+            return Err(invalid_artifact("cipher requires its own encoding decision"));
+        }
+        ExileLinkLifetime::Champion { .. } => {
+            return Err(invalid_artifact("champion links require the champion choice"));
+        }
     }
 
     let mut seen_objects = BTreeSet::new();
     let mut proposals = Vec::new();
     match subject {
+        LinkedExileSubject::AnnouncedOpponentNonlands => {
+            return cohorts::announced_opponent_exile_proposals(state, catalog, entry);
+        }
+        LinkedExileSubject::GraveyardCreatures => {
+            return cohorts::graveyard_creature_exile_proposals(state, catalog, entry);
+        }
+        LinkedExileSubject::CombatDamageSource => {
+            if let Some(object) = event_combat_damage_source(state, entry)? {
+                proposals.push(ZoneProposal::for_object(state, object, Zone::Exile, None)
+                    .map_err(|error| effect_error(entry, error))?);
+            }
+        }
+        LinkedExileSubject::SameNameNonlands { scope } => {
+            return same_name_nonland_proposals(state, catalog, entry, *scope);
+        }
+        LinkedExileSubject::BattlefieldSet { selection } => {
+            if !matches!(entry.object.kind, StackKind::TriggeredAbility)
+                || !entry.object.targets.is_empty()
+            {
+                return Err(invalid_artifact("battlefield-set linked exile requires an untargeted trigger"));
+            }
+            for card in state.battlefield().filter(|card| !card.phased_out) {
+                let object = card.reference();
+                let Some(facts) = layers::current_characteristics(state, catalog, object)
+                    .map_err(|error| effect_error(entry, error))? else {
+                    continue;
+                };
+                let selected = match selection {
+                    LinkedBattlefieldSet::AllLands => facts.has_type(CardType::Land),
+                    LinkedBattlefieldSet::OtherControlledPermanents => {
+                        object != source && facts.controller == entry.object.controller
+                    }
+                };
+                if selected {
+                    proposals.push(ZoneProposal::for_object(state, object, Zone::Exile, None)
+                        .map_err(|error| effect_error(entry, error))?);
+                }
+            }
+        }
         LinkedExileSubject::SourceObject => {
             let Some(live_source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(Vec::new());
@@ -215,6 +375,7 @@ pub(crate) fn commit_linked_exile_setup(
     // choice) before binding links.
     if lifetime == ExileLinkLifetime::ReturnOnSourceDeparture
         && !source_on_battlefield(state, source)
+        && !arrivals.iter().any(|arrival| arrival.previous == source)
     {
         return Ok(true);
     }
@@ -328,6 +489,49 @@ pub(crate) fn reconcile_linked_exile_departures(
     let progress =
         events::prepare_zone_with_options(state, catalog, proposals, options).map_err(Error::from)?;
     finish_linked_return_batch(catalog, state, links, &BTreeMap::new(), None, progress)
+}
+
+pub(super) fn owner_return_proposals(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<Vec<ZoneProposal>, Error> {
+    let source = entry.object.source
+        .ok_or_else(|| invalid_state("linked owner return lost its source occurrence"))?;
+    let targets = state.linked_exile_return_targets_checked(source, ExileLinkLifetime::LinkedSourceEffect)
+        .map_err(|error| effect_error(entry, error))?;
+    targets.into_iter().map(|(subject, owner)| {
+        ZoneProposal::for_object(state, subject, Zone::Battlefield, Some(owner))
+            .map_err(|error| effect_error(entry, error))
+    }).collect()
+}
+
+pub(super) fn finish_subtype_counter_return(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    arrivals: &[ZoneArrival],
+    subtype: &str,
+    counter: &LinkedEntryCounter,
+) -> Result<(), Error> {
+    let predicate = crate::game::artifacts::ObjectPredicate {
+        zones: vec![Zone::Battlefield], subtypes_all: vec![subtype.into()],
+        ..Default::default()
+    };
+    let context = layers::MatchContext { controller: entry.object.controller, source: entry.object.source };
+    let mut matched = Vec::new();
+    for arrival in arrivals {
+        if arrival.destination == Zone::Battlefield
+            && let Some(facts) = layers::current_characteristics(state, catalog, arrival.object)?
+            && layers::matches(&facts, &predicate, context)
+        {
+            matched.push(arrival.clone());
+        }
+    }
+    place_return_entry_counters(state, catalog, &matched, std::slice::from_ref(counter), cause(entry))?;
+    if let Some(source) = entry.object.source {
+        state.drain_exile_links_for_source(source, ExileLinkLifetime::LinkedSourceEffect);
+    }
+    Ok(())
 }
 
 /// Place unconditional `entry_counters` on every battlefield arrival of a
@@ -738,6 +942,414 @@ mod tests {
                 (card.definition == definition).then_some(card.reference())
             })
             .expect("expected fixture card")
+    }
+
+    #[test]
+    fn cipher_custody_tracks_combat_controller_and_exact_exile_occurrence() {
+        use crate::game::effects::linked_exile::events::{DamageKeywords, DamageSource, DamageTarget, EventKind};
+        use crate::game::scheduler::SchedulerEvent;
+        use crate::game::wire::DecisionId;
+
+        let (catalog, mut state, _) = build_v6_fixture(
+            vec![
+                fixture_card(TOKEN_MAKER, ALICE, Zone::Hand),
+                fixture_card(VICTIM_CARD, ALICE, Zone::Battlefield),
+            ],
+            true,
+        );
+        let creature = find_ref(&state, ALICE, Zone::Battlefield, VICTIM_CARD);
+        let hand = find_ref(&state, ALICE, Zone::Hand, TOKEN_MAKER);
+        let spell = state.move_object(hand, Zone::Stack, Some(ALICE)).unwrap();
+        let choice = events::emit(&mut state, EventKind::Scheduler(
+            SchedulerEvent::EffectObjectsAccepted {
+                actor: ALICE, decision: DecisionId(1), revision: 0, stack: StackId(1),
+                path: InstructionPath::flat(0).unwrap(), objects: vec![creature],
+            },
+        )).unwrap();
+        let proposal = ZoneProposal::for_object(&state, spell, Zone::Exile, None).unwrap();
+        let ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+            &state, &catalog, vec![proposal], ZoneOptions {
+                cause: Some(choice), ..ZoneOptions::default()
+            },
+        ).unwrap() else { panic!("no fixture replacement"); };
+        let demands = BTreeMap::from([(spell, DepartureDemand::default())]);
+        let arrival = events::commit_zone_change_with_demands(&mut state, &catalog, draft, demands)
+            .unwrap().pop().unwrap();
+        assert!(state.bind_encoded_cipher(creature, BOB, choice, &arrival).is_err());
+        assert!(state.bind_encoded_cipher(creature, ALICE, arrival.event, &arrival).is_err());
+        assert!(state.bind_exile_links(creature, ExileLinkLifetime::Encoded { choice },
+            std::slice::from_ref(&arrival)).is_err());
+        state.bind_encoded_cipher(creature, ALICE, choice, &arrival).unwrap();
+        assert!(state.bind_encoded_cipher(creature, ALICE, choice, &arrival).is_err());
+        let link = *state.exile_link_for_subject(arrival.object).unwrap();
+        assert_eq!(state.public_encoded_host(arrival.object), Some(creature));
+        assert!(state.linked_exile_return_targets(creature, link.lifetime).is_empty());
+        state.change_control(creature, BOB).unwrap();
+
+        let damage = |state: &mut State, target, combat, dealt| events::emit(state, EventKind::Damage {
+            source: DamageSource {
+                controller: BOB, object: Some(creature), keywords: DamageKeywords::default(),
+                colors: Default::default(), protection_creature: Some(true),
+            },
+            target, combat, dealt, attempted: 1, combat_source: None,
+            assigned_target: None, affected: Some(ALICE), equipment: Vec::new(),
+        }).unwrap();
+        for invalid in [
+            damage(&mut state, DamageTarget::Player(ALICE), false, 1),
+            damage(&mut state, DamageTarget::Player(ALICE), true, 0),
+            damage(&mut state, DamageTarget::Object(creature), true, 1),
+        ] {
+            assert!(state.encoded_cipher_at_damage(invalid).is_empty());
+        }
+        let hit = damage(&mut state, DamageTarget::Player(ALICE), true, 1);
+        assert_eq!(state.encoded_cipher_at_damage(hit), vec![(link, BOB)]);
+        assert_eq!(state.encoded_cipher_copy_source(link, hit, ALICE), None);
+        state.move_object(creature, Zone::Graveyard, None).unwrap();
+        assert_eq!(state.public_encoded_host(arrival.object), None);
+        assert_eq!(state.encoded_cipher_copy_source(link, hit, BOB), Some(arrival.object));
+        state.move_object(arrival.object, Zone::Graveyard, None).unwrap();
+        assert_eq!(state.encoded_cipher_copy_source(link, hit, BOB), None);
+    }
+
+    #[test]
+    fn same_name_linked_exile_uses_live_anchor_controller_and_returns_the_batch() {
+        let (catalog, _, _) = build_v6_fixture(Vec::new(), false);
+        let charlie = SeatId(2);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "linked-exile-same-name".into(), seed: 33,
+                first_player: ALICE, config: GameConfig::default(),
+                players: ["Alice", "Bob", "Charlie"].into_iter().map(|label| FixturePlayer {
+                    label: label.into(), life: 40,
+                }).collect(),
+                cards: vec![
+                    fixture_card(SOURCE_CARD, ALICE, Zone::Battlefield),
+                    fixture_card(VICTIM_CARD, ALICE, Zone::Battlefield),
+                    fixture_card(VICTIM_CARD, BOB, Zone::Battlefield),
+                    fixture_card(VICTIM_CARD, charlie, Zone::Battlefield),
+                ],
+            },
+        ).unwrap();
+        let source = find_ref(&state, ALICE, Zone::Battlefield, SOURCE_CARD);
+        let own = find_ref(&state, ALICE, Zone::Battlefield, VICTIM_CARD);
+        let anchor = find_ref(&state, BOB, Zone::Battlefield, VICTIM_CARD);
+        let other = find_ref(&state, charlie, Zone::Battlefield, VICTIM_CARD);
+        let entry = stack_entry(ALICE, source, StackKind::TriggeredAbility, vec![Target::Object { object: anchor }]);
+        let lifetime = ExileLinkLifetime::ReturnOnSourceDeparture;
+        let scope = |scope| LinkedExileSubject::SameNameNonlands { scope };
+        let plan = |state: &State, scope| {
+            linked_exile_setup_proposals(state, &catalog, &entry, lifetime, &scope)
+                .unwrap().into_iter().map(|proposal| proposal.object).collect::<BTreeSet<_>>()
+        };
+        assert_eq!(plan(&state, scope(SameNameExileScope::AnchorController)), BTreeSet::from([anchor]));
+        assert_eq!(plan(&state, scope(SameNameExileScope::Opponents)), BTreeSet::from([anchor, other]));
+        let mut blinked_anchor = state.clone();
+        blinked_anchor.move_object(anchor, Zone::Graveyard, None).unwrap();
+        assert!(plan(&blinked_anchor, scope(SameNameExileScope::Opponents)).is_empty());
+        let mut left_source = state.clone();
+        left_source.move_object(source, Zone::Graveyard, None).unwrap();
+        assert!(plan(&left_source, scope(SameNameExileScope::Opponents)).is_empty());
+
+        let path = InstructionPath::flat(0).unwrap();
+        assert!(matches!(
+            start_linked_exile_setup(&mut state, &catalog, &entry, lifetime,
+                &scope(SameNameExileScope::Opponents), &path).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.all_exile_links().len(), 2);
+        assert_eq!(state.object(own).unwrap().zone, Zone::Battlefield);
+        state.move_object(source, Zone::Graveyard, None).unwrap();
+        let LinkedReturnOutcome::Returned(arrivals) =
+            reconcile_linked_exile_departures(&catalog, &mut state, None).unwrap()
+        else { panic!("same-name cohort should return when its source departs") };
+        assert_eq!(arrivals.len(), 2);
+        assert_eq!(arrivals.iter().map(|arrival|
+            state.object(arrival.object).unwrap().controller).collect::<BTreeSet<_>>(), BTreeSet::from([BOB, charlie]));
+        assert!(state.all_exile_links().is_empty());
+    }
+
+    #[test]
+    fn damage_source_blink_preserves_the_event_member_after_control_changes() {
+        use crate::game::events::{
+            CombatDamageSourceFacts, DamageTarget, EventKind, TriggerContext, TriggerId, TriggerReceiptId,
+        };
+        let (catalog, mut state, _) = build_v6_fixture(vec![
+            fixture_card(SOURCE_CARD, ALICE, Zone::Battlefield),
+            fixture_card(VICTIM_CARD, ALICE, Zone::Battlefield),
+        ], false);
+        let source = find_ref(&state, ALICE, Zone::Battlefield, SOURCE_CARD);
+        let dealer = find_ref(&state, ALICE, Zone::Battlefield, VICTIM_CARD);
+        let combat_damage = events::damage_source_for_object(&state, &catalog, dealer).unwrap().unwrap();
+        let event = events::emit(&mut state, EventKind::Damage {
+            source: combat_damage, target: DamageTarget::Player(BOB), attempted: 2,
+            dealt: 2, combat: true, assigned_target: None, affected: Some(BOB), equipment: Vec::new(),
+            combat_source: Some(CombatDamageSourceFacts {
+                creature: true, goaded: false, subtypes: Vec::new(), all_creature_types: false,
+            }),
+        }).unwrap();
+        let mut entry = stack_entry(ALICE, source, StackKind::TriggeredAbility, vec![]);
+        entry.trigger_context = TriggerContext::Damage { event };
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause: event, discovery: None });
+        state.change_control(dealer, BOB).unwrap();
+        assert_eq!(event_combat_damage_source(&state, &entry).unwrap(), Some(dealer));
+        let mut tampered = entry.clone();
+        tampered.trigger_occurrence.as_mut().unwrap().cause = EventId(event.0 + 1);
+        assert!(event_combat_damage_source(&state, &tampered).is_err());
+        let departed = state.move_object(dealer, Zone::Graveyard, None).unwrap();
+        assert_eq!(event_combat_damage_source(&state, &entry).unwrap(), None);
+        let returned = state.move_object(departed, Zone::Battlefield, Some(BOB)).unwrap();
+        assert_ne!(returned, dealer);
+        assert_eq!(event_combat_damage_source(&state, &entry).unwrap(), None);
+    }
+
+    #[test]
+    fn same_name_batch_can_end_its_own_source_departure_duration() {
+        let mut changed_controller = fixture_card(SOURCE_CARD, ALICE, Zone::Battlefield);
+        changed_controller.controller = BOB;
+        let (catalog, mut state, _) = build_v6_fixture(
+            vec![changed_controller, fixture_card(SOURCE_CARD, BOB, Zone::Battlefield)], false,
+        );
+        let source = state.battlefield().find(|card| card.owner == ALICE).unwrap().reference();
+        let anchor = state.battlefield().find(|card| card.owner == BOB).unwrap().reference();
+        let entry = stack_entry(ALICE, source, StackKind::TriggeredAbility, vec![Target::Object { object: anchor }]);
+        let path = InstructionPath::flat(0).unwrap();
+        assert!(matches!(start_linked_exile_setup(
+            &mut state, &catalog, &entry, ExileLinkLifetime::ReturnOnSourceDeparture,
+            &LinkedExileSubject::SameNameNonlands { scope: SameNameExileScope::AnchorController }, &path,
+        ).unwrap(), EffectProgress::Complete(InstructionOutcome::Applied)));
+        assert_eq!(state.all_exile_links().len(), 2);
+        let LinkedReturnOutcome::Returned(arrivals) =
+            reconcile_linked_exile_departures(&catalog, &mut state, None).unwrap()
+        else { panic!("exiling the source in the same batch must end the duration") };
+        assert_eq!(arrivals.len(), 2);
+        assert!(state.all_exile_links().is_empty());
+    }
+
+    #[test]
+    fn owner_return_counts_subtype_only_after_the_new_object_arrives() {
+        use crate::game::artifacts::instruction::CounterKind;
+        for (subtype, expected) in [("spirit", 1), ("bear", 0)] {
+            let mut occupant = card_def(VICTIM_CARD, "Test Creature", vec![CardType::Creature], vec![]);
+            occupant.subtypes = vec![subtype.into()];
+            let catalog = fixture_catalog_v6_with_tokens(vec![
+                card_def(SOURCE_CARD, "Return Source", vec![CardType::Enchantment], vec![]),
+                occupant,
+            ], vec![]).unwrap();
+            let mut state = State::from_fixture(&catalog, Fixture {
+                game_id: "after-return-subtype".into(), seed: 7, first_player: ALICE,
+                config: GameConfig::default(),
+                players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+                cards: vec![fixture_card(SOURCE_CARD, ALICE, Zone::Battlefield),
+                    fixture_card(VICTIM_CARD, BOB, Zone::Battlefield)],
+            }).unwrap();
+            let source = find_ref(&state, ALICE, Zone::Battlefield, SOURCE_CARD);
+            let victim = find_ref(&state, BOB, Zone::Battlefield, VICTIM_CARD);
+            let entry = stack_entry(ALICE, source, StackKind::TriggeredAbility, vec![Target::Object { object: victim }]);
+            let path = InstructionPath::flat(0).unwrap();
+            start_linked_exile_setup(&mut state, &catalog, &entry, ExileLinkLifetime::LinkedSourceEffect,
+                &LinkedExileSubject::Targets { slots: vec![0] }, &path).unwrap();
+            let proposals = owner_return_proposals(&state, &entry).unwrap();
+            let ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+                &state, &catalog, proposals, ZoneOptions::default(),
+            ).unwrap() else { panic!("expected ordinary return") };
+            let arrivals = events::commit_zone_change_with_demands(&mut state, &catalog, draft, BTreeMap::new()).unwrap();
+            let returned = arrivals[0].object;
+            assert_ne!(returned, victim);
+            assert_eq!(state.counter_count(returned, "+1/+1").unwrap(), 0);
+            finish_subtype_counter_return(&mut state, &catalog, &entry, &arrivals, "spirit",
+                &LinkedEntryCounter { kind: CounterKind::PlusOnePlusOne, count: 1 }).unwrap();
+            assert_eq!(state.counter_count(returned, "+1/+1").unwrap(), expected);
+            assert_eq!(state.object(returned).unwrap().controller, BOB);
+            assert!(state.all_exile_links().is_empty());
+        }
+    }
+
+    #[test]
+    fn graveyard_exchange_returns_only_the_pre_sacrifice_exile_cohort() {
+        use crate::game::artifacts::instruction::LinkedReturnDestination;
+
+        let lifetime = ExileLinkLifetime::LinkedSourceEffect;
+        let instructions = vec![
+            Operation::LinkedExileSetup { lifetime, subject: LinkedExileSubject::GraveyardCreatures },
+            Operation::SacrificeAllBattlefieldCreatures,
+            Operation::ReturnLinkedExiled { lifetime, destination: LinkedReturnDestination::BattlefieldOwner,
+                tapped: false, delayed_next_end_step: false, entry_counters: Vec::new(), transformed: false },
+        ];
+        let catalog = fixture_catalog_v6_with_tokens(vec![
+            card_def(SOURCE_CARD, "Public Exchange", vec![CardType::Sorcery], instructions.clone()),
+            card_def(VICTIM_CARD, "Test Creature", vec![CardType::Creature], vec![]),
+        ], vec![]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "graveyard-exchange".into(), seed: 7, first_player: ALICE,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![
+                fixture_card(SOURCE_CARD, ALICE, Zone::Hand),
+                fixture_card(VICTIM_CARD, ALICE, Zone::Graveyard),
+                fixture_card(VICTIM_CARD, BOB, Zone::Graveyard),
+                fixture_card(VICTIM_CARD, BOB, Zone::Battlefield),
+                fixture_card(VICTIM_CARD, ALICE, Zone::Exile),
+            ],
+        }).unwrap();
+        let graveyard_a = find_ref(&state, ALICE, Zone::Graveyard, VICTIM_CARD);
+        let graveyard_b = find_ref(&state, BOB, Zone::Graveyard, VICTIM_CARD);
+        let battlefield = find_ref(&state, BOB, Zone::Battlefield, VICTIM_CARD);
+        let unrelated = find_ref(&state, ALICE, Zone::Exile, VICTIM_CARD);
+        let hand = find_ref(&state, ALICE, Zone::Hand, SOURCE_CARD);
+        let source = state.move_object(hand, Zone::Stack, Some(ALICE)).unwrap();
+        let mut entry = stack_entry(ALICE, source, StackKind::Spell, vec![]);
+
+        for index in 0..instructions.len() {
+            entry.instruction = index;
+            assert!(matches!(
+                super::super::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+        }
+        assert!(state.all_exile_links().is_empty());
+        assert_eq!(state.card(graveyard_a.id).unwrap().zone, Zone::Battlefield);
+        assert_eq!(state.card(graveyard_b.id).unwrap().controller, BOB);
+        assert_eq!(state.card(graveyard_b.id).unwrap().zone, Zone::Battlefield);
+        assert_eq!(state.card(battlefield.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(state.object(unrelated).unwrap().zone, Zone::Exile);
+        let mut invalid = catalog.card(SOURCE_CARD).unwrap().clone();
+        invalid.abilities[0].instructions.swap(0, 1);
+        assert!(fixture_catalog_v6_with_tokens(vec![invalid], vec![]).is_err());
+    }
+
+    #[test]
+    fn announced_linked_nonlands_retain_the_sealed_opposing_controller() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroup, TargetGroupId};
+        use crate::game::artifacts::{TriggerEvent, fixture_ability};
+
+        let mut definition = card_def(SOURCE_CARD, "Per-Controller Exile", vec![CardType::Enchantment], vec![]);
+        let ability = format!("{SOURCE_CARD}:entry");
+        let lifetime = ExileLinkLifetime::ReturnOnSourceDeparture;
+        let subject = LinkedExileSubject::AnnouncedOpponentNonlands;
+        let mut trigger = fixture_ability(
+            ability.clone(), AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield },
+            vec![], vec![Operation::LinkedExileSetup { lifetime, subject: subject.clone() }],
+        );
+        trigger.target_groups = vec![TargetGroup::opposing_nonlands_per_controller()];
+        definition.abilities.push(trigger);
+        let catalog = fixture_catalog_v6_with_tokens(vec![
+            definition, card_def(VICTIM_CARD, "Protected Creature", vec![CardType::Creature], vec![]),
+        ], vec![]).unwrap();
+        let charlie = SeatId(2);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "retained-opposing-exile".into(), seed: 7, first_player: ALICE,
+            config: GameConfig::default(),
+            players: ["A", "B", "C"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![
+                fixture_card(SOURCE_CARD, ALICE, Zone::Battlefield),
+                fixture_card(VICTIM_CARD, BOB, Zone::Battlefield),
+                fixture_card(VICTIM_CARD, charlie, Zone::Battlefield),
+            ],
+        }).unwrap();
+        let source = find_ref(&state, ALICE, Zone::Battlefield, SOURCE_CARD);
+        let bob_target = find_ref(&state, BOB, Zone::Battlefield, VICTIM_CARD);
+        let charlie_target = find_ref(&state, charlie, Zone::Battlefield, VICTIM_CARD);
+        let mut entry = stack_entry(ALICE, source, StackKind::TriggeredAbility,
+            vec![Target::Object { object: bob_target }, Target::Object { object: charlie_target }]);
+        entry.object.program.ability = Some(ability);
+        entry.triggered_target_groups = vec![DeclaredTargetGroup {
+            group: TargetGroupId(0), count: 2, controllers: vec![BOB, charlie],
+        }];
+        let mut invalid = entry.clone();
+        invalid.triggered_target_groups[0].controllers = vec![BOB, BOB];
+        assert!(linked_exile_setup_proposals(&state, &catalog, &invalid, lifetime, &subject).is_err());
+        state.object_mut(bob_target).unwrap().controller = charlie;
+        assert!(matches!(start_linked_exile_setup(
+            &mut state, &catalog, &entry, lifetime, &subject, &InstructionPath::flat(0).unwrap(),
+        ).unwrap(), EffectProgress::Complete(InstructionOutcome::Applied)));
+        assert_eq!(state.object(bob_target).unwrap().zone, Zone::Battlefield);
+        assert_eq!(state.all_exile_links().len(), 1);
+        assert_eq!(state.all_exile_links()[0].subject.id, charlie_target.id);
+        state.move_object(source, Zone::Graveyard, None).unwrap();
+        let LinkedReturnOutcome::Returned(arrivals) = reconcile_linked_exile_departures(&catalog, &mut state, None).unwrap()
+        else { panic!("source departure must release the one actual exile") };
+        assert_eq!(arrivals.len(), 1);
+        assert_eq!(state.object(arrivals[0].object).unwrap().controller, charlie);
+    }
+
+    #[test]
+    fn battlefield_set_links_survive_restore_and_ignore_new_source_incarnation() {
+        let (catalog, mut state, _) = build_v6_fixture(
+            vec![
+                fixture_card(SOURCE_CARD, ALICE, Zone::Battlefield),
+                fixture_card(VICTIM_CARD, ALICE, Zone::Battlefield),
+                fixture_card(VICTIM_CARD, BOB, Zone::Battlefield),
+            ],
+            false,
+        );
+        use crate::game::scheduler::SchedulerEvent;
+        events::enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = ALICE;
+        state.scheduler.turn.step = Step::Opening;
+        events::emit(&mut state, events::EventKind::Scheduler(SchedulerEvent::TurnBegan {
+            active: ALICE, number: 1,
+        })).unwrap();
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        events::publish_step(&mut state, &catalog, 1, ALICE, Step::PrecombatMain).unwrap();
+        let source = find_ref(&state, ALICE, Zone::Battlefield, SOURCE_CARD);
+        let own = find_ref(&state, ALICE, Zone::Battlefield, VICTIM_CARD);
+        let opposing = find_ref(&state, BOB, Zone::Battlefield, VICTIM_CARD);
+        let entry = stack_entry(ALICE, source, StackKind::TriggeredAbility, vec![]);
+        let subject = LinkedExileSubject::BattlefieldSet {
+            selection: LinkedBattlefieldSet::OtherControlledPermanents,
+        };
+        let lifetime = ExileLinkLifetime::LinkedSourceEffect;
+        let path = InstructionPath::flat(0).unwrap();
+        assert!(linked_exile_setup_proposals(
+            &state, &catalog, &entry, ExileLinkLifetime::ReturnOnSourceDeparture, &subject,
+        ).is_err());
+        let mut malformed = entry.clone();
+        malformed.object.targets.push(Target::Object { object: opposing });
+        assert!(linked_exile_setup_proposals(&state, &catalog, &malformed, lifetime, &subject).is_err());
+
+        assert!(matches!(
+            start_linked_exile_setup(&mut state, &catalog, &entry, lifetime, &subject, &path).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.object(source).unwrap().zone, Zone::Battlefield);
+        assert_eq!(state.object(opposing).unwrap().zone, Zone::Battlefield);
+        assert!(state.object(own).is_err());
+        let exile = state.all_exile_links()[0].subject;
+        assert_eq!(state.all_exile_links().len(), 1);
+        let snapshot = state.snapshot(catalog.fingerprint());
+        let encoded = serde_json::to_vec(&snapshot).unwrap();
+        let decoded: crate::game::state::Snapshot = serde_json::from_slice(&encoded).unwrap();
+        let mut state = decoded.restore(&catalog).unwrap();
+        let _ = state.move_object(source, Zone::Graveyard, None).unwrap();
+        let departed = find_ref(&state, ALICE, Zone::Graveyard, SOURCE_CARD);
+        let _ = state.move_object(departed, Zone::Battlefield, Some(ALICE)).unwrap();
+        let next = find_ref(&state, ALICE, Zone::Battlefield, SOURCE_CARD);
+        assert_ne!(source, next);
+        assert!(state.linked_exile_return_targets_checked(next, lifetime).unwrap().is_empty());
+
+        let return_op = Operation::ReturnLinkedExiled {
+            lifetime, destination: LinkedReturnDestination::BattlefieldOwner,
+            tapped: false, delayed_next_end_step: false, entry_counters: Vec::new(), transformed: false,
+        };
+        let proposals = super::super::movement_proposals(&state, &catalog, &entry, &return_op, None).unwrap();
+        assert_eq!(proposals.len(), 1);
+        assert_eq!(proposals[0].object, exile);
+        let options = super::super::ordinary_zone_options(&state, &catalog, &entry, &return_op, &proposals).unwrap();
+        let ZoneProgress::Complete(draft) =
+            events::prepare_zone_with_options(&state, &catalog, proposals, options).unwrap()
+        else {
+            panic!("expected ordinary return");
+        };
+        let arrivals = events::commit_zone_change_with_demands(
+            &mut state, &catalog, draft, BTreeMap::new(),
+        ).unwrap();
+        assert_eq!(arrivals.len(), 1);
+        assert_eq!(state.object(arrivals[0].object).unwrap().controller, ALICE);
+        assert!(state.linked_exile_return_targets_checked(source, lifetime).unwrap().is_empty());
+        assert!(state.all_exile_links().is_empty());
     }
 
     #[test]

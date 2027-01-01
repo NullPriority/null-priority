@@ -152,6 +152,49 @@ pub enum DamageHistoryFilter {
     DealtDamage,
 }
 
+/// Public restrictions on the announced subjects or characteristics of a stack item.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackItemFilter {
+    HasTarget,
+    SingleTarget,
+    SinglePermanentOrPlayer,
+    InstantOrSorceryOrAbility,
+    InstantOrSorceryOrTriggered,
+    LegendaryOrAbility,
+    ColorlessOrTriggered,
+    CastFromGraveyard,
+    PrintedManaCostHasX,
+    CreaturePowerOrToughnessAtMostTwo,
+    TargetsPlayer,
+    TargetsActor,
+    TargetsSource,
+    TargetsCreature,
+    TargetsEnchantment,
+    TargetsControlledPermanent,
+    TargetsControlledCreature,
+    TargetsControlledCreatureWithPowerAtLeast(i32),
+    TargetsControlledArtifactOrCreature,
+    TargetsActorOrControlledCreature,
+    TargetsActorOrControlledPermanent,
+    InstantOrAuraTargetsControlledPermanent,
+}
+
+impl StackItemFilter {
+    pub(crate) fn accepts_domain(self, includes_abilities: bool) -> bool {
+        match self {
+            // The power-qualified target is only a cast price condition.
+            Self::TargetsControlledCreatureWithPowerAtLeast(_) => false,
+            Self::HasTarget | Self::SingleTarget | Self::TargetsCreature
+            | Self::TargetsControlledPermanent => true,
+            Self::InstantOrSorceryOrAbility | Self::InstantOrSorceryOrTriggered
+            | Self::LegendaryOrAbility | Self::ColorlessOrTriggered
+            | Self::TargetsActorOrControlledCreature => includes_abilities,
+            _ => !includes_abilities,
+        }
+    }
+}
+
 /// Closed v6 contextual target predicate filters that require live board,
 /// ability, or event-journal facts beyond flat `CharacteristicFacts`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
@@ -163,6 +206,7 @@ pub enum TargetPredicateFilter {
     AuraOnControlledCreature,
     ManaValueEqualsAnnouncedX,
     ManaValueAtMostAnnouncedX,
+    PowerAtMostAnnouncedX,
     /// Battlefield permanent's controller controls a phased-in permanent with subtype `island`.
     ControllerControlsIsland,
     /// Battlefield permanent's controller was dealt combat damage by three or more distinct Pirates this turn (CR 120.3 / 400.7 / 608.2h).
@@ -178,6 +222,10 @@ pub enum TargetPredicateFilter {
     /// Battlefield creature's power is less than or equal to the number of phased-in Islands the actor controls.
     PowerAtMostActorIslands,
     SinglePermanentOrPlayerSubject,
+    StackItem(StackItemFilter),
+    ManaValueAtMostControllerGraveyard,
+    GreatestCreaturePower,
+    ManaValueAtMostControllerLifeGained,
     PhysicalGraveyardArtifact,
     /// One member of an announced pair of creature cards with a common creature type.
     SharedCreatureType,
@@ -425,6 +473,7 @@ impl ToughnessBound {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ManaValueFilter {
+    Even,
     Equal(u32),
     AtMost(u32),
     AtLeast(u32),
@@ -440,6 +489,7 @@ impl ManaValueFilter {
 
     pub fn matches_with_source_power(self, mana_value: u32, source_power: Option<i32>) -> bool {
         match self {
+            Self::Even => mana_value % 2 == 0,
             Self::Equal(bound) => mana_value == bound,
             Self::AtMost(bound) => mana_value <= bound,
             Self::AtLeast(bound) => mana_value >= bound,
@@ -610,15 +660,46 @@ impl ObjectPredicate {
         }
         if let Some(filter) = self.target_predicate {
             match filter {
-                TargetPredicateFilter::SinglePermanentOrPlayerSubject => {
+                TargetPredicateFilter::SinglePermanentOrPlayerSubject
+                | TargetPredicateFilter::StackItem(_) => {
                     if *self != (Self { zones: vec![Zone::Stack], target_predicate: Some(filter),
                                        ..Self::default() }) {
-                        return Err(invalid_predicate("single-subject stack predicate cannot carry other filters"));
+                        return Err(invalid_predicate("stack item target predicate cannot carry other filters"));
+                    }
+                }
+                TargetPredicateFilter::ManaValueAtMostControllerGraveyard => {
+                    if self.zones != [Zone::Battlefield] || self.mana_value.is_some() {
+                        return Err(invalid_predicate("graveyard bound needs a battlefield target and no other mana value bound"));
+                    }
+                }
+                TargetPredicateFilter::GreatestCreaturePower => {
+                    if self != &(Self {
+                        zones: vec![Zone::Battlefield], controller: self.controller,
+                        types_any: vec![CardType::Creature], target_predicate: Some(filter),
+                        ..Self::default()
+                    }) || !matches!(self.controller, ControllerRelation::Any | ControllerRelation::ContextController) {
+                        return Err(invalid_predicate("greatest power requires its complete creature comparison domain"));
+                    }
+                }
+                TargetPredicateFilter::ManaValueAtMostControllerLifeGained => {
+                    if self != &(Self {
+                        zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature],
+                        target_predicate: Some(filter), ..Self::default()
+                    }) {
+                        return Err(invalid_predicate("life gained bound requires a graveyard creature"));
                     }
                 }
                 TargetPredicateFilter::PhysicalGraveyardArtifact => {
                     if self.zones != [Zone::Graveyard] || self.types_any != [CardType::Artifact] {
                         return Err(invalid_predicate("physical artifact requires the graveyard artifact domain"));
+                    }
+                }
+                TargetPredicateFilter::PowerAtMostAnnouncedX => {
+                    if self != &(Self {
+                        zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                        target_predicate: Some(filter), ..Self::default()
+                    }) {
+                        return Err(invalid_predicate("announced power bound requires one battlefield creature"));
                     }
                 }
                 TargetPredicateFilter::ManaValueEqualsAnnouncedX if self.zones == [Zone::Stack] => {

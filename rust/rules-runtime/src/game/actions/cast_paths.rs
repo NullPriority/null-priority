@@ -42,11 +42,18 @@ pub enum OfferedCastRoute {
     Spectacle,
     Foretell,
     Plot,
+    Disguise,
     Warp,
     AlternativeFixedMana,
     WebSlinging,
     GraveyardDiscard,
+    JumpStart,
+    Aftermath,
+    Harmonize,
+    Offering,
+    Sneak,
     WithoutManaCost,
+    LibraryTopLife,
     Overload,
     GrantedOverload,
     Cleave,
@@ -54,7 +61,7 @@ pub enum OfferedCastRoute {
 }
 
 impl OfferedCastRoute {
-    const ALL_NON_PRINTED: [Self; 19] = [
+    const ALL_NON_PRINTED: [Self; 26] = [
         Self::PrintedPublicZone,
         Self::GrantedPrinted,
         Self::Flashback,
@@ -65,11 +72,18 @@ impl OfferedCastRoute {
         Self::Spectacle,
         Self::Foretell,
         Self::Plot,
+        Self::Disguise,
         Self::Warp,
         Self::AlternativeFixedMana,
         Self::WebSlinging,
         Self::GraveyardDiscard,
+        Self::JumpStart,
+        Self::Aftermath,
+        Self::Harmonize,
+        Self::Offering,
+        Self::Sneak,
         Self::WithoutManaCost,
+        Self::LibraryTopLife,
         Self::Overload,
         Self::GrantedOverload,
         Self::Cleave,
@@ -89,11 +103,18 @@ impl OfferedCastRoute {
             Self::Spectacle => "spectacle",
             Self::Foretell => "foretell",
             Self::Plot => "plot",
+            Self::Disguise => "disguise",
             Self::Warp => "warp",
             Self::AlternativeFixedMana => "alternative_fixed_mana",
             Self::WebSlinging => "web_slinging",
             Self::GraveyardDiscard => "graveyard_discard",
+            Self::JumpStart => "jump_start",
+            Self::Aftermath => "aftermath",
+            Self::Harmonize => "harmonize",
+            Self::Offering => "offering",
+            Self::Sneak => "sneak",
             Self::WithoutManaCost => "without_mana_cost",
+            Self::LibraryTopLife => "library_top_life",
             Self::Overload => "overload",
             Self::GrantedOverload => "granted_overload",
             Self::Cleave => "cleave",
@@ -145,6 +166,7 @@ pub(super) enum OriginAuthority {
     GrantedGraveyard,
     GrantedFreeCast(Option<CommanderDesignationId>),
     ResolutionFreeCast(Option<CommanderDesignationId>),
+    Prepared { hybrid: Option<ManaColor> },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -157,6 +179,17 @@ pub(super) struct CastPath<'a> {
 }
 
 impl CastPath<'_> {
+    pub(super) fn prepared(self) -> bool {
+        matches!(self.authority, OriginAuthority::Prepared { .. })
+    }
+
+    pub(super) fn prepared_hybrid(self) -> Option<ManaColor> {
+        match self.authority {
+            OriginAuthority::Prepared { hybrid } => hybrid,
+            _ => None,
+        }
+    }
+
     pub fn offered_route(self) -> OfferedCastRoute {
         match (self.method, self.authority) {
             (CastMethod::Flashback, _) => OfferedCastRoute::Flashback,
@@ -167,11 +200,18 @@ impl CastPath<'_> {
             (CastMethod::Spectacle, _) => OfferedCastRoute::Spectacle,
             (CastMethod::Foretell, _) => OfferedCastRoute::Foretell,
             (CastMethod::Plot, _) => OfferedCastRoute::Plot,
+            (CastMethod::Disguise, _) => OfferedCastRoute::Disguise,
             (CastMethod::Warp, _) => OfferedCastRoute::Warp,
             (CastMethod::AlternativeFixedMana, _) => OfferedCastRoute::AlternativeFixedMana,
             (CastMethod::WebSlinging, _) => OfferedCastRoute::WebSlinging,
             (CastMethod::GraveyardDiscard, _) => OfferedCastRoute::GraveyardDiscard,
+            (CastMethod::JumpStart, _) => OfferedCastRoute::JumpStart,
+            (CastMethod::Aftermath, _) => OfferedCastRoute::Aftermath,
+            (CastMethod::Harmonize, _) => OfferedCastRoute::Harmonize,
+            (CastMethod::Offering, _) => OfferedCastRoute::Offering,
+            (CastMethod::Sneak, _) => OfferedCastRoute::Sneak,
             (CastMethod::WithoutManaCost, _) => OfferedCastRoute::WithoutManaCost,
+            (CastMethod::LibraryTopLife, _) => OfferedCastRoute::LibraryTopLife,
             (CastMethod::Overload, OriginAuthority::GrantedExile(_)) => {
                 OfferedCastRoute::GrantedOverload
             }
@@ -280,6 +320,29 @@ fn opponent_lost_life_this_turn(state: &State, actor: SeatId) -> bool {
 
 fn any_player_lost_life_this_turn(state: &State) -> bool {
     current_turn_events(state).any(|kind| life_loss_event_seat(kind).is_some())
+}
+
+fn opponent_cast_blue_spell(
+    state: &State,
+    actor: SeatId,
+    before: Option<crate::game::events::EventId>,
+) -> bool {
+    use crate::game::events::event_time;
+    let turn = match before {
+        Some(event) => {
+            let Some(stamp) = event_time(state, event) else { return false };
+            stamp.turn_sequence
+        }
+        None => state.turn_sequence(),
+    };
+    journal(state).iter().rev().filter(|row| before.is_none_or(|id| row.id < id)).any(|row| {
+        event_time(state, row.id).is_some_and(|stamp| stamp.turn_sequence == turn)
+            && matches!(&row.kind, EventKind::SpellCast {
+                seat, source, facts: Some(facts), ..
+            } if *seat != actor && state.player(*seat).is_ok()
+                && facts.reference == *source && facts.controller == *seat
+                && facts.zone == Zone::Stack && facts.colors.contains(&ManaColor::Blue))
+    })
 }
 
 fn controller_cast_another_spell_this_turn(state: &State, actor: SeatId) -> bool {
@@ -543,6 +606,8 @@ fn alternative_condition_permits(
                 }
             }))
         }
+        AlternativeCastCondition::OpponentCastBlueSpell =>
+            Ok(opponent_cast_blue_spell(state, actor, None)),
         AlternativeCastCondition::OpponentCastThreeSpells => {
             Ok(opponent_met_event_count_this_turn(state, actor, 3, |kind| {
                 match kind {
@@ -632,22 +697,26 @@ pub(super) fn cast_permission_disposition(
         | CastPermission::CannotBeCountered
         | CastPermission::RestrictedWindow { .. } => CastPermissionDisposition::TimingOrProtection,
         CastPermission::Flashback { .. }
+        | CastPermission::CommanderFlashback { .. }
         | CastPermission::Escape { .. }
         | CastPermission::Spectacle { .. }
         | CastPermission::AlternativeFixedMana { .. }
+        | CastPermission::AlternativeFixedPayment { .. }
         | CastPermission::GraveyardIf { .. }
         | CastPermission::GraveyardAfterDifferentNameDeath
         | CastPermission::GraveyardDiscard { .. }
+        | CastPermission::JumpStart
+        | CastPermission::Aftermath
         | CastPermission::PrintedPublicZones { .. }
         | CastPermission::Madness { .. }
         | CastPermission::Foretell { .. }
         | CastPermission::Plot { .. }
-        | CastPermission::Warp { .. } => CastPermissionDisposition::LiveRoute,
-        CastPermission::Evoke { .. } => {
-            CastPermissionDisposition::RequiresExternalHook("evoke_etb_sacrifice")
-        }
-        CastPermission::Bestow { .. } => {
-            CastPermissionDisposition::RequiresExternalHook("bestow_aura_layer")
+        | CastPermission::Warp { .. }
+        | CastPermission::Bestow { .. } => CastPermissionDisposition::LiveRoute,
+        CastPermission::Evoke { extended_mana: None, .. }
+        | CastPermission::EvokeHandExile { .. } => CastPermissionDisposition::LiveRoute,
+        CastPermission::Evoke { extended_mana: Some(_), .. } => {
+            CastPermissionDisposition::RequiresExternalHook("evoke_hybrid_price")
         }
         CastPermission::Convoke
         | CastPermission::Delve
@@ -657,11 +726,15 @@ pub(super) fn cast_permission_disposition(
         CastPermission::Emerge { .. } => {
             CastPermissionDisposition::RequiresExternalHook("emerge_sacrifice_mv_discount")
         }
+        CastPermission::Miracle { .. } => CastPermissionDisposition::LiveRoute,
         CastPermission::Suspend { .. } => {
             CastPermissionDisposition::RequiresExternalHook("suspend_time_counter_lifecycle")
         }
+        permission @ CastPermission::Buyback { .. } if permission.buyback_live_price().is_some() => {
+            CastPermissionDisposition::PaymentModifier
+        }
         CastPermission::Buyback { .. } => {
-            CastPermissionDisposition::RequiresExternalHook("buyback_stack_exit_return")
+            CastPermissionDisposition::RequiresExternalHook("buyback_nonmana_payment")
         }
         CastPermission::Dash { .. } => {
             CastPermissionDisposition::RequiresExternalHook("dash_haste_and_end_step_return")
@@ -672,14 +745,8 @@ pub(super) fn cast_permission_disposition(
         CastPermission::Retrace => {
             CastPermissionDisposition::RequiresExternalHook("retrace_land_discard_cost")
         }
-        CastPermission::JumpStart => {
-            CastPermissionDisposition::RequiresExternalHook("jump_start_discard_and_exile")
-        }
         CastPermission::Rebound => {
             CastPermissionDisposition::RequiresExternalHook("rebound_next_upkeep_cast")
-        }
-        CastPermission::Aftermath => {
-            CastPermissionDisposition::RequiresExternalHook("aftermath_split_exile_return")
         }
         CastPermission::Mayhem { .. } => {
             CastPermissionDisposition::RequiresExternalHook("mayhem_discarded_this_turn")
@@ -690,11 +757,10 @@ pub(super) fn cast_permission_disposition(
         CastPermission::Megamorph { .. } => {
             CastPermissionDisposition::RequiresExternalHook("megamorph_face_down_cast")
         }
-        CastPermission::Sneak { .. } => {
-            CastPermissionDisposition::RequiresExternalHook("sneak_unblocked_attacker_bounce")
-        }
+        CastPermission::Sneak { .. } => CastPermissionDisposition::LiveRoute,
+        CastPermission::Disguise { extended_mana: None, .. } => CastPermissionDisposition::LiveRoute,
         CastPermission::Disguise { .. } => {
-            CastPermissionDisposition::RequiresExternalHook("disguise_face_down_cast")
+            CastPermissionDisposition::RequiresExternalHook("disguise_complex_turn_face_up_cost")
         }
         CastPermission::Cloak { .. } => {
             CastPermissionDisposition::RequiresExternalHook("cloak_face_down_cast")
@@ -719,20 +785,13 @@ pub(super) fn cast_permission_disposition(
         CastPermission::BeamMeUp { .. } => {
             CastPermissionDisposition::RequiresExternalHook("beam_me_up_exile_cast")
         }
-        CastPermission::Harmonize { .. } => {
-            CastPermissionDisposition::RequiresExternalHook("harmonize_graveyard_tap_discount")
-        }
-        CastPermission::Offering { .. } => {
-            CastPermissionDisposition::RequiresExternalHook("offering_sacrifice_mv_discount")
-        }
+        CastPermission::Harmonize { .. } => CastPermissionDisposition::LiveRoute,
+        CastPermission::Offering { .. } => CastPermissionDisposition::LiveRoute,
         CastPermission::Disturb { .. } => {
             CastPermissionDisposition::RequiresExternalHook("disturb_transformed_back_face_cast")
         }
         CastPermission::Impending { .. } => {
             CastPermissionDisposition::RequiresExternalHook("impending_time_counter_lifecycle")
-        }
-        CastPermission::EvokeHandExile { .. } => {
-            CastPermissionDisposition::RequiresExternalHook("evoke_hand_exile_etb_sacrifice")
         }
         CastPermission::SourceOnceOwnTurn { .. } => {
             CastPermissionDisposition::RequiresExternalHook("source_once_own_turn_grant")
@@ -898,7 +957,6 @@ fn flashback_route_ready(
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct AlternateCastHooks {
     pub evoke_etb_sacrifice: bool,
-    pub bestow_aura_layer: bool,
     pub warp_end_step_exile: bool,
     pub madness_exile_designation: bool,
     pub foretell_exile_designation: bool,
@@ -907,15 +965,16 @@ pub(super) struct AlternateCastHooks {
 
 impl AlternateCastHooks {
     /// Derive live hook readiness from committed `State` exile designations.
-    /// Hand-origin `Evoke` (ETB sacrifice), `Bestow` (Aura layer), and `Warp`
-    /// (end-step exile trigger) stay `false` until those external subsystems are
-    /// wired; exile-origin `Madness`, `Foretell`, `Plot`, and `Warp` read
-    /// `State::has_live_*` designations directly.
-    pub(super) fn from_state(state: &State, actor: SeatId, card: &Card) -> Self {
+    /// Evoke requires the paired price and entry trigger on a schema-6 card.
+    /// Exile routes read their live designations directly.
+    pub(super) fn from_state(
+        state: &State, catalog: &Catalog, actor: SeatId, card: &Card, definition: &CardDefinition,
+    ) -> Self {
         let object = card.reference();
         Self {
-            evoke_etb_sacrifice: false,
-            bestow_aura_layer: false,
+            evoke_etb_sacrifice: catalog.schema_version() >= 6
+                && card.zone == Zone::Hand
+                && crate::game::artifacts::cast_permissions::bound_evoke_permission(definition).is_some(),
             warp_end_step_exile: card.zone == Zone::Exile && state.has_live_warped(actor, object),
             madness_exile_designation: state.has_live_madness(actor, object),
             foretell_exile_designation: state.has_live_foretold(actor, object),
@@ -962,13 +1021,13 @@ pub(super) fn alternate_exile_path_ready<'a>(
             })
         }
         // CR 702.170a: Casting a plotted card is sorcery-speed only.
-        CastPermission::Plot { mana }
+        CastPermission::Plot { .. }
             if !card.face_down && hooks.plot_exile_designation && context.sorcery_timing() =>
         {
             Some(CastPath {
                 method: CastMethod::Plot,
                 authority: OriginAuthority::AlternateCost,
-                base: *mana,
+                base: permission.alternate_mana_cost()?,
                 alternate_ability: None,
                 face: FaceState::Front,
             })
@@ -1002,15 +1061,9 @@ pub(super) fn alternate_hand_path_ready<'a>(
         CastPermission::Evoke {
             mana,
             extended_mana: None,
-        } if hooks.evoke_etb_sacrifice => Some(CastPath {
+        }
+        | CastPermission::EvokeHandExile { mana, .. } if hooks.evoke_etb_sacrifice => Some(CastPath {
             method: CastMethod::Evoke,
-            authority: OriginAuthority::AlternateCost,
-            base: *mana,
-            alternate_ability: None,
-            face: FaceState::Front,
-        }),
-        CastPermission::Bestow { mana } if hooks.bestow_aura_layer => Some(CastPath {
-            method: CastMethod::Bestow,
             authority: OriginAuthority::AlternateCost,
             base: *mana,
             alternate_ability: None,
@@ -1312,7 +1365,7 @@ fn permanent_linked_exile_names(
 
 fn primary_face_ref(definition: &CardDefinition) -> CardFaceRef<'_> {
     CardFaceRef {
-        name: &definition.name,
+        name: definition.printed_room_faces().map_or(definition.name.as_str(), |[left, _]| left),
         card_types: &definition.card_types,
         legendary: definition.legendary,
         basic: definition.basic,
@@ -1363,6 +1416,18 @@ fn castable_faces(definition: &CardDefinition) -> Vec<(FaceState, CardFaceRef<'_
     faces
 }
 
+/// The ordinary spell faces and exact printed price used by a resolving paid play.
+pub(crate) fn resolution_spell_faces(
+    definition: &CardDefinition,
+) -> Vec<(FaceState, &AbilityDefinition, Option<ManaCost>)> {
+    castable_faces(definition).into_iter().filter_map(|(face_state, face)| {
+        if face.has_type(CardType::Land) {
+            return None;
+        }
+        face.spell_ability().map(|ability| (face_state, ability, face.mana_cost))
+    }).collect()
+}
+
 fn mana_cost_value(cost: Option<ManaCost>) -> u32 {
     cost.map_or(0, |cost| {
         u32::from(cost.generic) + cost.colored.into_iter().map(u32::from).sum::<u32>()
@@ -1390,6 +1455,7 @@ fn spell_query_enchant_spec(face: CardFaceRef<'_>) -> Option<String> {
                     CardType::Planeswalker => "planeswalker",
                     CardType::Battle => "battle",
                     CardType::Kindred => "kindred",
+                    CardType::Dungeon => "dungeon",
                 };
                 Some(name.to_owned())
             } else {
@@ -1422,19 +1488,20 @@ fn build_spell_query_view(
         match definition.layout {
             CardLayout::Transform | CardLayout::Flip => mana_cost_value(definition.mana_cost),
             CardLayout::ModalDfc | CardLayout::Split => mana_cost_value(face.mana_cost),
-            CardLayout::Adventure => {
+            CardLayout::Adventure | CardLayout::Prepare => {
                 if face_state == FaceState::Back {
-                    mana_cost_value(face.mana_cost)
+                    crate::game::layers::printed_mana_value_for_face(definition, face_state, Zone::Stack)
                 } else {
                     mana_cost_value(definition.mana_cost)
                 }
             }
-            CardLayout::Single | CardLayout::Prepare => printed_mana_value(definition),
+            CardLayout::Single => printed_mana_value(definition),
         }
     };
     SpellQueryView {
         printed_name: definition.name.clone(),
-        announced_face_name: (face_state == FaceState::Back).then(|| face.name.to_owned()),
+        announced_face_name: (face_state == FaceState::Back || definition.printed_room_faces().is_some())
+            .then(|| face.name.to_owned()),
         face_down,
         types: face.card_types.iter().copied().collect(),
         subtypes: face.subtypes.iter().cloned().collect(),
@@ -1646,16 +1713,116 @@ fn collect_active_cast_static_rules(
 
 fn exile_price_permits(price: PermittedPlayPrice, method: CastMethod) -> bool {
     match price {
-        PermittedPlayPrice::WithoutBaseManaCostOnly => method == CastMethod::WithoutManaCost,
+        PermittedPlayPrice::WithoutBaseManaCostOnly | PermittedPlayPrice::WithoutBaseManaCostOrLand
+        | PermittedPlayPrice::AirbendTwo => {
+            method == CastMethod::WithoutManaCost
+        }
         PermittedPlayPrice::PrintedPlusGenericTax { .. }
         | PermittedPlayPrice::PrintedAnyColor
-        | PermittedPlayPrice::Printed => {
+        | PermittedPlayPrice::PrintedAnyType
+        | PermittedPlayPrice::Printed
+        | PermittedPlayPrice::PrintedSpellOnly => {
             matches!(method, CastMethod::Printed | CastMethod::Cleave | CastMethod::Overload)
         }
         PermittedPlayPrice::PrintedOrWithoutBaseManaCost => matches!(
             method, CastMethod::Printed | CastMethod::Cleave | CastMethod::Overload | CastMethod::WithoutManaCost
         ),
     }
+}
+
+/// The first step of casting for CR 702.62c. Targets, spell cost and later
+/// announcement steps do not participate in this timing and prohibition query.
+pub(crate) fn suspend_hand_opportunity(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    context: PriorityContext,
+    card: &Card,
+    definition: &CardDefinition,
+) -> Result<bool, Error> {
+    let world = collect_active_cast_static_rules(state, catalog, context, actor);
+    for (face_state, face) in castable_faces(definition) {
+        if !face.abilities.iter().any(|ability| {
+            matches!(ability.kind, AbilityKind::CastPermission { permission: CastPermission::Suspend { .. } })
+        }) {
+            continue;
+        }
+        let Some(allow_ordinary_timing) = cast_face_opportunity(
+            state, catalog, actor, context, card, definition, face_state, face, false, world.as_ref(), false,
+        )? else {
+            continue;
+        };
+        return Ok(allow_ordinary_timing);
+    }
+    Ok(false)
+}
+
+/// Returns no opportunity when casting is forbidden, or whether normal timing
+/// permits the prospective spell. Some explicit resolution windows bypass only
+/// that second condition.
+fn cast_face_opportunity(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    context: PriorityContext,
+    card: &Card,
+    definition: &CardDefinition,
+    face_state: FaceState,
+    face: CardFaceRef<'_>,
+    is_live_foretold: bool,
+    world: Option<&CastRuleWorld>,
+    bypass_timing: bool,
+) -> Result<Option<bool>, Error> {
+    if face.has_type(CardType::Land)
+        || state.casting_locked_for_face(actor, face.has_type(CardType::Creature))
+    {
+        return Ok(None);
+    }
+    let permissions = || face.abilities.iter().filter_map(|ability| match &ability.kind {
+        AbilityKind::CastPermission { permission } => Some(permission),
+        _ => None,
+    });
+    if permissions().any(|permission| {
+        matches!(permission, CastPermission::RestrictedWindow { window }
+            if !restricted_window_permits(state, catalog, actor, window))
+    }) {
+        return Ok(None);
+    }
+    let spell_view = world.map(|_| build_spell_query_view(card, definition, face_state, face, is_live_foretold));
+    if let (Some(world), Some(view)) = (world, &spell_view)
+        && cast_prohibition(world, actor, view, None, view.mana_value_per_x > 0).is_some()
+    {
+        return Ok(None);
+    }
+    if bypass_timing || !state.config().strict_timing || context.sorcery_timing() || face.has_type(CardType::Instant) {
+        return Ok(Some(true));
+    }
+    for permission in permissions() {
+        if permission.grants_flash_timing() {
+            return Ok(Some(true));
+        }
+        if let CastPermission::FlashIf { condition } = permission
+            && cast_condition_holds(state, catalog, actor, card.reference(), condition)?
+        {
+            return Ok(Some(true));
+        }
+        if let Some(condition) = permission.flash_condition()
+            && flash_condition_permits(state, catalog, actor, condition)?
+        {
+            return Ok(Some(true));
+        }
+    }
+    if let (Some(world), Some(view)) = (world, &spell_view)
+        && cast_timing_query(world, actor, view)
+    {
+        return Ok(Some(true));
+    }
+    Ok(Some(
+        (face.has_type(CardType::Creature)
+            && crate::game::layers::owned_creature_flash(state, catalog, card)?)
+            || (definition.layout != CardLayout::Prepare || face_state == FaceState::Front)
+                && state.temporary_cast_timing_allows_spell(actor, definition),
+    ))
 }
 
 pub(super) fn source_paths<'a>(
@@ -1666,7 +1833,54 @@ pub(super) fn source_paths<'a>(
     card: &Card,
     definition: &'a CardDefinition,
 ) -> Result<Vec<CastPath<'a>>, Error> {
-    let hooks = AlternateCastHooks::from_state(state, player.id, card);
+    paths_for_window(state, catalog, player, context, card, definition, None)
+}
+
+pub(super) fn paths_for_window<'a>(
+    state: &State,
+    catalog: &Catalog,
+    player: &Player,
+    context: PriorityContext,
+    card: &Card,
+    definition: &'a CardDefinition,
+    resolving: Option<crate::game::scheduler::child_cast::ChildMana>,
+) -> Result<Vec<CastPath<'a>>, Error> {
+    if card.zone == Zone::Battlefield {
+        if resolving.is_some() || !super::uses_native_prepayment_placement(state)
+            || state.paid_prepared_inset(catalog, player.id, card.reference()).is_none()
+        {
+            return Ok(Vec::new());
+        }
+        let face = secondary_face_ref(definition)
+            .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Prepared inset is missing"))?;
+        let base = face.mana_cost.ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Prepared price is missing"))?;
+        let world = collect_active_cast_static_rules(state, catalog, context, player.id);
+        let allowed = cast_face_opportunity(
+            state, catalog, player.id, context, card, definition, FaceState::Back,
+            face, false, world.as_ref(), false,
+        )? == Some(true);
+        if !allowed {
+            return Ok(Vec::new());
+        }
+        let undecided = CastPath {
+            method: CastMethod::Printed, authority: OriginAuthority::Prepared { hybrid: None }, base,
+            alternate_ability: None, face: FaceState::Back,
+        };
+        let Some([left, right]) = face.spell_ability().and_then(|spell|
+            super::prepared_cast::hybrid_colors(spell.costs.as_ref()))
+        else {
+            return Ok(vec![undecided]);
+        };
+        return [left, right].into_iter().map(|color| {
+            let mut base = base;
+            let pip = &mut base.colored[color.index()];
+            *pip = pip.checked_add(1).ok_or_else(|| Error::new(
+                ErrorCode::InvalidArtifact, "Prepared hybrid price overflow",
+            ))?;
+            Ok(CastPath { base, authority: OriginAuthority::Prepared { hybrid: Some(color) }, ..undecided })
+        }).collect();
+    }
+    let hooks = AlternateCastHooks::from_state(state, catalog, player.id, card, definition);
     let is_live_foretold = card.zone == Zone::Exile
         && card.owner == player.id
         && card.face_down
@@ -1676,7 +1890,10 @@ pub(super) fn source_paths<'a>(
         && card.owner == player.id
         && !card.face_down
         && state.top_of_library(player.id) == Some(card.reference());
-    if card.physical.is_none()
+    let resolving_copy = resolving == Some(crate::game::scheduler::child_cast::ChildMana::Free)
+        && card.kind == crate::game::state::ObjectKind::Copy
+        && card.zone == Zone::Exile && state.copied_token_form(card.reference()).is_some();
+    if (card.physical.is_none() && !resolving_copy)
         || (card.face_down && !is_live_foretold)
         || (!matches!(
             card.zone,
@@ -1688,10 +1905,34 @@ pub(super) fn source_paths<'a>(
 
     let static_rule_world = collect_active_cast_static_rules(state, catalog, context, player.id);
     let mut paths = Vec::new();
-    for (face_state, face) in castable_faces(definition) {
-        if face.has_type(CardType::Land) {
-            continue;
+    if resolving.is_none() && card.zone == Zone::Hand && card.owner == player.id
+        && super::uses_native_mana_receipts(state)
+        && super::disguise::turn_price(definition).is_some()
+        && !state.casting_locked_for_face(player.id, true)
+    {
+        let face = SpellQueryView {
+            face_down: true,
+            types: BTreeSet::from([CardType::Creature]),
+            effective_power: Some(2),
+            origin_zone: Zone::Hand,
+            ..SpellQueryView::default()
+        };
+        if static_rule_world.as_ref().is_none_or(|world| {
+            cast_prohibition(world, player.id, &face, None, false).is_none()
+        }) && (context.sorcery_timing()
+            || crate::game::layers::owned_creature_flash(state, catalog, card)?
+            || static_rule_world.as_ref().is_some_and(|world| cast_timing_query(world, player.id, &face)))
+        {
+            paths.push(CastPath {
+                method: CastMethod::Disguise,
+                authority: OriginAuthority::AlternateCost,
+                base: super::disguise::CAST_PRICE,
+                alternate_ability: None,
+                face: FaceState::Front,
+            });
         }
+    }
+    for (face_state, face) in castable_faces(definition) {
         let permissions = || {
             face.abilities
                 .iter()
@@ -1700,61 +1941,88 @@ pub(super) fn source_paths<'a>(
                     _ => None,
                 })
         };
-        if permissions().any(|permission| {
-            matches!(permission, CastPermission::RestrictedWindow { window }
-                if !restricted_window_permits(state, catalog, player.id, window))
-        }) {
-            continue;
-        }
-        let static_spell_view = static_rule_world
-            .as_ref()
-            .map(|_| build_spell_query_view(card, definition, face_state, face, is_live_foretold));
-        if state.casting_locked_for_face(player.id, face.has_type(CardType::Creature)) {
-            continue;
-        }
-        if let (Some(world), Some(spell_view)) = (&static_rule_world, &static_spell_view) {
-            let x_unannounced = spell_view.mana_value_per_x > 0;
-            if cast_prohibition(world, player.id, spell_view, None, x_unannounced).is_some() {
-                continue;
-            }
-        }
-        let mut allow_ordinary_timing = true;
-        if state.config().strict_timing
-            && !context.sorcery_timing()
-            && !face.has_type(CardType::Instant)
+        let aftermath = permissions().any(|p| matches!(p, CastPermission::Aftermath));
+        if aftermath && (catalog.schema_version() < 6
+            || definition.layout != CardLayout::Split
+            || face_state != FaceState::Back
+            || card.zone != Zone::Graveyard
+            || card.owner != player.id)
         {
-            let mut grants_flash = false;
-            for permission in permissions() {
-                if permission.grants_flash_timing() {
-                    grants_flash = true;
-                    break;
-                }
-                if let CastPermission::FlashIf { condition } = permission
-                    && cast_condition_holds(state, catalog, player.id, card.reference(), condition)?
-                {
-                    grants_flash = true;
-                    break;
-                }
-                if let Some(condition) = permission.flash_condition()
-                    && flash_condition_permits(state, catalog, player.id, condition)?
-                {
-                    grants_flash = true;
-                    break;
+            continue;
+        }
+        if resolving.is_none() && catalog.schema_version() >= 6
+            && !permissions().any(|permission| matches!(permission,
+                CastPermission::RestrictedWindow { window }
+                    if !restricted_window_permits(state, catalog, player.id, window)))
+            && face_state == FaceState::Front
+            && card.zone == Zone::Hand
+            && card.owner == player.id
+            && !state.casting_locked_for_face(player.id, false)
+            && crate::game::artifacts::attachment::bestow_enchant(definition).is_some()
+            && let Some(mana) = permissions().find_map(|permission| match permission {
+                CastPermission::Bestow { mana } => Some(*mana),
+                _ => None,
+            })
+        {
+            let mut view = build_spell_query_view(card, definition, face_state, face, false);
+            view.types.remove(&CardType::Creature);
+            view.subtypes.retain(|subtype| crate::game::layers::is_non_creature_subtype(subtype));
+            view.subtypes.insert("Aura".to_owned());
+            view.enchant_spec = Some("creature".to_owned());
+            view.effective_power = None;
+            let mut can_cast = !state.config().strict_timing || context.sorcery_timing()
+                || state.temporary_cast_timing_allows_bestow(player.id)
+                || static_rule_world.as_ref().is_some_and(|world|
+                    cast_timing_query(world, player.id, &view));
+            if !can_cast {
+                for permission in permissions() {
+                    if permission.grants_flash_timing()
+                        || matches!(permission, CastPermission::FlashIf { condition }
+                            if cast_condition_holds(state, catalog, player.id, card.reference(), condition)?)
+                        || permission.flash_condition().map(|condition|
+                            flash_condition_permits(state, catalog, player.id, condition))
+                            .transpose()?.unwrap_or(false)
+                    {
+                        can_cast = true;
+                        break;
+                    }
                 }
             }
-            if !grants_flash
-                && let (Some(world), Some(spell_view)) = (&static_rule_world, &static_spell_view)
+            if can_cast && static_rule_world.as_ref().is_none_or(|world|
+                cast_prohibition(world, player.id, &view, None, false).is_none())
             {
-                grants_flash = cast_timing_query(world, player.id, spell_view);
+                paths.push(CastPath {
+                    method: CastMethod::Bestow,
+                    authority: OriginAuthority::AlternateCost,
+                    base: mana,
+                    alternate_ability: None,
+                    face: face_state,
+                });
             }
-            if !grants_flash {
-                grants_flash = face.has_type(CardType::Creature)
-                    && crate::game::layers::owned_creature_flash(state, catalog, card)?;
+        }
+        let Some(allow_ordinary_timing) = cast_face_opportunity(
+            state, catalog, player.id, context, card, definition, face_state, face, is_live_foretold,
+            static_rule_world.as_ref(), resolving.is_some(),
+        )? else {
+            continue;
+        };
+        // A resolving instruction changes timing and the base price only.
+        // Keep the same physical-source, restricted-window and static prohibitions.
+        if let Some(mana) = resolving {
+            if face_state == mana.face() && card.owner == player.id && !card.face_down
+                && matches!(card.zone, Zone::Hand | Zone::Exile | Zone::Command)
+                && (card.zone != Zone::Command || card.commander.is_some())
+            {
+                let designation = (card.zone == Zone::Command).then_some(card.commander).flatten();
+                paths.push(CastPath {
+                    method: mana.method(),
+                    authority: OriginAuthority::ResolutionFreeCast(designation),
+                    base: mana.base(),
+                    alternate_ability: None,
+                    face: face_state,
+                });
             }
-            if !grants_flash {
-                grants_flash = state.temporary_cast_timing_allows_spell(player.id, definition);
-            }
-            allow_ordinary_timing = grants_flash;
+            continue;
         }
         let can_cast_madness_now = card.zone == Zone::Exile
             && card.owner == player.id
@@ -1772,6 +2040,34 @@ pub(super) fn source_paths<'a>(
             (matches!(card.zone, Zone::Hand | Zone::Command) && !card.face_down)
                 .then(|| state.resolution_free_cast(player.id, card.reference()))
                 .flatten();
+        if catalog.schema_version() >= 6
+            && card.zone == Zone::Hand
+            && card.owner == player.id
+            && face_state == FaceState::Front
+            && crate::game::artifacts::cast_permissions::offering_subtype(definition).is_some()
+            && let Some(base) = face.mana_cost
+        {
+            paths.push(CastPath {
+                method: CastMethod::Offering,
+                authority: OriginAuthority::AlternateCost,
+                base,
+                alternate_ability: None,
+                face: face_state,
+            });
+        }
+        if card.zone == Zone::Hand && card.owner == player.id && !card.face_down
+            && face_state == FaceState::Front && super::uses_native_prepayment_placement(state)
+            && super::sneak::in_window(state, player.id)
+            && let Some(base) = super::sneak::printed_price(definition)
+        {
+            paths.push(CastPath {
+                method: CastMethod::Sneak,
+                authority: OriginAuthority::AlternateCost,
+                base,
+                alternate_ability: None,
+                face: face_state,
+            });
+        }
         if !allow_ordinary_timing
             && !can_cast_madness_now
             && !can_cast_rebound_now
@@ -1783,6 +2079,15 @@ pub(super) fn source_paths<'a>(
 
         let printed = |authority| printed_cast_path_for_face(face.mana_cost, authority, face_state);
         let face_start = paths.len();
+        if aftermath {
+            if allow_ordinary_timing
+                && let Some(mut path) = printed(OriginAuthority::PrintedPublicZone)
+            {
+                path.method = CastMethod::Aftermath;
+                paths.push(path);
+            }
+            continue;
+        }
         if card.owner == player.id
             && (allow_ordinary_timing || can_cast_madness_now || can_cast_rebound_now)
         {
@@ -1821,6 +2126,29 @@ pub(super) fn source_paths<'a>(
                                     method: CastMethod::WebSlinging,
                                     authority: OriginAuthority::AlternateCost,
                                     base: *mana,
+                                    alternate_ability: None,
+                                    face: face_state,
+                                });
+                            }
+                            CastPermission::AlternativeFixedPayment { condition, .. }
+                                if catalog.schema_version() >= 6
+                                    && definition.spell_ability().is_some_and(|spell|
+                                        crate::game::artifacts::cast_permissions::bound_fixed_alternate(definition, spell).is_some())
+                                    && (!matches!(rule, CastPermission::AlternativeFixedPayment {
+                                        payment: crate::game::artifacts::cast_permissions::FixedAlternatePayment::DiscardIslandAndAnother, ..
+                                    }) || state.hand_objects(player.id)?.into_iter()
+                                        .filter(|object| object.id != card.reference().id).take(2).count() == 2)
+                                    && match condition {
+                                        AlternativeCastCondition::Always => true,
+                                        AlternativeCastCondition::ControlsBasicLandType { .. } =>
+                                            super::fixed_alternate::prepare_land(state, catalog, player.id, condition)?.is_some(),
+                                        _ => false,
+                                    } =>
+                            {
+                                paths.push(CastPath {
+                                    method: CastMethod::AlternativeFixedMana,
+                                    authority: OriginAuthority::AlternateCost,
+                                    base: ManaCost { generic: 0, colored: [0; 6] },
                                     alternate_ability: None,
                                     face: face_state,
                                 });
@@ -1898,6 +2226,41 @@ pub(super) fn source_paths<'a>(
                                     paths.push(path);
                                 }
                             }
+                            CastPermission::JumpStart
+                                if catalog.schema_version() >= 6
+                                    && card.zone == Zone::Graveyard
+                                    && definition.valid_jump_start_source() =>
+                            {
+                                if let Some(mut path) = printed(OriginAuthority::PrintedPublicZone) {
+                                    path.method = CastMethod::JumpStart;
+                                    paths.push(path);
+                                }
+                            }
+                            CastPermission::Harmonize { mana, .. }
+                                if catalog.schema_version() >= 6
+                                    && card.zone == Zone::Graveyard
+                                    && face_state == FaceState::Front
+                                    && definition.harmonize_terms().is_some() =>
+                            {
+                                paths.push(CastPath {
+                                    method: CastMethod::Harmonize,
+                                    authority: OriginAuthority::PrintedPublicZone,
+                                    base: *mana,
+                                    alternate_ability: None,
+                                    face: face_state,
+                                });
+                            }
+                            CastPermission::CommanderFlashback { mana }
+                                if catalog.schema_version() >= 6 && card.zone == Zone::Graveyard =>
+                            {
+                                paths.push(CastPath {
+                                    method: CastMethod::Flashback,
+                                    authority: OriginAuthority::Flashback,
+                                    base: *mana,
+                                    alternate_ability: None,
+                                    face: face_state,
+                                });
+                            }
                             CastPermission::Flashback { mana, life_payment }
                                 if !card.face_down
                                     && card.zone == Zone::Graveyard
@@ -1953,6 +2316,22 @@ pub(super) fn source_paths<'a>(
                     }
                 }
                 Zone::Library if allow_ordinary_timing && is_own_top_library => {
+                    if super::uses_native_prepayment_placement(state)
+                        && super::library_top_life::provider(state, catalog, player.id)?.is_some()
+                        && super::library_top_life::eligible(face)
+                        && crate::game::events::can_pay_life_with_catalog(
+                            state, catalog, player.id,
+                            crate::game::layers::printed_mana_value_for_face(definition, face_state, Zone::Stack),
+                        )?
+                    {
+                        paths.push(CastPath {
+                            method: CastMethod::LibraryTopLife,
+                            authority: OriginAuthority::PrintedPublicZone,
+                            base: ManaCost { generic: 0, colored: [0; 6] },
+                            alternate_ability: None,
+                            face: face_state,
+                        });
+                    }
                     if crate::game::effects::action_permission_rules::has_battlefield_top_library_spell_permission(
                         state, catalog, player.id, face,
                     )? && let Some(path) = printed(OriginAuthority::PrintedPublicZone)
@@ -1986,7 +2365,7 @@ pub(super) fn source_paths<'a>(
         // A grant adds an origin, never a price waiver or timing exception.
         // Keep the one-use and exact resolution grants available independently.
         if allow_ordinary_timing && catalog.schema_version() >= 6 && card.zone == Zone::Graveyard
-            && state.can_play_from_graveyard_this_turn(player.id, card.reference(), definition)
+            && state.can_cast_from_graveyard_this_turn(player.id, card.reference(), definition)
             && !paths[face_start..].iter().any(|path| path.method == CastMethod::Printed
                 && path.authority == OriginAuthority::PrintedPublicZone)
             && let Some(path) = printed(OriginAuthority::PrintedPublicZone)
@@ -2332,6 +2711,81 @@ pub(crate) fn restricted_window_permits(
     }
 }
 
+/// Authenticate the public graveyard-to-stack movement used by a paid cast.
+/// Ordinary casts need not retain an effect-specific departure snapshot.
+pub(super) fn committed_graveyard_cast_arrival(
+    state: &State, entry: &StackEntry, announcement: crate::game::events::EventId,
+) -> Option<crate::game::events::EventId> {
+    let paid = entry.paid_cost.as_ref()?;
+    let source = entry.object.source?;
+    let actor = entry.object.controller;
+    let prior = paid.announced_source;
+    let cast = crate::game::events::event_at(state, announcement)?;
+    if entry.object.kind != StackKind::Spell
+        || entry.action_announcement != Some(announcement)
+        || paid.payer != actor
+        || prior.id != source.id
+        || prior.incarnation.checked_add(1) != Some(source.incarnation)
+        || !state.object(source).is_ok_and(|card| card.zone == Zone::Stack && card.owner == actor
+            && card.controller == actor)
+        || !matches!(&cast.kind, EventKind::SpellCast {
+            seat, source: actual, origin: Zone::Graveyard, ability, ..
+        } if *seat == actor && *actual == source && ability == &paid.ability
+            && entry.object.program.ability.as_ref() == Some(ability))
+    {
+        return None;
+    }
+    let mut arrivals = journal(state).iter().take_while(|row| row.id < announcement)
+        .filter(|row| matches!(&row.kind, EventKind::ZoneChanged {
+            from: Some(from), origin: Zone::Graveyard, to: Some(to), destination: Zone::Stack,
+            details, ..
+        } if *from == prior && *to == source
+            && details.as_ref().and_then(|facts| facts.participant_match(actor, actor))
+                .unwrap_or_else(|| !crate::game::events::has_event_time(state))));
+    let arrival = arrivals.next()?;
+    if arrivals.next().is_some() {
+        return None;
+    }
+    if super::uses_native_prepayment_placement(state) {
+        let mut placements = journal(state).iter().filter(|row| matches!(row.kind,
+            EventKind::Scheduler(SchedulerEvent::SpellPlaced { stack, .. }) if stack == entry.id));
+        let placement = placements.next()?;
+        if placements.next().is_some()
+            || !matches!(placement.kind, EventKind::Scheduler(SchedulerEvent::SpellPlaced {
+                actor: actual, source: object, ..
+            }) if actual == actor && object == source)
+            || placement.cause != Some(arrival.id)
+            || !(arrival.id < placement.id && placement.id < announcement)
+        {
+            return None;
+        }
+    }
+    Some(arrival.id)
+}
+
+/// These two spell prices are checked by `validate_cast_method_receipt`, using
+/// the printed permission and an event bound to the actual stack arrival.
+pub(crate) fn has_route_bound_life_price(
+    state: &State, catalog: &Catalog, entry: &StackEntry, ability: &AbilityDefinition,
+) -> bool {
+    use crate::game::artifacts::cast_permissions::{FixedAlternatePayment, bound_fixed_alternate};
+    if catalog.schema_version() < 6 || entry.object.kind != StackKind::Spell
+        || !matches!(ability.kind, AbilityKind::Spell)
+    {
+        return false;
+    }
+    let Some(paid) = &entry.paid_cost else { return false };
+    let Some(card) = entry.object.source.and_then(|source| state.object(source).ok()) else { return false };
+    let Some(printed) = catalog.card(&card.definition) else { return false };
+    if paid.default_destination == Some(Zone::Hand) {
+        return super::buyback_price(catalog.schema_version(), printed, card.face_state())
+            .is_some_and(|price| price.graveyard_resolution && price.life() > 0);
+    }
+    paid.declaration.cast_method == CastMethod::AlternativeFixedMana
+        && bound_fixed_alternate(printed, ability).is_some_and(|(_, payment)| matches!(payment,
+            FixedAlternatePayment::Life { .. } | FixedAlternatePayment::LifeAndHandExile { .. }))
+}
+
 pub(crate) fn validate_cast_method_receipt(
     state: &State,
     catalog: &Catalog,
@@ -2353,11 +2807,55 @@ pub(crate) fn validate_cast_method_receipt(
         .card(&card.definition)
         .ok_or_else(|| invalid("Cast source lost its printed program"))?;
     let paid = entry.paid_cost.as_ref();
+    let cast_event = entry.action_announcement.and_then(|id| crate::game::events::event_at(state, id));
+    let announced_buyback = cast_event.is_some_and(|event| matches!(&event.kind,
+        EventKind::SpellCast { source: announced, ability: program, seat, default_destination: Some(Zone::Hand), .. }
+            if *announced == source && *program == ability.id && *seat == actor));
+    let paid_buyback = paid.is_some_and(|receipt| receipt.default_destination == Some(Zone::Hand));
+    let buyback = super::buyback_price(catalog.schema_version(), printed, card.face_state());
+    if announced_buyback != paid_buyback
+        || (paid_buyback && !buyback.is_some_and(|price| price.graveyard_resolution))
+    {
+        return Err(invalid("Buyback differs from its paid cast announcement"));
+    }
     if let Some(receipt) = paid {
-        let priced = crate::game::artifacts::cast_permissions::priced_spell(
-            printed, ability, receipt.declaration.cast_method,
-        )?;
+        let priced = if receipt.declaration.cast_method == CastMethod::Harmonize {
+            super::harmonize::priced_spell(printed, ability, !receipt.objects.is_empty())?
+        } else {
+            crate::game::artifacts::cast_permissions::priced_spell(
+                printed, ability, receipt.declaration.cast_method,
+            )?
+        };
+        let priced = if let Some(price) = buyback.filter(|_| paid_buyback) {
+            let life = price.life();
+            if life > 0 {
+                let cast = cast_event.ok_or_else(|| invalid("Buyback lost its cast announcement"))?;
+                let payment = receipt.activation_price.filter(|price| price.option.0 == 0)
+                    .and_then(|price| price.life_payment)
+                    .filter(|id| *id < cast.id)
+                    .and_then(|id| crate::game::events::event_at(state, id))
+                    .ok_or_else(|| invalid("Buyback lost its committed life payment"))?;
+                if !matches!(payment.kind, EventKind::LifeChanged { seat, delta }
+                        if seat == actor && delta < 0 && delta.unsigned_abs() == life)
+                    || !payment.cause.and_then(|id| crate::game::events::event_at(state, id))
+                        .is_some_and(|arrival| arrival.id < payment.id
+                            && arrival.kind.matches_cast_arrival(origin, receipt.announced_source, source))
+                {
+                    return Err(invalid("Buyback life payment differs from its exact cast and amount"));
+                }
+            }
+            price.paid_ability(priced)?
+        } else {
+            priced
+        };
         receipt.validate_for(priced.costs.as_ref())?;
+        if let Some(event) = entry.action_announcement
+            .and_then(|event| crate::game::events::event_at(state, event))
+            && let EventKind::SpellCast { evoked, .. } = &event.kind
+            && *evoked != (receipt.declaration.cast_method == CastMethod::Evoke)
+        {
+            return Err(invalid("Stack spell changed its committed Evoke declaration"));
+        }
         if catalog.schema_version() >= 6
             && let Some(cost) = ability.costs.as_ref()
         {
@@ -2379,7 +2877,8 @@ pub(crate) fn validate_cast_method_receipt(
     }
     if state.rules_profile().edition() == crate::game::rules_profile::RulesEdition::StateAuthority {
         if paid.is_some_and(|receipt| receipt.intrinsic_counter_prohibition)
-            != printed_counter_prohibition(printed)
+            != (!paid.is_some_and(|receipt| receipt.declaration.cast_method == CastMethod::Disguise)
+                && printed_counter_prohibition(printed.live_face_abilities(card)))
         {
             return Err(invalid(
                 "Stack spell changed its printed counter prohibition",
@@ -2403,12 +2902,21 @@ pub(crate) fn validate_cast_method_receipt(
     let method = paid.map_or(CastMethod::Printed, |receipt| {
         receipt.declaration.cast_method
     });
+    if entry.action_announcement
+        .and_then(|event| crate::game::events::event_at(state, event))
+        .is_some_and(|event| matches!(&event.kind, EventKind::SpellCast { offering, .. }
+            if offering.is_some() != (method == CastMethod::Offering)))
+    {
+        return Err(invalid("Stack spell changed its committed Offering price"));
+    }
     let permission = paid.and_then(|receipt| receipt.declaration.play_permission);
     let grant = paid.and_then(|receipt| receipt.granted_play.as_ref());
 
     if card.zone != Zone::Stack
         || card.controller != actor
         || (catalog.schema_version() >= 5 && paid.is_none())
+        || (card.is_bestowed() || card.bestow_reverted_on_stack()) != (method == CastMethod::Bestow)
+        || (card.bestow_reverted_on_stack() && !entry.targets_checked)
         || (method == CastMethod::Overload)
             != matches!(ability.kind, AbilityKind::OverloadedSpell { .. })
         || (method == CastMethod::Cleave)
@@ -2421,6 +2929,17 @@ pub(crate) fn validate_cast_method_receipt(
         ));
     }
 
+    let face = match card.face_state() {
+        FaceState::Front => primary_face_ref(printed),
+        FaceState::Back => secondary_face_ref(printed)
+            .ok_or_else(|| invalid("Cast lost its selected face"))?,
+    };
+    let aftermath_face = face.abilities.iter().any(|def| matches!(
+        def.kind, AbilityKind::CastPermission { permission: CastPermission::Aftermath }
+    ));
+    if aftermath_face != (method == CastMethod::Aftermath) {
+        return Err(invalid("Aftermath cast relies on its exact split face"));
+    }
     if let Some(grant) = grant {
         if origin != Zone::Exile
             || permission != Some(grant.permission.id())
@@ -2455,18 +2974,40 @@ pub(crate) fn validate_cast_method_receipt(
         )?;
         return Ok(());
     }
+    if paid.is_some_and(|receipt| receipt.declaration.resolution_parent.is_some()) {
+        return crate::game::scheduler::child_cast::validate_receipt(state, catalog, entry, origin);
+    }
     if permission.is_some() || method == CastMethod::WithoutManaCost || card.owner != actor {
         return Err(invalid("Cast lacks its committed public-zone authority"));
     }
 
+    let active_programs = printed.live_programs(card);
     let find_permission = |condition: fn(&CastPermission) -> bool| {
-        printed.abilities.iter().find_map(|def| match &def.kind {
+        active_programs.iter().find_map(|def| match &def.kind {
             AbilityKind::CastPermission { permission } if condition(permission) => Some(permission),
             _ => None,
         })
     };
     let valid = match (method, origin) {
-        (CastMethod::GraveyardDiscard, Zone::Graveyard) if catalog.schema_version() >= 6 => {
+        (CastMethod::Printed, Zone::Battlefield) if catalog.schema_version() >= 6 => {
+            paid.is_some_and(|paid| super::prepared_cast::has_binding(state, catalog, entry, paid))
+        }
+        (CastMethod::Harmonize, Zone::Graveyard) if catalog.schema_version() >= 6 =>
+            super::harmonize::validate_receipt(state, entry, printed, ability, paid, source, actor)?,
+        (CastMethod::Aftermath, Zone::Graveyard) if catalog.schema_version() >= 6 => {
+            let paid = paid.ok_or_else(|| invalid("Missing Aftermath cast receipt"))?;
+            let mana = face.mana_cost.ok_or_else(|| invalid("Missing Aftermath face mana cost"))?;
+            validate_alternate_colored_mana(&mana, ability, paid, "Aftermath")?;
+            printed.layout == CardLayout::Split
+                && card.face_state() == FaceState::Back
+                && face.spell_ability().is_some_and(|program| program.id == ability.id)
+                && paid.payer == actor && paid.ability == ability.id
+                && paid.announced_source.id == source.id
+                && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
+        }
+        (CastMethod::GraveyardDiscard | CastMethod::JumpStart, Zone::Graveyard)
+            if catalog.schema_version() >= 6 =>
+        {
             let paid = paid.ok_or_else(|| invalid("Missing graveyard discard receipt"))?;
             let mana = printed.mana_cost.ok_or_else(|| invalid("Missing printed mana cost"))?;
             validate_alternate_colored_mana(&mana, ability, paid, "Graveyard discard")?;
@@ -2486,14 +3027,20 @@ pub(crate) fn validate_cast_method_receipt(
                 }
             }
             card.owner == actor && paid.payer == actor && paid.ability == ability.id
+                && (method != CastMethod::JumpStart || printed.valid_jump_start_source())
                 && paid.declaration.play_permission.is_none()
                 && paid.announced_source.id == source.id
                 && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
         }
         (CastMethod::Flashback, Zone::Graveyard) => {
             if let Some(permission) =
-                find_permission(|p| matches!(p, CastPermission::Flashback { .. }))
+                find_permission(|p| matches!(p, CastPermission::Flashback { .. } | CastPermission::CommanderFlashback { .. }))
             {
+                if matches!(permission, CastPermission::CommanderFlashback { .. })
+                    && !super::commander_flashback::validate_lock(state, entry, source, actor)
+                {
+                    return Err(invalid("Commander-reduced Flashback lost its committed mana price"));
+                }
                 let life_payment = permission.flashback_life_payment();
                 if life_payment > 0 {
                     if !validate_alternate_permission_receipt(
@@ -2535,6 +3082,13 @@ pub(crate) fn validate_cast_method_receipt(
         (CastMethod::Escape, Zone::Graveyard) => {
             validate_escape_cast_receipt(state, catalog, printed, entry, ability, paid, source, actor)?
         }
+        (CastMethod::Sneak, Zone::Hand) if catalog.schema_version() >= 6 => {
+            super::sneak::proof(state, entry)?.is_some()
+                && validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
+        }
+        (CastMethod::Offering, Zone::Hand) if catalog.schema_version() >= 6 => {
+            super::offering::validate_receipt(state, entry, printed, ability, paid, source, actor)?
+        }
         (CastMethod::WebSlinging, Zone::Hand) if catalog.schema_version() >= 6 => {
             let paid = paid.ok_or_else(|| invalid("Missing Web-slinging payment"))?;
             let [choice] = paid.objects.as_slice() else {
@@ -2560,8 +3114,64 @@ pub(crate) fn validate_cast_method_receipt(
                     printed, method, ability, Some(paid), source, actor,
                 )?
         }
+        (CastMethod::Evoke, Zone::Hand) if catalog.schema_version() >= 6 => {
+            let paid = paid.ok_or_else(|| invalid("Missing Evoke payment"))?;
+            let permission = crate::game::artifacts::cast_permissions::bound_evoke_permission(printed)
+                .ok_or_else(|| invalid("Evoke is missing its bound entry trigger"))?;
+            let cast = entry.action_announcement
+                .and_then(|event| crate::game::events::event_at(state, event))
+                .filter(|row| matches!(&row.kind, EventKind::SpellCast {
+                    evoked: true, source: announced, origin: Zone::Hand, seat, ability: announced_ability,
+                    spent, ..
+                } if *announced == source && *seat == actor && announced_ability == &ability.id
+                    && *spent == paid.mana_spent))
+                .ok_or_else(|| invalid("Evoke is missing its exact committed cast"))?;
+            if let CastPermission::EvokeHandExile { exile_hand_color, .. } = permission {
+                let [choice] = paid.objects.as_slice() else {
+                    return Err(invalid("Evoke requires one paid hand exile"));
+                };
+                let departure = crate::game::events::paid_selected_departure(
+                    state, choice.object, choice.departure_event, actor, &ability.id,
+                    choice.slot, choice.occurrence, crate::game::events::PaidDepartureKind::Exile,
+                ).map_err(|_| invalid("Evoke lacks its paid exile event"))?;
+                if choice.tap_paid || choice.object.id == source.id
+                    || choice.departure_event >= cast.id || departure.before.origin != Zone::Hand
+                    || departure.before.physical.is_none() || departure.before.owner != actor
+                    || departure.destination != Zone::Exile
+                    || !departure.effective().is_some_and(|facts| {
+                        facts.reference == choice.object && facts.zone == Zone::Hand
+                            && facts.colors.contains(exile_hand_color)
+                    })
+                {
+                    return Err(invalid("Evoke exile does not match its authored hand price"));
+                }
+            }
+            card.owner == actor && validate_alternate_permission_receipt(
+                printed, method, ability, Some(paid), source, actor,
+            )?
+        }
+        (CastMethod::Bestow, Zone::Hand) if catalog.schema_version() >= 6 => {
+            matches!(entry.object.targets.as_slice(), [crate::game::wire::Target::Object { .. }])
+                && crate::game::artifacts::attachment::bestow_enchant(printed).is_some()
+                && validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
+        }
+        (CastMethod::AlternativeFixedMana, Zone::Hand)
+            if let Some((condition, payment)) =
+                crate::game::artifacts::cast_permissions::bound_fixed_alternate(printed, ability) =>
+        {
+            card.owner == actor && catalog.schema_version() >= 6
+                && super::fixed_alternate::validate_receipt(state, entry, ability, condition, payment)?
+                && validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
+        }
         (CastMethod::Spectacle | CastMethod::AlternativeFixedMana, Zone::Hand) => {
-            validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
+            let witnessed_history = method != CastMethod::AlternativeFixedMana
+                || find_permission(|p| matches!(p, CastPermission::AlternativeFixedMana {
+                    condition: AlternativeCastCondition::OpponentCastBlueSpell, ..
+                })).is_none()
+                || entry.action_announcement.is_some_and(|announcement|
+                    opponent_cast_blue_spell(state, actor, Some(announcement)));
+            witnessed_history
+                && validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
         }
         (CastMethod::Overload, Zone::Hand) => {
             validate_overload_receipt(ability, paid, source, actor)?
@@ -2595,12 +3205,28 @@ pub(crate) fn validate_cast_method_receipt(
                 )
             }) && validate_cleave_receipt(ability, paid, source, actor)?
         }
-        (CastMethod::Madness | CastMethod::Foretell | CastMethod::Plot | CastMethod::Warp, Zone::Exile) => {
+        (CastMethod::Foretell | CastMethod::Plot, Zone::Exile) => {
+            use crate::game::wire::ExileForLaterKind;
+            let designation = if method == CastMethod::Foretell {
+                ExileForLaterKind::Foretell
+            } else {
+                ExileForLaterKind::Plot
+            };
+            super::exile_for_later::validate_later_cast(
+                state, actor, source, entry.action_announcement, printed, designation,
+            ) && validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
+        }
+        (CastMethod::Madness | CastMethod::Warp, Zone::Exile) => {
             validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
         }
-        // Evoke, Bestow, and hand-origin Warp remain fail-closed until their
-        // external ETB-sacrifice / Aura-layer / end-step-exile hooks are wired.
-        (m, _) if m.is_printed_permission_method() || m == CastMethod::WithoutManaCost => false,
+        (CastMethod::Disguise, Zone::Hand) => {
+            super::disguise::validate_stack_spell(state, catalog, entry, printed)?
+        }
+        (CastMethod::LibraryTopLife, Zone::Library) => {
+            super::library_top_life::validate_receipt(state, catalog, entry, printed, ability)?
+        }
+        (m, _) if m.is_printed_permission_method()
+            || matches!(m, CastMethod::WithoutManaCost | CastMethod::LibraryTopLife) => false,
         (_, Zone::Hand) => true,
         (_, Zone::Command) => card.commander.is_some(),
         // Conditions authorize announcement. Once the spell is cast, another
@@ -2921,8 +3547,8 @@ fn validate_escape_cast_receipt(
     Ok(true)
 }
 
-pub(super) fn printed_counter_prohibition(card: &CardDefinition) -> bool {
-    card.abilities.iter().any(|ability| {
+pub(super) fn printed_counter_prohibition(programs: &[AbilityDefinition]) -> bool {
+    programs.iter().any(|ability| {
         matches!(
             ability.kind,
             AbilityKind::CastPermission {
@@ -2941,6 +3567,49 @@ pub(crate) fn sealed_counter_prohibition(entry: &StackEntry) -> bool {
             .paid_cost
             .as_ref()
             .is_some_and(|paid| paid.intrinsic_counter_prohibition)
+}
+
+/// Mana-granted protection applies only to a spell actually paid for with
+/// qualifying original mana units. It does not become a copiable characteristic.
+pub(crate) fn paid_mana_counter_prohibition(state: &State, entry: &StackEntry) -> bool {
+    use crate::game::artifacts::activation::{ChosenCreatureTypeSpend, ManaSpendRestriction};
+    use crate::game::events::EventKind;
+    if entry.is_copy || !super::uses_native_mana_receipts(state) {
+        return false;
+    }
+    let Some((spell, _)) = spell_mana_spent(entry) else { return false };
+    let Some(paid) = &entry.paid_cost else { return false };
+    let Some(action) = entry.action_announcement else { return false };
+    let Some(EventKind::SpellCast { seat, source, ability, spent_sources, facts, .. }) =
+        crate::game::events::event_at(state, action).map(|event| &event.kind) else { return false };
+    if *seat != entry.object.controller || *source != spell || *ability != paid.ability
+        || *spent_sources != paid.spent_sources
+    {
+        return false;
+    }
+    let facts = facts.as_ref().filter(|facts| facts.reference == spell && facts.controller == *seat);
+    spent_sources.iter().any(|portion| {
+        let Some(event) = portion.production_event.filter(|event| *event < action) else { return false };
+        let Some(EventKind::ManaProduced { seat: producer, source, restriction: Some(restriction), bundle, .. }) =
+            crate::game::events::event_at(state, event).map(|event| &event.kind) else { return false };
+        if producer != seat || *source != portion.source || portion.amounts == [0; 6]
+            || portion.amounts.iter().zip(bundle).any(|(spent, made)| spent > made)
+        {
+            return false;
+        }
+        match restriction {
+            ManaSpendRestriction::LegendarySpellUncounterable =>
+                facts.is_some_and(|facts| facts.legendary),
+            ManaSpendRestriction::InstantOrSorceryUncounterable => facts.is_some_and(|facts|
+                facts.has_type(CardType::Instant) || facts.has_type(CardType::Sorcery)),
+            ManaSpendRestriction::BoundCreatureType {
+                rule: ChosenCreatureTypeSpend::CreatureSpellUncounterable, subtype,
+            } => subtype.as_ref().is_some_and(|subtype| facts.is_some_and(|facts|
+                facts.has_type(CardType::Creature) && (facts.all_creature_types
+                    || facts.subtypes.iter().any(|name| name.eq_ignore_ascii_case(subtype))))),
+            _ => false,
+        }
+    })
 }
 
 /// The actual six-color final cast payment, scoped to the original physical
@@ -3108,7 +3777,6 @@ mod tests {
     fn alternate_cast_hooks_fail_closed_when_external_subsystems_are_unwired() {
         let hooks = AlternateCastHooks::default();
         assert!(!hooks.evoke_etb_sacrifice);
-        assert!(!hooks.bestow_aura_layer);
         assert!(!hooks.warp_end_step_exile);
         assert!(!hooks.madness_exile_designation);
         assert!(!hooks.foretell_exile_designation);
@@ -3139,6 +3807,10 @@ mod tests {
             cast_permission_disposition(&CastPermission::Warp { mana }),
             CastPermissionDisposition::LiveRoute
         );
+        assert_eq!(
+            cast_permission_disposition(&CastPermission::Bestow { mana }),
+            CastPermissionDisposition::LiveRoute
+        );
         for perm in [
             CastPermission::Convoke,
             CastPermission::Delve,
@@ -3158,12 +3830,25 @@ mod tests {
                 CastPermissionDisposition::PaymentModifier
             );
         }
+        assert_eq!(
+            cast_permission_disposition(&CastPermission::Evoke { mana, extended_mana: None }),
+            CastPermissionDisposition::LiveRoute,
+        );
+        assert_eq!(
+            cast_permission_disposition(&CastPermission::EvokeHandExile {
+                mana: ManaCost { generic: 0, colored: [0; 6] },
+                exile_hand_color: ManaColor::Red,
+            }),
+            CastPermissionDisposition::LiveRoute,
+        );
+        assert_eq!(
+            cast_permission_disposition(&CastPermission::Buyback { mana, additional_costs: vec![] }),
+            CastPermissionDisposition::PaymentModifier,
+        );
+        assert_eq!(cast_permission_disposition(&CastPermission::Buyback {
+            mana, additional_costs: vec![crate::game::artifacts::cast_permissions::BuybackAdditionalCost::LifePayment { amount: 1 }],
+        }), CastPermissionDisposition::PaymentModifier);
         for perm in [
-            CastPermission::Evoke {
-                mana,
-                extended_mana: None,
-            },
-            CastPermission::Bestow { mana },
             CastPermission::Emerge {
                 mana,
                 sacrifice_type: CardType::Creature,
@@ -3172,26 +3857,16 @@ mod tests {
                 mana,
                 time_counters: 3,
             },
-            CastPermission::Buyback {
-                mana,
-                additional_costs: Vec::new(),
-            },
             CastPermission::Dash { mana },
             CastPermission::Blitz { mana },
             CastPermission::Retrace,
-            CastPermission::JumpStart,
             CastPermission::Rebound,
-            CastPermission::Aftermath,
             CastPermission::Mayhem { mana: Some(mana) },
             CastPermission::Morph {
                 mana,
                 additional_costs: Vec::new(),
             },
             CastPermission::Megamorph { mana },
-            CastPermission::Disguise {
-                mana,
-                extended_mana: None,
-            },
             CastPermission::Cloak { mana },
         ] {
             assert!(matches!(
@@ -3204,6 +3879,11 @@ mod tests {
     #[test]
     fn exile_free_only_grant_rejects_paid_and_alternative_receipts() {
         let free = PermittedPlayPrice::WithoutBaseManaCostOnly;
+        let free_or_land = PermittedPlayPrice::WithoutBaseManaCostOrLand;
+        assert!(exile_price_permits(free_or_land, CastMethod::WithoutManaCost));
+        assert!(!exile_price_permits(free_or_land, CastMethod::Printed));
+        assert!(exile_price_permits(PermittedPlayPrice::PrintedSpellOnly, CastMethod::Printed));
+        assert!(!exile_price_permits(PermittedPlayPrice::PrintedSpellOnly, CastMethod::WithoutManaCost));
         assert!(exile_price_permits(free, CastMethod::WithoutManaCost));
         for method in [CastMethod::Printed, CastMethod::Overload, CastMethod::Cleave, CastMethod::Flashback] {
             assert!(!exile_price_permits(free, method));
@@ -3636,6 +4316,8 @@ mod tests {
             spent_sources: Vec::new(),
             kicker_paid: false,
             warped: false,
+            evoked: false,
+            offering: None,
             announced_x: None,
             addons: Vec::new(),
             default_destination: None,
@@ -3863,6 +4545,14 @@ mod tests {
         assert!(!has_printed(&turn_play, alice, PriorityContext { stack_is_empty: false, ..ctx }));
         turn_play.expire_play_permissions_at_cleanup(alice, 1);
         assert!(!has_printed(&turn_play, alice, ctx));
+
+        turn_play.grant_graveyard_cast_with_exile(alice).unwrap();
+        assert!(has_printed(&turn_play, alice, ctx));
+        assert!(!has_printed(&turn_play, bob, ctx));
+        assert!(turn_play.graveyard_exile_this_turn(alice));
+        turn_play.expire_play_permissions_at_cleanup(alice, 1);
+        assert!(!has_printed(&turn_play, alice, ctx));
+        assert!(!turn_play.graveyard_exile_this_turn(alice));
 
         // Zero-life flashback stays live in both v5 and v6.
         let s_v5 = make_state(&v5_catalog, 40, vec![free_id]);

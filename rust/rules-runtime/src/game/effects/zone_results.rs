@@ -37,11 +37,24 @@ pub(super) fn departure_demands(
         && child.slot == 0
         && let Some(next) = super::next_operation(catalog, entry)?
     {
-        if is_creature_exile_body(next) || graveyard_creature_exile_token(next).is_some() {
+        if is_creature_exile_body(next) || graveyard_creature_life_or_draw(next)
+            || graveyard_creature_exile_token(next).is_some()
+        {
             let Some(Target::Object { object }) = entry.object.targets.first() else {
                 return Err(invalid_state("graveyard result lost its exact target"));
             };
             return Ok(BTreeMap::from([(*object, DepartureDemand::default())]));
+        }
+        if let Some((slot, check)) = return_to_hand_draw_condition(next) {
+            let Some(Target::Object { object }) = entry.object.targets.get(usize::from(slot)) else {
+                return Err(invalid_state("return result lost its announced object"));
+            };
+            let effective = matches!(check,
+                crate::game::artifacts::instruction_path::ReturnToHandCheck::GraveyardCardSubtype { .. });
+            return Ok(BTreeMap::from([(*object, DepartureDemand {
+                effective,
+                ..DepartureDemand::default()
+            })]));
         }
         if let Some(slot) = prior_zone_permanent_condition_target(next) {
             let Some(Target::Object { object }) = entry.object.targets.get(usize::from(slot))
@@ -60,12 +73,18 @@ pub(super) fn departure_demands(
         return Ok(BTreeMap::new());
     };
     if entry.object.kind == crate::game::scheduler::StackKind::Spell && !entry.is_copy
-        && matches!(current.body.get(path.root()..), Some([Operation::MoveSourceToOwnerZone {
-            destination: Zone::Library, position: Some(LibraryPosition::Shuffle | LibraryPosition::Bottom),
-        }]))
+        && current.body.get(path.root()..).is_some_and(super::has_terminal_source_move)
     {
         let source = entry.object.source.ok_or_else(|| invalid_state("terminal spell has no source"))?;
         return Ok(BTreeMap::from([(source, DepartureDemand::default())]));
+    }
+    if let Operation::ReturnElfCardAndGainPowerLife { target }
+        | Operation::ExileCreatureAndLoseToughnessLifeWithoutHuman { target } = current.operation
+    {
+        let Some(Target::Object { object }) = entry.object.targets.get(usize::from(*target)) else {
+            return Err(invalid_state("movement life result lacks the original object"));
+        };
+        return Ok(BTreeMap::from([(*object, DepartureDemand { effective: true, ..Default::default() })]));
     }
     let Some((target, quantities)) =
         departure_demands_for_body(current.body.get(path.root()..).unwrap_or_default())
@@ -84,8 +103,26 @@ pub(super) fn departure_demands(
     )]))
 }
 
+/// Only a matching first movement may authorize the immediately following amount.
+pub(super) fn graveyard_target_value_pair(first: &Operation, second: &Operation) -> bool {
+    let amount = AmountExpr::Captured(BoundAmountRef::GraveyardTargetManaValue);
+    match (first, second) {
+        (Operation::ReturnToHand { target: 0 },
+            Operation::GainLifeAmount { amount: value, recipient: RecipientRef::Controller }) => *value == amount,
+        (Operation::Reanimate { target: 0, entry_counter: None }, Operation::LifeBatch { batch }) =>
+            batch.amount == amount && batch.losers == RecipientRef::Controller
+                && batch.gain == crate::game::artifacts::recipient::CompanionGain::None,
+        (Operation::ReanimateTargets { targets, tapped: false, entry_counter: None }, Operation::LifeBatch { batch }) =>
+            targets.as_slice() == [0] && batch.amount == amount && batch.losers == RecipientRef::Controller
+                && batch.gain == crate::game::artifacts::recipient::CompanionGain::None,
+        _ => false,
+    }
+}
+
 fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDemand>)> {
     let (target, quantities) = match body {
+        [first, second, ..] if graveyard_target_value_pair(first, second) =>
+            (0, vec![QuantityDemand::GraveyardTargetManaValue]),
         [
             Operation::DestructionBatch { batch },
             Operation::ModifySourceDynamic {
@@ -100,6 +137,18 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
         [Operation::Exile { target: 0 }, Operation::CreateToken {
             recipient: Some(RecipientRef::TargetOwner { slot: 0 }), ..
         }] => (0, Vec::new()),
+        [Operation::Exile { target }, Operation::CreateTokenAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                slot, characteristic: crate::game::artifacts::quantity::PaidObjectCharacteristic::ManaValue,
+            }), recipient: None | Some(RecipientRef::Controller), ..
+        }] if target == slot => (*slot, vec![QuantityDemand::DestroyedTargetManaValue]),
+        [Operation::DestructionBatch { batch }, Operation::GainLifeAmount {
+            recipient: RecipientRef::TargetController { slot },
+            amount: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                slot: amount_slot, characteristic: crate::game::artifacts::quantity::PaidObjectCharacteristic::ManaValue,
+            }),
+        }] if slot == amount_slot && batch.recipients == (RecipientRef::AnnouncedTarget { slot: *slot }) =>
+            (*slot, vec![QuantityDemand::DestroyedTargetManaValue]),
         [
             Operation::DestructionBatch { batch },
             Operation::CreateTokenAmount {
@@ -354,6 +403,73 @@ fn exile_foreign_top(
     Ok(true)
 }
 
+pub(super) fn exile_opponent_prefix_through_next_own_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    owner: SeatId,
+) -> Result<bool, Error> {
+    let actor = entry.object.controller;
+    if owner == actor { return Err(invalid_state("foreign prefix requires an opponent")); }
+    let cards = state.scry_candidates(owner, 3).map_err(|error| effect_error(entry, error))?;
+    let arrivals = exile_library_cohort(state, catalog, entry, &cards, None)?;
+    if arrivals.is_empty() { return Ok(false); }
+    let proof = events::publish_opponent_top_prefix_until_next_own_turn(
+        state, actor, owner, &arrivals, super::cause(entry),
+    ).map_err(|error| effect_error(entry, error))?;
+    state.bank_play_permissions(&proof).map_err(|error| effect_error(entry, error))?;
+    Ok(true)
+}
+
+pub(super) fn exile_opponents_top_while_exiled(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let actor = entry.object.controller;
+    let events::TriggerContext::ActualStep { event, .. } = entry.trigger_context else {
+        return Err(invalid_state("opponent library cohort has no end-step occurrence"));
+    };
+    if !events::is_controller_end_step(state, actor, event) {
+        return Err(invalid_state("opponent library cohort belongs to another end step"));
+    }
+    let owners: Vec<_> = crate::game::scheduler::apnap_order(state).into_iter()
+        .filter(|seat| *seat != actor)
+        .filter_map(|owner| state.top_of_library(owner).map(|object| (object, owner)))
+        .collect();
+    let cards: Vec<_> = owners.iter().map(|(object, _)| *object).collect();
+    let arrivals = exile_library_cohort(state, catalog, entry, &cards, Some(event))?;
+    for (object, owner) in owners {
+        let Some(arrival) = arrivals.iter().find(|arrival| arrival.previous == object) else { continue };
+        let proof = events::publish_end_step_opponent_top(state, actor, owner, arrival, event)
+            .map_err(|error| effect_error(entry, error))?;
+        state.bank_play_permissions(&proof).map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(!arrivals.is_empty())
+}
+
+fn exile_library_cohort(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, cards: &[ObjectRef],
+    cause: Option<events::EventId>,
+) -> Result<Vec<events::ZoneArrival>, Error> {
+    if cards.is_empty() { return Ok(vec![]); }
+    let proposals = cards.iter().map(|object| {
+        ZoneProposal::for_object(state, *object, Zone::Exile, None)
+            .map_err(|error| effect_error(entry, error))
+    }).collect::<Result<Vec<_>, _>>()?;
+    let events::ZoneProgress::Complete(draft) =
+        events::prepare_zone_with_options(
+            state, catalog, proposals, events::ZoneOptions { cause, ..Default::default() },
+        ).map_err(|error| effect_error(entry, error))?
+    else {
+        return Err(invalid_state("opponent top exile requires a destination continuation"));
+    };
+    let demands = cards.iter().map(|object| (*object, DepartureDemand::default())).collect();
+    Ok(events::commit_zone_change_with_demands(state, catalog, draft, demands)
+        .map_err(|error| effect_error(entry, error))?
+        .into_iter().filter(|arrival| arrival.destination == Zone::Exile).collect())
+}
+
 pub(super) fn exile_top_and_permit(
     state: &mut State,
     catalog: &Catalog,
@@ -404,6 +520,109 @@ pub(super) fn exile_top_and_permit(
     } else {
         crate::game::state::PermittedPlayPrice::Printed
     };
+    exile_top_with_price(state, catalog, entry, actor, cards, price, duration)
+}
+
+pub(super) fn exile_controller_top_for_free_play(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::library::ImpulseDuration;
+    use crate::game::state::PermittedPlayPrice;
+
+    let owner = entry.object.controller;
+    let cards = state.scry_candidates(owner, 1)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(!exile_top_with_price(
+        state, catalog, entry, owner, cards, PermittedPlayPrice::WithoutBaseManaCostOrLand,
+        ImpulseDuration::ThisTurn,
+    )?.is_empty())
+}
+
+pub(super) fn exile_top_for_combat_impulse(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    mode: crate::game::artifacts::library::CombatImpulse,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::library::CombatImpulse;
+    use crate::game::events::{DamageTarget, EventKind, TriggerContext};
+    let cause = entry.trigger_occurrence
+        .ok_or_else(|| invalid_state("combat impulse requires its committed occurrence"))?.cause;
+    let (context, claimed_recipient) = match entry.trigger_context {
+        TriggerContext::Damage { event } => (event, None),
+        TriggerContext::CombatHits { event, recipient } => (event, Some(recipient)),
+        _ => return Err(invalid_state("combat impulse requires a damage context")),
+    };
+    let Some(EventKind::Damage {
+        source, target: DamageTarget::Player(recipient), combat: true, dealt, ..
+    }) = events::event_at(state, cause).map(|row| &row.kind) else {
+        return Err(invalid_state("combat impulse occurrence is not a player hit"));
+    };
+    let actor = entry.object.controller;
+    if cause != context || claimed_recipient.is_some_and(|seat| seat != *recipient)
+        || source.controller != actor || source.object.is_none()
+        || source.object != entry.object.source || *dealt == 0
+    {
+        return Err(invalid_state("combat impulse changed its source or player occurrence"));
+    }
+    let (owner, count) = match mode {
+        CombatImpulse::CastHitPlayerTop { count }
+        | CombatImpulse::PlayHitPlayerTopWithoutBaseManaCost { count } => (*recipient, u32::from(count)),
+        CombatImpulse::CastOwnTopPerDamage => (actor, *dealt),
+    };
+    if !state.player(owner)?.in_game {
+        return Ok(false);
+    }
+    let count = usize::try_from(count).map_err(|_| invalid_state("combat impulse count overflow"))?;
+    let cards = state.scry_candidates(owner, count).map_err(|error| effect_error(entry, error))?;
+    if cards.is_empty() {
+        return Ok(false);
+    }
+    let arrivals = move_impulse_cohort(state, catalog, entry, &cards)?;
+    let proof = events::publish_combat_impulse_exile(
+        state, actor, owner, &arrivals, cause, mode,
+    ).map_err(|error| effect_error(entry, error))?;
+    if !proof.arrivals().is_empty() {
+        state.bank_play_permissions(&proof).map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(!proof.arrivals().is_empty())
+}
+
+fn exile_top_with_price(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    owner: SeatId,
+    cards: Vec<ObjectRef>,
+    price: crate::game::state::PermittedPlayPrice,
+    duration: crate::game::artifacts::library::ImpulseDuration,
+) -> Result<Vec<ObjectRef>, Error> {
+    let actor = entry.object.controller;
+    if owner != actor {
+        return Err(invalid_state("ordinary impulse requires its controller's library"));
+    }
+    if cards.is_empty() {
+        return Ok(Vec::new());
+    }
+    let arrivals = move_impulse_cohort(state, catalog, entry, &cards)?;
+    let proof = events::publish_face_up_exile_with_duration(
+        state, actor, &arrivals, super::cause(entry), price,
+        crate::game::state::PlayPermissionDuration::from_impulse_duration(duration),
+    ).map_err(|error| effect_error(entry, error))?;
+    if !proof.arrivals().is_empty() {
+        state.bank_play_permissions(&proof).map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(proof.arrivals().to_vec())
+}
+
+fn move_impulse_cohort(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    cards: &[ObjectRef],
+) -> Result<Vec<ZoneArrival>, Error> {
     let demands = cards
         .iter()
         .map(|&object| (object, DepartureDemand::default()))
@@ -423,23 +642,8 @@ pub(super) fn exile_top_and_permit(
             "face-up exile encountered an unrepresented destination choice",
         ));
     };
-    let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
-        .map_err(|error| effect_error(entry, error))?;
-    let proof = events::publish_face_up_exile_with_duration(
-        state,
-        actor,
-        &arrivals,
-        super::cause(entry),
-        price,
-        crate::game::state::PlayPermissionDuration::from_impulse_duration(duration),
-    )
-    .map_err(|error| effect_error(entry, error))?;
-    if !proof.arrivals().is_empty() {
-        state
-            .bank_play_permissions(&proof)
-            .map_err(|error| effect_error(entry, error))?;
-    }
-    Ok(proof.arrivals().to_vec())
+    events::commit_zone_change_with_demands(state, catalog, draft, demands)
+        .map_err(|error| effect_error(entry, error))
 }
 
 pub(super) fn is_creature_exile_body(operation: &Operation) -> bool {
@@ -456,6 +660,20 @@ pub(super) fn is_creature_exile_body(operation: &Operation) -> bool {
         Operation::AddSourceCounters {kind: crate::game::artifacts::CounterKind::PlusOnePlusOne, count:1},
         Operation::GainLife {amount: 1},
     ]))
+}
+
+pub(super) fn graveyard_creature_life_or_draw(operation: &Operation) -> bool {
+    let Operation::Sequence { body } = operation else { return false };
+    matches!(body.as_slice(), [
+        Operation::Exile { target: 0 },
+        Operation::Conditional {
+            condition: EffectCondition::PriorZoneCardType {
+                slot: 0, origin: Zone::Graveyard, card_type: CardType::Creature,
+            },
+            then_body, else_body,
+        },
+    ] if then_body == &[Operation::GainLife { amount: 3 }]
+        && else_body == &[Operation::Draw { amount: 1 }])
 }
 
 /// The result must use the type of the exact card exiled by the first child.
@@ -521,10 +739,12 @@ pub(super) fn public_moves(
                     arrivals.insert(*arrival);
                 }
             }
-            let reanimate = *scope == Return::AllCreaturesToBattlefield;
+            use crate::game::artifacts::CardType;
+            let all_seats = matches!(scope, Return::AllCreaturesToBattlefield
+                | Return::AllArtifactsCreaturesEnchantmentsLandsToOwnerBattlefield);
             let mut objects = Vec::new();
             for seat in crate::game::scheduler::apnap_order(state) {
-                if !reanimate && seat != actor {
+                if !all_seats && seat != actor {
                     continue;
                 }
                 for &id in state.objects_in(seat, Zone::Graveyard) {
@@ -534,15 +754,77 @@ pub(super) fn public_moves(
                     if !card.kind.is_card() || !arrivals.contains(&object) {
                         continue;
                     }
-                    if *scope == Return::OwnCardsToHand
-                        || current_characteristics(state, catalog, object)?
-                            .is_some_and(|facts| facts.has_type(CardType::Creature))
+                    let required = match scope {
+                        Return::OwnCardsToHand => &[][..],
+                        Return::OwnCreaturesToHand | Return::AllCreaturesToBattlefield => &[CardType::Creature],
+                        Return::OwnPermanentsToOwnerBattlefield => &[
+                            CardType::Artifact, CardType::Battle, CardType::Creature,
+                            CardType::Enchantment, CardType::Land, CardType::Planeswalker,
+                        ],
+                        Return::AllArtifactsCreaturesEnchantmentsLandsToOwnerBattlefield => &[
+                            CardType::Artifact, CardType::Creature, CardType::Enchantment, CardType::Land,
+                        ],
+                    };
+                    if required.is_empty() || current_characteristics(state, catalog, object)?
+                        .is_some_and(|facts| required.iter().any(|card_type| facts.has_type(*card_type)))
                     {
                         objects.push(object);
                     }
                 }
             }
-            (objects, selection.destination(), reanimate.then_some(Some(actor)))
+            let destination = selection.destination();
+            let controller = match scope {
+                Return::AllCreaturesToBattlefield => Some(Some(actor)),
+                Return::OwnPermanentsToOwnerBattlefield
+                | Return::AllArtifactsCreaturesEnchantmentsLandsToOwnerBattlefield => Some(None),
+                Return::OwnCardsToHand | Return::OwnCreaturesToHand => None,
+            };
+            (objects, destination, controller)
+        }
+        PublicZoneSelection::OwnGraveyardCreaturesAndPlaneswalkersByAnnouncedX => {
+            let maximum = super::bindings::paid_announced_x(catalog, entry)?;
+            return public_moves(state, catalog, entry, &PublicZoneSelection::Filtered {
+                origin: Zone::Graveyard, destination: Zone::Battlefield,
+                axis: PublicZoneRelationAxis::Owner, scope: PublicZoneSeatScope::Actor,
+                exclude_source: false,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_any: vec![CardType::Creature, CardType::Planeswalker],
+                    token: Some(false),
+                    mana_value: Some(crate::game::artifacts::object_predicate::ManaValueFilter::AtMost(maximum)),
+                    ..Default::default()
+                },
+                battlefield_controller: None, battlefield_tapped: false,
+            });
+        }
+        PublicZoneSelection::OpponentCreaturesByIslandCountToHand => {
+            use crate::game::layers::{CharacteristicRead, select_battlefield};
+            let context = super::match_context(entry);
+            let land = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Land],
+                subtypes_all: vec!["island".to_owned()],
+                ..ObjectPredicate::default()
+            };
+            let island_count = i32::try_from(select_battlefield(state, catalog, &land, context)?.len())
+                .map_err(|_| invalid_state("Island count exceeds i32"))?;
+            let creatures = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::Opponent,
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            };
+            let facts = CharacteristicRead::new(state, catalog);
+            let mut objects = Vec::new();
+            for object in select_battlefield(state, catalog, &creatures, context)? {
+                if facts.current(object)?.and_then(|card| card.toughness)
+                    .is_some_and(|toughness| toughness <= island_count)
+                {
+                    objects.push(object);
+                }
+            }
+            (objects, Zone::Hand, None)
         }
         PublicZoneSelection::BattlefieldCreaturesToHand => {
             let predicate = ObjectPredicate {
@@ -911,6 +1193,74 @@ pub(super) fn public_moves(
         .collect()
 }
 
+/// Resolve one fixed drain after the first qualifying committed exile arrival.
+pub(super) fn drain_after_creature_exile(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    arrivals: &[ZoneArrival],
+) -> Result<super::EffectProgress, Error> {
+    let mut creature_exile = None;
+    for arrival in arrivals {
+        if arrival.destination == Zone::Exile
+            && arrival.departure.origin == Zone::Graveyard
+            && current_characteristics(state, catalog, arrival.object)?
+                .is_some_and(|facts| facts.has_type(CardType::Creature))
+        {
+            creature_exile = Some(arrival.event);
+            break;
+        }
+    }
+    let Some(cause) = creature_exile else {
+        return Ok(super::completed(!arrivals.is_empty()));
+    };
+    let actor = entry.object.controller;
+    let losses = crate::game::scheduler::apnap_order(state).into_iter()
+        .filter(|seat| *seat != actor).map(|seat| (seat, 2)).collect();
+    events::apply_life_batch(state, catalog, events::LifeBatch {
+        losses,
+        gain: events::LifeGainPlan::Fixed { seat: actor, amount: 2 },
+        source: super::bindings::source_facts(state, catalog, entry)?,
+        cause: Some(cause),
+    }).map_err(|error| effect_error(entry, error))?;
+    Ok(super::completed(true))
+}
+
+/// Bind each target to the opponent who controlled it at announcement.
+pub(super) fn retained_controller_moves(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    group: &crate::game::artifacts::action_targets::TargetGroup,
+    destination: Zone,
+) -> Result<Vec<ZoneProposal>, Error> {
+    let declarations = super::bindings::declared_target_groups(entry)?;
+    let [declared] = declarations else {
+        return Err(invalid_state("per-opponent movement requires one declared group"));
+    };
+    let targets = crate::game::actions::bound_group(declarations, &entry.object.targets, group.id)?;
+    if targets.len() != declared.controllers.len()
+        || !group.validates_controllers(&declared.controllers)
+        || declared.controllers.contains(&entry.object.controller)
+    {
+        return Err(invalid_state("per-opponent movement lost its distinct controller roles"));
+    }
+    let mut proposals = Vec::new();
+    for (target, controller) in targets.iter().zip(&declared.controllers) {
+        if !crate::game::actions::target_is_legal(
+            state, catalog, super::bindings::target_context(entry), &group.requirement, target,
+        )? {
+            continue;
+        }
+        let object = super::object_operand(Some(*target))?;
+        if !state.object(object).is_ok_and(|card| card.controller == *controller) {
+            continue;
+        }
+        proposals.push(zone_proposal_for(state, entry, object, destination, None)?);
+    }
+    Ok(proposals)
+}
+
 /// Return the exact proposed objects that must enter the battlefield tapped
 /// for a `PublicZoneSelection::Filtered` reanimation move.
 #[allow(dead_code)]
@@ -1251,6 +1601,112 @@ pub(super) fn finish_recycle_graveyards_arrivals(
         return Ok(super::completed(true));
     }
     Ok(super::completed(!arrivals.is_empty()))
+}
+
+pub(super) fn apply_movement_life_result(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+    operation: &Operation, arrivals: &[ZoneArrival],
+) -> Result<bool, Error> {
+    let (target, origin) = match operation {
+        Operation::ReturnElfCardAndGainPowerLife { target } => (*target, Zone::Graveyard),
+        Operation::ExileCreatureAndLoseToughnessLifeWithoutHuman { target } => (*target, Zone::Battlefield),
+        _ => return Err(invalid_state("unexpected movement life result")),
+    };
+    let [arrival] = arrivals else { return Err(invalid_state("movement life result requires one arrival")); };
+    let receipt = super::bindings::prior_zone_target_in(state, entry, usize::from(target), origin)?;
+    if receipt.event != arrival.event || receipt.before.object != arrival.previous {
+        return Err(invalid_state("movement life result changed its original departure"));
+    }
+    let facts = receipt.effective().ok_or_else(|| invalid_state("movement life result lacks retained characteristics"))?;
+    let actor = entry.object.controller;
+    let (amount, gain) = if origin == Zone::Graveyard {
+        (facts.power.unwrap_or(0), true)
+    } else {
+        if arrival.destination != Zone::Exile {
+            return Ok(true);
+        }
+        let humans = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: crate::game::artifacts::ControllerRelation::ContextController,
+            subtypes_any: vec!["human".into()],
+            ..Default::default()
+        };
+        if !crate::game::layers::select_battlefield(state, catalog, &humans, super::match_context(entry))?.is_empty() {
+            return Ok(true);
+        }
+        (facts.toughness.unwrap_or(0), false)
+    };
+    let amount = u32::try_from(amount).unwrap_or(0);
+    if amount != 0 {
+        let source = super::bindings::source_facts(state, catalog, entry)?;
+        let life = if gain { events::LifeGainPlan::Fixed { seat: actor, amount } } else { events::LifeGainPlan::None };
+        events::apply_life_batch(state, catalog, events::LifeBatch {
+            losses: if gain { Vec::new() } else { vec![(actor, amount)] },
+            gain: life, source, cause: Some(arrival.event),
+        }).map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(true)
+}
+
+pub(super) fn return_to_hand_draw_condition(
+    operation: &Operation,
+) -> Option<(u8, &crate::game::artifacts::instruction_path::ReturnToHandCheck)> {
+    let Operation::Sequence { body } = operation else { return None };
+    match body.as_slice() {
+        [
+            Operation::ReturnToHand { target },
+            Operation::Conditional {
+                condition: EffectCondition::ReturnToHandResult { slot, check },
+                then_body,
+                else_body,
+            },
+        ] if slot == target && *slot == 0
+            && matches!(then_body.as_slice(), [Operation::Draw { amount: 1 }])
+            && else_body.is_empty() => Some((*slot, check)),
+        _ => None,
+    }
+}
+
+pub(super) fn return_to_hand_result(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: u8,
+    check: &crate::game::artifacts::instruction_path::ReturnToHandCheck,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::instruction_path::ReturnToHandCheck;
+    let origin = match check {
+        ReturnToHandCheck::ControlledByActor => Zone::Battlefield,
+        ReturnToHandCheck::GraveyardCardSubtype { .. } => Zone::Graveyard,
+    };
+    let Some(Target::Object { object }) = entry.object.targets.get(usize::from(slot)) else {
+        return Err(invalid_state("return result has no announced object"));
+    };
+    if let Some(receipt) = events::departure(state, *object) {
+        if receipt.before.origin != origin || receipt.cause != events::DepartureCause::Move
+            || !events::event_at(state, receipt.event).is_some_and(|event| event.cause == super::cause(entry))
+        {
+            return Err(invalid_state("return result does not belong to the resolving zone move"));
+        }
+        return match check {
+            ReturnToHandCheck::ControlledByActor => Ok(receipt.before.controller == entry.object.controller),
+            ReturnToHandCheck::GraveyardCardSubtype { subtype } => {
+                let facts = receipt.effective()
+                    .ok_or_else(|| invalid_state("graveyard return lacks its pre-move subtype facts"))?;
+                Ok(facts.all_creature_types || facts.subtypes.iter().any(|item| item == subtype))
+            }
+        };
+    }
+    let Ok(card) = state.object(*object) else { return Ok(false) };
+    if card.zone != origin {
+        return Ok(false);
+    }
+    match check {
+        ReturnToHandCheck::ControlledByActor => Ok(card.controller == entry.object.controller),
+        ReturnToHandCheck::GraveyardCardSubtype { subtype } =>
+            Ok(current_characteristics(state, catalog, *object)?.is_some_and(|facts|
+                facts.all_creature_types || facts.subtypes.iter().any(|item| item == subtype))),
+    }
 }
 
 pub(super) fn prior_zone_permanent_condition_target(operation: &Operation) -> Option<u8> {
@@ -2071,11 +2527,15 @@ mod tests {
         let creature_id = "30000000-0000-0000-0000-000000000001";
         let artifact_id = "30000000-0000-0000-0000-000000000002";
         let land_id = "30000000-0000-0000-0000-000000000003";
+        let island_id = "30000000-0000-0000-0000-000000000004";
+        let mut island = test_card_def(island_id, "Test Island", vec![CardType::Land]);
+        island.subtypes = vec!["island".into()];
         let catalog = fixture_catalog_with_tokens(
             vec![
                 test_card_def(creature_id, "Test Creature", vec![CardType::Creature]),
                 test_card_def(artifact_id, "Test Artifact", vec![CardType::Artifact]),
                 test_card_def(land_id, "Test Land", vec![CardType::Land]),
+                island,
             ],
             vec![],
         )
@@ -2102,6 +2562,124 @@ mod tests {
         )
         .unwrap();
         (catalog, state)
+    }
+
+    #[test]
+    fn island_count_return_uses_current_opponent_toughness_at_resolution() {
+        let actor = SeatId(0);
+        let opponent = SeatId(1);
+        let creature = "30000000-0000-0000-0000-000000000001";
+        let island = "30000000-0000-0000-0000-000000000004";
+        let fixture = |id: &str, owner, controller| FixtureCard {
+            definition: id.into(), owner, controller, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        };
+        let (catalog, mut state) = fixture_two_player(vec![
+            fixture(creature, actor, actor),
+            fixture(creature, opponent, opponent),
+            fixture(creature, opponent, opponent),
+            fixture(island, actor, actor),
+            fixture(island, opponent, actor),
+            fixture(island, opponent, opponent),
+        ]);
+        let mut opponents = state.battlefield().filter(|card|
+            card.controller == opponent && card.definition == creature).map(|card| card.reference());
+        let weak = opponents.next().unwrap();
+        let strong = opponents.next().unwrap();
+        drop(opponents);
+        state.add_counters(strong, "+1/+1", 1).unwrap();
+        let entry = test_entry(actor, None, Vec::new());
+        let result = public_moves(
+            &state, &catalog, &entry, &PublicZoneSelection::OpponentCreaturesByIslandCountToHand,
+        ).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].object, weak);
+        assert_eq!(result[0].destination, Zone::Hand);
+    }
+
+    #[test]
+    fn graveyard_mana_value_demand_names_only_the_matching_slot_zero_move() {
+        let loss = Operation::LifeBatch { batch: crate::game::artifacts::recipient::LifeBatch {
+            amount: AmountExpr::Captured(BoundAmountRef::GraveyardTargetManaValue),
+            gain: crate::game::artifacts::recipient::CompanionGain::None,
+            losers: RecipientRef::Controller,
+        }};
+        let hand = Operation::GainLifeAmount {
+            recipient: RecipientRef::Controller,
+            amount: AmountExpr::Captured(BoundAmountRef::GraveyardTargetManaValue),
+        };
+        let reanimate = Operation::ReanimateTargets { targets:vec![0], tapped:false, entry_counter:None };
+        let exact = Some((0, vec![QuantityDemand::GraveyardTargetManaValue]));
+        assert_eq!(departure_demands_for_body(&[reanimate, loss.clone()]), exact);
+        assert_eq!(departure_demands_for_body(&[Operation::ReturnToHand { target:0 }, hand.clone()]), exact);
+        assert_eq!(departure_demands_for_body(&[Operation::ReturnToHand { target:1 }, hand]), None);
+        assert_eq!(departure_demands_for_body(&[Operation::Exile { target:0 }, loss]), None);
+    }
+
+    #[test]
+    fn exile_token_quantity_requests_only_its_adjacent_target_mana_value() {
+        use crate::game::artifacts::quantity::PaidObjectCharacteristic;
+        let body = |target| vec![Operation::Exile { target }, Operation::CreateTokenAmount {
+            token: "fixture-token".into(),
+            amount: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                slot: 0, characteristic: PaidObjectCharacteristic::ManaValue,
+            }),
+            recipient: None, tapped: false, attacking: false, cleanup: None,
+        }];
+        assert_eq!(departure_demands_for_body(&body(0)),
+            Some((0, vec![QuantityDemand::DestroyedTargetManaValue])));
+        assert_eq!(departure_demands_for_body(&body(1)), None);
+    }
+
+    #[test]
+    fn zone_movement_life_reads_the_exact_departure_power_or_toughness() {
+        let caster = SeatId(0);
+        for (origin, destination, operation, life) in [
+            (Zone::Graveyard, Zone::Hand, Operation::ReturnElfCardAndGainPowerLife { target: 0 }, 42),
+            (Zone::Battlefield, Zone::Exile, Operation::ExileCreatureAndLoseToughnessLifeWithoutHuman { target: 0 }, 38),
+        ] {
+            let (catalog, mut state) = fixture_two_player(vec![FixtureCard {
+                definition: "30000000-0000-0000-0000-000000000001".into(),
+                owner: caster, controller: caster, zone: origin, tapped: false, commander: false,
+            }]);
+            let object = state.card(state.objects_in(caster, origin)[0]).unwrap().reference();
+            let entry = test_entry(caster, None, vec![Target::Object { object }]);
+            let proposal = ZoneProposal::for_object(&state, object, destination, None).unwrap();
+            let events::ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+                &state, &catalog, vec![proposal], events::ZoneOptions::default(),
+            ).unwrap() else { panic!("fixture movement must not suspend"); };
+            let arrivals = events::commit_zone_change_with_demands(&mut state, &catalog, draft,
+                BTreeMap::from([(object, DepartureDemand { effective: true, ..Default::default() })]),
+            ).unwrap();
+            let wrong = test_entry(caster, None, vec![Target::Object { object: arrivals[0].object }]);
+            assert!(apply_movement_life_result(&mut state, &catalog, &wrong, &operation, &arrivals).is_err());
+            apply_movement_life_result(&mut state, &catalog, &entry, &operation, &arrivals).unwrap();
+            assert_eq!(state.player(caster).unwrap().life, life);
+        }
+    }
+
+    #[test]
+    fn return_draw_uses_departure_controller_not_the_hand_owner() {
+        use crate::game::artifacts::instruction_path::ReturnToHandCheck;
+        let actor = SeatId(0);
+        let owner = SeatId(1);
+        let (catalog, mut state) = fixture_two_player(vec![FixtureCard {
+            definition: "30000000-0000-0000-0000-000000000001".into(),
+            owner, controller: actor, zone: Zone::Battlefield, tapped: false, commander: false,
+        }]);
+        let object = state.battlefield().next().unwrap().reference();
+        let proposal = ZoneProposal::for_object(&state, object, Zone::Hand, None).unwrap();
+        let events::ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+            &state, &catalog, vec![proposal], events::ZoneOptions::default(),
+        ).unwrap() else { panic!("expected ordinary return") };
+        let arrivals = events::commit_zone_change_with_demands(
+            &mut state, &catalog, draft,
+            std::collections::BTreeMap::from([(object, events::DepartureDemand::default())]),
+        ).unwrap();
+        assert_eq!(state.object(arrivals[0].object).unwrap().owner, owner);
+        let entry = |controller| test_entry(controller, None, vec![Target::Object { object }]);
+        assert!(return_to_hand_result(&state, &catalog, &entry(actor), 0, &ReturnToHandCheck::ControlledByActor).unwrap());
+        assert!(!return_to_hand_result(&state, &catalog, &entry(owner), 0, &ReturnToHandCheck::ControlledByActor).unwrap());
     }
 
     #[test]
@@ -2288,8 +2866,16 @@ mod tests {
         let all = moves(&state, Return::AllCreaturesToBattlefield).unwrap();
         assert_eq!(all.len(), 2);
         assert!(all.iter().all(|p| p.destination == Zone::Battlefield && p.controller == Some(SeatId(0))));
+        let own = moves(&state, Return::OwnPermanentsToOwnerBattlefield).unwrap();
+        assert_eq!(own.len(), 2);
+        assert!(own.iter().all(|p| p.destination == Zone::Battlefield && p.controller == Some(SeatId(0))));
+        let each = moves(&state, Return::AllArtifactsCreaturesEnchantmentsLandsToOwnerBattlefield).unwrap();
+        assert_eq!(each.len(), 3);
+        assert!(each.iter().all(|p| p.destination == Zone::Battlefield && p.controller == Some(p.owner)));
+        assert!(!each.iter().any(|p| p.object.id == stale.id));
         state.scheduler.turn.number = 2;
         assert!(moves(&state, Return::OwnCardsToHand).unwrap().is_empty());
+        assert!(moves(&state, Return::OwnPermanentsToOwnerBattlefield).unwrap().is_empty());
     }
 
     #[test]
@@ -3046,7 +3632,10 @@ mod tests {
                 Some((0, vec![QuantityDemand::DestroyedTargetManaValue])));
             assert_eq!(departure_demands_for_body(&[destroy(1), tokens.clone()]), None);
         }
-        assert_eq!(departure_demands_for_body(&[Operation::Exile {target:0}, tokens]), None);
+        assert_eq!(departure_demands_for_body(&[Operation::Exile { target: 0 }, tokens.clone()]),
+            Some((0, vec![QuantityDemand::DestroyedTargetManaValue])));
+        assert_eq!(departure_demands_for_body(&[Operation::Exile { target: 1 }, tokens.clone()]), None);
+        assert_eq!(departure_demands_for_body(&[Operation::ReturnToHand { target: 0 }, tokens]), None);
     }
 
     #[test]
@@ -3319,4 +3908,29 @@ mod tests {
                 .collect();
         assert_eq!(moved_nurgle, vec![gy_1_creature]);
     }
+}
+
+/// Read toughness after the committed entry, so entry counters and continuous
+/// effects apply. A destination replacement that leaves no entrant yields no life.
+pub(super) fn gain_returned_toughness(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    arrival: &crate::game::events::ZoneArrival,
+) -> Result<(), Error> {
+    use crate::game::events::{self, LifeBatch, LifeGainPlan};
+    if arrival.destination != Zone::Battlefield {
+        return Ok(());
+    }
+    let Some(toughness) = crate::game::layers::current_characteristics(state, catalog, arrival.object)?
+        .and_then(|facts| facts.toughness)
+        .and_then(|value| u32::try_from(value).ok().filter(|&amount| amount > 0))
+    else {
+        return Ok(());
+    };
+    events::apply_life_batch(state, catalog, LifeBatch {
+        losses: vec![], gain: LifeGainPlan::Fixed { seat: actor, amount: toughness },
+        source: None, cause: Some(arrival.event),
+    })?;
+    Ok(())
 }

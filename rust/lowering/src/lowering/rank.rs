@@ -1474,6 +1474,7 @@ mod tests {
             findings,
             strict_issues: Vec::new(),
             definition_sha256: (status == CardStatus::Lowered).then(|| "abc".to_owned()),
+            sticker_sheet: None,
             derivative_count: 0,
             rejected_native_count,
             rejected_upstream_count,

@@ -18,6 +18,55 @@ use super::intervening::{lower_fixed_public_intervening, lower_turn_history_publ
 use super::{COVERAGE_BATCH, COVERAGE_INTERVENING, COVERAGE_PUBLIC_STATE_INTERVENING};
 use super::predicates::lower_spell_cast_clauses;
 
+/// Bind an expend threshold to committed mana spent casting spells.
+pub(super) fn lower_expend_subscription(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    let invalid = || LoweringError::native("unsupported spell.mana_paid threshold subscription");
+    if schema_version < 6
+        || ability.event != "spell.mana_paid"
+        || !ability.has_capability("trigger.event.expend")
+        || ability.has_coverage(super::COVERAGE_MULTI_EVENT)
+        || !eligible_shell(ability, &["battlefield"], true, true, false, false, false, true)
+        || !ability.modes.is_empty()
+    {
+        return Err(invalid());
+    }
+    let condition = condition_opt(ability).ok_or_else(invalid)?;
+    let clauses = condition
+        .get("all")
+        .and_then(Value::as_array)
+        .filter(|rows| {
+            rows.len() == 3
+                && condition.as_object().is_some_and(|map| has_exact_keys(map, &["all"]))
+        })
+        .ok_or_else(invalid)?;
+    let threshold = clauses
+        .iter()
+        .find(|row| row.get("field").and_then(Value::as_str) == Some("mana_before"))
+        .and_then(|row| row.get("value"))
+        .and_then(Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| *value != 0)
+        .ok_or_else(invalid)?;
+    let expected = [
+        json!({"field":"player","op":"eq","value":"$source.controller"}),
+        json!({"field":"mana_before","op":"lt","value":threshold}),
+        json!({"field":"mana_after","op":"gte","value":threshold}),
+    ];
+    if !expected.iter().all(|atom| clauses.iter().any(|row| row == atom)) {
+        return Err(invalid());
+    }
+    build_subscription(
+        SourceRoster::Battlefield,
+        Timing::Expend { threshold },
+        false,
+        None,
+        None,
+    )
+}
+
 /// V6-only fallback lowering for `spell.cast` observer triggers
 /// (`TriggerEvent::SpellCastObserved`):
 /// - Heroic: `controller == $source.controller` and `targets contains_any [$source.ref]`
@@ -57,14 +106,21 @@ pub(super) fn lower_spell_cast_observed(
     let mut spell_number_min: Option<u32> = None;
     let mut off_turn = false;
     let mut caster_not_active_player = false;
+    let mut caster_is_active_player = false;
     let mut own_turn = false;
 
     for clause in clauses {
         if let Some(value) = is_atom(clause, "controller", "eq") {
-            if caster.is_some() || !json_exact_eq(value, &source_controller) {
+            if json_exact_eq(value, &active_player_ref) {
+                if caster_is_active_player || caster_not_active_player {
+                    return Ok(None);
+                }
+                caster_is_active_player = true;
+            } else if caster.is_none() && json_exact_eq(value, &source_controller) {
+                caster = Some(PlayerRelation::Controller);
+            } else {
                 return Ok(None);
             }
-            caster = Some(PlayerRelation::Controller);
         } else if let Some(value) = is_atom(clause, "controller", "ne") {
             if json_exact_eq(value, &source_controller) {
                 if caster.is_some() {
@@ -72,7 +128,7 @@ pub(super) fn lower_spell_cast_observed(
                 }
                 caster = Some(PlayerRelation::Opponent);
             } else if json_exact_eq(value, &active_player_ref) {
-                if caster_not_active_player {
+                if caster_not_active_player || caster_is_active_player {
                     return Ok(None);
                 }
                 caster_not_active_player = true;
@@ -121,10 +177,12 @@ pub(super) fn lower_spell_cast_observed(
         && spell_number_min.is_none()
         && !off_turn
         && !caster_not_active_player
+        && !caster_is_active_player
         && !own_turn;
     let is_spell_number = !targets_source
         && (spell_number.is_some_and(|n| n >= 1) || spell_number_min.is_some_and(|n| n >= 1));
-    let is_turn_filter = !targets_source && (off_turn || caster_not_active_player || own_turn);
+    let is_turn_filter = !targets_source
+        && (off_turn || caster_not_active_player || caster_is_active_player || own_turn);
     if !is_heroic && !is_spell_number && !is_turn_filter {
         return Ok(None);
     }
@@ -139,6 +197,7 @@ pub(super) fn lower_spell_cast_observed(
         spell_number_min,
         off_turn,
         caster_not_active_player,
+        caster_is_active_player,
         own_turn,
     };
     if !event.is_closed() {
@@ -534,12 +593,74 @@ pub(super) fn lower_command_cast(
     ).map(Some)
 }
 
+/// Match the typed colored-cast/counter envelope and preserve the live
+/// intervening condition at both discovery and resolution.
+fn lower_colored_cast_counter_threshold(
+    schema_version: u16,
+    ability: &AbilityIR,
+    condition: &Value,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use _np_rules_native::game::artifacts::quantity::{
+        PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+    };
+    use super::super::predicates::parse_color;
+
+    let invalid = || LoweringError::native("invalid colored spell cast and source counter threshold");
+    let body = condition.get("source_threshold_cast_counter").ok_or_else(invalid)?;
+    let color = body.get("color").and_then(Value::as_str)
+        .filter(|color| matches!(*color, "W" | "U" | "B" | "R" | "G"))
+        .ok_or_else(invalid)?;
+    let bound = body.get("bound").and_then(Value::as_u64)
+        .and_then(|bound| i32::try_from(bound).ok()).filter(|bound| *bound > 0)
+        .ok_or_else(invalid)?;
+    if schema_version < 6
+        || !eligible_shell(ability, &["battlefield"], true, false, false, false, true, true)
+        || !ability.has_coverage(COVERAGE_INTERVENING)
+        || !ability.has_coverage("source-pinned-colored-cast-counter-threshold-v1")
+        || !ability.has_capability("trigger.condition.source_cast_counter_below")
+        || !ability.has_capability("counter.producer.fixed_effect")
+        || !ability.modes.is_empty()
+        || ability.effects.as_slice() != [json!({
+            "amount":1, "card":"$source.zone_object", "counter":"+1/+1",
+            "op":"place_counters", "source":"$source"
+        })]
+        || condition != &json!({
+            "field":"source_threshold_cast_counter", "op":"truthy", "value":true,
+            "source_threshold_cast_counter":{"bound":bound, "color":color, "schema_version":1}
+        })
+    {
+        return Err(invalid());
+    }
+    build_subscription(
+        SourceRoster::Battlefield,
+        Timing::colored_cast_by_controller(parse_color(color)?),
+        false,
+        None,
+        Some(InterveningCondition::Public {
+            condition: PublicCondition::QuantityAtMost {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::SourceCounter { counter: CounterKind::PlusOnePlusOne },
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                maximum: bound - 1,
+            },
+        }),
+    )
+}
+
 pub(super) fn lower_spell_cast_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
     if ability.event != "spell.cast" || ability.has_coverage(COVERAGE_BATCH) {
         return Ok(None);
+    }
+    if let Some(condition) = condition_opt(ability)
+        && condition.get("field").and_then(Value::as_str) == Some("source_threshold_cast_counter")
+    {
+        return lower_colored_cast_counter_threshold(schema_version, ability, condition).map(Some);
     }
     let raw_limit = non_null_opt(&ability.trigger_limit);
     let clauses = conjuncts(condition_opt(ability));
@@ -618,7 +739,7 @@ pub(super) fn lower_spell_cast_subscription(
     let context_subtypes_ref = Value::String("$context.subtypes".to_string());
     let source_controller_targets = json!(["$source.controller"]);
     let mut remaining: Vec<&Value> = Vec::new();
-    for (i, clause) in clauses.into_iter().enumerate() {
+    for (i, clause) in clauses.iter().copied().enumerate() {
         if other_indices.contains(&i) || intervening_indices.contains(&i) {
             continue;
         }
@@ -912,6 +1033,17 @@ pub(super) fn lower_spell_cast_subscription(
             source_attacking_at_controller_cast = true;
             continue;
         }
+        if is_truthy_atom(clause, "controller_cast_creature_with_power_five", true) {
+            if schema_version < 6
+                || controller_cast_creature_spell_power_min.is_some()
+                || clauses.len() != 1
+                || !ability.has_capability("trigger.event.controller_creature_spell_growth")
+            {
+                return Ok(None);
+            }
+            controller_cast_creature_spell_power_min = Some(5);
+            continue;
+        }
         if let Some(value) = is_atom(clause, "controller_cast_creature_spell_power", "gte") {
             let Some(n) = value.as_u64().and_then(|raw| u32::try_from(raw).ok()) else {
                 return Ok(None);
@@ -1199,6 +1331,96 @@ mod tests {
             effects: vec![json!({"op": "draw", "player": "controller", "count": 1})],
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn colored_cast_counter_threshold_preserves_the_guard_and_rejects_wrong_operands() {
+        let mut ability = base_ability("spell.cast", "battlefield", Some(json!({
+            "field":"source_threshold_cast_counter","op":"truthy","value":true,
+            "source_threshold_cast_counter":{"bound":3,"color":"R","schema_version":1},
+        })));
+        ability.effects = vec![json!({
+            "amount":1,"card":"$source.zone_object","counter":"+1/+1",
+            "op":"place_counters","source":"$source",
+        })];
+        ability.coverage = [
+            super::super::COVERAGE_FRAGMENT, COVERAGE_INTERVENING,
+            "source-pinned-colored-cast-counter-threshold-v1"
+        ].map(str::to_owned).to_vec();
+        ability.capability_dependencies = [
+            "trigger.condition.source_cast_counter_below", "counter.producer.fixed_effect",
+        ].map(str::to_owned).to_vec();
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+            lower_spell_cast_subscription(6, &ability).unwrap()
+        else { panic!("missing colored cast subscription") };
+        assert!(matches!(sub.timing, Timing::SpellCast { predicate, .. }
+            if predicate.colors_any == [_np_rules_native::game::artifacts::ManaColor::Red]));
+        assert!(matches!(sub.intervening,
+            Some(InterveningCondition::Public { condition: PublicCondition::QuantityAtMost { maximum: 2, .. } })));
+        assert!(lower_spell_cast_subscription(5, &ability).is_err());
+        let mut bad = ability.clone();
+        bad.effects[0]["counter"] = json!("charge");
+        assert!(lower_spell_cast_subscription(6, &bad).is_err());
+        ability.event_condition.as_mut().unwrap()["source_threshold_cast_counter"]["bound"] = json!(0);
+        assert!(lower_spell_cast_subscription(6, &ability).is_err());
+    }
+
+    #[test]
+    fn controller_cast_creature_growth_requires_the_exact_power_five_atom() {
+        use crate::lowering::input::{CardProgram, CardRecord};
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = crate::lowering::context::LoweringContext::new(&record, &program, 6);
+        let mut ability = base_ability("spell.cast", "battlefield", Some(json!({
+            "field":"controller_cast_creature_with_power_five", "op":"truthy", "value":true
+        })));
+        ability.capability_dependencies.push("trigger.event.controller_creature_spell_growth".into());
+        ability.effects = vec![
+            json!({"op":"place_counters","card":"$source.zone_object","counter":"+1/+1","amount":1,"source":"$source"}),
+            json!({"op":"untap","card":"$source.zone_object"}),
+        ];
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+            super::super::lower_trigger(&ctx, &ability).unwrap()
+        else { panic!("expected the creature spell power trigger"); };
+        assert!(matches!(sub.timing, Timing::SpellCast {
+            controller_cast_creature_spell_power_min: Some(5), ..
+        }));
+        let mut bad = ability.clone();
+        bad.event_condition.as_mut().unwrap()["value"] = json!(false);
+        assert!(super::super::lower_trigger(&ctx, &bad).unwrap().is_none());
+        ability.capability_dependencies.clear();
+        assert!(super::super::lower_trigger(&ctx, &ability).unwrap().is_none());
+    }
+
+    #[test]
+    fn expend_requires_one_exact_controller_mana_crossing() {
+        let condition = json!({"all": [
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"mana_before","op":"lt","value":4},
+            {"field":"mana_after","op":"gte","value":4},
+        ]});
+        let mut ability = base_ability("spell.mana_paid", "battlefield", Some(condition.clone()));
+        ability.coverage.push(super::super::COVERAGE_FRAGMENT.into());
+        ability.capability_dependencies.push("trigger.event.expend".into());
+        let AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) } =
+            lower_expend_subscription(6, &ability).unwrap()
+        else { panic!("expected expend subscription"); };
+        assert_eq!(sub.timing, Timing::Expend { threshold: 4 });
+        assert!(lower_expend_subscription(5, &ability).is_err());
+        for (index, field, value) in [
+            (0usize, "value", json!("$active_player")),
+            (1, "op", json!("lte")),
+            (2, "value", json!(8)),
+            (2, "extra", json!(null)),
+        ] {
+            let mut bad = condition.clone();
+            bad["all"][index][field] = value;
+            ability.event_condition = Some(bad);
+            assert!(lower_expend_subscription(6, &ability).is_err());
+        }
+        ability.event_condition = Some(condition);
+        ability.trigger_limit = Some(json!({"amount": 1}));
+        assert!(lower_expend_subscription(6, &ability).is_err());
     }
 
     #[test]

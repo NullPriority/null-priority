@@ -45,6 +45,8 @@ fn scope_matches(actor: SeatId, owner: SeatId, scope: GraveyardTargetScope) -> b
     match scope {
         GraveyardTargetScope::Own => owner == actor,
         GraveyardTargetScope::Opponent => owner != actor,
+        // This scope uses the separate immutable player and card declarations.
+        GraveyardTargetScope::AnnouncedPlayer => false,
     }
 }
 
@@ -78,6 +80,57 @@ fn surviving_graveyard_targets(
         }
     }
     Ok(surviving)
+}
+
+pub(super) fn announced_player(entry: &StackEntry) -> Result<SeatId, Error> {
+    let [Target::Player { seat }] = bindings::bound_target_group(entry, 0)? else {
+        return Err(invalid_state("graveyard shuffle lost its required player target"));
+    };
+    Ok(*seat)
+}
+
+pub(super) fn valid_announced_player(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Option<SeatId>, Error> {
+    let seat = announced_player(entry)?;
+    let legal = crate::game::actions::target_is_legal(
+        state, catalog, bindings::target_context(entry),
+        &crate::game::artifacts::TargetRequirement::Player, &Target::Player { seat },
+    )?;
+    Ok(legal.then_some(seat))
+}
+
+pub(super) fn announced_player_proposals(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Vec<ZoneProposal>, Error> {
+    let Some(player) = valid_announced_player(state, catalog, entry)? else {
+        return Ok(Vec::new());
+    };
+    let targets = bindings::bound_target_group(entry, 1)?;
+    let mut proposals = Vec::with_capacity(targets.len());
+    let mut seen = BTreeSet::new();
+    for (index, target) in targets.iter().enumerate() {
+        let Target::Object { object } = target else {
+            return Err(invalid_state("graveyard shuffle lost an announced card target"));
+        };
+        if !seen.insert(*object) {
+            return Err(invalid_state("graveyard shuffle repeats an announced card target"));
+        }
+        // The required player occupies the only slot preceding the card group.
+        let Some(card) = bindings::legal_target_object(state, catalog, entry, index + 1)? else {
+            continue;
+        };
+        if state.object(card).map_err(invalid_state)?.owner != player {
+            return Err(invalid_state("graveyard shuffle card is owned by a different player"));
+        }
+        proposals.push(ZoneProposal::for_object(state, card, Zone::Library, None)
+            .map_err(|error| effect_error(entry, error))?);
+    }
+    Ok(proposals)
 }
 
 fn commit_ordered_moves(
@@ -197,6 +250,9 @@ impl PutGraveyardTargetsInLibraryChoice {
             return Err(invalid_state(
                 "put_graveyard_targets_in_library lost its original controller",
             ));
+        }
+        if self.scope == GraveyardTargetScope::AnnouncedPlayer {
+            return Err(invalid_state("target player shuffle has no library ordering choice"));
         }
         if self.candidates.len() < 2 {
             return Err(invalid_state(

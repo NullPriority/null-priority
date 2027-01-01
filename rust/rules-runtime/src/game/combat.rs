@@ -8,6 +8,7 @@ pub mod creature_damage;
 mod damage;
 pub mod declaration_rules;
 mod declarations;
+pub(crate) mod enlist;
 pub mod protection;
 pub mod restrictions;
 pub mod rule_modes;
@@ -50,6 +51,7 @@ pub use declarations::{
     AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers,
     declare_attackers_with_exert, declare_blockers, enlist_candidates, exert_offers,
 };
+pub use enlist::EnlistReceipt;
 pub use stabilization::reconcile_after_departure;
 
 pub type CombatError = Error;
@@ -216,6 +218,7 @@ impl CombatState {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum CombatEvent {
+    Enlisted { receipt: EnlistReceipt },
     AttackBandsDeclared {
         declaration: events::EventId,
         bands: Vec<AttackBand>,
@@ -318,7 +321,7 @@ pub fn install_battlefield_attack_taxes(
                 invalid_state("A battlefield permanent is missing its definition")
             })?;
             let defender = facts.controller;
-            for ability in &definition.abilities {
+            for ability in definition.live_programs(card) {
                 let super::artifacts::AbilityKind::AttackTax {
                     scope,
                     generic_per_attacker,
@@ -598,7 +601,7 @@ pub(crate) fn become_blocked_by_effect(
     Ok(true)
 }
 
-pub(super) fn is_blocking_step_ready(state: &State) -> bool {
+pub(crate) fn is_blocking_step_ready(state: &State) -> bool {
     state.combat.attackers_declared
         && super::scheduler::turn(state).step == super::scheduler::Step::DeclareBlockers
         && all_defenders_declared(state)
@@ -853,6 +856,7 @@ pub fn offer(
                 .map(build_attack_choice_slot)
                 .collect::<Vec<_>>();
             slots.extend(declarations::attack_band_slots(&options));
+            slots.extend(enlist::offer_slots(catalog, state, actor, &options)?);
             if catalog.schema_version() >= 6 {
                 for option in &options {
                     let offered = exert_offers(catalog, state, option.attacker)?;
@@ -909,6 +913,7 @@ pub fn submit(
             let options = attacker_offers(catalog, state, actor)?;
             let bands = declarations::take_attack_band_choices(&options, &mut inputs)?;
             let exerts = take_exert_choices(catalog, state, &options, &mut inputs)?;
+            let enlists = enlist::take_choices(catalog, state, actor, &options, &mut inputs)?;
             let assignments = declaration_values(
                 inputs,
                 options.iter().map(|option| option.attacker),
@@ -918,13 +923,17 @@ pub fn submit(
                     resolve_attack_choice(offer, value, &dual_roles)
                 },
             )?;
-            if exerts.is_empty() {
-                declarations::commit_attackers(catalog, state, actor, &options, assignments, bands)
-            } else {
-                declarations::commit_attackers_with_exert(
+            if enlists.is_empty() {
+                return declarations::commit_attackers_with_exert(
                     catalog, state, actor, &options, assignments, bands, &exerts,
-                )
+                );
             }
+            let mut transaction = state.stage_transaction();
+            declarations::commit_attackers_with_costs(
+                catalog, transaction.state_mut(), actor, &options, assignments, bands, &exerts, &enlists,
+            )?;
+            transaction.commit();
+            Ok(())
         }
         CombatPrompt::Blockers => {
             let options = blocker_offers(catalog, state, actor)?;

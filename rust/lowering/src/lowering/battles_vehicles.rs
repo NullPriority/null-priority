@@ -428,6 +428,11 @@ pub fn is_v6_vehicle_keyword_allowed(keyword: Keyword) -> bool {
     )
 }
 
+/// CR 722: printed Spacecraft stats belong to the Station threshold.
+pub(super) fn is_spacecraft_card(card_types: &[CardType], subtypes: &[String]) -> bool {
+    card_types.contains(&CardType::Artifact) && subtypes.iter().any(|subtype| subtype == "spacecraft")
+}
+
 /// True when printed power/toughness are allowed on a card header (CR 301.7b).
 pub fn allows_printed_pt(
     is_creature: bool,

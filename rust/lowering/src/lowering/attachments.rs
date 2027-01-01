@@ -38,6 +38,12 @@ const TYPED_ENCHANT_V4_CAPABILITIES: &[&str] = &[
     "attachment.aura.typed_restriction",
     "target.revalidate_resolution",
 ];
+const MODIFIED_ENCHANT_CAPABILITIES: &[&str] = &[
+    "attachment.aura.public_state_restriction",
+    "attachment.aura.typed_restriction",
+    "state_query.permanent.public_state_predicate",
+    "target.revalidate_resolution",
+];
 const ENCHANT_COVERAGE: &[&str] = &["generated_oracle_ir", "runtime_static_handler", "enchant"];
 
 const UMBRA_HANDLER: &str = "ability.static.umbra_armor.v1";
@@ -253,7 +259,7 @@ const ADMITTED_PERMANENT_ENCHANT_TYPES: &[CardType] = &[
     CardType::Enchantment,
 ];
 
-fn is_aura_face(ctx: &LoweringContext<'_>) -> bool {
+pub(super) fn is_aura_face(ctx: &LoweringContext<'_>) -> bool {
     let Some(face) = ctx.face else {
         return false;
     };
@@ -716,10 +722,12 @@ fn lower_typed_enchant(
             )?
         }
         Some(4) => {
-            if !has_exact_set(
-                &ability.capability_dependencies,
-                TYPED_ENCHANT_V4_CAPABILITIES,
-            ) {
+            let caps = if fragment["value"]["public_state"]["kind"] == "modified_creature" {
+                MODIFIED_ENCHANT_CAPABILITIES
+            } else {
+                TYPED_ENCHANT_V4_CAPABILITIES
+            };
+            if !has_exact_set(&ability.capability_dependencies, caps) {
                 return Err(LoweringError::native(
                     "typed Enchant public_state requires its exact capability set",
                 ));
@@ -750,6 +758,7 @@ fn lower_typed_enchant(
             ));
         }
         match exact_str(&public_state["kind"], "typed Enchant public_state.kind")? {
+            "modified_creature" => return lower_modified_creature_enchant(ctx, ability, spec),
             "nonbasic_land" => {
                 if spec["subject"].as_str() != Some("permanent")
                     || spec["controller_relation"].as_str() != Some("any")
@@ -1046,6 +1055,50 @@ fn lower_typed_enchant(
 /// Lower the sole supported Aura `Enchant` restriction (creature, creature-you-control,
 /// land, land-you-control, Forest, or player), failing closed with domain-specific errors
 /// for unsupported permanent domains or controllers.
+/// Modified is evaluated against the exact recipient's current controller,
+/// attachments and counters through the same native predicate used at cast
+/// announcement, resolution, and ongoing Aura attachment legality.
+fn lower_modified_creature_enchant(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    spec: &Map<String, Value>,
+) -> LoweringResult<AuraEnchant> {
+    use _np_rules_native::game::artifacts::object_predicate::ObjectStatePredicate;
+    ctx.require_version(6, "modified creature Enchant")?;
+    let exact_domain = json!({
+        "characteristic_forms_any": [], "colors_any": [], "colors_none": [],
+        "commander": null, "controller_relation": "any", "player_relation": "any",
+        "public_state": {"kind": "modified_creature", "schema_version": 1},
+        "schema_version": 4, "subject": "permanent", "subtypes_any": [],
+        "subtypes_none": [], "supertypes_any": [], "types_all": ["creature"],
+        "types_any": [], "types_none": [],
+    });
+    let exact_target = json!({
+        "categories": ["permanent"], "controller": "any", "count": 1, "source_exclusion": true,
+        "state_predicate": {"attacking": null, "blocking": null, "counter_name": null,
+            "enchanted": null, "entered_this_turn": false, "equipped": null,
+            "minimum_counter_count": null, "modified": true, "monstrous": null, "tapped": null},
+        "types_all": ["creature"], "zones": ["battlefield"],
+    });
+    if exact_domain.as_object() != Some(spec) || ability.target_schema.as_ref() != Some(&exact_target) {
+        return Err(LoweringError::native("modified creature Enchant requires its exact recipient state"));
+    }
+    let aura = AuraEnchant {
+        ability: ability.key.clone(),
+        predicate: Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            exclude_source: true,
+            state_predicate: Some(ObjectStatePredicate { modified: Some(true), ..Default::default() }),
+            ..Default::default()
+        }),
+        player: None,
+    };
+    aura.validate_for_pack(&ctx.record.oracle_id, ctx.schema_version)
+        .map_err(|error| LoweringError::native(error.to_string()))?;
+    Ok(aura)
+}
+
 pub fn lower_enchant(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1339,6 +1392,39 @@ pub fn lower_attachment_trigger_with_derivatives(
         .and_then(|e| e.get("op"))
         .and_then(Value::as_str);
     let template = ability.template_id();
+
+    if first_op == Some("offer_optional_effect")
+        && ability.event == "permanent.enter.self"
+        && ability.effects[0].get("effects").and_then(Value::as_array).is_some_and(|body|
+            body.iter().any(|child| child.get("targeted_equipment_version").is_some()))
+    {
+        use _np_rules_native::game::artifacts::recipient::OptionalControlled;
+        use _np_rules_native::game::artifacts::RecipientRef;
+        let expected = json!({"op":"offer_optional_effect","player":"$controller", "effects":[{
+            "op":"attach","attachment_kind":"equipment","targeted_equipment_version":1,
+            "source":"$target_group.target_0","target":"$target_group.target_1"
+        }]});
+        let schema = json!({"groups":[
+            {"categories":["permanent"],"controller_relation":"you","count":1,"id":"target_0",
+                "subtypes_any":["equipment"],"zones":["battlefield"]},
+            {"categories":["permanent"],"controller_relation":"you","count":1,"id":"target_1",
+                "types_any":["creature"],"zones":["battlefield"]}
+        ]});
+        if ctx.schema_version < 6 || ability.active_zone != "battlefield" || ability.effects != [expected]
+            || ability.cost_schema.is_some() || ability.trigger_limit.is_some() || ability.event_condition.is_some()
+            || ability.destination.is_some() || ability.requires_arbiter || ability.trust_level != "trusted"
+            || !ability.handlers.is_empty() || !ability.modes.is_empty()
+            || !["attachment.action.fixed_source","attachment.action.targeted_equipment","effect.choice.optional_fixed",
+                "target.revalidate_resolution","trigger.event.normalized_zone_change","trigger.placement.apnap"]
+                .iter().all(|cap| ability.has_capability(cap))
+            || ability.target_schema.as_ref() != Some(&schema)
+        {
+            return Err(LoweringError::native("optional Equipment attachment needs both fixed controlled targets"));
+        }
+        return Ok(Some((vec![],vec![Operation::OptionalControlled { optional: OptionalControlled {
+            actor: RecipientRef::Controller, body: vec![Operation::AttachTargetEquipment { to_source: false }],
+        }}])));
+    }
 
     // Living Weapon / For Mirrodin! / Job Select.
     if first_op == Some("create_token_then_attach_source") {
@@ -2570,6 +2656,39 @@ mod tests {
     }
 
     #[test]
+    fn optional_entry_equipment_attachment_requires_both_targets_before_the_choice() {
+        let mut ab = AbilityIR {
+            event: "permanent.enter.self".into(), active_zone:"battlefield".into(), trust_level:"trusted".into(),
+            capability_dependencies: ["attachment.action.fixed_source","attachment.action.targeted_equipment",
+                "effect.choice.optional_fixed","target.revalidate_resolution","trigger.event.normalized_zone_change",
+                "trigger.placement.apnap"].map(str::to_owned).to_vec(),
+            effects: vec![json!({"op":"offer_optional_effect","player":"$controller","effects":[{
+                "op":"attach","attachment_kind":"equipment","targeted_equipment_version":1,
+                "source":"$target_group.target_0","target":"$target_group.target_1"
+            }]})],
+            target_schema: Some(json!({"groups":[
+                {"categories":["permanent"],"controller_relation":"you","count":1,"id":"target_0",
+                    "subtypes_any":["equipment"],"zones":["battlefield"]},
+                {"categories":["permanent"],"controller_relation":"you","count":1,"id":"target_1",
+                    "types_any":["creature"],"zones":["battlefield"]}
+            ]})),
+            ..Default::default()
+        };
+        let (record, program) = equipment_record_program(ab.clone());
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let run = |ability: &crate::lowering::AbilityIR| lower_attachment_trigger_with_derivatives(&ctx, ability, &mut vec![]);
+        let (flat, operations) = run(&ab).unwrap().unwrap();
+        assert!(flat.is_empty());
+        assert!(matches!(operations.as_slice(), [Operation::OptionalControlled { optional }]
+            if optional.has_closed_body()
+                && optional.body == [Operation::AttachTargetEquipment { to_source:false }]));
+        assert_eq!(Operation::optional_entry_equipment_groups()[1].count,
+            _np_rules_native::game::artifacts::action_targets::TargetCount::Fixed(1));
+        ab.target_schema.as_mut().unwrap()["groups"][1]["count"] = json!(0);
+        assert!(run(&ab).is_err());
+    }
+
+    #[test]
     fn grouped_equipment_trigger_preserves_optional_recipient_and_source() {
         for (to_source, self_entry) in [(true,false), (false,false), (false,true)] {
             let mut group = json!({"categories":["permanent"],"controller_relation":"you",
@@ -3501,6 +3620,40 @@ mod tests {
         let base = LoweringContext::new(&record, &program, 6);
         let ctx = base.for_ability(&program.abilities[0]).unwrap();
         assert!(lower_attachment_trigger(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn typed_enchant_modified_creature_preserves_exact_recipient_state_and_source_exclusion() {
+        let target = json!({
+            "categories":["permanent"], "controller":"any", "count":1, "source_exclusion":true,
+            "state_predicate":{"attacking":null,"blocking":null,"counter_name":null,"enchanted":null,
+                "entered_this_turn":false,"equipped":null,"minimum_counter_count":null,
+                "modified":true,"monstrous":null,"tapped":null},
+            "types_all":["creature"], "zones":["battlefield"],
+        });
+        let mut ab = typed_enchant_ability_full(vec![
+            ("schema_version", json!(4)), ("types_all", json!(["creature"])),
+            ("public_state", json!({"kind":"modified_creature","schema_version":1})),
+        ], target);
+        ab.capability_dependencies = MODIFIED_ENCHANT_CAPABILITIES.iter().map(|cap| (*cap).into()).collect();
+        let (record, program) = aura_record_program(ab);
+        let check = |version, ab: &AbilityIR| {
+            let base = LoweringContext::new(&record, &program, version);
+            lower_enchant(&base.for_ability(ab).unwrap(), ab)
+        };
+        let ab = &program.abilities[0];
+        let aura = check(6, ab).unwrap().unwrap();
+        let predicate = aura.predicate.unwrap();
+        assert_eq!(predicate.types_all, [CardType::Creature]);
+        assert_eq!(predicate.state_predicate.unwrap().modified, Some(true));
+        assert!(predicate.exclude_source);
+        assert!(check(5, ab).is_err());
+        let mut forged = ab.clone();
+        forged.target_schema.as_mut().unwrap()["state_predicate"]["modified"] = json!(false);
+        assert!(check(6, &forged).is_err());
+        let mut forged = ab.clone();
+        forged.target_schema.as_mut().unwrap()["source_exclusion"] = json!(false);
+        assert!(check(6, &forged).is_err());
     }
 
     #[test]

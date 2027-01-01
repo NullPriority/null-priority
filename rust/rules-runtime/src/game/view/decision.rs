@@ -35,8 +35,28 @@ pub(super) fn project_decision(
         let trigger_order = offer.choices.iter().find(|slot| slot.id == "trigger_order");
         let (action, caption, source) = if bottom.is_some() && offer.action == Action::Choose {
             ("bottom", "Put on the bottom", None)
+        } else if offer.action == Action::Choose
+            && offer.choices.iter().any(|slot| slot.id == "opening_hand_exile_redraw")
+        {
+            ("choose", "Exile your hand and redraw", None)
+        } else if offer.action == Action::Choose
+            && offer.choices.iter().any(|slot| slot.id == crate::game::scheduler::miracle::REVEAL)
+        {
+            ("choose", "Reveal for miracle", observation.miracle_reveal_source)
+        } else if offer.action == Action::Choose
+            && offer.choices.iter().any(|slot| slot.id == crate::game::scheduler::miracle::DECLINE)
+        {
+            ("choose", "Leave the revealed card in hand", None)
         } else if trigger_order.is_some() {
             ("order", "Order triggers", None)
+        } else if offer.action == Action::Choose
+            && offer.choices.iter().any(|slot| slot.id == crate::game::scheduler::cascade::DECLINE_SLOT)
+        {
+            ("choose", "Put the exiled cards on the bottom", None)
+        } else if offer.action == Action::Choose
+            && offer.choices.iter().any(|slot| slot.id == crate::game::scheduler::suspend::DECLINE_SLOT)
+        {
+            ("choose", "Leave the suspended card in exile", None)
         } else {
             presentation(&offer.action)
         };
@@ -194,6 +214,22 @@ pub(super) fn project_decision(
         if staged {
             row["native_quote_dependencies"] = quote_dependencies(observation, offer)?;
         }
+        if let Some(prompt) = &observation.tomb_prompt {
+            let mut paid = serde_json::Map::new();
+            let mut public = serde_json::Map::new();
+            for (seat, payment, permanent) in &prompt.prior {
+                let name = label(observation, *seat).ok_or_else(unscoped_candidate)?;
+                paid.insert(name.to_owned(), json!(payment));
+                if let Some(object) = permanent {
+                    let card = observation.visible_card(*object).ok_or_else(unscoped_candidate)?;
+                    public.insert(name.to_owned(), json!(card.public_ref));
+                }
+            }
+            context["prior_payment_choices"] = Value::Object(paid);
+            context["prior_public_choices"] = Value::Object(public);
+            context["presentation"] = json!({ "title": prompt.title });
+            row["label"] = json!(prompt.title);
+        }
         actions.push(row);
     }
     let kind = if bottom.is_some() {
@@ -253,8 +289,22 @@ fn presentation(action: &Action) -> (&'static str, &'static str, Option<ObjectRe
         Action::Keep => ("keep", "Keep hand", None),
         Action::Mulligan => ("mulligan", "Mulligan", None),
         Action::Concede => ("concede", "Concede", None),
+        Action::TurnFaceUp { source } => ("turn_face_up", "Turn face up", Some(*source)),
         Action::UndoMana { source } => ("undo_mana", "Undo mana from", Some(*source)),
         Action::PlayLand { source } => ("play_land", "Play", Some(*source)),
+        Action::ExileForLater { source, designation } => match designation {
+            crate::game::wire::ExileForLaterKind::Foretell => ("foretell", "Foretell", Some(*source)),
+            crate::game::wire::ExileForLaterKind::Plot => ("plot", "Plot", Some(*source)),
+            crate::game::wire::ExileForLaterKind::Suspend => ("suspend", "Suspend", Some(*source)),
+        },
+        Action::UnlockRoom { source, door } => (
+            "unlock_room",
+            match door {
+                crate::game::state::RoomDoor::Left => "Unlock left door of",
+                crate::game::state::RoomDoor::Right => "Unlock right door of",
+            },
+            Some(*source),
+        ),
         Action::Cast { source, .. } => ("cast", "Cast", Some(*source)),
         Action::Activate { source, .. } => ("activate", "Activate", Some(*source)),
         Action::DeclareAttackers => ("attack", "Declare attackers", None),

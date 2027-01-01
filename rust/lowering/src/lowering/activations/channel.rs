@@ -109,32 +109,13 @@ fn lower_channel_discard_activation(
 
         if raw.get("announced_x_symbols").is_some_and(|v| !v.is_null()) {
             let x_spec = parse_pending_announced_x_activation_cost(ctx, ability)?;
-            if raw.get("announced_x_symbols") != Some(&json!(x_spec.announced_x_symbols))
-                || x_spec.announced_x_symbols == 0
-                || x_spec.announced_x_minimum.is_some()
-                || x_spec.untap_source
-                || !x_spec.discard_source
-                || x_spec.energy_payment > 0
-                || x_spec.source_counter_removal_cost.is_some()
-                || !x_spec.choices.is_empty()
-            {
+            if !x_spec.discard_source || x_spec.announced_x_minimum.is_some() {
                 return Err(LoweringError::native(
-                    "Channel announced_x_symbols activation carries an unported sibling cost or minimum",
+                    "Channel announced X requires the exact hand discard cost",
                 ));
             }
-            let cost_spec = CostSpec {
-                objects: Vec::new(),
-                x_units: x_spec.announced_x_symbols,
-                kicker: None,
-                addons: Vec::new(),
-                payment_modifiers: Vec::new(),
-                extended_mana: None,
-                ..Default::default()
-            };
-            cost_spec
-                .validate_for_activation()
-                .map_err(|err| LoweringError::native(err.to_string()))?;
-            announced_x_symbols = x_spec.announced_x_symbols;
+            let cost_spec = super::announced_x_payment(ctx, ability, raw, None)?;
+            announced_x_symbols = cost_spec.x_units;
             supplemental = Some(cost_spec);
             expected.insert(
                 "announced_x_symbols".into(),

@@ -309,7 +309,9 @@ fn validate_life_amount(
             "{label} captured binding `SourceEntryX` is not supported by w7_inst_life"
         ))),
         AmountExpr::FractionOfSubject { .. } => Ok(()),
-        AmountExpr::ContextPlayerQuery { .. } => Err(err(format!(
+        AmountExpr::TargetPlayerBattlefieldCount { .. }
+        | AmountExpr::OpponentLifeLoss(_)
+        | AmountExpr::ContextPlayerQuery { .. } => Err(err(format!(
             "{label} cannot bind a context player query for life changes"
         ))),
         AmountExpr::Captured(other) => Err(err(format!(
@@ -992,7 +994,7 @@ mod tests {
     use crate::lowering::instructions::control_stack_turns::outcome_life::{
         classify_w7_inst_life_non_instruction_gap,
         lower_choose_cards_apnap_declined_life_loss_gap_w7,
-        lower_cumulative_upkeep_life_gap_w7, lower_lose_game_gap_w7,
+        lower_cumulative_upkeep_life, lower_lose_game,
     };
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
     use serde_json::json;
@@ -1785,7 +1787,7 @@ mod tests {
         );
 
         assert!(
-            lower_cumulative_upkeep_life_gap_w7(
+            lower_cumulative_upkeep_life(
                 &ctx,
                 &obj(json!({"op": "cumulative_upkeep_life"})),
                 &[],
@@ -1793,7 +1795,7 @@ mod tests {
             )
             .unwrap_err()
             .message
-            .contains("CumulativeUpkeepLife")
+            .contains("closed controller upkeep trigger")
         );
 
         assert!(
@@ -1809,10 +1811,10 @@ mod tests {
         );
 
         assert!(
-            lower_lose_game_gap_w7(&ctx, &obj(json!({"op": "lose_game"})), &[], &mut derivs,)
+            lower_lose_game(&ctx, &obj(json!({"op": "lose_game"})), &[], &mut derivs,)
                 .unwrap_err()
                 .message
-                .contains("LoseGame")
+                .contains("lose_game requires one announced player")
         );
 
         // Tree of Perdition

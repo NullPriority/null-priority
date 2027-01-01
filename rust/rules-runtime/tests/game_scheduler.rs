@@ -865,17 +865,19 @@ fn packed_game(
 // CR 508.4. These are separate from the pack-free lowering test. The
 // starting fixture is before combat, and the only stack entry must be
 // obtained from an actual attack in the four-seat session.
-fn attack_token_pod(
-    id: &str,
-    name: &str,
-    oracle: &str,
+fn attack_token_pod(id: &str, name: &str, oracle: &str) -> (Arc<Catalog>, Game) {
+    attack_token_pod_with(id, name, oracle, &[])
+}
+
+fn attack_token_pod_with(
+    id: &str, name: &str, oracle: &str, additional: &[(&str, SeatId, Zone)],
 ) -> (Arc<Catalog>, Game) {
     use _np_rules_native::game::{combat, scheduler};
     let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
     let (catalog, mut game) = packed_game(
         "NP_NATIVE_GAME_PACK_V6",
         id,
-        &[(name, a, Zone::Battlefield)],
+        &[(name, a, Zone::Battlefield)].into_iter().chain(additional.iter().copied()).collect::<Vec<_>>(),
         4,
         a,
         GameConfig::default(),
@@ -906,6 +908,172 @@ fn attack_token_pod(
     assert_eq!(combat::attack_recipient(declared.state(), attacker), Some(AttackRecipient::Player(b)));
     assert_eq!(game.decision_owner(), Some(a));
     (catalog, game)
+}
+
+fn mobilize_split_attack(additional: &[(&str, SeatId, Zone)]) -> (Arc<Catalog>, Game) {
+    use _np_rules_native::game::{combat, state::ObjectKind};
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let (catalog, mut game) = attack_token_pod_with(
+        "mobilize-split", "Dalkovan Packbeasts", "cdd1a043-bd47-4197-be26-e2f7d3f1d209", additional,
+    );
+    pass_round(&mut game, [a, b, c, d]);
+    let prompt = decision(&game);
+    assert_eq!(prompt.actor, a);
+    assert!(game.observe(Viewer::Seat(b)).unwrap().decision.is_none());
+    let [offer] = prompt.offers.as_slice() else { panic!("expected an attack choice") };
+    assert_eq!(offer.action, Action::Choose);
+    assert_eq!(offer.choices.len(), 3);
+    let player = |seat| ChoiceValue::Target { target: Target::Player { seat } };
+    for slot in &offer.choices {
+        assert_eq!((slot.min, slot.max), (1, 1));
+        assert_eq!(slot.options, vec![player(b), player(c), player(d)]);
+    }
+    let pick = command(&game, |action| *action == Action::Choose,
+        [c, d, c].into_iter().enumerate().map(|(i, seat)| ChoiceInput {
+            slot: offer.choices[i].id.clone(), values: vec![player(seat)],
+        }).collect());
+    let before = game.snapshot();
+    let mut invalid = pick.clone();
+    invalid.selection.choices[1].values = vec![player(a)];
+    assert!(game.submit(&invalid).is_err());
+    assert_eq!(game.snapshot(), before);
+    let mut restored = Game::restore(
+        catalog.clone(), serde_json::from_slice(&serde_json::to_vec(&before).unwrap()).unwrap(),
+    ).unwrap();
+    assert_eq!(decision(&restored), prompt);
+    let result = game.submit(&pick).unwrap();
+    assert_eq!(result.events, restored.submit(&pick).unwrap().events);
+    let after = game.snapshot();
+    assert_eq!(after, restored.snapshot());
+    let state = after.state();
+    assert_eq!(combat::last_declared_attacks(state).unwrap().len(), 1);
+    assert_eq!(combat::current_attackers(state).count(), 4);
+    let mut defenders = Vec::new();
+    for card in state.cards().filter(|card| card.kind == ObjectKind::Token) {
+        assert!(card.tapped);
+        assert_eq!(card.controller, a);
+        let token = catalog.token(&card.definition).unwrap();
+        assert_eq!((token.power, token.toughness), (Some(1), Some(1)));
+        assert!(token.subtypes.iter().any(|s| s.eq_ignore_ascii_case("warrior")));
+        defenders.push(combat::attack_recipient(state, card.reference()).unwrap());
+    }
+    assert_eq!(defenders.len(), 3);
+    assert_eq!(defenders.iter().filter(|aim| **aim == AttackRecipient::Player(c)).count(), 2);
+    assert_eq!(defenders.iter().filter(|aim| **aim == AttackRecipient::Player(d)).count(), 1);
+    (catalog, game)
+}
+
+#[test]
+#[ignore = "requires NP_NATIVE_GAME_PACK_V6 with Dalkovan Packbeasts"]
+fn mobilize_independent_defenders_reject_self_and_replay() {
+    let _ = mobilize_split_attack(&[]);
+}
+
+#[test]
+#[ignore = "requires NP_NATIVE_GAME_PACK_V6 with Dalkovan Packbeasts and delayed sacrifice"]
+fn mobilize_delayed_sacrifice_uses_the_stack_before_removing_tokens() {
+    use _np_rules_native::game::{events, scheduler, state::ObjectKind};
+    let (catalog, mut game) = mobilize_split_attack(&[]);
+    let seats = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let restore = |game: &Game| Game::restore(
+        catalog.clone(),
+        serde_json::from_slice(&serde_json::to_vec(&game.snapshot()).unwrap()).unwrap(),
+    ).unwrap();
+    let initial = game.snapshot();
+    let tokens: Vec<_> = initial.state().battlefield()
+        .filter(|card| card.kind == ObjectKind::Token)
+        .map(|card| card.reference()).collect();
+    assert_eq!(tokens.len(), 3);
+
+    // Restore before the next boundary so a missing registration cannot
+    // masquerade as a valid reconstructed trigger.
+    let mut replay = restore(&game);
+    for expected in [
+        Step::DeclareBlockers, Step::CombatDamage, Step::EndCombat, Step::PostcombatMain, Step::End,
+    ] {
+        let actual = pass_round(&mut game, seats);
+        assert_eq!(actual.events, pass_round(&mut replay, seats).events);
+        assert_eq!(step(&game), expected);
+        assert_eq!(game.snapshot(), replay.snapshot());
+    }
+    let before = game.snapshot();
+    assert!(tokens.iter().all(|token| before.state().object(*token)
+        .is_ok_and(|card| card.zone == Zone::Battlefield)));
+    assert_eq!(scheduler::stack(before.state()).len(), 1);
+    assert_eq!(game.decision_owner(), Some(seats[0]));
+    let fired: Vec<_> = events::journal(before.state()).iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::DelayedTriggerFired { referred, controller, boundary: Some(_), .. }
+                if *controller == seats[0] => Some(referred),
+            _ => None,
+        }).collect();
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0].len(), 3);
+    assert!(tokens.iter().all(|token| fired[0].contains(token)));
+
+    // Restore a second time after firing but before anyone passes priority.
+    let mut pending = restore(&game);
+    assert_eq!(decision(&pending), decision(&game));
+    let resolved = pass_round(&mut game, seats);
+    assert_eq!(resolved.events, pass_round(&mut pending, seats).events);
+    let after = game.snapshot();
+    assert_eq!(after, pending.snapshot());
+    assert!(scheduler::stack(after.state()).is_empty());
+    let sacrificed: Vec<_> = resolved.events.iter().filter_map(|event| match &event.kind {
+        EventKind::ZoneChanged {
+            from: Some(object), origin: Zone::Battlefield, destination: Zone::Graveyard,
+            details: Some(details), ..
+        } if details.sacrificed => Some(*object),
+        _ => None,
+    }).collect();
+    assert_eq!(sacrificed.len(), tokens.len());
+    assert!(tokens.iter().all(|token| sacrificed.contains(token)
+        && after.state().object(*token).is_err()));
+    assert_eq!(events::journal(after.state()).iter()
+        .filter(|row| matches!(&row.kind, EventKind::DelayedTriggerFired { .. })).count(), 1);
+}
+
+#[test]
+#[ignore = "requires NP_NATIVE_GAME_PACK_V6 with Dalkovan Packbeasts, Stifle and Island"]
+fn mobilize_end_step_sacrifice_can_be_countered_as_one_trigger() {
+    use _np_rules_native::game::{scheduler, state::ObjectKind};
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let (_, mut game) = mobilize_split_attack(&[("Stifle", b, Zone::Hand), ("Island", b, Zone::Battlefield)]);
+    while step(&game) != Step::End {
+        pass_round(&mut game, [a, b, c, d]);
+    }
+    let before = game.snapshot();
+    let [trigger] = scheduler::stack(before.state()) else { panic!("expected one cleanup trigger") };
+    run(&mut game, |action| *action == Action::Pass);
+    run(&mut game, |action| matches!(action, Action::Activate { .. }));
+    cast_named(&mut game, b, "Stifle", Some(Target::Stack { stack: trigger.id }));
+    pass_round(&mut game, [b, c, d, a]);
+    let after = game.snapshot();
+    assert!(scheduler::stack(after.state()).is_empty());
+    assert_eq!(after.state().battlefield().filter(|card| card.kind == ObjectKind::Token).count(), 3);
+}
+
+#[test]
+#[ignore = "requires NP_NATIVE_GAME_PACK_V6 with Dalkovan Packbeasts and Rest in Peace"]
+fn mobilize_preserves_sacrifice_on_all_replaced_departures() {
+    use _np_rules_native::game::state::ObjectKind;
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let (_, mut game) = mobilize_split_attack(&[("Rest in Peace", b, Zone::Battlefield)]);
+    while step(&game) != Step::End {
+        pass_round(&mut game, [a, b, c, d]);
+    }
+    let before = game.snapshot();
+    let tokens: Vec<_> = before.state().battlefield().filter(|card| card.kind == ObjectKind::Token)
+        .map(|card| card.reference()).collect();
+    let result = pass_round(&mut game, [a, b, c, d]);
+    let sacrificed: Vec<_> = result.events.iter().filter_map(|event| match &event.kind {
+        EventKind::ZoneChanged { from: Some(object), origin: Zone::Battlefield,
+            destination: Zone::Exile, details: Some(details), .. } if details.sacrificed => Some(*object),
+        _ => None,
+    }).collect();
+    assert_eq!(tokens.len(), 3);
+    assert_eq!(sacrificed.len(), tokens.len());
+    assert!(tokens.iter().all(|object| sacrificed.contains(object)));
 }
 
 #[test]
@@ -1082,6 +1250,70 @@ fn attacking_tokens_per_opponent_without_walkers_have_three_forced_aims() {
                 == Some(AttackRecipient::Player(defender))).count(), 1);
         }
     }
+}
+
+#[test]
+#[ignore = "requires the successor NP_NATIVE_GAME_PACK_V6 with Airbending Lesson"]
+fn airbend_permission_uses_the_owner_incarnation_and_fixed_alternative_price() {
+    use _np_rules_native::game::state::PermittedPlayPrice;
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6", "airbend-fixed-alternative",
+        &[
+            ("Airbending Lesson", a, Zone::Hand), ("Island", a, Zone::Library),
+            ("Island", a, Zone::Battlefield), ("Island", a, Zone::Battlefield),
+            ("Island", a, Zone::Battlefield), ("Island", a, Zone::Battlefield),
+            ("Plains", a, Zone::Battlefield), ("Plains", a, Zone::Battlefield),
+            ("Plains", a, Zone::Battlefield), ("Plains", a, Zone::Battlefield),
+            ("Grizzly Bears", b, Zone::Battlefield),
+            ("Plains", b, Zone::Battlefield), ("Plains", b, Zone::Battlefield),
+        ], 2, a, GameConfig { auto_draw: false, ..GameConfig::default() },
+    );
+    let original = game.observe(Viewer::Seat(b)).unwrap().player(b).unwrap().battlefield.iter()
+        .find(|card| card.name.as_deref() == Some("Grizzly Bears")).unwrap().reference;
+    cast_named(&mut game, a, "Airbending Lesson", Some(Target::Object { object: original }));
+    let resolution = pass_round(&mut game, [a, b]);
+    let grants: Vec<_> = resolution.events.iter().filter_map(|event| match &event.kind {
+        EventKind::FaceUpExiled { actor, price: PermittedPlayPrice::AirbendTwo, contents, .. }
+            if *actor == b => contents.first().map(|card| (event.id, card.object)),
+        _ => None,
+    }).collect();
+    let [(permission_event, exiled)] = grants.as_slice() else { panic!("one actual owner permission") };
+    let (permission_event, exiled) = (*permission_event, *exiled);
+    assert_ne!(original, exiled);
+    assert!(!decision(&game).offers.iter().any(|offer| matches!(offer.action,
+        Action::Cast { source, .. } if source == exiled)));
+    run(&mut game, |action| *action == Action::Pass);
+    assert_eq!(game.decision_owner(), Some(b));
+    assert!(!decision(&game).offers.iter().any(|offer| matches!(offer.action,
+        Action::Cast { source, .. } if source == exiled)));
+    for _ in 0..60 {
+        if game.decision_owner() == Some(b)
+            && decision(&game).offers.iter().any(|offer| matches!(offer.action,
+                Action::Cast { source, .. } if source == exiled))
+        {
+            break;
+        }
+        run(&mut game, |action| *action == Action::Pass);
+    }
+    assert_eq!(step(&game), Step::PrecombatMain);
+    let held = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut forged: Value = serde_json::from_slice(&held).unwrap();
+    let grant = forged["state"]["events"]["journal"].as_array_mut().unwrap().iter_mut()
+        .find(|row| row["id"] == permission_event.0).unwrap();
+    let wrong_face = catalog.cards().find(|def| def.name == "Island").unwrap().id.clone();
+    grant["kind"]["data"]["contents"][0]["definition"] = json!(wrong_face);
+    assert!(Game::restore(catalog.clone(), serde_json::from_value(forged).unwrap()).is_err());
+
+    let mut restored = Game::restore(catalog, serde_json::from_slice(&held).unwrap()).unwrap();
+    let cast = command(&game, |action| matches!(action, Action::Cast { source, .. } if *source == exiled), vec![]);
+    let replayed = restored.submit(&cast).unwrap();
+    let accepted = game.submit(&cast).unwrap();
+    assert_eq!(accepted.events, replayed.events);
+    assert_eq!(game.snapshot(), restored.snapshot());
+    assert!(game.trusted_state().object(exiled).is_err());
+    assert_eq!(game.trusted_state().battlefield().filter(|card| card.controller == b && card.tapped).count(), 2);
 }
 
 fn cast_named(game: &mut Game, pilot: SeatId, name: &str, target: Option<Target>) {
@@ -3138,6 +3370,399 @@ fn mogg_echo_uses_the_held_upkeep_payment_and_resumes_both_outcomes() {
             ErrorCode::StaleRevision,
             branched.submit(&accepted).unwrap_err().code
         );
+    }
+}
+
+
+fn advance_without_optional_combat(game: &mut Game) -> Transition {
+    // A declaration step may offer only the explicit combat action. Empty
+    // declarations are legal in these fixtures and keep all permanents live.
+    run(game, |action| matches!(action,
+        Action::Pass | Action::DeclareAttackers | Action::DeclareBlockers))
+}
+
+#[test]
+#[ignore = "requires a v6 card pack containing the pinned phasing ability"]
+fn controlled_land_phasing_preserves_the_trigger_and_returns_at_untap() {
+    use _np_rules_native::game::artifacts::Operation;
+    use _np_rules_native::game::scheduler::stack;
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        "controlled-land-phasing",
+        &[
+            ("Taniwha", a, Zone::Battlefield),
+            ("Island", a, Zone::Battlefield),
+            ("Forest", a, Zone::Battlefield),
+            ("Grizzly Bears", a, Zone::Battlefield),
+            ("Island", b, Zone::Battlefield),
+        ],
+        2,
+        a,
+        GameConfig { auto_draw: false, ..GameConfig::default() },
+    );
+    let permanent = |name: &str, controller| {
+        game.trusted_state().battlefield().find(|card| {
+            card.controller == controller
+                && catalog.cards().any(|def| def.id == card.definition && def.name == name)
+        }).unwrap().reference()
+    };
+    let island = permanent("Island", a);
+    let forest = permanent("Forest", a);
+    let bear = permanent("Grizzly Bears", a);
+    let opposing_land = permanent("Island", b);
+    let source = permanent("Taniwha", a);
+
+    for _ in 0..120 {
+        if !stack(game.trusted_state()).is_empty() {
+            break;
+        }
+        advance_without_optional_combat(&mut game);
+    }
+    assert_eq!(step(&game), Step::Upkeep);
+    let [trigger] = stack(game.trusted_state()) else { panic!("expected one upkeep trigger"); };
+    assert_eq!(trigger.object.controller, a);
+    assert!(trigger.object.targets.is_empty());
+    assert!(catalog.cards().any(|def| def.name == "Taniwha"
+        && def.abilities.iter().any(|ab| ab.instructions == [Operation::PhaseOutControlledLands])));
+    assert!(!game.trusted_state().object(source).unwrap().phased_out);
+
+    let before = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut restored = Game::restore(catalog.clone(), serde_json::from_slice(&before).unwrap()).unwrap();
+    let result = pass_round(&mut game, [a, b]);
+    assert_eq!(result.events, pass_round(&mut restored, [a, b]).events);
+    assert!(result.events.iter().any(|event| matches!(&event.kind,
+        EventKind::PermanentPhased { active, phased_out, phased_in, .. }
+        if *active == a && phased_in.is_empty() && phased_out.len() == 2
+            && phased_out.contains(&island) && phased_out.contains(&forest))));
+    for object in [island, forest] {
+        assert!(game.trusted_state().object(object).unwrap().phased_out);
+    }
+    for object in [bear, opposing_land, source] {
+        assert!(!game.trusted_state().object(object).unwrap().phased_out);
+    }
+
+    let mut returned_at_untap = false;
+    for _ in 0..120 {
+        if !game.trusted_state().object(island).unwrap().phased_out {
+            break;
+        }
+        let transition = advance_without_optional_combat(&mut game);
+        assert_eq!(transition.events, advance_without_optional_combat(&mut restored).events);
+        returned_at_untap |= transition.events.iter().any(|event| matches!(&event.kind,
+            EventKind::PermanentPhased { active, phased_in, phased_out, .. }
+                if *active == a && phased_in.contains(&island) && phased_in.contains(&forest)
+                    && phased_out.contains(&source)));
+    }
+    assert!(returned_at_untap);
+    assert!(!game.trusted_state().object(island).unwrap().phased_out);
+    assert!(!game.trusted_state().object(forest).unwrap().phased_out);
+    assert!(game.trusted_state().object(source).unwrap().phased_out);
+}
+
+
+#[test]
+#[ignore = "requires a v6 card pack containing both source-and-attacker activations"]
+fn exile_source_and_attacker_uses_one_batch_and_rejects_flying() {
+    use _np_rules_native::game::{combat::attack_recipient, scheduler};
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    for name in ["Hunting Kavu", "Giant Trap Door Spider"] {
+        let (catalog, mut game) = packed_game(
+            "NP_NATIVE_GAME_PACK_V6",
+            "source-with-attacker-exile",
+            &[
+                ("Grizzly Bears", a, Zone::Battlefield),
+                ("Storm Crow", a, Zone::Battlefield),
+                (name, b, Zone::Battlefield),
+                ("Mountain", b, Zone::Battlefield),
+                ("Forest", b, Zone::Battlefield),
+                ("Plains", b, Zone::Battlefield),
+            ],
+            2, b, GameConfig { auto_draw: false, ..GameConfig::default() },
+        );
+        let reference = |name: &str| {
+            game.trusted_state().battlefield().find(|card| {
+                catalog.cards().any(|def| def.id == card.definition && def.name == name)
+            }).unwrap().reference()
+        };
+        let bear = reference("Grizzly Bears");
+        let flyer = reference("Storm Crow");
+        let source = reference(name);
+        let lands = [reference("Mountain"), reference("Forest"), reference("Plains")];
+        // The defending creature must have been controlled since the start of
+        // B's turn before it can pay its printed tap-symbol cost on A's turn.
+        for _ in 0..80 {
+            let turn = scheduler::turn(game.trusted_state());
+            if turn.active == a && turn.step == Step::PrecombatMain {
+                break;
+            }
+            advance_without_optional_combat(&mut game);
+        }
+        assert_eq!(scheduler::turn(game.trusted_state()).active, a);
+        assert_eq!(step(&game), Step::PrecombatMain);
+        assert!(game.trusted_state().player(b).unwrap().turns_begun > 0);
+        pass_round(&mut game, [a, b]);
+        pass_round(&mut game, [a, b]);
+        assert_eq!(step(&game), Step::DeclareAttackers);
+        let attack = command(
+            &game, |action| *action == Action::DeclareAttackers,
+            [bear, flyer].into_iter().map(|attacker| ChoiceInput {
+                slot: declaration_slot_id(attacker),
+                values: vec![ChoiceValue::Target { target: Target::Player { seat: b } }],
+            }).collect(),
+        );
+        game.submit(&attack).unwrap();
+        for attacker in [bear, flyer] {
+            assert_eq!(attack_recipient(game.trusted_state(), attacker), Some(AttackRecipient::Player(b)));
+        }
+        pass_round(&mut game, [a]);
+        assert_eq!(game.decision_owner(), Some(b));
+        for land in lands {
+            run(&mut game, |action| matches!(action, Action::Activate {source,..} if *source == land));
+        }
+        let activate = |object| command(
+            &game,
+            |action| matches!(action, Action::Activate {source: candidate,..} if *candidate == source),
+            vec![ChoiceInput {
+                slot: "target_0".into(), values: vec![ChoiceValue::Target {
+                    target: Target::Object { object },
+                }],
+            }],
+        );
+        let bad = activate(flyer);
+        let good = activate(bear);
+        let offer = decision(&game).offers.into_iter().find(|offer| offer.id == good.offer_id).unwrap();
+        let slot = offer.choices.iter().find(|slot| slot.id == "target_0").unwrap();
+        assert!(slot.options.contains(&ChoiceValue::Target { target: Target::Object { object: bear } }));
+        assert!(!slot.options.contains(&ChoiceValue::Target { target: Target::Object { object: flyer } }));
+        let before = game.snapshot();
+        assert!(game.submit(&bad).is_err());
+        assert_eq!(game.snapshot(), before);
+        game.submit(&good).unwrap();
+        let [ability] = scheduler::stack(game.trusted_state()) else { panic!("one paid activation") };
+        assert_eq!(ability.object.source, Some(source));
+        assert_eq!(ability.object.targets, [Target::Object { object: bear }]);
+        let held = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut replay = Game::restore(catalog, serde_json::from_slice(&held).unwrap()).unwrap();
+        let result = pass_round(&mut game, [b, a]);
+        assert_eq!(result.events, pass_round(&mut replay, [b, a]).events);
+        assert_eq!(game.snapshot(), replay.snapshot());
+        assert_eq!(game.trusted_state().objects_in(a, Zone::Exile).len(), 1);
+        assert_eq!(game.trusted_state().objects_in(b, Zone::Exile).len(), 1);
+        assert!(game.trusted_state().object(flyer).is_ok());
+        let moves: Vec<_> = result.events.iter().filter_map(|event| match event.kind {
+            EventKind::ZoneChanged { from: Some(object), origin: Zone::Battlefield, destination: Zone::Exile, .. } =>
+                Some((object, event.cause)),
+            _ => None,
+        }).collect();
+        assert_eq!(moves.len(), 2);
+        assert!(moves.iter().any(|(object, _)| *object == source));
+        assert!(moves.iter().any(|(object, _)| *object == bear));
+        assert!(moves[0].1.is_some());
+        assert_eq!(moves[0].1, moves[1].1);
+    }
+}
+
+
+#[test]
+#[ignore = "requires the successor NP_NATIVE_GAME_PACK_V6 with Out of Time"]
+fn counted_creature_phase_hold_uses_committed_roots_and_departure() {
+    use _np_rules_native::game::scheduler::stack;
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    for (remove_before_entry_trigger, let_vanishing_resolve) in [(false, false), (true, false), (false, true)] {
+        let (catalog, mut game) = packed_game(
+            "NP_NATIVE_GAME_PACK_V6", "counted-creature-phase",
+            &[
+                ("Out of Time", a, Zone::Hand),
+                ("Llanowar Elves", a, Zone::Battlefield),
+                ("Plains", a, Zone::Battlefield), ("Plains", a, Zone::Battlefield),
+                ("Grizzly Bears", b, Zone::Battlefield),
+                ("Plains", b, Zone::Battlefield), ("Plains", b, Zone::Battlefield),
+                ("Disenchant", b, Zone::Hand),
+            ], 2, a, GameConfig { auto_draw: false, ..GameConfig::default() },
+        );
+        let named = |game: &Game, name: &str| {
+            game.trusted_state().battlefield().find(|card| {
+                catalog.card(&card.definition).is_some_and(|def| def.name == name)
+            }).unwrap().reference()
+        };
+        let elf = named(&game, "Llanowar Elves");
+        let bear = named(&game, "Grizzly Bears");
+        run(&mut game, |action| matches!(action, Action::Activate {source,..} if *source == elf));
+        cast_named(&mut game, a, "Out of Time", None);
+        pass_round(&mut game, [a, b]);
+        let source = named(&game, "Out of Time");
+        assert_eq!(stack(game.trusted_state()).len(), 1);
+        assert!(game.trusted_state().object(elf).unwrap().tapped);
+
+        let destroy_source = |game: &mut Game| {
+            pass_round(game, [a]);
+            cast_named(game, b, "Disenchant", Some(Target::Object { object: source }));
+            pass_round(game, [b, a])
+        };
+        if remove_before_entry_trigger {
+            destroy_source(&mut game);
+        }
+        let before = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut restored = Game::restore(catalog.clone(), serde_json::from_slice(&before).unwrap()).unwrap();
+        let result = pass_round(&mut game, [a, b]);
+        assert_eq!(result.events, pass_round(&mut restored, [a, b]).events);
+        assert!(!game.trusted_state().object(elf).unwrap().tapped);
+        let phased = result.events.iter().any(|event| matches!(&event.kind,
+            EventKind::PermanentPhased { phased_out, .. }
+                if phased_out.len() == 2 && phased_out.contains(&elf) && phased_out.contains(&bear)));
+        assert_eq!(phased, !remove_before_entry_trigger);
+        if !remove_before_entry_trigger {
+            assert_eq!(game.trusted_state().counter_count(source, "time").unwrap(), 2);
+            assert!(game.trusted_state().object(bear).unwrap().phased_out);
+            let departure = if let_vanishing_resolve {
+                let mut removals = Vec::new();
+                let mut final_transition = None;
+                for _ in 0..160 {
+                    if game.trusted_state().object(source).is_err() {
+                        break;
+                    }
+                    let transition = advance_without_optional_combat(&mut game);
+                    removals.extend(transition.events.iter().filter_map(|event| match &event.kind {
+                        EventKind::CounterRemoved { subject, counter, amount, .. }
+                            if *subject == source && counter == "time" => Some(*amount),
+                        _ => None,
+                    }));
+                    final_transition = Some(transition);
+                }
+                assert_eq!(removals, [1, 1]);
+                assert!(game.trusted_state().object(source).is_err());
+                final_transition.unwrap()
+            } else {
+                destroy_source(&mut game)
+            };
+            let source_move = departure.events.iter().find(|event| matches!(event.kind,
+                EventKind::ZoneChanged { from: Some(object), origin: Zone::Battlefield,
+                    destination: Zone::Graveyard, .. } if object == source)).unwrap();
+            assert!(departure.events.iter().any(|event| event.cause == Some(source_move.id) && matches!(&event.kind,
+                EventKind::PermanentPhased { phased_in, phased_out, .. }
+                    if phased_out.is_empty() && phased_in.len() == 2
+                        && phased_in.contains(&elf) && phased_in.contains(&bear))));
+            let snapshot = game.snapshot();
+            assert_eq!(Game::restore(catalog.clone(), snapshot.clone()).unwrap().snapshot(), snapshot);
+        }
+        for creature in [elf, bear] {
+            assert!(!game.trusted_state().object(creature).unwrap().phased_out);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the successor NP_NATIVE_GAME_PACK_V6 with The Phasing of Zhalfir"]
+fn saga_control_phase_hold_preserves_read_ahead_and_original_source_lifetime() {
+    use _np_rules_native::game::layers::PhaseReturn;
+    use _np_rules_native::game::scheduler::stack;
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    for remove_before_resolution in [false, true] {
+        let (_, mut game) = packed_game(
+            "NP_NATIVE_GAME_PACK_V6", "saga-control-phase-hold",
+            &[
+                ("The Phasing of Zhalfir", a, Zone::Hand),
+                ("Island", a, Zone::Battlefield), ("Island", a, Zone::Battlefield),
+                ("Island", a, Zone::Battlefield), ("Island", a, Zone::Battlefield),
+                ("Grizzly Bears", b, Zone::Battlefield),
+                ("Plains", b, Zone::Battlefield), ("Plains", b, Zone::Battlefield),
+                ("Disenchant", b, Zone::Hand),
+            ], 2, a, GameConfig { auto_draw: false, ..GameConfig::default() },
+        );
+        let bear = game.observe(Viewer::Seat(b)).unwrap().player(b).unwrap().battlefield
+            .iter().find(|card| card.name.as_deref() == Some("Grizzly Bears")).unwrap().reference;
+        cast_named(&mut game, a, "The Phasing of Zhalfir", None);
+        pass_round(&mut game, [a, b]);
+        let choose = command(&game, |action| *action == Action::Choose, vec![ChoiceInput {
+            slot: "entry_read_ahead".into(), values: vec![ChoiceValue::Option { id: "2".into() }],
+        }]);
+        game.submit(&choose).unwrap();
+        let saga = game.observe(Viewer::Seat(a)).unwrap().player(a).unwrap().battlefield
+            .iter().find(|card| card.name.as_deref() == Some("The Phasing of Zhalfir")).unwrap().reference;
+        assert_eq!(game.trusted_state().counter_count(saga, "lore").unwrap(), 2);
+        let nominate = command(&game, |action| matches!(action, Action::ChooseTriggerTargets { .. }),
+            vec![ChoiceInput { slot: "target_0".into(), values: vec![
+                ChoiceValue::Target { target: Target::Object { object: bear } },
+            ] }]);
+        game.submit(&nominate).unwrap();
+        let [chapter] = stack(game.trusted_state()) else { panic!("read ahead must skip chapter I"); };
+        assert_eq!(chapter.object.source, Some(saga));
+        if remove_before_resolution {
+            pass_round(&mut game, [a]);
+            cast_named(&mut game, b, "Disenchant", Some(Target::Object {object:saga}));
+            pass_round(&mut game, [b, a]);
+        }
+        pass_round(&mut game, [a, b]);
+        let target = game.trusted_state().object(bear).unwrap();
+        assert!(target.phased_out);
+        let duration = target.phasing_record.unwrap().return_rule;
+        if remove_before_resolution {
+            assert_eq!(duration, PhaseReturn::Untap);
+        } else {
+            assert!(matches!(duration, PhaseReturn::WhileSourceControlled { source, controller, .. }
+                if source == saga && controller == a));
+        }
+    }
+}
+
+
+#[test]
+#[ignore = "requires the successor NP_NATIVE_GAME_PACK_V6 with Robe of Stars"]
+fn equipped_phasing_preserves_live_attachment_and_activation_lki() {
+    use _np_rules_native::game::artifacts::Operation;
+
+    let [a, b] = [SeatId(0), SeatId(1)];
+    for remove_equipment in [false, true] {
+        let (catalog, mut game) = packed_game(
+            "NP_NATIVE_GAME_PACK_V6", "equipped-phasing-attachment",
+            &[
+                ("Robe of Stars", a, Zone::Battlefield),
+                ("Grizzly Bears", a, Zone::Battlefield),
+                ("Plains", a, Zone::Battlefield), ("Plains", a, Zone::Battlefield),
+                ("Plains", a, Zone::Battlefield),
+                ("Plains", b, Zone::Battlefield), ("Plains", b, Zone::Battlefield),
+                ("Disenchant", b, Zone::Hand),
+            ], 2, a, GameConfig::default(),
+        );
+        let named = |game: &Game, name: &str| {
+            game.observe(Viewer::Seat(a)).unwrap().player(a).unwrap().battlefield.iter()
+                .find(|card| card.name.as_deref() == Some(name)).unwrap().reference
+        };
+        let robe = named(&game, "Robe of Stars");
+        let creature = named(&game, "Grizzly Bears");
+        let phase_ability = catalog.cards().find(|def| def.name == "Robe of Stars").unwrap()
+            .abilities.iter().find(|ab| ab.instructions == [Operation::PhaseOutEquippedCreature])
+            .unwrap().id.clone();
+        let equip = command(&game, |action| matches!(action, Action::Activate {source, ability}
+            if *source == robe && *ability != phase_ability),
+            vec![ChoiceInput {slot:"target_0".into(), values:vec![
+                ChoiceValue::Target { target:Target::Object { object:creature } },
+            ]}]);
+        game.submit(&equip).unwrap();
+        pass_round(&mut game, [a, b]);
+        let activated = run(&mut game, |action| matches!(action, Action::Activate {source, ability}
+            if *source == robe && *ability == phase_ability));
+        assert!(activated.events.iter().any(|event| matches!(&event.kind,
+            EventKind::AbilityActivated { source, equipment_attachment: Some(snapshot), .. }
+            if *source == robe && snapshot.equipped == Some(creature))));
+        if remove_equipment {
+            pass_round(&mut game, [a]);
+            cast_named(&mut game, b, "Disenchant", Some(Target::Object {object:robe}));
+            pass_round(&mut game, [b, a]);
+            assert!(game.trusted_state().object(robe).is_err());
+        }
+        let held = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut restored = Game::restore(catalog, serde_json::from_slice(&held).unwrap()).unwrap();
+        assert_eq!(pass_round(&mut game, [a, b]).events, pass_round(&mut restored, [a, b]).events);
+        assert!(game.trusted_state().object(creature).unwrap().phased_out);
+        if !remove_equipment {
+            assert!(game.trusted_state().object(robe).unwrap().phased_out);
+        }
     }
 }
 

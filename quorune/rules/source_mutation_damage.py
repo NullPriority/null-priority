@@ -51,6 +51,16 @@ def source_mutation_damage_runtime_dependencies(program):
     if not (_marks_mutation_amount(values)
             or SOURCE_MUTATION_COUNT_CAPABILITY in program.capability_dependencies):
         return ()
+    from .mutate_exile_until_permanent import (
+        X_PERMANENTS_BATTLEFIELD_OP,
+        mutate_exile_until_permanent_runtime_dependencies,
+    )
+
+    if any(effect.get("op") == X_PERMANENTS_BATTLEFIELD_OP for effect in program.effects):
+        # This trigger consumes the same count through its own closed opcode.
+        # Let that validator reject malformed envelopes and operands.
+        mutate_exile_until_permanent_runtime_dependencies(program)
+        return ()
     cost = program.cost_schema or {}
     effects = tuple(program.effects)
     if ((program.event, program.active_zone) != ("activate", "battlefield")

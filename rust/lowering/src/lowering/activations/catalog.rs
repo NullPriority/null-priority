@@ -554,7 +554,20 @@ pub(super) fn extract_metadata(
         || (matches!(
             builtin_key,
             Some("builtin:equip") | Some("builtin:equip-planeswalker")
-        ) && ability.ability_id == format!("ability:catalog:front:{suffix}"));
+        ) && ctx.face.is_some_and(|face| face.face_id == "front")
+            && ability.ability_id == format!("ability:catalog:front:{suffix}"));
+
+    if !identity && ctx.schema_version >= 6 && builtin_key == Some("builtin:equip")
+        && raw.get("target_schema") == Some(&super::equipment::equip_target_schema())
+        && let Some(face) = ctx.face
+        && face.face_id != "front"
+        && ctx.is_current_face(ability)
+        && ability.provenance.get("face_id").and_then(Value::as_str) == Some(face.face_id.as_str())
+        && line_index.checked_add(1).is_some_and(|line| suffix == format!("ab{line}"))
+    {
+        identity = ability.ability_id == format!("ability:catalog:{}:{suffix}", face.face_id)
+            && ability.key == format!("{}:catalog:{}:ability:{suffix}", ctx.record.oracle_id, face.face_id);
+    }
 
     let is_ab_suffix = suffix
         .strip_prefix("ab")
@@ -894,6 +907,7 @@ pub enum ActivationBanSubjectRelation {
     EnchantedObject,
     EnchantedPlayer,
     Actor,
+    CyclingPlayers,
     ChosenName,
 }
 
@@ -904,6 +918,7 @@ impl ActivationBanSubjectRelation {
             "enchanted_object" => Ok(Self::EnchantedObject),
             "enchanted_player" => Ok(Self::EnchantedPlayer),
             "actor" => Ok(Self::Actor),
+            "cycling_players" => Ok(Self::CyclingPlayers),
             "chosen_name" => Ok(Self::ChosenName),
             other => Err(LoweringError::native(format!(
                 "unsupported activation.permission subject_relation {other:?}"
@@ -1007,7 +1022,11 @@ fn require_null_field(map: &Map<String, Value>, key: &str) -> LoweringResult<()>
     }
 }
 
-fn parse_public_predicate(value: &Value) -> LoweringResult<(Vec<String>, Vec<String>)> {
+fn parse_public_predicate(
+    value: &Value,
+    scope: ActivationBanScope,
+    subject: ActivationBanSubjectRelation,
+) -> LoweringResult<(Vec<String>, Vec<String>)> {
     let map = value.as_object().ok_or_else(|| {
         LoweringError::native("activation.permission predicate must be an object")
     })?;
@@ -1019,7 +1038,6 @@ fn parse_public_predicate(value: &Value) -> LoweringResult<(Vec<String>, Vec<Str
         "keywords_all",
         "subtypes_all",
         "supertypes_all",
-        "types_all",
     ] {
         require_empty_array(map, key)?;
     }
@@ -1038,7 +1056,14 @@ fn parse_public_predicate(value: &Value) -> LoweringResult<(Vec<String>, Vec<Str
             "activation.permission predicate.include_phased_out must be false",
         ));
     }
-    let types_any = map
+    // An exact single required type is equivalent to an any-of singleton.
+    let loyalty_planeswalker = scope == ActivationBanScope::Loyalty
+        && subject == ActivationBanSubjectRelation::Query
+        && map.get("types_all") == Some(&json!(["planeswalker"]));
+    if !loyalty_planeswalker {
+        require_empty_array(map, "types_all")?;
+    }
+    let mut types_any = map
         .get("types_any")
         .and_then(Value::as_array)
         .ok_or_else(|| {
@@ -1055,6 +1080,10 @@ fn parse_public_predicate(value: &Value) -> LoweringResult<(Vec<String>, Vec<Str
             Ok(ty.to_string())
         })
         .collect::<LoweringResult<Vec<_>>>()?;
+    if loyalty_planeswalker {
+        require_empty_array(map, "types_any")?;
+        types_any.push("planeswalker".into());
+    }
     let zones = map
         .get("zones")
         .and_then(Value::as_array)
@@ -1151,7 +1180,9 @@ pub fn parse_activation_permission_rule(
                 None
             };
             let (predicate_types_any, predicate_zones) =
-                parse_public_predicate(map.get("predicate").unwrap_or(&Value::Null))?;
+                parse_public_predicate(
+                    map.get("predicate").unwrap_or(&Value::Null), scope, subject_relation,
+                )?;
             if subject_relation == ActivationBanSubjectRelation::Query
                 && (predicate_types_any.is_empty() || predicate_zones.is_empty())
             {

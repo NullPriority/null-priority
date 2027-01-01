@@ -19,6 +19,8 @@ pub struct PermanentStatuses {
     pub unearthed: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub saddled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub case_solved: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,6 +31,7 @@ pub enum PermanentStatusChange {
     SetClassLevel { expected: Option<u8>, level: u8 },
     Unearth,
     BecomeSaddled,
+    SolveCase,
 }
 
 impl PermanentStatuses {
@@ -62,6 +65,7 @@ impl PermanentStatuses {
             }
             PermanentStatusChange::Unearth => next.unearthed = true,
             PermanentStatusChange::BecomeSaddled => next.saddled = true,
+            PermanentStatusChange::SolveCase => next.case_solved = true,
         }
         Ok(next)
     }

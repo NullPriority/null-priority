@@ -356,22 +356,6 @@ pub fn lower_extra_layout_ability(
                     left.name, right.name
                 )));
             }
-            if is_room_shared_type_marker(ability) {
-                validate_room_shared_type_marker(ctx, ability)?;
-                return Err(LoweringError::native(
-                    "split Room requires Card.unlocked_doors (SharedTypeDoors), sorcery unlock action, and per-door ability gating",
-                ));
-            }
-            if matches!(
-                ability.event.as_str(),
-                EVENT_ROOM_DOOR_UNLOCKED | EVENT_ROOM_FULLY_UNLOCKED
-            ) {
-                let door = validate_room_door_trigger(ctx, ability)?;
-                return Err(LoweringError::native(format!(
-                    "Room trigger {:?} (door={door:?}) requires TriggerEvent::RoomDoorUnlocked/RoomFullyUnlocked and Card.unlocked_doors",
-                    ability.event
-                )));
-            }
             Ok(None)
         }
         "prepare" => {
@@ -382,11 +366,9 @@ pub fn lower_extra_layout_ability(
                     .map_err(|err| LoweringError::native(err.detail))?;
                 return Ok(Some((AbilityKind::Entry { rule }, Vec::new())));
             }
-            if let Some(spell_face_id) = validate_prepare_source_effect_if_present(ctx, ability)? {
-                return Err(LoweringError::native(format!(
-                    "prepare_source ({spell_face_id:?}) lowers via layouts_extra::lower_prepare_source_operation to Operation::PrepareSource; requires instructions.rs/mod.rs dispatch (not static lower_extra_layout_ability), Card.prepared, and runtime execution"
-                )));
-            }
+            // Validate the pinned descriptor here; the ordinary trigger or
+            // activation dispatcher lowers the executable PrepareSource.
+            validate_prepare_source_effect_if_present(ctx, ability)?;
             Ok(None)
         }
         "class" => {
@@ -452,9 +434,6 @@ pub fn lower_extra_layout_ability(
             "case layout (CR 719) requires: {}",
             case_missing_ast_summary()
         ))),
-        "flip" => Err(LoweringError::native(
-            "flip layout (CR 710) requires CardDefinition.faces, Card.flipped, and Operation::FlipSource",
-        )),
         _ => Ok(None),
     }
 }
@@ -996,7 +975,7 @@ fn parse_fuse_half(value: &Value, label: &str) -> LoweringResult<ValidatedFuseHa
     })
 }
 
-fn is_room_shared_type_marker(ability: &AbilityIR) -> bool {
+pub(super) fn is_room_shared_type_marker(ability: &AbilityIR) -> bool {
     ability.event == SHARED_TYPE_FORM_NAME
         || ability.ability_id.ends_with(":shared-type-doors")
         || ability
@@ -1041,97 +1020,94 @@ pub fn extract_room_unlock_specs(
     Ok([build_door(&split.left, true)?, build_door(&split.right, false)?])
 }
 
-fn validate_room_shared_type_marker(
-    ctx: &LoweringContext<'_>,
-    ability: &AbilityIR,
+pub(super) fn validate_room_shared_type_marker(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
 ) -> LoweringResult<()> {
-    let (left, right) = validate_two_named_faces(ctx.record, ctx.program, "Room")?;
-    let (_ls, lt, lsub) = parse_type_line(&left.type_line);
-    let (_rs, rt, rsub) = parse_type_line(&right.type_line);
-    if lt != ["enchantment"]
-        || rt != ["enchantment"]
-        || !lsub.iter().any(|s| s == "room")
-        || !rsub.iter().any(|s| s == "room")
+    let split = validate_split_faces(ctx.record, ctx.program, ctx.schema_version)?;
+    let faces = [split.left.face.face_id.as_str(), split.right.face.face_id.as_str()];
+    let local_id = format!("static:{}:shared-type-doors", faces[0]);
+    let descriptor = serde_json::json!({
+        "kind": SHARED_TYPE_FORM_NAME, "schema_version": 1, "faces": faces
+    });
+    if ctx.schema_version != 6 || split.subfamily != SplitSubfamily::Room
+        || split.left.mana_cost.is_none() || split.right.mana_cost.is_none()
+        || !split.left.complex_symbols.is_empty() || !split.right.complex_symbols.is_empty()
+        || ability.event != "intrinsic_ability" || ability.active_zone != "all"
+        || ability.resolved_face_id() != Some(faces[0]) || ability.source_line() != Some(1)
+        || ability.ability_id != local_id || ability.key != format!("{}:{local_id}", ctx.record.oracle_id)
+        || ability.template_id() != Some(SHARED_TYPE_FORM_NAME)
+        || ability.provenance.get("source_kind").and_then(Value::as_str) != Some("type_line")
+        || ability.provenance.get("card_form_descriptor") != Some(&descriptor)
+        || ability.event_condition.as_ref() != Some(&serde_json::json!({"card_form_rule": descriptor}))
+        || ability.requires_arbiter || ability.trust_level != "trusted"
+        || ability.capability_dependencies != [CAP_SHARED_TYPE_DOORS]
+        || !ability.handlers.is_empty() || !ability.effects.is_empty() || !ability.modes.is_empty()
+        || ability.target_schema.is_some() || ability.cost_schema.is_some()
+        || ability.trigger_limit.is_some() || ability.destination.is_some()
     {
-        return Err(LoweringError::native(
-            "Room shared-type marker requires two Enchantment — Room faces",
-        ));
-    }
-    if let Some(face_id) = ability.resolved_face_id()
-        && face_id != left.face_id
-        && face_id != right.face_id
-    {
-        return Err(LoweringError::native(format!(
-            "Room shared-type marker face_id {face_id:?} does not match either Room face ({:?}, {:?})",
-            left.face_id, right.face_id
-        )));
-    }
-    if !ability.has_capability(CAP_SHARED_TYPE_DOORS) {
-        return Err(LoweringError::native(
-            "Room shared-type marker requires permanent.shared_type_doors.lifecycle capability",
-        ));
+        return Err(LoweringError::native("Room requires the exact checked shared-type descriptor and two fixed door costs"));
     }
     Ok(())
 }
 
-fn validate_room_door_trigger(
-    ctx: &LoweringContext<'_>,
-    ability: &AbilityIR,
-) -> LoweringResult<String> {
-    let (left, right) = validate_two_named_faces(ctx.record, ctx.program, "Room trigger")?;
-    if let Some(face_id) = ability.resolved_face_id()
-        && face_id != left.face_id
-        && face_id != right.face_id
+/// Authenticate the Room occurrence before a controller-scoped instruction
+/// uses the trigger as its resolving source.
+pub(super) fn has_checked_room_unlock(ctx: &LoweringContext<'_>) -> bool {
+    ctx.current_ability.is_some_and(|ability| {
+        matches!(ability.event.as_str(), EVENT_ROOM_DOOR_UNLOCKED | EVENT_ROOM_FULLY_UNLOCKED)
+            && matches!(lower_room_unlock_trigger(ctx, ability), Ok(Some(_)))
+    })
+}
+
+pub(super) fn lower_room_unlock_trigger(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    use _np_rules_native::game::state::RoomDoor;
+    let split = validate_split_faces(ctx.record, ctx.program, ctx.schema_version)?;
+    let fail = || LoweringError::native("Room unlock trigger lacks the exact self, controller and printed door binding");
+    let face = ability.resolved_face_id().ok_or_else(fail)?;
+    let line = ability.source_line().filter(|line| *line > 0).ok_or_else(fail)?;
+    let local_id = format!("trigger:{face}:n{line}");
+    let counter_effect = ability.has_capability("counter.producer.fixed_event_trigger")
+        && ability.has_capability("counter.producer.fixed_permanent_target_set_effect")
+        && ability.has_capability("target.revalidate_resolution")
+        && matches!(ability.effects.as_slice(), [effect]
+            if effect.get("op").and_then(Value::as_str) == Some("place_counters_on_targets"));
+    if ctx.schema_version != 6 || split.subfamily != SplitSubfamily::Room
+        || ability.active_zone != "battlefield"
+        || ability.ability_id != local_id || ability.key != format!("{}:{local_id}", ctx.record.oracle_id)
+        || !ability.has_capability(CAP_SHARED_TYPE_DOORS) || !ability.has_capability(CAP_ROOM_UNLOCK_EVENT)
+        || !(ability.has_capability("trigger.effect.fixed_event") || counter_effect)
+        || ability.requires_arbiter || ability.trust_level != "trusted"
+        || !ability.handlers.is_empty() || !ability.modes.is_empty() || ability.effects.is_empty()
+        || ability.cost_schema.is_some() || ability.trigger_limit.is_some() || ability.destination.is_some()
     {
-        return Err(LoweringError::native(format!(
-            "Room trigger face_id {face_id:?} does not match either Room face ({:?}, {:?})",
-            left.face_id, right.face_id
-        )));
+        return Err(fail());
     }
-    if !ability.has_capability(CAP_ROOM_UNLOCK_EVENT) {
-        return Err(LoweringError::native(
-            "Room trigger requires trigger.event.room_unlock capability",
-        ));
+    let named_door = if face == split.left.face.face_id {
+        RoomDoor::Left
+    } else if face == split.right.face.face_id {
+        RoomDoor::Right
+    } else {
+        return Err(fail());
+    };
+    let condition = match ability.event.as_str() {
+        EVENT_ROOM_DOOR_UNLOCKED => serde_json::json!({"all":[
+            {"field":"card", "op":"eq", "value":"$source.ref"},
+            {"field":"actor", "op":"eq", "value":"$source.controller"},
+            {"field":"door", "op":"eq", "value":face}
+        ]}),
+        EVENT_ROOM_FULLY_UNLOCKED => serde_json::json!({"all":[
+            {"field":"card", "op":"eq", "value":"$source.ref"},
+            {"field":"actor", "op":"eq", "value":"$source.controller"}
+        ]}),
+        _ => return Err(fail()),
+    };
+    if ability.event_condition.as_ref() != Some(&condition) {
+        return Err(fail());
     }
-    if ability.event == EVENT_ROOM_FULLY_UNLOCKED {
-        return Ok("both".to_string());
-    }
-    let cond = ability.event_condition.as_ref().ok_or_else(|| {
-        LoweringError::native("room.door_unlocked trigger requires event_condition")
-    })?;
-    let obj = cond.as_object().ok_or_else(|| {
-        LoweringError::native("room.door_unlocked event_condition must be an object")
-    })?;
-    let door = obj
-        .get("value")
-        .or_else(|| obj.get("door"))
-        .and_then(Value::as_str)
-        .or_else(|| {
-            obj.get("all")
-                .and_then(Value::as_array)
-                .and_then(|clauses| {
-                    clauses.iter().find_map(|clause| {
-                        let c = clause.as_object()?;
-                        if c.get("field").and_then(Value::as_str) == Some("door")
-                            && c.get("op").and_then(Value::as_str) == Some("eq")
-                        {
-                            c.get("value").and_then(Value::as_str)
-                        } else {
-                            None
-                        }
-                    })
-                })
-        })
-        .ok_or_else(|| {
-            LoweringError::native("room.door_unlocked event_condition must name a door face")
-        })?;
-    if door != left.name && door != right.name {
-        return Err(LoweringError::native(format!(
-            "room.door_unlocked door {door:?} does not match either Room face ({:?}, {:?})",
-            left.name, right.name
-        )));
-    }
-    Ok(door.to_string())
+    let door = (ability.event == EVENT_ROOM_DOOR_UNLOCKED).then_some(named_door);
+    Ok(Some(AbilityKind::Triggered { event: TriggerEvent::SelfRoomUnlocked { door } }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1217,19 +1193,48 @@ pub fn validate_prepare_spell_descriptor(
             "{label}.type_line must be Instant or Sorcery (got {type_line:?})"
         )));
     }
-    let _mana_cost = exact_str(&obj["mana_cost"], &format!("{label}.mana_cost"))?;
-    let mv_valid = obj["mana_value"]
-        .as_f64()
-        .is_some_and(|v| v.is_finite() && v >= 0.0)
-        && !obj["mana_value"].is_boolean();
-    if !mv_valid {
-        return Err(LoweringError::native(format!(
-            "{label}.mana_value must be a nonnegative number"
-        )));
+    let printed = record.faces.iter().find(|face| face.face_id == inset_face.face_id)
+        .ok_or_else(|| LoweringError::native(format!("{label} has no matching printed inset")))?;
+    let mana_cost = exact_nonempty_str(&obj["mana_cost"], &format!("{label}.mana_cost"))?;
+    if printed.mana_cost.as_deref() != Some(mana_cost)
+        || inset_face.mana_cost.as_deref().is_some_and(|cost| cost != mana_cost)
+        || printed.type_line != type_line || inset_face.type_line != type_line
+    {
+        return Err(LoweringError::native(format!("{label} differs from the printed inset cost or type")));
+    }
+    let (cost, complex) = super::input::parse_printed_mana_cost(Some(mana_cost))
+        .map_err(LoweringError::native)?;
+    let mana_value = complex.iter().try_fold(mana_cost_value(cost)?, |total, symbol| {
+        let value = match symbol.as_str() {
+            "X" | "Y" | "Z" => 0,
+            symbol if symbol.starts_with("2/") => 2,
+            _ => 1,
+        };
+        total.checked_add(value).ok_or_else(|| LoweringError::native("prepared inset mana value overflow"))
+    })?;
+    if obj["mana_value"].as_f64() != Some(f64::from(mana_value)) {
+        return Err(LoweringError::native(format!("{label}.mana_value differs from the printed inset")));
     }
     let raw_colors = exact_str_list(&obj["colors"], &format!("{label}.colors"))?;
-    let _colors = parse_unique_wubrg(&raw_colors, &format!("{label}.colors"))?;
-    Ok(face_id.to_string())
+    let mut colors = parse_unique_wubrg(&raw_colors, &format!("{label}.colors"))?;
+    let known_colors = [printed, inset_face].into_iter().find_map(|face|
+        face.color_indicator.as_deref().or_else(|| (!face.colors.is_empty()).then_some(face.colors.as_slice())));
+    let mut expected = if let Some(known) = known_colors {
+        let known: Vec<_> = known.iter().map(String::as_str).collect();
+        parse_unique_wubrg(&known, &format!("{label} printed colors"))?
+    } else {
+        let symbols = complex.iter().filter(|symbol| !matches!(symbol.as_str(), "X" | "Y" | "Z"))
+            .map(|symbol| _np_rules_native::game::artifacts::cost::parse_special_mana_symbol(symbol)
+                .map_err(|error| LoweringError::native(error.detail)))
+            .collect::<LoweringResult<Vec<_>>>()?;
+        derive_mana_colors(cost, Some(&ExtendedManaCost { symbols, x_count: 0 }))
+    };
+    colors.sort();
+    expected.sort();
+    if colors != expected {
+        return Err(LoweringError::native(format!("{label}.colors differ from the printed inset")));
+    }
+    Ok(inset_face.face_id.clone())
 }
 
 fn validate_prepared_entry_handler(
@@ -3312,18 +3317,21 @@ mod tests {
             SplitSubfamily::Room
         );
         let trigger = AbilityIR {
-            key: "trigger:Cramped Vents:n1".to_string(),
-            ability_id: "ab1".to_string(),
-            face_id: Some("Cramped Vents".to_string()),
-            event: EVENT_ROOM_DOOR_UNLOCKED.to_string(),
-            active_zone: "battlefield".to_string(),
-            capability_dependencies: vec![CAP_ROOM_UNLOCK_EVENT.to_string()],
+            key: format!("{}:trigger:Cramped Vents:n1", r_rec.oracle_id),
+            ability_id: "trigger:Cramped Vents:n1".into(),
+            face_id: Some("Cramped Vents".into()),
+            event: EVENT_ROOM_DOOR_UNLOCKED.into(),
+            active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            effects: vec![json!({"op":"damage"})],
+            capability_dependencies: vec![CAP_SHARED_TYPE_DOORS.into(), CAP_ROOM_UNLOCK_EVENT.into(),
+                "trigger.effect.fixed_event".into()],
+            provenance: json!({"source_span":{"line":1}}),
             event_condition: Some(json!({"field": "door", "op": "eq", "value": "Cramped Vents"})),
             ..AbilityIR::default()
         };
         let r_ctx = LoweringContext::new(&r_rec, &r_prog, 6);
-        let err = lower_extra_layout_ability(&r_ctx, &trigger).unwrap_err();
-        assert!(err.message.contains("RoomDoorUnlocked"));
+        assert!(lower_room_unlock_trigger(&r_ctx, &trigger).is_err());
     }
 
     #[test]
@@ -3405,11 +3413,40 @@ mod tests {
             lower_prepare_source_operation(&ctx, &effect).unwrap(),
             Some(Operation::PrepareSource)
         );
-        let mut bad_eff = effect;
-        bad_eff["spell"]["face_id"] = json!("Wrong Face");
-        assert!(lower_prepare_source_operation(&ctx, &bad_eff).is_err());
+        for (field, value) in [
+            ("face_id", json!("Wrong Face")),
+            ("mana_cost", json!("{U}")),
+            ("mana_value", json!(2)),
+            ("type_line", json!("Instant")),
+            ("colors", json!(["U"])),
+        ] {
+            let mut bad_eff = effect.clone();
+            bad_eff["spell"][field] = value;
+            assert!(lower_prepare_source_operation(&ctx, &bad_eff).is_err(), "{field}");
+        }
 
-        // Static dispatch fails closed with pointer to `lower_prepare_source_operation`.
+        // Corpus program faces can omit price and colors. Derive the
+        // descriptor exclusively from the matched printed face in that case.
+        for (price, mv, colors) in [
+            ("{B}", 1, json!(["B"])),
+            ("{2}{W/U}", 3, json!(["W","U"])),
+            ("{X}{G}", 1, json!(["G"])),
+        ] {
+            let mut raw_record = record.clone();
+            raw_record.faces[1].mana_cost = Some(price.into());
+            raw_record.faces[1].colors.clear();
+            let mut raw_inset = program.faces[1].clone();
+            raw_inset.mana_cost = None;
+            raw_inset.colors.clear();
+            let mut node = effect["spell"].clone();
+            node["mana_cost"] = json!(price);
+            node["mana_value"] = json!(mv);
+            node["colors"] = colors;
+            assert!(validate_prepare_spell_descriptor(&node, &raw_record, &raw_inset, "fixture").is_ok());
+            raw_inset.mana_cost = Some("{9}".into());
+            assert!(validate_prepare_spell_descriptor(&node, &raw_record, &raw_inset, "fixture").is_err());
+        }
+
         let prep_ab = AbilityIR {
             key: "trigger:Adventurous Eater:n2".to_string(),
             ability_id: "ab2".to_string(),
@@ -3431,8 +3468,7 @@ mod tests {
             })],
             ..AbilityIR::default()
         };
-        let eff_err = lower_extra_layout_ability(&ctx, &prep_ab).unwrap_err();
-        assert!(eff_err.message.contains("lower_prepare_source_operation"));
+        assert!(lower_extra_layout_ability(&ctx, &prep_ab).unwrap().is_none());
     }
 
     #[test]
@@ -3979,12 +4015,16 @@ mod tests {
         };
         let (r_rec, r_prog) = two_face_record("split", r_left, r_right, vec![]);
         let r_trigger = AbilityIR {
-            key: "trigger:Cramped Vents:n1".to_string(),
-            ability_id: "ab1".to_string(),
-            face_id: Some("Cramped Vents".to_string()),
-            event: EVENT_ROOM_DOOR_UNLOCKED.to_string(),
-            active_zone: "battlefield".to_string(),
-            capability_dependencies: vec![CAP_ROOM_UNLOCK_EVENT.to_string()],
+            key: format!("{}:trigger:Cramped Vents:n1", r_rec.oracle_id),
+            ability_id: "trigger:Cramped Vents:n1".into(),
+            face_id: Some("Cramped Vents".into()),
+            event: EVENT_ROOM_DOOR_UNLOCKED.into(),
+            active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            effects: vec![json!({"op":"damage"})],
+            capability_dependencies: vec![CAP_SHARED_TYPE_DOORS.into(), CAP_ROOM_UNLOCK_EVENT.into(),
+                "trigger.effect.fixed_event".into()],
+            provenance: json!({"source_span":{"line":1}}),
             event_condition: Some(json!({
                 "all": [
                     {"field": "card", "op": "eq", "value": "$source.ref"},
@@ -3996,8 +4036,10 @@ mod tests {
         };
         let r_ctx = LoweringContext::new(&r_rec, &r_prog, 6);
         assert_eq!(
-            validate_room_door_trigger(&r_ctx, &r_trigger).unwrap(),
-            "Cramped Vents"
+            lower_room_unlock_trigger(&r_ctx, &r_trigger).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::SelfRoomUnlocked {
+                door: Some(_np_rules_native::game::state::RoomDoor::Left),
+            } })
         );
 
         // Room per-door unlock specs keep each face's own printed mana cost.
@@ -4014,7 +4056,7 @@ mod tests {
         // Room trigger with a bogus face_id fails closed.
         let mut bad_face_trigger = r_trigger.clone();
         bad_face_trigger.face_id = Some("Nonexistent Door".to_string());
-        assert!(validate_room_door_trigger(&r_ctx, &bad_face_trigger).is_err());
+        assert!(lower_room_unlock_trigger(&r_ctx, &bad_face_trigger).is_err());
 
         // Non-Room split card is rejected by extract_room_unlock_specs.
         assert!(extract_room_unlock_specs(&s_ctx).is_err());
@@ -4134,6 +4176,290 @@ mod tests {
                 .extended_mana
                 .is_some()
         );
+    }
+
+    #[test]
+    fn room_manifest_keyword_requires_matching_door_source_and_counter_count() {
+        for (line, count) in [
+            ("When you unlock this door, manifest dread.", None),
+            ("When you unlock this door, manifest dread, then put a +1/+1 counter on that creature.", Some(1)),
+            ("When you unlock this door, manifest dread, then put three +1/+1 counters on that creature.", Some(3)),
+        ] {
+            let face = |name: &str, text: &str| FaceIR {
+                face_id: name.into(), name: name.into(), oracle_text: text.into(),
+                type_line: "Enchantment — Room".into(), mana_cost: Some("{2}{U}".into()),
+                ..Default::default()
+            };
+            let (record, mut program) =
+                two_face_record("split", face("Left Door", ""), face("Right Door", line), vec![]);
+            let mut effect = json!({"op":"manifest_card","mode":"dread","player":"$controller"});
+            let operation = if let Some(count) = count {
+                effect["manifest_result_counters"] = json!({"schema_version":1,"count":count});
+                Operation::ManifestDreadWithCounters { count }
+            } else {
+                Operation::ManifestDread
+            };
+            let source = AbilityIR {
+                key: format!("{}:trigger:Right Door:n1", record.oracle_id),
+                ability_id: "trigger:Right Door:n1".into(),
+                face_id: Some("Right Door".into()),
+                active_zone: "battlefield".into(), event: EVENT_ROOM_DOOR_UNLOCKED.into(),
+                trust_level: "trusted".into(),
+                provenance: json!({"source_span":{"line":1}}),
+                event_condition: Some(json!({"all":[
+                    {"field":"card","op":"eq","value":"$source.ref"},
+                    {"field":"actor","op":"eq","value":"$source.controller"},
+                    {"field":"door","op":"eq","value":"Right Door"}
+                ]})),
+                effects: vec![effect],
+                capability_dependencies: [
+                    CAP_SHARED_TYPE_DOORS, CAP_ROOM_UNLOCK_EVENT, "trigger.effect.fixed_event",
+                    "keyword_action.manifest.card", "keyword_action.manifest_dread",
+                    "keyword_action.manifest.result_counters",
+                ].into_iter().map(str::to_owned).collect(),
+                ..Default::default()
+            };
+            let lowered = crate::lowering::make_ability(
+                source.key.clone(),
+                AbilityKind::Triggered { event: TriggerEvent::SelfRoomUnlocked {
+                    door: Some(_np_rules_native::game::state::RoomDoor::Right),
+                }},
+                vec![], vec![operation], None, vec![], None,
+            );
+            program.abilities = vec![source];
+            let expected = BTreeSet::from(["manifest".into(), "manifest dread".into()]);
+            let check = |program: &CardProgram, rule: &_, face: &str, expected: &BTreeSet<String>| {
+                let mut actual = BTreeSet::new();
+                crate::lowering::keyword_dispatch::reconcile(
+                    &record, program, "Left Door", face, std::slice::from_ref(rule),
+                    &[], expected, &mut actual,
+                );
+                actual
+            };
+            assert_eq!(check(&program, &lowered, "Right Door", &expected), expected);
+            assert!(check(&program, &lowered, "Left Door", &expected).is_empty());
+            assert!(check(&program, &lowered, "Right Door", &BTreeSet::from(["manifest".into()])).is_empty());
+
+            let mut wrong_count = lowered.clone();
+            wrong_count.instructions = vec![Operation::ManifestDreadWithCounters { count: 2 }];
+            assert!(check(&program, &wrong_count, "Right Door", &expected).is_empty());
+            program.abilities[0].event_condition.as_mut().unwrap()["all"][2]["value"] = json!("Left Door");
+            assert!(check(&program, &lowered, "Right Door", &expected).is_empty());
+        }
+    }
+
+    fn room_test_face(name: &str) -> FaceIR {
+        FaceIR {
+            face_id: name.into(), name: name.into(), colors: vec!["R".into()],
+            type_line: "Enchantment — Room".into(), mana_cost: Some("{2}{R}".into()),
+            ..Default::default()
+        }
+    }
+
+    fn room_test_discount(record: &CardRecord) -> AbilityIR {
+        AbilityIR {
+            key: format!("{}:static:Second Door:n1", record.oracle_id),
+            ability_id: "static:Second Door:n1".into(),
+            face_id: Some("Second Door".into()), active_zone: "battlefield".into(),
+            event: "cast.cost".into(), trust_level: "trusted".into(),
+            capability_dependencies: vec!["casting.alternative_cost.turn_limited_battlefield_grant".into()],
+            handlers: vec![json!({
+                "handler_id":"casting.alternative-cost.fixed-battlefield-grant.v1",
+                "event":"cast.cost","schema_version":1,"requires_complete_card_program":true,
+                "grant":{
+                    "mana":{"W":0,"U":0,"B":0,"R":0,"G":0,"C":0,"GENERIC":0},
+                    "origin":"exile","without_mana_cost":true,"schema_version":2,
+                    "turn_limited_scope":"exiled_spell",
+                    "predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                        "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                        "owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,
+                        "types_all":[],"types_any":[],"zones":[]}
+                }
+            })],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn room_exile_discount_requires_an_executable_cast_carrier() {
+        let (record, program) = two_face_record("split",
+            room_test_face("First Door"), room_test_face("Second Door"), vec![]);
+        let mut ability = room_test_discount(&record);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let lower = |source: &crate::lowering::AbilityIR| crate::lowering::cast_permissions::lower_cast_permission(&ctx, source);
+        assert!(lower(&ability).unwrap_err().message.contains("committed per-source turn use"));
+        ability.handlers[0]["grant"]["schema_version"] = json!(9);
+        assert!(lower(&ability).unwrap_err().message.contains("outside 1/2"));
+    }
+
+    #[test]
+    fn blocked_room_discount_preserves_marker_and_independent_door_finding() {
+        use crate::lowering::context::CardStatus;
+
+        for (origin, scope, diagnostic, event, operation) in [
+            ("exile", "exiled_spell", "zero-mana exile casting", "step.begin", "library"),
+            ("hand", "own_turn_hand_life", "own-turn hand casting for life equal to mana value",
+                EVENT_ROOM_DOOR_UNLOCKED, "targeted_damage_with_excess_life_gain"),
+        ] {
+            let (mut record, mut program) = two_face_record("split",
+                room_test_face("First Door"), room_test_face("Second Door"), vec![]);
+            record.color_identity = vec!["R".into()];
+            record.commander_legal = true;
+            program.trust_level = "trusted".into();
+
+            let mut discount = room_test_discount(&record);
+            discount.handlers[0]["grant"]["origin"] = json!(origin);
+            discount.handlers[0]["grant"]["turn_limited_scope"] = json!(scope);
+            let descriptor = json!({
+                "kind":SHARED_TYPE_FORM_NAME, "schema_version":1, "faces":["First Door","Second Door"]
+            });
+            let marker = AbilityIR {
+                key: format!("{}:static:First Door:shared-type-doors", record.oracle_id),
+                ability_id: "static:First Door:shared-type-doors".into(),
+                face_id: Some("First Door".into()), event: "intrinsic_ability".into(),
+                active_zone: "all".into(), trust_level: "trusted".into(),
+                capability_dependencies: vec![CAP_SHARED_TYPE_DOORS.into()],
+                event_condition: Some(json!({"card_form_rule":descriptor})),
+                provenance: json!({
+                    "template_id":SHARED_TYPE_FORM_NAME,"source_kind":"type_line",
+                    "source_span":{"line":1},"card_form_descriptor":descriptor
+                }),
+                ..Default::default()
+            };
+            let mut independent = AbilityIR {
+                key: format!("{}:trigger:First Door:n1", record.oracle_id),
+                ability_id: "trigger:First Door:n1".into(), face_id: Some("First Door".into()),
+                event: event.into(), active_zone: "battlefield".into(), trust_level: "trusted".into(),
+                provenance: json!({"source_span":{"line":1}}),
+                capability_dependencies: vec!["trigger.effect.fixed_event".into(), "trigger.placement.apnap".into()],
+                coverage: vec!["generated_oracle_ir".into(), "triggered_ability".into(),
+                    "current_ability_fragment_required".into(), "fixed-typed-event-effect-trigger".into()],
+                ..Default::default()
+            };
+            if event == EVENT_ROOM_DOOR_UNLOCKED {
+                independent.event_condition = Some(json!({"all":[
+                    {"field":"card","op":"eq","value":"$source.ref"},
+                    {"field":"actor","op":"eq","value":"$source.controller"},
+                    {"field":"door","op":"eq","value":"First Door"}
+                ]}));
+                independent.provenance["template_id"] = json!("fixed-typed-effect-public-room-door-trigger-v1");
+                independent.capability_dependencies.extend([
+                    CAP_ROOM_UNLOCK_EVENT, CAP_SHARED_TYPE_DOORS, "damage.amount.positive",
+                    "damage.result.committed_excess_life", "damage.result.multitype_permanent",
+                    "damage.source.stack_current_or_lki", "life.change.effect", "target.revalidate_resolution",
+                ].into_iter().map(str::to_owned));
+                independent.target_schema = Some(json!({
+                    "categories":["permanent"],"controller_relation":"opponent","count":1,
+                    "types_any":["creature"],"zones":["battlefield"]
+                }));
+                independent.effects = vec![json!({"op":"damage","source":"$source","target":"$target.0",
+                    "amount":6,"committed_excess_life_version":1})];
+            } else {
+                independent.event_condition = Some(json!({"all":[
+                    {"field":"player","op":"eq","value":"$source.controller"},
+                    {"field":"step","op":"eq","value":"upkeep"}
+                ]}));
+                independent.provenance["template_id"] = json!("fixed-typed-effect-step-trigger-v1");
+                independent.capability_dependencies.push("zone.impulse_access.fixed".into());
+                independent.effects = vec![json!({"op":"fixed_impulse_access","player":"$controller",
+                    "count":1,"duration":"until_end_of_turn"})];
+            }
+            // Process the unsupported component first to catch premature termination.
+            program.abilities = vec![discount, marker, independent];
+            let output = crate::lowering::lower_card_record(&record, &program, 6);
+            assert_eq!(output.status, CardStatus::BlockedNative);
+            assert!(output.card.is_none() && output.derivatives.is_empty());
+            assert!(output.card_issue.as_deref().is_some_and(|reason| reason.contains(diagnostic)));
+            let [bad, shared, supported] = output.findings.as_slice() else {
+                panic!("expected all three source findings: {:?}", output.findings);
+            };
+            assert_eq!(bad.status, CardStatus::BlockedNative);
+            assert!(bad.native_kind.is_none() && bad.native_ops.is_empty());
+            assert_eq!(shared.status, CardStatus::Lowered);
+            assert_eq!(supported.status, CardStatus::Lowered);
+            assert_eq!(supported.native_ops, [operation]);
+        }
+    }
+
+    #[test]
+    fn checked_room_sources_authorize_private_effects_on_the_printed_door() {
+        use _np_rules_native::game::artifacts::LibraryInstruction;
+        let door = |name: &str, cost: &str| FaceIR {
+            face_id: name.into(),
+            name: name.into(),
+            type_line: "Enchantment — Room".into(),
+            mana_cost: Some(cost.into()),
+            ..Default::default()
+        };
+        let (record, program) =
+            two_face_record("split", door("First Door", "{1}{U}"), door("Second Door", "{3}{U}"), vec![]);
+        let mut ability = AbilityIR {
+            key: format!("{}:trigger:Second Door:n1", record.oracle_id),
+            ability_id: "trigger:Second Door:n1".into(),
+            face_id: Some("Second Door".into()),
+            event: EVENT_ROOM_DOOR_UNLOCKED.into(),
+            active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            provenance: json!({"source_span":{"line":1}}),
+            event_condition: Some(json!({"all":[
+                {"field":"card","op":"eq","value":"$source.ref"},
+                {"field":"actor","op":"eq","value":"$source.controller"},
+                {"field":"door","op":"eq","value":"Second Door"}
+            ]})),
+            capability_dependencies: [
+                CAP_SHARED_TYPE_DOORS, CAP_ROOM_UNLOCK_EVENT, "trigger.effect.fixed_event",
+                "library.surveil.fixed_controller", "keyword_action.manifest.card",
+                "keyword_action.manifest_dread", "keyword_action.manifest.result_counters",
+                "library.search.fixed_to_battlefield",
+            ].into_iter().map(str::to_owned).collect(),
+            ..Default::default()
+        };
+        let run = |current: &AbilityIR, effect: &Value| {
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(current).unwrap().for_instruction(0);
+            crate::lowering::instructions::lower_instruction(&ctx, effect, &[])
+        };
+        let surveil = json!({"op":"surveil","player":"$controller","count":2});
+        ability.effects = vec![surveil.clone()];
+        assert_eq!(run(&ability, &surveil).unwrap(), Operation::Library {
+            instruction: LibraryInstruction::Surveil {count:2},
+        });
+        let search = json!({"op":"search","zone":"library","count":{"minimum":1,"maximum":1},
+            "selector":{"types":["land"],"supertypes":["basic"]},"destination":"battlefield",
+            "enters_tapped_override":true,"shuffle_after":true});
+        ability.effects = vec![search.clone()];
+        assert!(matches!(run(&ability, &search).unwrap(), Operation::Library { .. }));
+        let manifest = json!({"op":"manifest_card","player":"$controller","mode":"dread",
+            "manifest_result_counters":{"schema_version":1,"count":3}});
+        ability.effects = vec![manifest.clone()];
+        assert_eq!(run(&ability, &manifest).unwrap(), Operation::ManifestDreadWithCounters {count:3});
+        let mut zero = manifest.clone();
+        zero["manifest_result_counters"]["count"] = json!(0);
+        assert!(run(&ability, &zero).is_err());
+
+        let target = json!({"categories":["permanent"],"zones":["battlefield"],
+            "types_any":["creature"],"up_to":2});
+        let counters = json!({"op":"place_counters_on_targets","source":"$source","cards":"$targets",
+            "amount":1,"maximum_targets":2,"counter":"+1/+1"});
+        let mut counter_ability = ability.clone();
+        counter_ability.effects = vec![counters.clone()];
+        counter_ability.target_schema = Some(target.clone());
+        counter_ability.capability_dependencies = [
+            CAP_SHARED_TYPE_DOORS, CAP_ROOM_UNLOCK_EVENT, "target.revalidate_resolution",
+            "counter.producer.fixed_event_trigger", "counter.producer.fixed_permanent_target_set_effect",
+        ].into_iter().map(str::to_owned).collect();
+        let counter_ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&counter_ability).unwrap().for_instruction(0);
+        let groups = crate::lowering::targets::lower_target_groups(&counter_ctx, &target).unwrap();
+        assert!(matches!(crate::lowering::instructions::lower_instruction_with_groups(
+            &counter_ctx, &counters, &[], &groups, &mut vec![]).unwrap(),
+            Operation::AddCountersToTargets { up_to: Some(2), .. }));
+        assert!(crate::lowering::instructions::lower_instruction_with_groups(
+            &counter_ctx, &counters, &[], &[], &mut vec![]).is_err());
+        ability.event_condition.as_mut().unwrap()["all"][2]["value"] = json!("First Door");
+        assert!(run(&ability, &manifest).is_err());
+        ability.effects = vec![surveil.clone()];
+        assert!(run(&ability, &surveil).is_err());
     }
 
     #[test]

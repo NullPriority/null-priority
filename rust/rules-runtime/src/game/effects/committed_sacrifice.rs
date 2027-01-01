@@ -426,6 +426,7 @@ fn run_draws(
                 .map_err(|error| effect_error(entry, error))?,
         };
         let draft = match progress {
+            DrawProgress::Prohibited => break,
             DrawProgress::Empty => None,
             DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
             DrawProgress::Zone(ZoneProgress::Awaiting(continuation)) => {
@@ -446,7 +447,7 @@ fn run_draws(
         match events::commit_draw_one(state, catalog, actor, DrawMode::DuringPlay, draft)
             .map_err(|error| effect_error(entry, error))?
         {
-            DrawResult::Empty => break,
+            DrawResult::Prohibited | DrawResult::Empty => break,
             DrawResult::Drawn { .. } | DrawResult::Replaced { .. } | DrawResult::ExiledForTurn => {
                 drawn_so_far += 1;
             }

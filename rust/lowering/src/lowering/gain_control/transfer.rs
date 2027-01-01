@@ -161,6 +161,39 @@ pub(crate) fn lower_restore_owner_control(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_exact_keys(map, &["op", "schema_version", "scope", "source"], "restore_owner_control")?;
+    if str_field(map, "scope") == Some("permanents") {
+        const PRINTED: &str = "II — Each player gains control of all permanents they own.";
+        let (Some(ability), Some(face)) = (ctx.current_ability, ctx.face) else {
+            return Err(err("permanent owner restoration requires its printed Saga chapter"));
+        };
+        let line = ability.source_line().ok_or_else(|| err("owner restoration requires its source line"))?;
+        let verified_face = if ctx.record.faces.is_empty() && face.face_id == "front" {
+            Some(ctx.record.oracle_text.as_str())
+        } else {
+            ctx.record.faces.iter().find(|printed| printed.name == face.name)
+                .map(|printed| printed.oracle_text.as_str())
+        };
+        let printed_line = line.checked_sub(1).and_then(|index| face.oracle_text.lines().nth(index as usize));
+        if ctx.schema_version != 6
+            || str_field(map, "op") != Some("restore_owner_control")
+            || str_field(map, "source") != Some("$source")
+            || map["schema_version"].as_u64() != Some(1)
+            || ability.event != "saga.chapter.2" || ability.active_zone != "battlefield"
+            || verified_face != Some(face.oracle_text.as_str())
+            || !ctx.is_current_face(ability)
+            || ability.ability_id != format!("trigger:{}:n{line}", face.face_id)
+            || ability.key != format!("{}:{}", ctx.record.oracle_id, ability.ability_id)
+            || printed_line != Some(PRINTED)
+            || !targets.is_empty() || ability.target_schema.is_some() || ability.event_condition.is_some()
+            || !ability.modes.is_empty() || ctx.current_instruction_index != Some(0)
+            || ability.effects.as_slice() != [Value::Object(map.clone())]
+            || !ctx.has_capability("continuous.control.fixed_owner_restoration")
+            || !ctx.has_capability("continuous.control.fixed_resolution")
+        {
+            return Err(err("permanent owner restoration requires its printed Saga chapter"));
+        }
+        return Ok(Operation::RestorePermanentControlToOwners);
+    }
     if ctx.schema_version != 6
         || !targets.is_empty()
         || str_field(map, "op") != Some("restore_owner_control")
@@ -188,6 +221,36 @@ mod tests {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use crate::lowering::instructions::control_stack_turns::turn_control::lower_control_next_turn;
     use serde_json::json;
+
+    #[test]
+    fn saga_owner_permanent_control_rejects_unverified_scope_and_chapter() {
+        let effect = json!({"op":"restore_owner_control","schema_version":1,"scope":"permanents","source":"$source"});
+        let (mut rec, mut prog) = make_ctx_data("saga.chapter.2", "battlefield", &[
+            "continuous.control.fixed_owner_restoration", "continuous.control.fixed_resolution",
+        ], vec![effect.clone()]);
+        rec.type_line = "Enchantment — Saga".into();
+        rec.oracle_text = "II — Each player gains control of all permanents they own.".into();
+        prog.faces[0].type_line = rec.type_line.clone();
+        prog.faces[0].oracle_text = rec.oracle_text.clone();
+        let ability = &mut prog.abilities[0];
+        ability.face_id = Some("front".into());
+        ability.ability_id = "trigger:front:n1".into();
+        ability.key = format!("{}:{}", rec.oracle_id, ability.ability_id);
+        ability.provenance = json!({"source_span":{"line":1}});
+        let lower = |p: &CardProgram, r: &CardRecord, op: &Value| {
+            let ctx = LoweringContext::new(r, p, 6).for_ability(&p.abilities[0]).unwrap()
+                .for_instruction(0);
+            lower_restore_owner_control(&ctx, as_map(op), &[], &mut Vec::new())
+        };
+        assert_eq!(lower(&prog, &rec, &effect).unwrap(), Operation::RestorePermanentControlToOwners);
+        let mut wrong_chapter = prog.clone();
+        wrong_chapter.abilities[0].event = "saga.chapter.3".into();
+        assert!(lower(&wrong_chapter, &rec, &effect).is_err());
+        let mut wrong_text = rec.clone();
+        wrong_text.oracle_text = rec.oracle_text.replace("all permanents", "nontoken permanents");
+        prog.faces[0].oracle_text = wrong_text.oracle_text.clone();
+        assert!(lower(&prog, &wrong_text, &effect).is_err());
+    }
 
     fn make_ctx_data(
         event: &str,

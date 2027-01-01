@@ -10,6 +10,9 @@ pub(crate) mod death;
 pub(crate) mod exploit;
 pub(crate) mod mutate;
 pub(crate) mod permanent_graveyard_attached;
+mod transforms;
+mod land_threshold;
+pub(super) use transforms::{named_source_transform, require_named_transform_producer};
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
@@ -575,6 +578,9 @@ pub(super) fn lower_entry_trigger_extension(
         return Ok(None);
     }
     let has_targets = non_null_opt(&ability.target_schema).is_some();
+    if let Some(kind) = land_threshold::lower(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
     if ability.event == "permanent.enter.self"
         && let Some(condition) = condition_opt(ability)
     {
@@ -1215,6 +1221,7 @@ pub(super) fn lower_leave_graveyard_subscription(
             owner: owner.unwrap_or(PlayerRelation::Any),
             predicate: acc.predicate,
             active_player_only,
+            destination: None,
         },
         aggregate,
         limit,
@@ -1307,6 +1314,14 @@ fn lower_counter_departure(ability: &AbilityIR) -> LoweringResult<Option<Ability
             controller_clause(), other.clone(), json!({"field":"counter_names","op":"truthy"}),
         ]) {
             subject = SubjectRelation::Other;
+            predicate.controller = ControllerRelation::ContextController;
+            state.has_any_counter = Some(true);
+        } else if all_exact(&clauses, &[
+            controller_clause(), creature.clone(),
+            json!({"field":"counter_names","op":"truthy","value":true}),
+        ]) {
+            subject = SubjectRelation::Any;
+            predicate.types_all.push(CardType::Creature);
             predicate.controller = ControllerRelation::ContextController;
             state.has_any_counter = Some(true);
         } else if all_exact(&clauses, &[
@@ -1891,6 +1906,27 @@ mod tests {
             ability.capability_dependencies.clear();
             assert!(lower_entry_trigger_extension(6, &ability).is_err());
         }
+    }
+
+    #[test]
+    fn controlled_creature_departure_with_counters_does_not_exclude_the_observer() {
+        let condition = json!({"all":[
+            {"field":"types","op":"contains_any","value":["creature"]},
+            controller_clause(),
+            {"field":"counter_names","op":"truthy","value":true}
+        ]});
+        let mut ability = make_ability("permanent.leave", "battlefield", Some(condition),
+            &[COVERAGE_FRAGMENT, "fixed-typed-event-effect-trigger"]);
+        assert!(matches!(lower_zone_subscription(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::Zone {
+                    transition: ZoneTiming::Leave, subject: SubjectRelation::Any, predicate, ..
+                }, ..
+            }) }) if predicate.types_all == [CardType::Creature]
+                && predicate.controller == ControllerRelation::ContextController
+                && predicate.state_predicate.as_ref().is_some_and(|facts| facts.has_any_counter == Some(true))));
+        ability.event_condition.as_mut().unwrap()["all"][2]["value"] = json!(false);
+        assert!(lower_zone_subscription(6, &ability).unwrap().is_none());
     }
 
     #[test]

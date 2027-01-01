@@ -16,6 +16,48 @@ use crate::lowering::quantities::paid_object_activation::{
 };
 use crate::lowering::context::require_exact_keys_in_label as require_exact_keys;
 
+pub(super) fn lower_opposing_entrant_owner_life_loss(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Operation>> {
+    use _np_rules_native::game::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
+    let Some(ability) = ctx.current_ability else { return Ok(None); };
+    if !ability.has_capability("life.loss.opposing_owner_entry_mana_value") {
+        return Ok(None);
+    }
+    let effect = serde_json::json!({
+        "op":"lose_life","player":"$context.owner","amount":{
+            "binding_id":null,"characteristic":"mana_value","coefficient":1,"history_fact":null,
+            "kind":"scalar_effect_amount","origin":"event_object_characteristic","schema_version":1,
+        }
+    });
+    let condition = serde_json::json!({"all":[
+        {"field":"controller","op":"eq","value":"$source.controller"},
+        {"field":"owner","op":"ne","value":"$source.controller"},
+        {"not":{"field":"types","op":"contains_any","value":["land"]}}
+    ]});
+    let printed = "Whenever a nonland permanent an opponent owns enters the battlefield under your control, they lose life equal to its mana value.";
+    if !targets.is_empty() || effect.as_object() != Some(map)
+        || ability.event != "permanent.enter" || ability.active_zone != "battlefield"
+        || ability.effects != [effect] || !ability.modes.is_empty() || ability.trigger_limit.is_some()
+        || ability.event_condition.as_ref() != Some(&condition)
+        || ability.source_line().and_then(|line| line.checked_sub(1))
+            .and_then(|index| ctx.face.and_then(|face| face.oracle_text.lines().nth(index as usize)))
+            != Some(printed)
+    {
+        return Err(err("entrant owner life loss differs from the exact source clause"));
+    }
+    Ok(Some(Operation::LifeBatch { batch: LifeBatch {
+        amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::ManaValue,
+            read: ObjectRead::CurrentOrDeparture,
+        }),
+        losers: RecipientRef::OccurrenceOwner,
+        gain: CompanionGain::None,
+    }}))
+}
+
 pub(crate) fn req_str<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringResult<&'a str> {
     map.get(key)
         .ok_or_else(|| err(format!("{label} missing required field `{key}`")))?
@@ -183,6 +225,9 @@ fn validate_dynamic_amount(
         AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue) => {
             require_committed_cast_mana_value(ctx, label)
         }
+        AmountExpr::Captured(BoundAmountRef::GraveyardTargetManaValue) => {
+            require_ordered_graveyard_target_value(ctx, targets, label)
+        }
         AmountExpr::Captured(BoundAmountRef::TargetCharacteristic { slot, .. }) => {
             require_target_characteristic(ctx, targets, *slot, label)
         }
@@ -193,13 +238,16 @@ fn validate_dynamic_amount(
             validate_activation_paid_object_amount(ctx, amount, label)
         }
         AmountExpr::Adjusted { expr, .. } => validate_dynamic_amount(ctx, targets, expr, label),
-        AmountExpr::Captured(BoundAmountRef::SourceEntryX) => Err(err(format!(
-            "{label} captured binding `SourceEntryX` is not supported by this lowering path"
-        ))),
+        AmountExpr::Captured(BoundAmountRef::SourceEntryX) => {
+            crate::lowering::quantities::require_source_entry_x(ctx)
+        }
         AmountExpr::FractionOfSubject { .. } => Err(err(format!(
             "{label} fraction-of-subject amount is not supported by this lowering path"
         ))),
-        AmountExpr::ContextPlayerQuery { .. } => Err(err(format!(
+        AmountExpr::TargetPlayerBattlefieldCount { .. } => {
+            crate::lowering::quantities::validate_target_player_count(ctx, targets, amount)
+        }
+        AmountExpr::OpponentLifeLoss(_) | AmountExpr::ContextPlayerQuery { .. } => Err(err(format!(
             "{label} context-player query amount is not supported by this lowering path"
         ))),
         AmountExpr::Captured(other) => Err(err(format!(
@@ -208,12 +256,53 @@ fn validate_dynamic_amount(
     }
 }
 
+fn require_ordered_graveyard_target_value(
+    ctx: &LoweringContext<'_>,
+    targets: &[TargetRequirement],
+    label: &str,
+) -> LoweringResult<()> {
+    use serde_json::json;
+    let bad = || err("graveyard target mana value requires its adjacent zone movement");
+    let ability = ctx.current_ability.ok_or_else(bad)?;
+    let source = matches!((ability.event.as_str(), ability.active_zone.as_str()),
+        ("resolve", "stack") | ("permanent.enter.self", "battlefield"));
+    if ctx.schema_version < 6 || !source
+        || ctx.current_instruction_index != Some(1) || ctx.instruction_child_depth != 0
+        || !ctx.has_capability("quantity_expression.graveyard_target_mana_value")
+        || !ctx.has_capability("resolution.effect_sequence.fixed_clauses")
+        || !matches!(targets, [TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }])
+    {
+        return Err(bad());
+    }
+    let [first, second, rest @ ..] = ability.effects.as_slice() else { return Err(bad()); };
+    let gain = label == "life.delta"
+        && first == &json!({"op":"return_graveyard_card_to_owner_hand","card":"$target.0"})
+        && second.get("op").and_then(Value::as_str) == Some("life")
+        && (rest.is_empty() || matches!(rest, [last] if last.get("op").and_then(Value::as_str) == Some("exile_resolving_spell")));
+    let loss = label == "lose_life.amount" && rest.is_empty()
+        && first == &json!({"op":"reanimate","card":"$target.0","controller":"$controller","tapped":false})
+        && second.get("op").and_then(Value::as_str) == Some("lose_life");
+    if !(gain || loss) || second.get("player").and_then(Value::as_str) != Some("$controller") {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 pub(crate) fn lower_dynamic_amount(
     ctx: &LoweringContext<'_>,
     targets: &[TargetRequirement],
     raw: &Value,
     label: &str,
 ) -> LoweringResult<AmountExpr> {
+    if raw.get("origin").and_then(Value::as_str) == Some("target_creature_power")
+        && !matches!(targets, [TargetRequirement::Creature])
+        && !matches!(targets, [TargetRequirement::Object { predicate }]
+            if predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+                && (predicate.types_all.contains(&_np_rules_native::game::artifacts::CardType::Creature)
+                    || predicate.types_any == [_np_rules_native::game::artifacts::CardType::Creature]))
+    {
+        return Err(err(format!("{label} target_creature_power requires one battlefield creature")));
+    }
     let amount = lower_verified_paid_object_amount(ctx, raw)?;
     if matches!(amount, AmountExpr::Fixed(n) if n <= 0) {
         return Err(err(format!("{label} fixed amount must be positive")));
@@ -242,9 +331,7 @@ pub(crate) fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> Lowe
             match kind {
                 "third_quantity"
                 | "per_player_public_query_life_loss_amount"
-                | "source_entry_x_amount"
                 | "existing_named_counter_count"
-                | "target_player_public_query_amount"
                 | "current_turn_spell_count_life" => {
                     return Err(err(format!(
                         "{label} amount kind `{kind}` is not yet representable in AmountExpr"
@@ -292,13 +379,36 @@ pub(crate) fn lower_life_w9(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if map.contains_key("public_life_gain_version") {
-        let scope = map
-            .get("scope")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
-        return Err(err(format!(
-            "scoped public life gain (`scope: \"{scope}\"`) requires multi-player GainLifeAmount admission"
-        )));
+        require_exact_keys(map, &["op", "scope", "delta", "public_life_gain_version"], "public life")?;
+        let fail = || err("all_active_players life gain lacks the fixed public gain source");
+        let ability = ctx.current_ability.ok_or_else(fail)?;
+        let exact_source = ctx.schema_version >= 6 && ctx.instruction_child_depth == 0
+            && ability.event == "resolve" && ability.active_zone == "stack" && ability.modes.is_empty()
+            && ["life.change.effect", "life.gain.fixed_public_scope"].iter()
+                .all(|capability| ability.has_capability(capability));
+        let exact_body = match ability.effects.as_slice() {
+            [life] => life.as_object() == Some(map) && targets.is_empty()
+                && ctx.current_instruction_index == Some(0),
+            [exile, life] => life.as_object() == Some(map)
+                && ctx.current_instruction_index == Some(1)
+                && exile == &serde_json::json!({"op":"exile_permanent","card":"$target.0"})
+                && matches!(targets, [TargetRequirement::Creature]
+                    | [TargetRequirement::Object { .. }])
+                && ["permanent.exile.effect", "resolution.effect_sequence.fixed_clauses", "target.revalidate_resolution"]
+                    .iter().all(|capability| ability.has_capability(capability)),
+            _ => false,
+        };
+        if !exact_source || !exact_body || req_str(map, "op", "public life")? != "life"
+            || req_str(map, "scope", "public life")? != "all_active_players"
+            || map["public_life_gain_version"].as_u64() != Some(1)
+        {
+            return Err(fail());
+        }
+        let amount = as_positive_u32(&map["delta"]).ok_or_else(fail)?;
+        return Ok(Operation::GainLifeAmount {
+            amount: AmountExpr::Fixed(i32::try_from(amount).map_err(|_| fail())?),
+            recipient: RecipientRef::AllPlayers,
+        });
     }
     if map.contains_key("players") {
         require_exact_keys(map, &["op", "players", "delta"], "life")?;
@@ -526,14 +636,19 @@ pub(crate) fn lower_lose_life_w9(
                         "lose_life occurrence_controller_information requires a triggered ability context",
                     ));
                 };
-                if ability.active_zone != "battlefield"
+                let attached_damage = ability.event == "damage.received"
+                    && ability.target_schema.is_none()
+                    && ctx.has_capability("resolution.target_controller_information")
+                    && ctx.has_capability("resolution.event_player.fixed_result")
+                    && crate::lowering::triggers::combat::damage::is_exact_attached_creature_damage_received(ctx, ability)?;
+                if !attached_damage && (ability.active_zone != "battlefield"
                     || !matches!(
                         ability.event.as_str(),
                         "permanent.tap"
                             | "creature.attacks"
                             | "creature.blocks"
                             | "creature.becomes_blocked_by"
-                    )
+                    ))
                 {
                     return Err(err(format!(
                         "lose_life occurrence_controller_information requires an admitted battlefield trigger (got event={:?}, active_zone={:?})",
@@ -590,6 +705,12 @@ pub(crate) fn lower_lose_life_w9(
     let amount_val = req_field(map, "amount", "lose_life")?;
     reject_unrepresented_amount_kind(amount_val, "lose_life.amount")?;
     let amount = lower_dynamic_amount(ctx, targets, amount_val, "lose_life.amount")?;
+    if losers == RecipientRef::OccurrenceController
+        && ctx.current_ability.is_some_and(|ability| ability.event == "damage.received")
+        && amount != AmountExpr::Captured(BoundAmountRef::CommittedEventAmount)
+    {
+        return Err(err("attached damage life loss requires the exact committed amount"));
+    }
     Ok(Operation::LifeBatch {
         batch: LifeBatch {
             amount,
@@ -1319,6 +1440,39 @@ mod tests {
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn lowers_target_creature_power_to_current_slot_zero() {
+        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        let rec = test_record(Some("{1}{W}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut raw = json!({
+            "op":"life","player":"$controller","delta":{
+                "kind":"scalar_effect_amount","origin":"target_creature_power",
+                "schema_version":16,"characteristic":"power","coefficient":1,
+                "history_fact":null,"binding_id":null
+            }
+        });
+        assert_eq!(
+            lower_life_w9(&ctx, raw.as_object().unwrap(), &[TargetRequirement::Creature], &mut Vec::new()).unwrap(),
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                    slot: 0,
+                    characteristic: PaidObjectCharacteristic::Power,
+                }),
+                recipient: RecipientRef::Controller,
+            }
+        );
+        for targets in [
+            vec![], vec![TargetRequirement::Player], vec![TargetRequirement::AnyTarget],
+            vec![TargetRequirement::Creature, TargetRequirement::Creature]
+        ] {
+            assert!(lower_life_w9(&ctx, raw.as_object().unwrap(), &targets, &mut Vec::new()).is_err());
+        }
+        raw["delta"]["characteristic"] = json!("toughness");
+        assert!(lower_life_w9(&ctx, raw.as_object().unwrap(), &[TargetRequirement::Creature], &mut Vec::new()).is_err());
     }
 
     #[test]

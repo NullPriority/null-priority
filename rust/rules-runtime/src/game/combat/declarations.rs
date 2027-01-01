@@ -962,9 +962,22 @@ pub(super) fn commit_attackers_with_exert(
     state: &mut State,
     actor: SeatId,
     options: &[AttackOption],
+    assignments: Vec<AttackAssignment>,
+    bands: Vec<AttackBand>,
+    exert_choices: &[(ObjectRef, String)],
+) -> Result<(), CombatError> {
+    commit_attackers_with_costs(catalog, state, actor, options, assignments, bands, exert_choices, &[])
+}
+
+pub(super) fn commit_attackers_with_costs(
+    catalog: &Catalog,
+    state: &mut State,
+    actor: SeatId,
+    options: &[AttackOption],
     mut assignments: Vec<AttackAssignment>,
     bands: Vec<AttackBand>,
     exert_choices: &[(ObjectRef, String)],
+    enlist_choices: &[super::enlist::EnlistChoice],
 ) -> Result<(), CombatError> {
     let by_attacker: BTreeMap<ObjectRef, &AttackOption> = options
         .iter()
@@ -1064,6 +1077,7 @@ pub(super) fn commit_attackers_with_exert(
         }
         validated_exerts.sort();
     }
+    let enlist_plan = super::enlist::prepare(catalog, state, actor, &declared, enlist_choices)?;
     let declared_required =
         declared_required_attackers_snapshot(&read, actor, &state.combat.required_attackers)?;
     drop(read);
@@ -1100,8 +1114,10 @@ pub(super) fn commit_attackers_with_exert(
             crate::game::events::CommittedTapCause::Attack,
         )?;
     }
+    let enlist_taps = super::enlist::pay(catalog, state, &enlist_plan)?;
     state.combat.attack_bands = bands;
     super::attack_events::publish(catalog, state, actor, assignments)?;
+    super::enlist::publish(catalog, state, actor, &enlist_plan, enlist_taps)?;
     for (attacker, linked_program) in validated_exerts {
         state.exert_permanent(attacker)?;
         crate::game::events::publish_exerted(state, catalog, attacker, &linked_program)?;
@@ -1133,7 +1149,10 @@ pub fn blocker_offers(
     }
 
     let read = CharacteristicRead::new(state, catalog);
-    let (land_subtypes, legendary_land) = defender_land_facts(&read, actor)?;
+    let (land_subtypes, land_qualities) = defender_land_facts(&read, actor)?;
+    // CR 506.5 checks the current combat, including creatures put onto the
+    // battlefield attacking and attackers assigned to different defenders.
+    let attacking_alone = state.combat.attacks().count() == 1;
     let mut attacks = Vec::new();
     for attack in state
         .combat
@@ -1141,6 +1160,11 @@ pub fn blocker_offers(
         .filter(|attack| attack.defender == actor)
     {
         if let Some(creature) = live_battlefield_creature(&read, attack.attacker, None)? {
+            if attacking_alone && creature.declaration_rules.contains(
+                &DeclarationRestriction::CantBeBlockedWhileAttackingAlone,
+            ) {
+                continue;
+            }
             let card = state.object(attack.attacker)?;
             let definition = catalog
                 .card(&card.definition)
@@ -1182,7 +1206,7 @@ pub fn blocker_offers(
                 attacker_abilities: abilities.as_slice(),
                 defender_land_subtypes: &land_subtypes,
             };
-            if evaluate_block_pair_with_lands(&input, legendary_land)?.is_some() {
+            if evaluate_block_pair_with_lands(&input, &land_qualities)?.is_some() {
                 continue;
             }
             *possible_blockers.entry(attacker.reference).or_default() += 1;
@@ -1240,6 +1264,26 @@ fn defender_prevents_block(
     let catalog = read.catalog();
     let context = MatchContext { controller: defender, source: Some(attacker.reference) };
     for rule in &attacker.declaration_rules {
+        use super::declaration_rules::DefendingPlayerEvasion;
+        if let DeclarationRestriction::CantBeBlockedForDefendingPlayer { condition } = rule {
+            let prohibits = match condition {
+                DefendingPlayerEvasion::HasCounter { counter } => state.player_counter(defender, counter)? > 0,
+                DefendingPlayerEvasion::IsMonarch => state.monarch() == Some(blocker.controller),
+                DefendingPlayerEvasion::ControlsMostCreatures => {
+                    let counts = crate::game::layers::current_creature_counts(state, catalog)?;
+                    counts.get(&defender).is_some_and(|own| counts.values().all(|other| own >= other))
+                }
+                DefendingPlayerEvasion::ControlsFewerSharingCreatureType { minimum } => {
+                    !crate::game::layers::public_condition_holds(
+                        state, catalog,
+                        &crate::game::artifacts::quantity::PublicCondition::ControllerLargestCreatureTypeGroup { minimum: *minimum },
+                        context, None,
+                    )?
+                }
+            };
+            if prohibits { return Ok(true); }
+            continue;
+        }
         let DeclarationRestriction::CantBeBlockedWhileDefendingPlayerControls {
             predicates_any, minimum, blocker_filter,
         } = rule else { continue };
@@ -1249,9 +1293,11 @@ fn defender_prevents_block(
             continue;
         }
         let mut count = 0u32;
-        for card in state.battlefield().filter(|card| card.controller == defender && !card.phased_out) {
+        for card in state.battlefield().filter(|card| !card.phased_out) {
             let Some(facts) = read.current(card.reference())? else { continue };
-            if predicates_any.iter().any(|p| matches_with_state(state, catalog, card, &facts, p, context)) {
+            if facts.controller == defender
+                && predicates_any.iter().any(|p| matches_with_state(state, catalog, card, &facts, p, context))
+            {
                 count = count.saturating_add(1);
                 if count >= *minimum {
                     return Ok(true);
@@ -1870,6 +1916,21 @@ mod tests {
     }
 
     #[test]
+    fn attacking_alone_evasion_tracks_live_attackers_at_block_declaration() {
+        let (catalog, mut state, attackers, _) = setup_block_step(
+            &[("solo", 2, 1), ("other", 2, 2)], &[("guard", 1, 1, false)],
+        );
+        add_declaration_restriction_until_end_of_turn(&mut state, &catalog, attackers[0],
+            DeclarationRestriction::CantBeBlockedWhileAttackingAlone).unwrap();
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert!(offers[0].attackers.contains(&attackers[0]));
+        let second = state.combat.attacks.pop().unwrap();
+        assert!(blocker_offers(&catalog, &state, B).unwrap().is_empty());
+        state.combat.attacks.push(second);
+        assert!(blocker_offers(&catalog, &state, B).unwrap()[0].attackers.contains(&attackers[0]));
+    }
+
+    #[test]
     fn must_be_blocked_by_all_requires_all_eligible_blockers_and_respects_eligibility() {
         let (catalog, mut state, attackers, blockers) = setup_block_step(
             &[("lure", 2, 2), ("plain", 2, 2)],
@@ -2079,6 +2140,73 @@ mod tests {
         }]).is_err());
         state.object_mut(pool).unwrap().phased_out = true;
         assert_eq!(blocker_offers(&catalog, &state, B).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn defender_evasion_rechecks_tied_creature_counts_and_rad_counters() {
+        use super::super::declaration_rules::DefendingPlayerEvasion;
+        use crate::game::state::PlayerCounterName;
+
+        let (catalog, mut state, attackers, blockers) = setup_block_step(
+            &[("attacker", 2, 2)], &[("first", 2, 2, false)],
+        );
+        let attack = attackers[0];
+        let assignment = BlockAssignment { blocker: blockers[0], attacker: attack };
+        add_declaration_restriction_until_end_of_turn(
+            &mut state, &catalog, attack, DeclarationRestriction::CantBeBlockedForDefendingPlayer {
+                condition: DefendingPlayerEvasion::ControlsMostCreatures,
+            },
+        ).unwrap();
+        assert!(blocker_offers(&catalog, &state, B).unwrap().is_empty());
+        assert!(declare_blockers(&catalog, &mut state, B, &[assignment.clone()]).is_err());
+        let source = state.object(attack).unwrap().definition.clone();
+        state.insert_card(FixtureCard {
+            definition: source, owner: A, controller: A, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        }, crate::game::state::ObjectKind::Card).unwrap();
+        assert_eq!(blocker_offers(&catalog, &state, B).unwrap().len(), 1);
+
+        let rad = PlayerCounterName::new("rad").unwrap();
+        add_declaration_restriction_until_end_of_turn(
+            &mut state, &catalog, attack, DeclarationRestriction::CantBeBlockedForDefendingPlayer {
+                condition: DefendingPlayerEvasion::HasCounter { counter: rad.clone() },
+            },
+        ).unwrap();
+        state.add_player_counters(A, &rad, 1).unwrap();
+        assert_eq!(blocker_offers(&catalog, &state, B).unwrap().len(), 1);
+        state.add_player_counters(B, &rad, 1).unwrap();
+        assert!(blocker_offers(&catalog, &state, B).unwrap().is_empty());
+        state.remove_player_counters(B, &rad, 1).unwrap();
+        declare_blockers(&catalog, &mut state, B, &[assignment]).unwrap();
+    }
+
+    #[test]
+    fn completed_attack_gate_rechecks_other_live_creatures() {
+        use super::super::declaration_rules::ControllerCreatureStatRequirement;
+        let (catalog, mut state, attackers, _) = setup_block_step(
+            &[("attack-gate", 4, 4)], &[("opponent-large", 5, 5, false)],
+        );
+        let attacker = attackers[0];
+        add_declaration_restriction_until_end_of_turn(
+            &mut state, &catalog, attacker,
+            DeclarationRestriction::CantAttackUnlessControllerHasCreature {
+                stat: ControllerCreatureStatRequirement::MinimumPower { minimum: 4 },
+                exclude_source: true,
+            },
+        ).unwrap();
+        let allows = |state: &State| {
+            let read = CharacteristicRead::new(state, &catalog);
+            let facts = read.current(attacker).unwrap().unwrap();
+            attacker_allows_own_declaration(&read, &facts).unwrap()
+        };
+        assert!(!allows(&state));
+        let ally = state.insert_card(FixtureCard {
+            definition: test_uuid("attack-gate"), owner: A, controller: A,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, crate::game::state::ObjectKind::Card).unwrap();
+        assert!(allows(&state));
+        state.object_mut(ally).unwrap().phased_out = true;
+        assert!(!allows(&state));
     }
 
     #[test]
@@ -2845,6 +2973,33 @@ mod tests {
     }
 
     #[test]
+    fn temporary_block_capacity_stacks_then_expires_independently_of_other_creatures() {
+        use crate::game::combat::declaration_rules::blocker_capacity;
+        use crate::game::layers::{current_characteristics, expire_end_of_turn};
+
+        let (catalog, mut state, _, blockers) = setup_block_step(
+            &[("attacker", 2, 2)], &[("chosen", 2, 2, false), ("other", 2, 2, false)],
+        );
+        let (chosen, other) = (blockers[0], blockers[1]);
+        let capacity = |state: &State, object| {
+            blocker_capacity(&current_characteristics(state, &catalog, object).unwrap().unwrap())
+        };
+        for _ in 0..2 {
+            add_declaration_restriction_until_end_of_turn(
+                &mut state, &catalog, chosen, DeclarationRestriction::AdditionalBlockCapacity { count: 1 },
+            ).unwrap();
+        }
+        assert_eq!(capacity(&state, chosen), Some(3));
+        assert_eq!(capacity(&state, other), Some(1));
+        add_declaration_restriction_until_end_of_turn(
+            &mut state, &catalog, chosen, DeclarationRestriction::UnlimitedBlockCapacity,
+        ).unwrap();
+        assert_eq!(capacity(&state, chosen), None);
+        expire_end_of_turn(&mut state);
+        assert_eq!(capacity(&state, chosen), Some(1));
+    }
+
+    #[test]
     fn cant_attack_source_controller_global_battlefield_blocks_controller_and_planeswalker_only() {
         use crate::game::artifacts::continuous::{
             ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
@@ -3134,6 +3289,141 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn enlist_declaration_reserves_distinct_donors_and_preserves_receipts() {
+        use crate::game::artifacts::{Operation, fixture_catalog_v6, quantity::{
+            AmountExpr, BoundAmountRef, EffectiveStat, ObjectRead, PaidObjectCharacteristic,
+        }};
+        use crate::game::combat::{self, CombatPrompt, enlist};
+        use crate::game::events::{self, Cardinality, EventKind, SourceRoster, Subscription, Timing,
+            TriggerReceiptId, ZoneProposal};
+        use crate::game::scheduler::{ProgramRef, StackEntry, StackKind, StackObject, Step};
+        use crate::game::wire::{ChoiceInput, Selection, Target};
+
+        let build = |name: &str, observe: bool| {
+            let mut card = creature_def(name, 2, 3);
+            card.keywords.extend([Keyword::Haste, Keyword::Vigilance]);
+            let trigger = format!("{}:trigger:front:n1", card.id);
+            card.abilities.push(fixture_ability(
+                format!("{}:static:front:n1", card.id), AbilityKind::EnlistAsAttacks { linked_program: trigger.clone() },
+                vec![], vec![],
+            ));
+            let kind = |reflexive| AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield, timing: Timing::SelfEnlisted { reflexive },
+                cardinality: Cardinality::EachMember, intervening: None, limit: None,
+            }) };
+            card.abilities.push(fixture_ability(trigger, kind(true), vec![], vec![Operation::ModifySourceDynamic {
+                power: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                    characteristic: PaidObjectCharacteristic::Power, read: ObjectRead::CurrentOrDeparture,
+                }),
+                toughness: AmountExpr::Fixed(0), keywords: vec![],
+            }]));
+            if observe {
+                card.abilities.push(fixture_ability(format!("{}:trigger:front:n2", card.id), kind(false), vec![],
+                    vec![Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::Scry { count: 2 } }]));
+            }
+            card
+        };
+        let first = build("enlist_first", true);
+        let second = build("enlist_second", false);
+        let mut donor_definition = creature_def("enlist_donor", 4, 5);
+        donor_definition.keywords.extend([Keyword::Haste, Keyword::Defender]);
+        let away_definition = creature_def("enlist_away", 5, 5);
+        let catalog = fixture_catalog_v6(vec![first, second, donor_definition, away_definition]).unwrap();
+        let make_card = |name, seat| FixtureCard {
+            definition: test_uuid(name), owner: seat, controller: seat, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "enlist-receipt".into(), seed: 1, first_player: A, config: GameConfig::default(),
+            players: vec![FixturePlayer { label: "A".into(), life: 40 }, FixturePlayer { label: "B".into(), life: 40 }],
+            cards: vec![make_card("enlist_first", A), make_card("enlist_second", A),
+                make_card("enlist_donor", A), make_card("enlist_away", B)],
+        }).unwrap();
+        let find = |name| state.battlefield().find(|card| card.definition == test_uuid(name)).unwrap().reference();
+        let (first, second, donor, away) = (find("enlist_first"), find("enlist_second"), find("enlist_donor"), find("enlist_away"));
+        state.scheduler.turn.step = Step::DeclareAttackers;
+        begin_combat(&mut state);
+        let prompt = CombatPrompt::Attackers;
+        let issued = combat::offer(&catalog, &state, A, prompt).unwrap();
+        let donor_target = |object| ChoiceValue::Target { target: Target::Object { object } };
+        let donor_slot = issued.choices.iter().find(|slot| slot.id == enlist::slot(first, 0)).unwrap();
+        assert!(donor_slot.options.contains(&donor_target(donor)));
+        assert!(!donor_slot.options.contains(&donor_target(away)));
+        assert!(!donor_slot.options.contains(&donor_target(first)));
+        let attack = |object| ChoiceInput {
+            slot: combat::declaration_slot_id(object),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+        };
+        let enlist = |object, donor| ChoiceInput { slot: enlist::slot(object, 0), values: vec![donor_target(donor)] };
+        let checkpoint = state.clone();
+        for choices in [
+            vec![attack(first), enlist(first, away)],
+            vec![attack(first), enlist(second, donor)],
+            vec![attack(first), attack(second), enlist(first, second)],
+            vec![attack(first), attack(second), enlist(first, donor), enlist(second, donor)],
+        ] {
+            assert!(combat::submit(&catalog, &mut state, A, prompt, &Selection { choices }).is_err());
+            assert_eq!(state, checkpoint);
+        }
+        let mut selection = Selection { choices: vec![attack(first), enlist(first, donor)] };
+        let mut replay = checkpoint;
+        combat::submit(&catalog, &mut state, A, prompt, &selection).unwrap();
+        selection.choices.reverse();
+        combat::submit(&catalog, &mut replay, A, prompt, &selection).unwrap();
+        assert_eq!(state, replay);
+        assert!(!state.object(first).unwrap().tapped);
+        assert!(state.object(donor).unwrap().tapped);
+        assert!(!combat::current_attackers(&state).any(|object| object == donor));
+        enlist::validate_restored(&catalog, &state).unwrap();
+        let receipt = events::journal(&state).iter().find_map(|row| match &row.kind {
+            EventKind::Combat(CombatEvent::Enlisted { receipt }) => Some((row.id, receipt.clone())),
+            _ => None,
+        }).unwrap();
+        let discoveries = events::journal(&state).iter().filter_map(|row| match &row.kind {
+            EventKind::TriggerDiscovered { occurrence } if occurrence.cause == receipt.0 => Some(occurrence.clone()),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(discoveries.len(), 2);
+        for occurrence in &discoveries {
+            events::validate_trigger_receipt(&state, &catalog, occurrence).unwrap();
+        }
+        let reflexive = discoveries.iter().find(|trigger| trigger.ability == receipt.1.program).unwrap();
+        assert_eq!(events::bound_enlist_donor(&state, &catalog, receipt.0, first, A, &reflexive.card,
+            &reflexive.ability, true), Some(donor));
+        assert!(events::bound_enlist_donor(&state, &catalog, receipt.0, second, A, &reflexive.card,
+            &reflexive.ability, true).is_none());
+        assert!(events::bound_enlist_donor(&state, &catalog, receipt.0, first, B, &reflexive.card,
+            &reflexive.ability, true).is_none());
+
+        // The donor changes after payment and then leaves. The pump uses its
+        // actual last-known power and keeps the source's original incarnation.
+        crate::game::layers::add_until_end_of_turn_set(&mut state, &catalog, &[donor],
+            crate::game::layers::Modifier { power: -1, ..Default::default() }).unwrap();
+        let proposal = ZoneProposal::for_object(&state, donor, Zone::Graveyard, None).unwrap();
+        events::move_zone(&mut state, &catalog, proposal).unwrap();
+        assert_eq!(events::departure(&state, donor).unwrap()
+            .quantity(&events::QuantityDemand::SourceStat(EffectiveStat::Power)).unwrap().value, Some(3));
+        let frame = StackEntry {
+            id: crate::game::state::StackId(1), note: None, public_announcement: None,
+            paid_cost: None, previous_effect_result: None, action_announcement: None,
+            counter_target_snapshot: None, is_copy: false, ward_payment: None,
+            trigger_context: reflexive.context, trigger_source_damage: reflexive.source_damage,
+            triggered_modes: vec![], triggered_target_groups: vec![], triggered_damage_shares: vec![],
+            trigger_declaration: None, trigger_occurrence: Some(TriggerReceiptId {
+                id: reflexive.id, cause: reflexive.cause, discovery: reflexive.discovery,
+            }),
+            object: StackObject { controller: A, kind: StackKind::TriggeredAbility, source: Some(first),
+                program: ProgramRef { card: reflexive.card.clone(), ability: Some(reflexive.ability.clone()) },
+                targets: vec![] },
+            instruction: 0, targets_checked: true, reflexive_body: vec![], reflexive_paid_x: None,
+        };
+        state.scheduler.stack.push(frame.clone());
+        crate::game::effects::resolve_next_instruction(&mut state, &catalog, &frame).unwrap();
+        assert_eq!(crate::game::layers::read_target_stat(&state, &catalog, first, EffectiveStat::Power).unwrap(),
+            Some(5));
     }
 
     #[test]

@@ -242,7 +242,7 @@ pub(super) fn private_selection(
                     12 - board_lands_named(row).min(10) as i32
                 }
                 PrivateOperand::Library(
-                    LibrarySelection::OrderTop { .. }
+                    LibrarySelection::OrderTop { .. } | LibrarySelection::OrderTopByPaidX
                         | LibrarySelection::TopToHand { .. }
                         | LibrarySelection::TopToHandAndRest { .. }
                         | LibrarySelection::TopFilteredToHandAndRest { .. }
@@ -250,12 +250,15 @@ pub(super) fn private_selection(
                         | LibrarySelection::TopOptionalSlotsToHandAndRest { .. }
                         | LibrarySelection::TopToHandAndTop { .. }
                         | LibrarySelection::TopLandTapped | LibrarySelection::TopLand
+                        | LibrarySelection::TopLandTappedOtherwiseHand
                         | LibrarySelection::TopOptionalGraveyard { .. }
+                        | LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard
                         | LibrarySelection::SearchLibrary { .. }
                         | LibrarySelection::SearchTargetedLibrary { .. },
                 ) => draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::Hand(
-                    HandSelection::PutCardBack { .. } | HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
+                    HandSelection::PutCardBack { .. } | HandSelection::BottomThenDraw { .. }
+                        | HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
                 ) => -draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::VariableSelection { .. } => {
                     draw_card_value(row, hand_lands, board_lands, false)
@@ -269,7 +272,8 @@ pub(super) fn private_selection(
     ranked.sort_by_key(|(value, _)| std::cmp::Reverse(*value));
     let desired = match &operand {
         PrivateOperand::Library(
-            LibrarySelection::OrderTop { .. } | LibrarySelection::TopToHand { look: 3 },
+            LibrarySelection::OrderTop { .. } | LibrarySelection::OrderTopByPaidX
+            | LibrarySelection::TopToHand { look: 3 },
         ) => {
             if usize::from(slot.min) != ranked.len() || slot.min != slot.max {
                 return None;
@@ -282,7 +286,8 @@ pub(super) fn private_selection(
         | PrivateOperand::Library(LibrarySelection::TopAllMatchingToHandAndRest { .. })
         | PrivateOperand::Library(LibrarySelection::TopOptionalSlotsToHandAndRest { .. })
         | PrivateOperand::Library(LibrarySelection::TopToHandAndTop { .. })
-        | PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard { .. }) => {
+        | PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard { .. }
+            | LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard) => {
             usize::from(slot.min)
         }
         PrivateOperand::Hand(HandSelection::PutCreatures { .. }
@@ -291,7 +296,7 @@ pub(super) fn private_selection(
         PrivateOperand::Hand(HandSelection::Discard { .. })
         | PrivateOperand::Hand(HandSelection::RecruitDiscard { .. })
         | PrivateOperand::Hand(HandSelection::DiscardAll)
-        | PrivateOperand::Hand(HandSelection::PutCardBack { .. })
+        | PrivateOperand::Hand(HandSelection::PutCardBack { .. } | HandSelection::BottomThenDraw { .. })
         | PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { .. }) => usize::from(slot.min),
         PrivateOperand::Hand(
             HandSelection::PutLand
@@ -318,7 +323,8 @@ pub(super) fn private_selection(
                 .min(ranked.len())
                 .max(usize::from(slot.min))
         }
-        PrivateOperand::Library(LibrarySelection::TopLandTapped | LibrarySelection::TopLand) => usize::from(slot.max),
+        PrivateOperand::Library(LibrarySelection::TopLandTapped | LibrarySelection::TopLand
+            | LibrarySelection::TopLandTappedOtherwiseHand) => usize::from(slot.max),
         PrivateOperand::VariableSelection { .. } => usize::from(slot.min),
     };
     if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&desired) || desired > ranked.len()

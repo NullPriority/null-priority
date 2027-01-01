@@ -324,9 +324,9 @@ fn validate_dynamic_selection_amount(
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx),
         AmountExpr::SourceStat { .. } | AmountExpr::PublicQuery { .. } => Ok(()),
         AmountExpr::Adjusted { expr, .. } => validate_dynamic_selection_amount(ctx, expr),
-        AmountExpr::Captured(BoundAmountRef::SourceEntryX) => Err(err(
-            "dynamic selection modifier does not support captured binding `SourceEntryX`",
-        )),
+        AmountExpr::Captured(BoundAmountRef::SourceEntryX) => {
+            crate::lowering::quantities::require_source_entry_x(ctx)
+        }
         AmountExpr::FractionOfSubject { .. } => Err(err(
             "dynamic selection modifier does not support fraction-of-subject amounts",
         )),
@@ -2139,6 +2139,41 @@ fn lower_target_animation(
             }
             Some(35)
                 if controlled
+                    && spec.get("double_gate_count").is_some()
+                    && predicate.types_any == [CardType::Land]
+                    && has_all_caps(ctx, &[
+                        "continuous.resolution.gate_count_land_animation",
+                        "quantity_expression.live_battlefield_count",
+                        "combat.attack.haste",
+                    ]) =>
+            {
+                let settings = spec.as_object().ok_or_else(|| err("missing Gate animation settings"))?;
+                require_exact_keys(settings, &["quantity", "double_gate_count"])?;
+                let raw = &settings["quantity"];
+                let quantity = crate::lowering::quantities::lower_public_query(raw, ctx.schema_version)?;
+                if settings["double_gate_count"] != Value::Bool(true)
+                    || raw.get("kind").and_then(Value::as_str) != Some("live_battlefield_quantity")
+                    || raw.get("schema_version").and_then(Value::as_u64) != Some(1)
+                    || quantity.domain != QueryDomain::Battlefield
+                    || quantity.reduction != QueryReduction::Count
+                    || quantity.predicate != (ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        subtypes_all: vec!["gate".into()],
+                        ..Default::default()
+                    })
+                {
+                    return Err(err("land animation requires exactly twice the controlled Gate count"));
+                }
+                change.subtypes = Some(vec!["citizen".into()]);
+                change.keywords = vec![Keyword::Haste];
+                Some(AmountExpr::Adjusted {
+                    expr: Box::new(AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }),
+                    arithmetic: AmountArithmetic { multiplier: 2, ..Default::default() },
+                })
+            }
+            Some(35)
+                if controlled
                     && predicate.types_any == [CardType::Land]
                     && has_all_caps(
                         ctx,
@@ -2355,6 +2390,10 @@ pub(crate) fn lower_source_or_target_modifier_w7(
         ));
     }
 
+    if map.contains_key("entry_subtype_form_version") {
+        return super::type_grants::lower_entry_subtype_form(ctx, map, targets);
+    }
+
     if map.get("characteristics").is_some_and(|c| c.get("land_form").is_some()) {
         return lower_persistent_land_form(ctx, map, targets);
     }
@@ -2496,6 +2535,49 @@ pub(crate) fn lower_source_or_target_modifier_w7(
         .ok_or_else(|| err("source modifier requires string `card` binding"))?;
     if let Some(modifier) = parse_bound_entry_object_modifier_w7(ctx, map, targets, card)? {
         return Ok(Operation::ModifyBoundEntryObject { modifier });
+    }
+    if ctx.schema_version >= 6 && targets.is_empty()
+        && !ctx.has_instruction_children() && ctx.current_mode.is_none()
+        && let Some(ability) = ctx.current_ability
+        && ability.active_zone == "battlefield"
+        && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        && ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+    {
+        use _np_rules_native::game::events::{BecomesBlockedSubject, Timing};
+        use crate::lowering::triggers::combat::becomes_blocked::{
+            classify_becomes_blocked, classify_becomes_blocked_by,
+        };
+        let blocked_attacker = card == "$event.permanent_object"
+            && ctx.has_capability("resolution.event_object.attack_characteristics")
+            && ctx.has_capability("resolution.event_object.fixed_result")
+            && matches!(classify_becomes_blocked(ctx.schema_version, ability),
+                Some(Timing::BecomesBlocked { subject: BecomesBlockedSubject::Controlled }));
+        let counterpart = card == "$event.block_counterpart"
+            && ctx.has_capability("trigger.event.block_pair_counterpart")
+            && (classify_becomes_blocked_by(ctx.schema_version, ability)?.is_some()
+                || crate::lowering::triggers::combat::classify_block_counterpart_modifier(
+                    ctx.schema_version, ability,
+                )?);
+        if blocked_attacker || counterpart {
+            require_exact_keys(map, &[
+                "op", "card", "power", "toughness", "keywords", "base_power", "base_toughness",
+                "set_card_types", "set_colors", "set_subtypes",
+            ])?;
+            if str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn") {
+                return Err(err("block modifier opcode changed"));
+            }
+            validate_bound_modifier_envelope(map, "block occurrence modifier")?;
+            let modifier = build_modifier(
+                exact_i32(&map["power"], "block modifier.power")?,
+                exact_i32(&map["toughness"], "block modifier.toughness")?,
+                optional_modifier_keywords(map, ctx.schema_version)?,
+            )?;
+            return Ok(if blocked_attacker {
+                Operation::ModifyBlockedAttacker { modifier }
+            } else {
+                Operation::ModifyBlockCounterpart { modifier }
+            });
+        }
     }
     if card == "$event.permanent_object"
         && map.get("power").is_some_and(|value| {
@@ -4769,6 +4851,7 @@ mod tests {
                 "continuous.resolution.derived_base_power_toughness",
                 "quantity_expression.declared_effect_amount",
                 "continuous.resolution.enchantment_count_land_animation",
+                "continuous.resolution.gate_count_land_animation",
                 "quantity_expression.live_battlefield_count",
                 "combat.attack.haste",
                 "combat.damage.assignment.trample",
@@ -4873,6 +4956,22 @@ mod tests {
             derived_base: Some(AmountExpr::PublicQuery { .. }), keywords, retain_types: true, ..
         } if keywords == [Keyword::Trample, Keyword::Haste]));
         node["characteristics"]["quantity"]["exclude_source"] = json!(true);
+        assert!(lower(&node, CardType::Land).is_err());
+        node["characteristics"] = json!({"double_gate_count": true, "quantity": {
+            "schema_version": 1, "kind": "live_battlefield_quantity",
+            "controller_relation": "source_controller", "exclude_source": false,
+            "query": {"zones": ["battlefield"], "subtypes_all": ["gate"]}
+        }});
+        let gate = lower(&node, CardType::Land).unwrap();
+        gate.validate().unwrap();
+        assert!(matches!(gate, Operation::ModifyTargetCharacteristics {
+            derived_base: Some(AmountExpr::Adjusted { arithmetic, .. }), keywords, subtypes:Some(subtypes),
+            target:0, retain_types:true, persistent:false, ..
+        } if arithmetic.multiplier == 2 && keywords == [Keyword::Haste] && subtypes == ["citizen"]));
+        let mut wrong_gate_marker = node.clone();
+        wrong_gate_marker["characteristics"]["double_gate_count"] = json!(false);
+        assert!(lower(&wrong_gate_marker, CardType::Land).is_err());
+        node["characteristics"]["quantity"]["query"]["subtypes_all"] = json!(["forest"]);
         assert!(lower(&node, CardType::Land).is_err());
         let mut stage = json!({"op": "apply_source_characteristics_until_end_of_turn",
             "card": "$target.0", "target_artifact_animation": "indefinite_zero"});

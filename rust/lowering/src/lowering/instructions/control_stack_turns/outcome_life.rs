@@ -15,16 +15,41 @@ fn req_str<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringR
         .ok_or_else(|| err(format!("{label}.{key} must be a string")))
 }
 
-pub(crate) fn lower_cumulative_upkeep_life_gap_w7(
-    _ctx: &LoweringContext<'_>,
+pub(crate) fn lower_cumulative_upkeep_life(
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let op = req_str(map, "op", "cumulative_upkeep_life")?;
-    Err(err(format!(
-        "unsupported effect instruction opcode `{op}`: requires new `Operation::CumulativeUpkeepLife` variant (5 corpus occ)"
-    )))
+    let condition = serde_json::json!({"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "upkeep"}
+    ]});
+    let valid_ability = ctx.current_ability.is_some_and(|ability| {
+        ability.event == "step.begin"
+            && ability.active_zone == "battlefield"
+            && ability.event_condition.as_ref() == Some(&condition)
+            && ability.effects.len() == 1
+            && ability.effects[0].as_object() == Some(map)
+    });
+    if ctx.schema_version < 6
+        || !valid_ability
+        || !targets.is_empty()
+        || ctx.has_instruction_children()
+        || !ctx.has_capability("counter.producer.cumulative_upkeep_fixed_life")
+        || map.len() != 4
+        || req_str(map, "op", "cumulative_upkeep_life")? != "cumulative_upkeep_life"
+        || req_str(map, "player", "cumulative_upkeep_life")? != "$controller"
+        || req_str(map, "source", "cumulative_upkeep_life")? != "$source"
+    {
+        return Err(err("cumulative upkeep life requires a closed controller upkeep trigger"));
+    }
+    let life_per_counter = map.get("life_per_counter")
+        .and_then(Value::as_u64)
+        .and_then(|life| u16::try_from(life).ok())
+        .filter(|life| *life > 0)
+        .ok_or_else(|| err("cumulative upkeep life price must be a positive integer"))?;
+    Ok(Operation::CumulativeUpkeepLife { life_per_counter })
 }
 
 pub(crate) fn lower_choose_cards_apnap_declined_life_loss_gap_w7(
@@ -43,16 +68,25 @@ pub(crate) fn lower_choose_cards_apnap_declined_life_loss_gap_w7(
     ))
 }
 
-pub(crate) fn lower_lose_game_gap_w7(
-    _ctx: &LoweringContext<'_>,
+pub(crate) fn lower_lose_game(
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let op = req_str(map, "op", "lose_game")?;
-    Err(err(format!(
-        "unsupported effect instruction opcode `{op}`: requires new `Operation::LoseGame` variant (12 corpus occ)"
-    )))
+    let admitted_source = ctx.current_ability.is_some_and(|ability|
+        ability.event == "activate" && ability.active_zone == "battlefield"
+        && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map)));
+    if ctx.schema_version < 6 || !admitted_source || ctx.has_instruction_children()
+        || ctx.current_mode.is_some()
+        || !ctx.has_capability("game.loss.effect") || !ctx.has_capability("target.revalidate_resolution")
+        || !matches!(targets, [TargetRequirement::Player | TargetRequirement::OpponentPlayer])
+        || map.len() != 2 || req_str(map, "op", "lose_game")? != "lose_game"
+        || req_str(map, "player", "lose_game")? != "$target.0"
+    {
+        return Err(err("lose_game requires one announced player on a closed activation"));
+    }
+    Ok(Operation::LoseTargetPlayer)
 }
 
 /// Returns the canonical gap diagnostic for non-instruction items in `w7_inst_life.json`.

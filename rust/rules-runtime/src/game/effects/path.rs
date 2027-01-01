@@ -86,6 +86,8 @@ fn conditional_branch(
 ) -> Result<InstructionBranch, Error> {
     let matches = match condition {
         EffectCondition::PaidKicker => return paid_kicker_branch(catalog, entry),
+        EffectCondition::AnnouncedXAtLeast { minimum } =>
+            super::bindings::paid_announced_x(catalog, entry)? >= *minimum,
         EffectCondition::PriorZoneCardType {
             slot,
             origin,
@@ -107,6 +109,8 @@ fn conditional_branch(
                 *origin,
             )?
         }
+        EffectCondition::ReturnToHandResult { slot, check } =>
+            super::zone_results::return_to_hand_result(state, catalog, entry, *slot, check)?,
         EffectCondition::PublicCondition(cond) => {
             eval_public_condition(state, catalog, entry, cond)?
         }
@@ -187,6 +191,7 @@ fn eval_public_condition(
         | PublicCondition::OtherPermanentSubtypeDiedThisTurn { .. }
         | PublicCondition::ArtifactSubtypeSacrificedThisTurn { .. }
         | PublicCondition::ControllerBelowStartingLife
+        | PublicCondition::ControllerAtOrBelowHalfStartingLife
         | PublicCondition::OpponentHasGreaterMetric { .. }
         | PublicCondition::ControllerLargestCreatureTypeGroup { .. }
         | PublicCondition::NamedEquipmentOnControlledCreature { .. }
@@ -579,10 +584,16 @@ fn declared_cast_cost(
                 "spectacle" => CastMethod::Spectacle,
                 "foretell" => CastMethod::Foretell,
                 "plot" => CastMethod::Plot,
+                "disguise" => CastMethod::Disguise,
                 "warp" => CastMethod::Warp,
                 "alternative_fixed_mana" => CastMethod::AlternativeFixedMana,
                 "web_slinging" => CastMethod::WebSlinging,
                 "graveyard_discard" => CastMethod::GraveyardDiscard,
+                "jump_start" => CastMethod::JumpStart,
+                "aftermath" => CastMethod::Aftermath,
+                "harmonize" => CastMethod::Harmonize,
+                "offering" => CastMethod::Offering,
+                "sneak" => CastMethod::Sneak,
                 "without_mana_cost" => CastMethod::WithoutManaCost,
                 "overload" => CastMethod::Overload,
                 "cleave" => CastMethod::Cleave,

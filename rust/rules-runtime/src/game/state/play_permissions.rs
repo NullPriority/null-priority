@@ -20,10 +20,17 @@ pub struct PlayPermissionId(u64);
 pub enum PermittedPlayPrice {
     Printed,
     PrintedAnyColor,
+    PrintedAnyType,
     PrintedOrWithoutBaseManaCost,
     /// Permission to cast a spell without paying its mana cost. This grant
     /// supplies neither a paid alternative nor permission to play a land.
     WithoutBaseManaCostOnly,
+    /// Play a land normally or cast a spell without its base mana cost.
+    WithoutBaseManaCostOrLand,
+    /// Cast a spell for its normal price. This does not grant land plays.
+    PrintedSpellOnly,
+    /// Airbend's fixed alternative {2} for the owner of this exact exile occurrence.
+    AirbendTwo,
     /// CR 601.2f: Playable for its printed mana cost plus an additional generic mana tax.
     PrintedPlusGenericTax { generic: u16 },
 }
@@ -265,6 +272,8 @@ impl ExileDesignationKind {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExileDesignation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) action_event: Option<crate::game::events::EventId>,
     pub(crate) actor: SeatId,
     pub(crate) object: ObjectRef,
     pub(crate) kind: ExileDesignationKind,
@@ -452,6 +461,8 @@ pub(super) struct PlayPermissions {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     graveyard_play_with_exile: BTreeMap<SeatId, u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    graveyard_cast_with_exile: BTreeMap<SeatId, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     legendary_graveyard_plays: BTreeMap<ObjectId, TurnCastReceipt>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     resolution_free_casts: BTreeMap<ObjectId, ResolutionFreeCast>,
@@ -548,6 +559,7 @@ impl PlayPermissions {
             && self.exile_designations.is_empty()
             && self.graveyard_designations.is_empty()
             && self.graveyard_play_with_exile.is_empty()
+            && self.graveyard_cast_with_exile.is_empty()
             && self.legendary_graveyard_plays.is_empty()
             && self.resolution_free_casts.is_empty()
             && self.no_more_spells_turn.is_empty()
@@ -900,6 +912,7 @@ impl State {
                 )
             });
         self.play_permissions.graveyard_play_with_exile.retain(|_, issued| *issued > turn);
+        self.play_permissions.graveyard_cast_with_exile.retain(|_, issued| *issued > turn);
         self.play_permissions.legendary_graveyard_plays.retain(|_, grant| grant.issued_turn > turn);
         self.play_permissions
             .resolution_graveyard_casts
@@ -1078,6 +1091,7 @@ impl State {
             ));
         }
         let designation = ExileDesignation {
+            action_event: None,
             actor,
             object,
             kind,
@@ -1088,6 +1102,24 @@ impl State {
             .exile_designations
             .insert(object.id, designation);
         Ok(designation)
+    }
+
+    pub(crate) fn record_hand_special_exile_action(
+        &mut self,
+        actor: SeatId,
+        object: ObjectRef,
+        event: crate::game::events::EventId,
+    ) -> Result<(), StateError> {
+        let designation = self.play_permissions.exile_designations.get_mut(&object.id)
+            .filter(|row| row.object == object && row.actor == actor && row.action_event.is_none())
+            .ok_or(StateError::InvalidMutation("special action lacks its exact exile designation"))?;
+        designation.action_event = Some(event);
+        Ok(())
+    }
+
+    pub(crate) fn hand_special_exile_actions(&self) -> impl Iterator<Item = &ExileDesignation> {
+        self.play_permissions.exile_designations.values().filter(|row|
+            row.action_event.is_some() || matches!(row.kind, ExileDesignationKind::Foretell | ExileDesignationKind::Plot))
     }
 
     pub(crate) fn exile_designation(&self, object: ObjectRef) -> Option<ExileDesignation> {
@@ -1546,6 +1578,14 @@ impl State {
             })
     }
 
+    pub(crate) fn temporary_cast_timing_allows_bestow(&self, actor: SeatId) -> bool {
+        self.play_permissions.temporary_cast_timing_grants.iter().any(|grant| {
+            self.temporary_cast_timing_is_live(grant, actor)
+                && matches!(grant.scope, TemporaryCastTimingScope::Spells
+                    | TemporaryCastTimingScope::NextCreatureCard)
+        })
+    }
+
     pub(crate) fn has_next_creature_card_timing(&self, actor: SeatId) -> bool {
         self.play_permissions
             .temporary_cast_timing_grants
@@ -1785,6 +1825,25 @@ impl State {
         actor: SeatId,
         definition: &CardDefinition,
     ) -> bool {
+        self.consume_temporary_cast_timing_matching(actor, |grant| grant.matches_card(definition, true))
+    }
+
+    pub(crate) fn consume_temporary_bestow_timing(
+        &mut self,
+        actor: SeatId,
+        definition: &CardDefinition,
+    ) -> bool {
+        self.consume_temporary_cast_timing_matching(actor, |grant| {
+            grant.scope == TemporaryCastTimingScope::NextCreatureCard
+                && grant.matches_card(definition, true)
+        })
+    }
+
+    fn consume_temporary_cast_timing_matching(
+        &mut self,
+        actor: SeatId,
+        matches: impl Fn(&TemporaryCastTimingGrant) -> bool,
+    ) -> bool {
         let mut consumed = false;
         let turn = self.turn_sequence();
         let own_turn = self.player(actor).map(|player| player.turns_begun).ok();
@@ -1798,7 +1857,7 @@ impl State {
                     } else {
                         grant.issued_turn == turn
                     };
-                if live && grant.is_one_shot() && grant.matches_card(definition, true) {
+                if live && grant.is_one_shot() && matches(grant) {
                     consumed = true;
                     false
                 } else {
@@ -1817,9 +1876,20 @@ impl State {
         Ok(())
     }
 
+    pub(crate) fn grant_graveyard_cast_with_exile(&mut self, actor: SeatId) -> Result<(), StateError> {
+        let turn = self.turn_sequence();
+        if turn == 0 || !self.player(actor)?.in_game {
+            return Err(StateError::InvalidMutation("graveyard permission needs a live player and turn"));
+        }
+        self.play_permissions.graveyard_cast_with_exile.insert(actor, turn);
+        Ok(())
+    }
+
     pub(crate) fn graveyard_exile_this_turn(&self, owner: SeatId) -> bool {
-        self.turn_sequence() > 0 && self.player(owner).is_ok_and(|player| player.in_game)
-            && self.play_permissions.graveyard_play_with_exile.get(&owner) == Some(&self.turn_sequence())
+        let turn = self.turn_sequence();
+        turn > 0 && self.player(owner).is_ok_and(|player| player.in_game)
+            && (self.play_permissions.graveyard_play_with_exile.get(&owner) == Some(&turn)
+                || self.play_permissions.graveyard_cast_with_exile.get(&owner) == Some(&turn))
     }
 
     pub(crate) fn grant_current_legendary_graveyard_cards(
@@ -1847,15 +1917,25 @@ impl State {
     pub(crate) fn can_play_from_graveyard_this_turn(
         &self, actor: SeatId, object: ObjectRef, definition: &CardDefinition,
     ) -> bool {
-        if self.turn_sequence() == 0 || !self.player(actor).is_ok_and(|player| player.in_game)
-            || !self.object(object).is_ok_and(|card| card.owner == actor && card.zone == Zone::Graveyard
-                && card.kind.is_card() && card.definition == definition.id && !card.face_down)
-        {
-            return false;
-        }
-        self.graveyard_exile_this_turn(actor) || (definition.legendary
+        self.graveyard_turn_card_matches(actor, object, definition)
+            && (self.play_permissions.graveyard_play_with_exile.get(&actor) == Some(&self.turn_sequence())
+                || (definition.legendary
             && self.play_permissions.legendary_graveyard_plays.get(&object.id).is_some_and(|grant|
-                grant.source == object && grant.actor == actor && grant.issued_turn == self.turn_sequence()))
+                grant.source == object && grant.actor == actor && grant.issued_turn == self.turn_sequence())))
+    }
+
+    pub(crate) fn can_cast_from_graveyard_this_turn(
+        &self, actor: SeatId, object: ObjectRef, definition: &CardDefinition,
+    ) -> bool {
+        self.can_play_from_graveyard_this_turn(actor, object, definition)
+            || (self.graveyard_turn_card_matches(actor, object, definition)
+                && self.play_permissions.graveyard_cast_with_exile.get(&actor) == Some(&self.turn_sequence()))
+    }
+
+    fn graveyard_turn_card_matches(&self, actor: SeatId, object: ObjectRef, definition: &CardDefinition) -> bool {
+        self.turn_sequence() > 0 && self.player(actor).is_ok_and(|player| player.in_game)
+            && self.object(object).is_ok_and(|card| card.owner == actor && card.zone == Zone::Graveyard
+                && card.kind.is_card() && card.definition == definition.id && !card.face_down)
     }
 
     pub(crate) fn grant_one_owned_graveyard_creature_cast(
@@ -2137,6 +2217,7 @@ impl State {
 
     pub(super) fn forget_player_play_permissions(&mut self, seat: SeatId) {
         self.play_permissions.graveyard_play_with_exile.remove(&seat);
+        self.play_permissions.graveyard_cast_with_exile.remove(&seat);
         self.play_permissions.legendary_graveyard_plays.retain(|_, grant| grant.actor != seat);
         self.play_permissions
             .active
@@ -2174,7 +2255,9 @@ impl State {
     }
 
     pub(super) fn validate_play_permissions(&self) -> Result<(), StateError> {
-        for (&actor, &turn) in &self.play_permissions.graveyard_play_with_exile {
+        for (&actor, &turn) in self.play_permissions.graveyard_play_with_exile.iter()
+            .chain(&self.play_permissions.graveyard_cast_with_exile)
+        {
             if turn == 0 || turn != self.turn_sequence() || !self.player(actor)?.in_game {
                 return Err(StateError::InvalidSnapshot("expired graveyard turn authority"));
             }
@@ -2392,6 +2475,45 @@ mod tests {
             entry.revealed_to.clear();
         }
         card
+    }
+
+    #[test]
+    fn next_spell_grants_wait_for_the_matching_cast_and_keep_recurring_grants() {
+        use crate::game::artifacts::CardType;
+        use crate::game::layers::CharacteristicFacts;
+        let mut state = super::super::tests::match_state(302, 2);
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = alice;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        let card = exiled_card(&mut state, alice, false);
+        let mut facts = CharacteristicFacts {
+            reference: card, zone: Zone::Stack, controller: alice, name: "Test spell".into(),
+            types: vec![CardType::Creature], subtypes: vec![], all_creature_types: false,
+            legendary:false, basic:false, snow:false, world:false, colors:vec![],
+            mana_value:Some(3), power:Some(2), toughness:Some(2), keywords:vec![],
+            protection:vec![], hexproof_from:vec![], hexproof_from_qualities:vec![], toxic_value:0,
+            declaration_rules:vec![], band_qualities:vec![],
+        };
+        state.grant_next_spell_cost(alice, ObjectPredicate {
+            zones:vec![Zone::Stack], types_any:vec![CardType::Instant, CardType::Sorcery],
+            ..Default::default()
+        }, Some(2), false, false, false, false).unwrap();
+        state.grant_next_spell_cost(alice, ObjectPredicate {
+            zones:vec![Zone::Stack], ..Default::default()
+        }, Some(1), false, true, true, false).unwrap();
+        assert_eq!(state.next_spell_cost_reduction(alice, &facts, false), 0);
+        assert_eq!(state.next_spell_cost_reduction(bob, &facts, true), 0);
+        assert_eq!(state.next_spell_cost_reduction(alice, &facts, true), 1);
+        state.consume_next_spell_cost_grants(alice, &facts, true, false);
+        assert_eq!(state.next_spell_cost_reduction(alice, &facts, true), 1);
+        facts.types = vec![CardType::Instant];
+        assert_eq!(state.next_spell_cost_reduction(alice, &facts, false), 2);
+        state.consume_next_spell_cost_grants(alice, &facts, false, false);
+        assert_eq!(state.next_spell_cost_reduction(alice, &facts, false), 0);
+        state.scheduler.turn.number = 2;
+        assert_eq!(state.next_spell_cost_reduction(alice, &facts, true), 0);
     }
 
     #[test]

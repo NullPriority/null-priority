@@ -119,7 +119,8 @@ fn validate_supported_contract<'a>(
             "ambiguous legacy attacking token destination scope is denied pending re-projection",
         ));
     }
-    super::validate_creation_flags(catalog, *tapped, true, *cleanup)?;
+    super::validate_creation_flags(catalog, *tapped, true,
+        cleanup.filter(|kind| *kind != TokenCleanup::SacrificeCreatedGroupAtEndStep))?;
     Ok(AttackingTokenSpec {
         source,
         amount,
@@ -259,6 +260,11 @@ fn prepare_plan(
         }
     };
     let count_per_group = attacking_token_magnitude(state, catalog, entry, spec.amount)?;
+    let count_per_group = match (spec.source, spec.cleanup) {
+        (AttackingTokenSource::Fixed { token }, Some(TokenCleanup::SacrificeCreatedGroupAtEndStep)) =>
+            super::resolve_grouped_attack_token_count(state, catalog, entry, token, count_per_group)?,
+        _ => count_per_group,
+    };
     if count_per_group == 0 {
         return Ok(PlanOutcome::Skip);
     }

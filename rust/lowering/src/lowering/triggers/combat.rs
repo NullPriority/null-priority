@@ -6,6 +6,9 @@ pub(crate) mod damage_dies_combat;
 
 pub(crate) mod damage;
 pub(crate) mod attack;
+pub(crate) mod participant_damage;
+mod attack_or_target;
+pub(crate) mod declared_attack_draw;
 pub(crate) mod becomes_blocked;
 pub(crate) mod blocks;
 pub(crate) mod player_attacked;
@@ -26,6 +29,13 @@ use super::predicates::lower_attack_predicate;
 use super::common::{all_exact, build_subscription, condition_opt, conjuncts, controller_clause, eligible_shell, exact_i32_value, exact_nonneg_i32_value, has_modal_body, is_atom, is_truthy_atom, json_exact_eq, non_null_opt, parse_bool_flag, parse_live_limit, parse_player_relation, source_object_clause};
 use super::intervening::{PUBLIC_FACT_CONDITION_KEYS, QUERY_CONDITION_KEYS, fixed_public_condition, fixed_source_counter_condition, lower_creature_power_exists, lower_fixed_public_intervening, parse_battlefield_count_intervening, parse_source_counter_intervening};
 use super::{COVERAGE_BATCH, COVERAGE_FRAGMENT, COVERAGE_INTERVENING, COVERAGE_MULTI_EVENT, COVERAGE_PUBLIC_STATE_INTERVENING};
+
+pub(crate) fn classify_block_counterpart_modifier(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<bool> {
+    Ok(blocks::classify_self_block_counterpart_pair_multi(schema_version, ability)?.is_some())
+}
 
 fn lower_combat_public_fact_intervening(
     schema_version: u16,
@@ -101,9 +111,18 @@ pub(super) fn lower_v6_attack_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if let Some(event) = declared_attack_draw::lower_declaration_draw(schema_version, ability)? {
+        return Ok(Some(AbilityKind::Triggered { event }));
+    }
     let aggregate = ability.has_coverage(COVERAGE_BATCH);
     if ability.event != "creature.attacks" {
         return Ok(None);
+    }
+    // Exact qualified batches own nested AND clauses and their associated guards.
+    if schema_version >= 6
+        && condition_opt(ability).is_some_and(attack::has_guarded_qualified_batch)
+    {
+        return attack::lower_w8_attack_trigger_or_error(schema_version, ability);
     }
     let raw_limit = non_null_opt(&ability.trigger_limit);
     if raw_limit.is_some() {
@@ -780,6 +799,7 @@ fn classify_damage_recipient(rest: &[&Value]) -> Option<(DamageRecipientKind, bo
     let target_pw = json!({"all": [target_permanent.clone(), target_types_pw.clone()]});
     let target_battle = json!({"all": [target_permanent.clone(), target_types_battle.clone()]});
     let target_player_or_pw = json!({"any": [target_player.clone(), target_pw.clone()]});
+    let target_player_or_battle = json!({"any": [target_player.clone(), target_battle.clone()]});
     let target_player_or_pw_or_battle_flat =
         json!({"any": [target_player.clone(), target_pw.clone(), target_battle.clone()]});
     let target_player_or_pw_or_battle_grouped = json!({"any": [
@@ -806,6 +826,9 @@ fn classify_damage_recipient(rest: &[&Value]) -> Option<(DamageRecipientKind, bo
         }
         if json_exact_eq(term, &target_battle) {
             return Some((DamageRecipientKind::Battle, false));
+        }
+        if json_exact_eq(term, &target_player_or_battle) {
+            return Some((DamageRecipientKind::PlayerOrBattle, false));
         }
         if json_exact_eq(term, &target_player_or_pw) {
             return Some((DamageRecipientKind::PlayerOrPlaneswalker, false));
@@ -922,6 +945,12 @@ fn classify_self_damage_terms(
                 return Some(Timing::SelfCombatDamage {
                     recipient: SelfCombatDamageRecipient::Player,
                     opponents_only: opp,
+                });
+            }
+            (DamageRecipientKind::PlayerOrBattle, false) => {
+                return Some(Timing::SelfCombatDamage {
+                    recipient: SelfCombatDamageRecipient::PlayerOrBattle,
+                    opponents_only: false,
                 });
             }
             (DamageRecipientKind::PlayerOrPlaneswalker, false) => {
@@ -1324,6 +1353,12 @@ pub(super) fn lower_combat_trigger_extension(
     let raw_limit = non_null_opt(&ability.trigger_limit);
     let has_limit = raw_limit.is_some();
     let has_targets = non_null_opt(&ability.target_schema).is_some();
+    if let Some(event) = attack_or_target::lower_self_attack_or_spell_target(schema_version, ability)? {
+        return Ok(Some(AbilityKind::Triggered { event }));
+    }
+    if let Some(event) = participant_damage::lower_combat_participant_trigger(schema_version, ability)? {
+        return Ok(Some(AbilityKind::Triggered { event }));
+    }
     if schema_version >= 6
         && !has_limit
         && !has_targets

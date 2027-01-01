@@ -393,11 +393,28 @@ pub(crate) fn lower_choose_untap_lands(
 /// prohibition `Operation` exists (`Operation::ProhibitNextUntap` only carries
 /// `{ target: u8, steps: u8 }`).
 pub(crate) fn lower_prohibit_next_untap_player_scope(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::CardType;
+    let expected = serde_json::json!({"op":"prohibit_next_untap","player":"$controller","schema_version":2,"scope":"lands"});
+    let gain = serde_json::json!({"op":"gain_control","card":"$target.0","controller":"$controller",
+        "duration":"zone_object","source":"$source"});
+    if ctx.schema_version >= 6 && crate::lowering::context::is_spell_source(ctx)
+        && ctx.current_mode.is_none() && !ctx.has_instruction_children() && ctx.current_instruction_index == Some(1)
+        && expected.as_object() == Some(map)
+        && ctx.current_ability.is_some_and(|ability| ability.effects == [gain,expected.clone()])
+        && matches!(targets,[TargetRequirement::Object {predicate}]
+            if predicate.zones == [_np_rules_native::game::state::Zone::Battlefield]
+                && predicate.types_any.len() == 3 && [CardType::Artifact,CardType::Creature,CardType::Enchantment]
+                    .iter().all(|kind|predicate.types_any.contains(kind)))
+        && ["continuous.control.fixed_resolution","target.revalidate_resolution","untap.step.prohibit_next_controller",
+            "untap.step.prohibit_next_own_lands_after_control"].iter().all(|cap|ctx.has_capability(cap))
+    {
+        return Ok(Operation::ProhibitControllerLandsNextUntap);
+    }
     let scope = str_field(map, "scope").unwrap_or("<missing>");
     Err(err(format!(
         "prohibit_next_untap player-scoped set (`scope: {scope}`) requires a player/set untap prohibition Operation"

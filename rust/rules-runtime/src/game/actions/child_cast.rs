@@ -1,0 +1,458 @@
+pub(crate) use super::cast_paths::resolution_spell_faces;
+use super::*;
+use crate::game::artifacts::{AbilityDefinition, CardLayout, CardType};
+use crate::game::scheduler::child_cast::{ChildMana, ChildQuote, ChildSelections};
+use crate::game::wire::ChoiceInput;
+
+pub(crate) struct Proposal {
+    pub offer: Offer,
+    pub price: QuotedManaPrice,
+    pub spend: ManaPool,
+    pub selection: Selection,
+    pub targets: Vec<Target>,
+    pub announced_x: Option<u32>,
+    pub selections: ChildSelections,
+}
+
+struct Candidate<'a> {
+    quote: cast_costs::CastQuote<'a>,
+    offer: Offer,
+    target_slots: usize,
+}
+
+fn unsupported(reason: &str) -> Error {
+    Error::unsupported("resolution.child_cast", "resolving spell", reason)
+}
+
+pub(crate) fn supports_declarations(ability: &AbilityDefinition) -> bool {
+    !ability.has_mode_shape() && ability.target_groups.is_empty() && supports_price(ability, false)
+}
+
+pub(crate) fn supports_miracle_declarations(ability: &AbilityDefinition) -> bool {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup};
+    if supports_declarations(ability) {
+        return true;
+    }
+    let [group] = ability.target_groups.as_slice() else {
+        return false;
+    };
+    !ability.has_mode_shape()
+        && ability.targets.is_empty()
+        && ability.costs.as_ref().is_some_and(|cost| cost.x_units > 0)
+        && supports_price(ability, false)
+        && matches!(
+            group.count,
+            TargetCount::AnnouncedX {
+                minimum: 0,
+                coefficient: 1,
+                up_to: false
+            }
+        )
+        && *group == TargetGroup::new(group.id, group.requirement.clone(), group.count)
+}
+
+fn supports_price(ability: &AbilityDefinition, ordinary_mana_choices: bool) -> bool {
+    ability.costs.as_ref().is_none_or(|cost| {
+        cost.objects.is_empty()
+            && cost.kicker_object.is_none()
+            && cost.payment_modifiers.is_empty()
+            && cost.random_discard == 0
+            && !cost.announced_x_objects
+            && !cost.has_announced_x_life()
+            && cost.gift.is_none()
+            && (ordinary_mana_choices || (cost.kicker.is_none() && cost.entwine.is_none()))
+            && cost.addons.is_empty()
+            && cost.conspire.is_empty()
+            && cost.casualty.is_empty()
+            && cost.replicate.is_none()
+            && cost.bargain.is_none()
+            && cost.paid_entry_copy.is_none()
+            && cost.mode_mana_prices.is_none()
+            && cost.escalate.is_none()
+    })
+}
+
+fn candidate<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    context: PriorityContext,
+    limit: u32,
+    mana: ChildMana,
+) -> Result<Option<Candidate<'a>>, Error> {
+    let player = live_player(state, actor)?;
+    let card = state.object(source)?;
+    let printed = definition(catalog, card)?;
+    if card.owner != actor
+        || card.face_down
+        || card.phased_out
+        || (card.physical.is_none()
+            && !(mana == ChildMana::Free
+                && card.kind == crate::game::state::ObjectKind::Copy
+                && card.zone == Zone::Exile
+                && state.copied_token_form(source).is_some()))
+        || state.synthetic_token_form(source).is_some()
+    {
+        return Ok(None);
+    }
+    let discover = matches!(mana, ChildMana::DiscoverDeclaration { .. });
+    if !mana.is_printed_face()
+        && !discover
+        && (printed.layout != CardLayout::Single || printed.secondary_face.is_some())
+    {
+        return Err(unsupported("child cast needs a proposed face choice"));
+    }
+    if !mana.is_printed_face()
+        && (printed.has_type(CardType::Land)
+            || crate::game::layers::printed_mana_value(printed) > limit)
+    {
+        return Ok(None);
+    }
+    let mut quotes = cast_costs::quotes_for_window(
+        state,
+        catalog,
+        player,
+        context,
+        card,
+        printed,
+        &[],
+        Some(mana),
+    )?;
+    let Some(quote) = quotes.pop() else {
+        return Ok(None);
+    };
+    if !quotes.is_empty()
+        || quote.path.method != mana.method()
+        || !matches!(
+            quote.path.authority,
+            cast_paths::OriginAuthority::ResolutionFreeCast(_)
+        )
+    {
+        return Err(reject("Child needs exactly one resolution-only price"));
+    }
+    let frame = CharacteristicRead::new(state, catalog);
+    let target_context = TargetContext::announcing(actor, source);
+    if mana.is_printed_face() || discover || matches!(mana, ChildMana::Alternative { .. }) {
+        if discover
+            && quote
+                .ability
+                .costs
+                .as_ref()
+                .is_some_and(|price| price.x_min != 0)
+        {
+            return Ok(None);
+        }
+        let supported = if mana.is_printed_face() || discover {
+            supports_price(quote.ability.as_ref(), true)
+        } else {
+            supports_miracle_declarations(quote.ability.as_ref())
+        };
+        if !supported
+            || cast_costs::buyback_price(catalog.schema_version(), printed, quote.path.face)
+                .is_some()
+            || !splice::offer_splice_slots(&frame, actor, source, printed, quote.path.face)?
+                .slots
+                .is_empty()
+        {
+            return Err(unsupported(
+                "Child requires an unsupported additional price or replacement declaration",
+            ));
+        }
+        let funding = funding::discover(state, catalog, player)?;
+        let mut offers = Vec::new();
+        super::append_cast_offers(
+            state,
+            catalog,
+            player,
+            context,
+            card,
+            printed,
+            &frame,
+            &funding,
+            Some(mana),
+            &mut offers,
+        )?;
+        let Some(mut offer) = offers.pop() else {
+            return Ok(None);
+        };
+        if discover {
+            // The resolving permission fixes X, including for modal target pricing.
+            offer.choices.retain(|slot| slot.id != declaration::X_SLOT);
+        }
+        if !offers.is_empty()
+            || !matches!(&offer.action, Action::Cast { ability, .. } if *ability == quote.ability.id)
+        {
+            return Err(reject("Child face has an ambiguous ordinary declaration"));
+        }
+        return Ok(Some(Candidate {
+            quote,
+            offer,
+            target_slots: 0,
+        }));
+    }
+    let Some(mut choices) =
+        modal_targets::offer_ability_targets(&frame, target_context, quote.ability.as_ref())?
+    else {
+        return Ok(None);
+    };
+    let target_slots = choices.len();
+    let cost = quote.ability.costs.as_ref();
+    if let Some(cost) = cost {
+        if let Some(reason) = spell_cost_blocker(cost, quote.path.prepared_hybrid())? {
+            return Err(unsupported(reason));
+        }
+        if mana == ChildMana::Free && cost.x_min != 0 {
+            return Ok(None);
+        }
+    }
+    if !supports_declarations(quote.ability.as_ref())
+        || !splice::offer_splice_slots(&frame, actor, source, printed, quote.path.face)?
+            .slots
+            .is_empty()
+    {
+        return Err(unsupported(
+            "child cast requires a modal, grouped-target, or splice declaration",
+        ));
+    }
+    let funding = funding::discover(state, catalog, player)?;
+    let ceiling = addon_target_ceiling(&frame, target_context, quote.ability.as_ref())?;
+    let modifiers = crate::game::effects::spell_grants::payment_modifiers(state, actor, cost);
+    let modifier_slots = object_payment::offer_modifier_slots(&frame, actor, source, &modifiers)?;
+    let generic_capacity = max_modifier_generic_discount(&modifier_slots);
+    let Some(prices) = declaration::offer(
+        state,
+        &quote,
+        player,
+        catalog,
+        &funding,
+        ceiling,
+        generic_capacity,
+        false,
+        true,
+    )?
+    else {
+        return Ok(None);
+    };
+    if prices
+        .declaration
+        .iter()
+        .any(|slot| slot.id != declaration::X_SLOT)
+    {
+        return Err(unsupported(
+            "child cast requires an additional price choice",
+        ));
+    }
+    if mana != ChildMana::Free {
+        choices.extend(prices.declaration);
+    }
+    choices.extend(modifier_slots);
+    choices.extend(prices.payment);
+    let offer = Offer {
+        id: OfferId(0),
+        action: Action::Cast {
+            source,
+            ability: quote.ability.id.clone(),
+        },
+        choices,
+    };
+    Ok(Some(Candidate {
+        quote,
+        offer,
+        target_slots,
+    }))
+}
+
+pub(crate) fn declared_offer(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    context: PriorityContext,
+    limit: u32,
+    mana: ChildMana,
+) -> Result<Option<Offer>, Error> {
+    Ok(candidate(state, catalog, actor, source, context, limit, mana)?.map(|c| c.offer))
+}
+
+pub(crate) fn propose(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    context: PriorityContext,
+    limit: u32,
+) -> Result<Option<Proposal>, Error> {
+    let Some(candidate) = candidate(
+        state,
+        catalog,
+        actor,
+        source,
+        context,
+        limit,
+        ChildMana::Free,
+    )?
+    else {
+        return Ok(None);
+    };
+    if candidate.target_slots != 0 {
+        return Err(unsupported("child cast requires a target declaration"));
+    }
+    plan(
+        state,
+        catalog,
+        actor,
+        source,
+        context,
+        ChildMana::Free,
+        candidate,
+        &Selection::default(),
+    )
+}
+
+pub(crate) fn selected(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    context: PriorityContext,
+    limit: u32,
+    mana: ChildMana,
+    selection: &Selection,
+) -> Result<Option<Proposal>, Error> {
+    let Some(candidate) = candidate(state, catalog, actor, source, context, limit, mana)? else {
+        return Ok(None);
+    };
+    plan(
+        state, catalog, actor, source, context, mana, candidate, selection,
+    )
+}
+
+fn plan(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    context: PriorityContext,
+    mana: ChildMana,
+    candidate: Candidate<'_>,
+    selection: &Selection,
+) -> Result<Option<Proposal>, Error> {
+    let Candidate { quote, offer, .. } = candidate;
+    let mut selection = selection.clone();
+    let costs = quote.ability.costs.as_ref();
+    if matches!(
+        mana,
+        ChildMana::Free | ChildMana::DiscoverDeclaration { .. }
+    ) && costs.is_some_and(|cost| cost.x_units > 0)
+    {
+        selection.choices.push(ChoiceInput {
+            slot: declaration::X_SLOT.into(),
+            values: vec![ChoiceValue::Number { value: 0 }],
+        });
+    }
+    let terms = declaration::Terms::read(costs, &selection, true)?;
+    let announced_x = terms.announced_x;
+    declaration::validate_x_limit(state, costs, announced_x)?;
+    let frame = CharacteristicRead::new(state, catalog);
+    let (modes, targets, groups) = modal_targets::declare_ability_targets_with_entwine(
+        state,
+        catalog,
+        &frame,
+        TargetContext::announcing(actor, source),
+        quote.ability.as_ref(),
+        terms.addon.as_slice(),
+        terms.entwine_paid,
+        &selection,
+    )?;
+    let mut declaration = CostDeclaration {
+        kicker_paid: terms.kicker_paid,
+        entwine_paid: terms.entwine_paid,
+        ..Default::default()
+    };
+    modal_targets::record_modes(&mut declaration, quote.ability.as_ref(), modes);
+    if let Some(groups) = groups {
+        declaration.target_groups = groups.groups;
+        declaration.damage_shares = groups.shares;
+    }
+    let player = live_player(state, actor)?;
+    let card = state.object(source)?;
+    let printed = definition(catalog, card)?;
+    let quote = if targets.is_empty() {
+        quote
+    } else {
+        cast_costs::quotes_for_window(
+            state,
+            catalog,
+            player,
+            context,
+            card,
+            printed,
+            &targets,
+            Some(mana),
+        )?
+        .into_iter()
+        .find(|priced| priced.ability.id == quote.ability.id)
+        .ok_or_else(|| reject("Child quote changed after its target declaration"))?
+    };
+    let modifiers = crate::game::effects::spell_grants::payment_modifiers(
+        state,
+        actor,
+        quote.ability.costs.as_ref(),
+    );
+    let payments = read_modifier_payments(&frame, actor, source, &modifiers, &selection)?;
+    let price = terms.checked_discounted_price_with_extra_mana(&quote, &[], &payments.discount)?;
+    if price.snow() != 0 {
+        return Err(unsupported(
+            "child cast lacks a replayable snow-spend quote",
+        ));
+    }
+    let funding = funding::discover(state, catalog, player)?;
+    let funding = reserve_modifier_objects(&funding, &payments);
+    let window = spell_payment(
+        state,
+        player,
+        catalog,
+        price,
+        quote.spend_scope.with_kicked(terms.kicker_paid),
+        &funding,
+    )?;
+    if !window.payable() {
+        return Ok(None);
+    }
+    let plan = window.plan(&selection)?;
+    let (colored, generic) = price.advice();
+    Ok(Some(Proposal {
+        offer,
+        price: QuotedManaPrice { generic, colored },
+        spend: plan.spent,
+        selection,
+        targets,
+        announced_x,
+        selections: ChildSelections::from_declaration(&declaration),
+    }))
+}
+
+pub(crate) fn commit(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    context: PriorityContext,
+    proposal: &Proposal,
+    child: &ChildQuote,
+) -> Result<ActionOutcome, Error> {
+    let Action::Cast { source, ability } = &proposal.offer.action else {
+        return Err(reject("Expected a child spell"));
+    };
+    super::cast(
+        state,
+        catalog,
+        actor,
+        context,
+        *source,
+        ability,
+        &proposal.offer,
+        &proposal.selection,
+        Some(child),
+    )
+}

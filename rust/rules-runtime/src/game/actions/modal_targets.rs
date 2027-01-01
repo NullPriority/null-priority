@@ -634,7 +634,7 @@ pub(super) fn declare_ability_targets_with_entwine(
         let targets = group.targets.clone();
         Ok((Vec::new(), targets, Some(group)))
     } else if ability.modes.is_empty() {
-        let targets = super::announced_targets(state, catalog, context, ability, selection)?;
+        let targets = super::targets::announced_targets_in(frame, context, ability, selection)?;
         Ok((Vec::new(), targets, None))
     } else {
         let chosen = declare_in_with_rule(
@@ -834,7 +834,7 @@ fn branch_with_paid_x(branch: &ModeDefinition, selection: &Selection) -> Result<
     if local.choices.iter().any(|input| input.slot == super::declaration::X_SLOT) {
         return Err(invalid("A mode cannot override the global X"));
     }
-    if branch.targets.iter().any(TargetRequirement::uses_announced_mana_value)
+    if branch.targets.iter().any(TargetRequirement::uses_announced_x_bound)
         || branch.target_groups.iter().any(|group| matches!(group.count, TargetCount::AnnouncedX { .. }))
     {
         local.choices.extend(selection.choices.iter()
@@ -1608,7 +1608,7 @@ pub(crate) fn validate_stack_declaration(
     entry: &StackEntry,
     ability: &AbilityDefinition,
 ) -> Result<usize, Error> {
-    if ability.all_targets().any(TargetRequirement::uses_announced_mana_value)
+    if ability.all_targets().any(TargetRequirement::uses_announced_x_bound)
         && bound_target_x(entry).is_none()
     {
         return Err(saved("Mana value target lost its paid X declaration"));

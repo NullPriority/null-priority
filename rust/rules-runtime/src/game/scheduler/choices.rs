@@ -35,6 +35,9 @@ pub(super) fn decision_for(
             if penalty < state.config().opening_hand_size {
                 let reason = mulligan_reason_slot(catalog, state, seat)?.into_iter().collect();
                 offers.push(offer(1, Action::Mulligan, reason));
+                if let Some(slot) = super::opening_hand_redraw::offer_slot(state, catalog, seat)? {
+                    offers.push(offer(2, Action::Choose, vec![slot]));
+                }
             }
             offers
         }
@@ -103,8 +106,29 @@ pub(super) fn decision_for(
             let entry = stack(state)
                 .last()
                 .ok_or_else(|| invalid_state("Effect choice has no active stack entry"))?;
-            let choices = continuation.choice_slots(state, catalog, entry)?;
-            vec![offer(EFFECT_CHOICE_OFFER.0, Action::Choose, choices)]
+            if let Some(request) = continuation.bounded_hand_cast_request() {
+                crate::game::effects::validate_continuation(state, catalog, entry, continuation)?;
+                request.offers(state, catalog, entry)?
+            } else {
+                let choices = continuation.choice_slots(state, catalog, entry)?;
+                let mut offers = vec![offer(EFFECT_CHOICE_OFFER.0, Action::Choose, choices)];
+                offers.extend(continuation.pending_child_cast_offers(state, catalog, entry)?);
+                offers
+            }
+        }
+        PendingKind::Runestone(window) => super::runestone::offers(state, catalog, window, seat)?,
+        PendingKind::MiracleReveal(frame) => {
+            frame.validate(state, catalog, seat)?;
+            vec![offer(0, Action::Choose, vec![frame.request.slot(state, catalog, seat)?])]
+        }
+        PendingKind::MiracleCast { parent } => {
+            super::miracle::cast_offers(state, catalog, *parent, seat)?
+        }
+        PendingKind::CascadeCast { parent, scan } => {
+            super::cascade::decision_offers(state, catalog, *parent, *scan, seat)?
+        }
+        PendingKind::SuspendCast { parent } => {
+            super::suspend::decision_offers(state, catalog, *parent, seat)?
         }
         PendingKind::Entry(frame) => {
             frame.validate(catalog, state, seat)?;
@@ -252,8 +276,11 @@ pub(super) fn action_allowed_under_split_second(catalog: &Catalog, action: &Acti
         Action::Activate { ability, .. } => is_mana_ability(catalog, ability),
         Action::Pass
         | Action::Concede
+        | Action::TurnFaceUp { .. }
         | Action::UndoMana { .. }
         | Action::PlayLand { .. }
+        | Action::ExileForLater { .. }
+        | Action::UnlockRoom { .. }
         | Action::Keep
         | Action::Mulligan
         | Action::DeclareAttackers
@@ -1222,6 +1249,10 @@ mod tests {
         assert!(action_allowed_under_split_second(
             &catalog,
             &Action::PlayLand { source }
+        ));
+        assert!(action_allowed_under_split_second(
+            &catalog,
+            &Action::TurnFaceUp { source }
         ));
         assert!(action_allowed_under_split_second(
             &catalog,

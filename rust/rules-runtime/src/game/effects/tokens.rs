@@ -2,7 +2,8 @@
 
 use super::{EffectProgress, completed, effect_error};
 use crate::game::artifacts::instruction::{
-    CopySpecOrigin, InvestigateCount, TokenCleanup, TokenCopyException, TokenKeywordDuration,
+    TokenCopyBatchSubjects, CopySpecOrigin, InvestigateCount, TokenCleanup, TokenCopyException,
+    TokenKeywordDuration,
 };
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::recipient::RecipientRef;
@@ -19,6 +20,7 @@ use crate::game::state::{CopiedTokenForm, ObjectKind, ObjectRef, SeatId, State, 
 use crate::game::wire::{Error, ErrorCode};
 
 pub(super) mod attacking;
+mod copy_batch;
 pub(crate) mod encore;
 
 /// Resolved CR 707.2 copy plan backed by state invariants accepted by
@@ -151,6 +153,9 @@ pub(super) fn validate_creation_flags(
     attacking: bool,
     cleanup: Option<TokenCleanup>,
 ) -> Result<(), Error> {
+    if cleanup == Some(TokenCleanup::SacrificeCreatedGroupAtEndStep) {
+        return Err(super::invalid_state("group cleanup requires its attacking-token trigger"));
+    }
     if (tapped || attacking || cleanup.is_some()) && catalog.schema_version() < 6 {
         return Err(Error::new(
             ErrorCode::UnsupportedCapability,
@@ -437,6 +442,7 @@ fn resolve_event_object_copy_source(
         | events::TriggerContext::CounterRemoved { subject, .. } => subject,
         events::TriggerContext::AttachmentChanged { attachment, .. } => attachment,
         events::TriggerContext::Mutated { permanent, .. }
+        | events::TriggerContext::TurnedFaceUp { permanent, .. }
         | events::TriggerContext::ClassLevelChanged { permanent, .. } => permanent,
         events::TriggerContext::Tap { event } => match events::event_at(state, event).map(|row| &row.kind) {
             Some(events::EventKind::TapChanged { before, .. }) => before.reference,
@@ -691,6 +697,7 @@ fn finalize_created_tokens_with_aims(
         }
         combat::install_created_attack_grants(state, catalog, event, actor, &created)?;
     }
+    let before_publication = events::tail(state);
     // Commit the complete group before any of its entry facts are observed.
     let arrival_events = if catalog.schema_version() >= 5 {
         events::publish_created_token_entries(state, catalog, actor, &created)
@@ -723,7 +730,27 @@ fn finalize_created_tokens_with_aims(
         }
     }
     if let Some(cleanup) = cleanup {
-        schedule_token_cleanups(state, &created, cleanup)?;
+        if cleanup == TokenCleanup::SacrificeCreatedGroupAtEndStep {
+            let companion = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+                .and_then(|ability| ability.created_group_sacrifice_companion())
+                .ok_or_else(|| super::invalid_state("created group has no exact delayed companion"))?;
+            let announcement = entry.public_announcement
+                .ok_or_else(|| super::invalid_state("created group lacks its parent announcement"))?;
+            let mut records = events::events_after(state, before_publication).iter().filter(|row|
+                matches!(&row.kind, events::EventKind::TokensCreated { creator, objects, .. }
+                    if *creator == actor && objects.as_slice() == created.as_slice()));
+            let creation = records.next().filter(|_| records.next().is_none()).map(|row| row.id)
+                .ok_or_else(|| super::invalid_state("created group lacks its unique publication"))?;
+            let cause = events::emit_caused(state, creation, events::EventKind::Scheduler(
+                scheduler::SchedulerEvent::CreatedTokenGroupCleanup { announcement }))
+                .map_err(|error| effect_error(entry, error))?;
+            super::delayed::schedule_token_cleanup(state, catalog, actor, &created, cleanup, cause,
+                Some(events::TriggerSpec { source: entry.object.source, controller: actor,
+                    card: entry.object.program.card.clone(), ability: companion }))
+                .map_err(|error| effect_error(entry, error))?;
+        } else {
+            schedule_token_cleanups(state, &created, cleanup)?;
+        }
     }
     Ok(created)
 }
@@ -778,7 +805,8 @@ pub(super) fn create_attacking_tokens_with_aims(
     cleanup: Option<TokenCleanup>,
 ) -> Result<Vec<ObjectRef>, Error> {
     use crate::game::artifacts::instruction::AttackingTokenSource;
-    validate_creation_flags(catalog, tapped, true, cleanup)?;
+    validate_creation_flags(catalog, tapped, true,
+        cleanup.filter(|kind| *kind != TokenCleanup::SacrificeCreatedGroupAtEndStep))?;
     if aims.is_empty() {
         return Ok(Vec::new());
     }
@@ -944,6 +972,46 @@ pub(super) fn create_for_controllers(
     Ok(completed(true))
 }
 
+pub(super) fn create_entry_x_cohort(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, body: &[super::Operation],
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    let actor = entry.object.controller;
+    let declared = AmountExpr::Captured(BoundAmountRef::SourceEntryX);
+    let count = super::amounts::magnitude(state, catalog, entry, &declared)?;
+    let mut definitions = Vec::with_capacity(body.len());
+    let mut batch = Vec::with_capacity(body.len());
+    for (index, operation) in body.iter().enumerate() {
+        let super::Operation::CreateTokenAmount { token, .. } = operation else {
+            return Err(super::invalid_state("entry-X cohort lost its indexed token definition"));
+        };
+        let definition = require_token(catalog, token)?;
+        definitions.push(token);
+        batch.push(events::TokenBatchEntry {
+            controller: actor, descriptor: events::TokenDescriptor::Original(index),
+            count, card_types: definition.card_types.clone(), subtypes: definition.subtypes.clone(),
+        });
+    }
+    if count == 0 { return Ok(completed(false)); }
+    let batch = resolve_token_creation_batch(state, catalog, super::cause(entry).unwrap_or(EventId(1)), batch)?;
+    let mut arrivals = Vec::new();
+    for group in batch {
+        let events::TokenDescriptor::Original(index) = group.descriptor else {
+            return Err(super::invalid_state("entry-X cohort received an unmaterialized replacement"));
+        };
+        let token = definitions.get(index).ok_or_else(||
+            super::invalid_state("entry-X cohort replacement lost its descriptor address"))?;
+        for _ in 0..group.count {
+            arrivals.push(state.create_token((*token).clone(), group.controller)
+                .map_err(|error| effect_error(entry, error))?);
+        }
+    }
+    if arrivals.is_empty() { return Ok(completed(false)); }
+    events::publish_distributed_token_entries(state, catalog, &arrivals)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(completed(true))
+}
+
 fn resolve_token_creation_count(
     state: &State,
     catalog: &Catalog,
@@ -955,6 +1023,30 @@ fn resolve_token_creation_count(
     if catalog.schema_version() < 6 || count == 0 {
         return Ok(count);
     }
+    let entries = resolve_token_creation_batch(state, catalog, EventId(1), vec![
+        events::TokenBatchEntry {
+            controller: actor,
+            descriptor: events::TokenDescriptor::Original(0),
+            count,
+            card_types,
+            subtypes,
+        },
+    ])?;
+    entries.into_iter().try_fold(0u32, |total, entry| {
+        if entry.descriptor != events::TokenDescriptor::Original(0) {
+            return Err(super::invalid_state("unexpected scalar token descriptor"));
+        }
+        total.checked_add(entry.count)
+            .ok_or_else(|| super::invalid_state("token creation quantity overflow"))
+    })
+}
+
+fn resolve_token_creation_batch(
+    state: &State,
+    catalog: &Catalog,
+    root: EventId,
+    entries: Vec<events::TokenBatchEntry>,
+) -> Result<Vec<events::TokenBatchEntry>, Error> {
     let read = layers::CharacteristicRead::new(state, catalog);
     let mut rules = Vec::new();
     for permanent in state.battlefield() {
@@ -976,22 +1068,16 @@ fn resolve_token_creation_count(
         }
     }
     if rules.is_empty() {
-        return Ok(count);
+        return Ok(entries);
     }
     rules.sort_by(|left, right| {
         (left.provider, &left.ability).cmp(&(right.provider, &right.ability))
     });
     let apnap = crate::game::scheduler::apnap_order(state);
     let outcome = events::apply_token_creation_replacements(
-        EventId(1),
+        root,
         true,
-        vec![events::TokenBatchEntry {
-            controller: actor,
-            descriptor: events::TokenDescriptor::Original(0),
-            count,
-            card_types,
-            subtypes,
-        }],
+        entries,
         &rules,
         &apnap,
         &std::collections::BTreeSet::new(),
@@ -1003,26 +1089,164 @@ fn resolve_token_creation_count(
             "optional token definition choice requires a PendingInstruction choice API",
         )),
         events::TokenBatchOutcome::Applied { entries, .. } => {
-            let mut total = 0u32;
-            for entry in entries {
-                match entry.descriptor {
-                    events::TokenDescriptor::Original(0) => {
-                        total = total.checked_add(entry.count).ok_or_else(|| {
-                            Error::new(ErrorCode::InvalidState, "token creation quantity overflow")
-                        })?;
-                    }
-                    events::TokenDescriptor::Original(_)
-                    | events::TokenDescriptor::Replaced(_) => {
-                        return Err(Error::new(
-                            ErrorCode::UnsupportedCapability,
-                            "token replacement descriptor materialization requires catalog/synthetic token storage",
-                        ));
-                    }
-                }
+            if entries.iter().any(|entry| matches!(entry.descriptor, events::TokenDescriptor::Replaced(_))) {
+                return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "token replacement descriptor materialization requires catalog/synthetic token storage",
+                ));
             }
-            Ok(total)
+            Ok(entries)
         }
     }
+}
+
+/// Resolve the single fixed arrival proposal before offering individual attack
+/// destinations. The final registered sacrifice refers to this resulting cohort.
+fn resolve_grouped_attack_token_count(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    token: &CardId,
+    count: u32,
+) -> Result<u32, Error> {
+    let definition = require_token(catalog, token)?;
+    let cause = super::cause(entry)
+        .filter(|&event| events::event_at(state, event).is_some())
+        .ok_or_else(|| super::invalid_state("attacking token batch lacks a committed occurrence"))?;
+    let entries = resolve_token_creation_batch(state, catalog, cause, vec![events::TokenBatchEntry {
+        controller: entry.object.controller,
+        descriptor: events::TokenDescriptor::Original(0),
+        count,
+        card_types: definition.card_types.clone(),
+        subtypes: definition.subtypes.clone(),
+    }])?;
+    entries.into_iter().try_fold(0u32, |total, group| {
+        if group.controller != entry.object.controller || group.descriptor != events::TokenDescriptor::Original(0) {
+            return Err(super::invalid_state("attacking token replacement changed the recorded cohort"));
+        }
+        total.checked_add(group.count).ok_or_else(|| super::invalid_state("attacking token count overflow"))
+    })
+}
+
+/// Select the controller's current permanent occurrences before creating any token.
+/// Read current creature membership separately from the characteristic copy plan.
+pub(super) fn create_controlled_token_copies(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    subjects: TokenCopyBatchSubjects,
+) -> Result<EffectProgress, Error> {
+    let actor = entry.object.controller;
+    let mut plans = Vec::new();
+    let mut proposed = Vec::new();
+    let sources = if subjects == TokenCopyBatchSubjects::AnnouncedOpposingCreatures {
+        opposing_creature_copy_sources(state, catalog, entry)?
+    } else {
+        copy_batch::controlled_sources(state, catalog, actor, subjects)?
+    };
+    for source in sources {
+        let card = state.object(source)?;
+        if card.face_state().is_back() || card.kind == ObjectKind::Copy
+            || state.continuous_effects.iter().any(|effect| effect.overrides_copiable_values_on(source))
+        {
+            return Err(Error::new(ErrorCode::UnsupportedCapability,
+                "token batch source has a copiable form that requires a persistent copy snapshot"));
+        }
+        let exception = (subjects == TokenCopyBatchSubjects::NontokenCreaturesWithoutLegendary)
+            .then(|| TokenCopyException {
+            remove_legendary: true,
+            ..TokenCopyException::default()
+        });
+        let plan = plan_token_copy(state, catalog, entry, source, CopySpecOrigin::Target, exception)?;
+        let Some(copiable) = layers::copy_values_from_object(state, catalog, source)? else {
+            return Err(super::invalid_state("token batch lost its selected copy source"));
+        };
+        proposed.push(events::TokenBatchEntry {
+            controller: actor,
+            descriptor: events::TokenDescriptor::Original(plans.len()),
+            count: 1,
+            card_types: copiable.card_types.unwrap_or_default(),
+            subtypes: copiable.subtypes.unwrap_or_default(),
+        });
+        plans.push(plan);
+    }
+    if proposed.is_empty() {
+        return Ok(completed(false));
+    }
+    let cause = super::cause(entry)
+        .filter(|&event| events::event_at(state, event).is_some())
+        .ok_or_else(|| super::invalid_state("token batch lacks its resolving occurrence"))?;
+    let replaced = resolve_token_creation_batch(state, catalog, cause, proposed)?;
+    let mut created = Vec::new();
+    for group in replaced {
+        let events::TokenDescriptor::Original(index) = group.descriptor else {
+            return Err(super::invalid_state("token batch replacement returned a new form"));
+        };
+        let Some(CopyPlan::BattlefieldPermanent { source, additional_type, exception }) = plans.get(index) else {
+            return Err(super::invalid_state("token batch has a mismatched copy plan"));
+        };
+        for _ in 0..group.count {
+            created.push(state.create_token_copy_of_permanent_with_exception(
+                catalog, group.controller, group.controller, *source, false,
+                *additional_type, exception.clone(),
+            ).map_err(|error| effect_error(entry, error))?);
+        }
+    }
+    let entered = finalize_created_tokens(
+        state, catalog, entry, actor, created, false, None, None, false,
+    )?;
+    Ok(completed(!entered.is_empty()))
+}
+
+/// Bind each copy to the same opponent that supplied the announced target.
+fn opposing_creature_copy_sources(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Vec<ObjectRef>, Error> {
+    use crate::game::wire::Target;
+    if !entry.targets_checked {
+        return Err(super::invalid_state("opposing copy batch target preflight is missing"));
+    }
+    let group = TokenCopyBatchSubjects::opposing_creature_group();
+    let [declared] = super::bindings::declared_target_groups(entry)? else {
+        return Err(super::invalid_state("opposing copy batch lost its declaration"));
+    };
+    let targets = super::bindings::bound_target_group(entry, group.id.0)?;
+    if declared.group != group.id || declared.controllers.len() != targets.len()
+        || !group.validates_controllers(&declared.controllers)
+        || declared.controllers.contains(&entry.object.controller)
+    {
+        return Err(super::invalid_state("opposing copy batch lost its distinct opposing controller roles"));
+    }
+    let mut sources = Vec::new();
+    for (target, &controller) in targets.iter().zip(&declared.controllers) {
+        let Target::Object { object } = *target else {
+            return Err(super::invalid_state("opposing copy batch requires object targets"));
+        };
+        if state.object(object).is_ok_and(|card| card.controller == controller)
+            && crate::game::actions::target_is_legal(
+                state, catalog, super::bindings::target_context(entry), &group.requirement, target,
+            )?
+        {
+            sources.push(object);
+        }
+    }
+    Ok(sources)
+}
+
+pub(super) fn create_grouped_role(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, token: &CardId, group: u16,
+) -> Result<bool, Error> {
+    match super::bindings::bound_target_group(entry, group)? {
+        [] => return Ok(false),
+        [crate::game::wire::Target::Object { .. }] => {}
+        _ => return Err(super::invalid_state("Role lost its declared optional creature group")),
+    }
+    let Some(host) = super::bindings::legal_target_object(state, catalog, entry, usize::from(group))? else {
+        return Ok(false);
+    };
+    create_attached_role(state, catalog, entry, token, host)
 }
 
 /// CR 303.4 and 111. Stage each Role with its attachment already in place.
@@ -1610,13 +1834,13 @@ pub(super) fn investigate_sequential(
 /// 0/0 black `[subtype]` Army creature token; choose an Army creature they
 /// control, add `subtype` persistently if absent, and put `amount` `+1/+1`
 /// counters on it.
-#[allow(dead_code)]
 pub(super) fn amass(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
     amount: &AmountExpr,
     subtype: &str,
+    path: &crate::game::artifacts::InstructionPath,
 ) -> Result<EffectProgress, Error> {
     if catalog.schema_version() < 6 {
         return Err(Error::new(
@@ -1633,26 +1857,14 @@ pub(super) fn amass(
     let Some(source) = entry.object.source else {
         return Err(super::invalid_state("amass requires source provenance"));
     };
+    let count = super::amounts::magnitude(state, catalog, entry, amount)?;
     let controller = entry.object.controller;
-    let permanent_refs: Vec<ObjectRef> = state
-        .battlefield()
-        .filter(|card| !card.phased_out && card.controller == controller)
-        .map(|card| card.reference())
-        .collect();
-    let mut armies = Vec::new();
-    for permanent in permanent_refs {
-        if layers::current_characteristics(state, catalog, permanent)?.is_some_and(|facts| {
-            facts.has_type(CardType::Creature)
-                && (facts.all_creature_types
-                    || facts
-                        .subtypes
-                        .iter()
-                        .any(|s| s.eq_ignore_ascii_case("army")))
-        }) {
-            armies.push(permanent);
-        }
+    let armies = amass_options(state, catalog, controller)?;
+    if armies.len() > 1 {
+        return Ok(super::pending_effect(entry, super::PendingInstruction::AmassArmy {
+            actor: controller, candidates: armies, path: path.clone(),
+        }));
     }
-    armies.sort();
     let army = match armies.as_slice() {
         [] => {
             let token = state
@@ -1683,13 +1895,47 @@ pub(super) fn amass(
             *army
         }
         [army] => *army,
-        [_, _, ..] => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "amass with multiple Army creatures requires a PendingInstruction choice API",
-            ));
-        }
+        _ => return Err(super::invalid_state("amass lost its unique Army choice")),
     };
+    apply_amass_to_army(state, catalog, entry, army, count, subtype)
+}
+
+pub(super) fn amass_options(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+) -> Result<Vec<ObjectRef>, Error> {
+    let permanent_refs: Vec<ObjectRef> = state
+        .battlefield()
+        .filter(|card| !card.phased_out && card.controller == controller)
+        .map(|card| card.reference())
+        .collect();
+    let mut armies = Vec::new();
+    for permanent in permanent_refs {
+        if layers::current_characteristics(state, catalog, permanent)?.is_some_and(|facts| {
+            facts.has_type(CardType::Creature)
+                && (facts.all_creature_types
+                    || facts
+                        .subtypes
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case("army")))
+        }) {
+            armies.push(permanent);
+        }
+    }
+    armies.sort();
+    Ok(armies)
+}
+
+pub(super) fn apply_amass_to_army(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    army: ObjectRef,
+    count: u32,
+    subtype: &str,
+) -> Result<EffectProgress, Error> {
+    let controller = entry.object.controller;
     let needs_subtype = layers::current_characteristics(state, catalog, army)?.is_some_and(
         |facts| {
             !facts.all_creature_types
@@ -1699,10 +1945,6 @@ pub(super) fn amass(
                     .any(|s| s.eq_ignore_ascii_case(subtype))
         },
     );
-    if needs_subtype {
-        layers::add_creature_subtype_persistent(state, catalog, army, subtype.to_string())?;
-    }
-    let count = super::amounts::magnitude(state, catalog, entry, amount)?;
     if count > 0 {
         let prepared = events::prepare_resolved_counters_with_actor(
             state,
@@ -1718,6 +1960,9 @@ pub(super) fn amass(
         .map_err(|error| effect_error(entry, error))?;
         events::commit_counters_with_catalog(state, catalog, prepared)
             .map_err(|error| effect_error(entry, error))?;
+    }
+    if needs_subtype {
+        layers::add_creature_subtype_persistent(state, catalog, army, subtype.to_string())?;
     }
     Ok(completed(true))
 }
@@ -2089,6 +2334,214 @@ mod tests {
     }
 
     #[test]
+    fn grouped_wicked_role_uses_the_optional_announced_host_independently() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetCount, TargetGroup, TargetGroupId};
+        use crate::game::artifacts::continuous::{ContinuousModifier, RecipientBinding};
+        use crate::game::artifacts::quantity::AmountExpr;
+        use crate::game::artifacts::recipient::{CompanionGain, LifeBatch};
+        use crate::game::artifacts::{Operation, ControllerRelation, ObjectPredicate, TargetRequirement, TriggerEvent};
+        use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use crate::game::wire::Target;
+
+        let host_id = "30000000-0000-0000-0000-000000000002";
+        let id = format!("token:{SPELL_ID}:spell:1");
+        let mut spell = dummy_card(SPELL_ID);
+        spell.card_types = vec![CardType::Sorcery];
+        spell.power = None;
+        spell.toughness = None;
+        let leading = TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature, CardType::Enchantment],
+                ..Default::default()
+            }},
+            TargetCount::Range { minimum: 1, maximum: 1 },
+        );
+        let optional = TargetGroup::new(
+            TargetGroupId(1),
+            TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                controller: ControllerRelation::ContextController, ..Default::default()
+            }},
+            TargetCount::Range { minimum: 0, maximum: 1 },
+        );
+        spell.abilities[0].target_groups = vec![leading, optional];
+        let create = Operation::CreateAttachedRoleToken { token: id.clone(), target: 1 };
+        spell.abilities[0].instructions = vec![Operation::Destroy { target: 0 }, create.clone()];
+        let mut role = elemental_token_def(&id);
+        role.name = "Wicked".into();
+        role.card_types = vec![CardType::Enchantment];
+        role.subtypes = vec!["aura".into(), "role".into()];
+        role.colors.clear();
+        role.power = None;
+        role.toughness = None;
+        role.abilities = vec![
+            fixture_ability(
+                format!("{id}:role:modifier"), AbilityKind::Continuous { modifier: ContinuousModifier {
+                    recipients: RecipientBinding::AttachedObject {
+                        predicate: crate::game::artifacts::attachment::creature_predicate(ControllerRelation::Any, false),
+                    },
+                    modifier: layers::Modifier { power: 1, toughness: 1, ..Default::default() },
+                }}, vec![], vec![],
+            ),
+            fixture_ability(
+                format!("{id}:role:departure"), AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone { transition: ZoneTiming::PutIntoGraveyard,
+                        subject: SubjectRelation::Source,
+                        predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+                        token: None, mana_value_at_most: None, equipped: None },
+                    cardinality: Cardinality::EachMember, limit: None, intervening: None,
+                })}, vec![], vec![Operation::LifeBatch { batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1), losers: RecipientRef::Opponents, gain: CompanionGain::None,
+                }}],
+            ),
+        ];
+        let mut wrong = spell.clone();
+        wrong.abilities[0].target_groups[1].count = TargetCount::Fixed(1);
+        assert!(fixture_catalog_v6_with_tokens(vec![wrong, dummy_card(host_id)], vec![role.clone()]).is_err());
+        let mut wrong = spell.clone();
+        wrong.abilities[0].instructions.swap(0, 1);
+        assert!(fixture_catalog_v6_with_tokens(vec![wrong, dummy_card(host_id)], vec![role.clone()]).is_err());
+        let mut optional_spell = spell.clone();
+        let optional_ability = &mut optional_spell.abilities[0];
+        let mut host = optional_ability.target_groups[1].clone();
+        host.id = TargetGroupId(0);
+        optional_ability.target_groups = vec![host];
+        let optional_create = Operation::CreateAttachedRoleToken { token: id, target: 0 };
+        let pay_and_draw = TargetGroup::optional_wicked_role_leading_effect(&optional_ability.target_groups).unwrap();
+        optional_ability.instructions = vec![pay_and_draw, optional_create.clone()];
+        let optional_catalog = fixture_catalog_v6_with_tokens(
+            vec![optional_spell, dummy_card(host_id)], vec![role.clone()],
+        ).unwrap();
+        let catalog = fixture_catalog_v6_with_tokens(vec![spell, dummy_card(host_id)], vec![role]).unwrap();
+        let mut state = test_state(&catalog, Step::PrecombatMain, 2);
+        let insert = |state: &mut State, owner| state.insert_card(
+            crate::game::state::FixtureCard {
+                definition: host_id.into(), owner, controller: owner,
+                zone: Zone::Battlefield, tapped: false, commander: false,
+            }, ObjectKind::Card,
+        ).unwrap();
+        let host = insert(&mut state, SeatId(0));
+        let opponent_card = insert(&mut state, SeatId(1));
+        let mut entry = graveyard_copy_entry(host, None);
+        entry.object.kind = crate::game::scheduler::StackKind::Spell;
+        entry.object.targets = vec![Target::Object { object: opponent_card }];
+        entry.triggered_target_groups = vec![
+            DeclaredTargetGroup { group: TargetGroupId(0), count: 1, controllers: vec![] },
+            DeclaredTargetGroup { group: TargetGroupId(1), count: 0, controllers: vec![] },
+        ];
+        entry.instruction = 1;
+        let path = crate::game::artifacts::instruction_path::InstructionPath::flat(1).unwrap();
+        let before = state.clone();
+        crate::game::effects::execute_instruction(&mut state, &catalog, &entry, &create, &path).unwrap();
+        assert_eq!(state, before);
+
+        entry.object.targets.push(Target::Object { object: host });
+        entry.triggered_target_groups[1].count = 1;
+        let mut transferred = state.clone();
+        transferred.change_control(host, SeatId(1)).unwrap();
+        let previous = transferred.clone();
+        crate::game::effects::execute_instruction(&mut transferred, &catalog, &entry, &create, &path).unwrap();
+        assert_eq!(transferred, previous);
+
+        crate::game::effects::execute_instruction(&mut state, &catalog, &entry, &create, &path).unwrap();
+        assert_eq!(state.object(host).unwrap().attachments.len(), 1);
+        assert!(state.object(opponent_card).unwrap().attachments.is_empty());
+
+        let mut optional_state = test_state(&optional_catalog, Step::PrecombatMain, 2);
+        let optional_host = insert(&mut optional_state, SeatId(0));
+        entry.object.source = Some(optional_host);
+        entry.object.targets.clear();
+        entry.triggered_target_groups = vec![
+            DeclaredTargetGroup { group: TargetGroupId(0), count: 0, controllers: vec![] },
+        ];
+        let before = optional_state.clone();
+        crate::game::effects::execute_instruction(&mut optional_state, &optional_catalog, &entry, &optional_create, &path).unwrap();
+        assert_eq!(optional_state, before);
+
+        entry.object.targets.push(Target::Object { object: optional_host });
+        entry.triggered_target_groups[0].count = 1;
+        crate::game::effects::execute_instruction(&mut optional_state, &optional_catalog, &entry, &optional_create, &path).unwrap();
+        assert_eq!(optional_state.object(optional_host).unwrap().attachments.len(), 1);
+    }
+
+    #[test]
+    fn cursed_role_uses_the_source_incarnation_after_its_entry_trigger() {
+        use crate::game::artifacts::{Operation, ControllerRelation, TriggerEvent};
+        use crate::game::artifacts::continuous::{
+            AttachedFormChange, ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
+        };
+        use crate::game::state::FixtureCard;
+
+        let trigger = format!("{SPELL_ID}:trigger:front:n2");
+        let id = format!("token:{trigger}:0");
+        let mut source = dummy_card(SPELL_ID);
+        source.power = Some(3);
+        source.toughness = Some(3);
+        let operation = Operation::CreateRoleOnSource { token: id.clone() };
+        source.abilities.push(fixture_ability(
+            trigger.clone(), AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield },
+            vec![], vec![operation.clone()],
+        ));
+        let mut role = elemental_token_def(&id);
+        role.parent_ability = trigger.clone();
+        role.name = "Cursed".into();
+        role.card_types = vec![CardType::Enchantment];
+        role.subtypes = vec!["aura".into(), "role".into()];
+        role.colors.clear();
+        role.power = None;
+        role.toughness = None;
+        role.abilities = vec![fixture_ability(
+            format!("{id}:role:modifier"),
+            AbilityKind::QualifiedContinuous { modifier: QualifiedContinuousModifier {
+                base: ContinuousModifier {
+                    recipients: RecipientBinding::AttachedObject {
+                        predicate: crate::game::artifacts::attachment::creature_predicate(
+                            ControllerRelation::Any, false),
+                    },
+                    modifier: layers::Modifier::default(),
+                },
+                condition: None, quantity: None, exclude_recipient_from_quantity: false,
+                recipient_quantity: None, protection: vec![], declaration_rules: vec![],
+                form: None,
+                form_changes: vec![AttachedFormChange::SetBasePowerToughness {
+                    base_power: 1, base_toughness: 1,
+                }],
+                hexproof_from: vec![], hexproof_from_qualities: vec![],
+                granted_abilities: vec![], all_creature_types: false,
+                leveler_bands: None, station_symbols: None, control_change: None,
+            }},
+            vec![], vec![],
+        )];
+        let mut wrong = source.clone();
+        wrong.abilities[1].kind = AbilityKind::Triggered { event: TriggerEvent::SelfAttacked };
+        assert!(fixture_catalog_v6_with_tokens(vec![wrong], vec![role.clone()]).is_err());
+        let catalog = fixture_catalog_v6_with_tokens(vec![source], vec![role]).unwrap();
+        let mut state = test_state(&catalog, Step::PrecombatMain, 2);
+        let object = state.insert_card(FixtureCard {
+            definition: SPELL_ID.into(), owner: SeatId(0), controller: SeatId(0),
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        let mut entry = graveyard_copy_entry(object, None);
+        entry.object.kind = crate::game::scheduler::StackKind::TriggeredAbility;
+        entry.object.program.ability = Some(trigger);
+        let path = crate::game::artifacts::instruction_path::InstructionPath::flat(0).unwrap();
+
+        let mut returned = state.clone();
+        let departed = returned.move_object(object, Zone::Hand, Some(SeatId(0))).unwrap();
+        let _new_source = returned.move_object(departed, Zone::Battlefield, Some(SeatId(0))).unwrap();
+        let before = returned.clone();
+        crate::game::effects::execute_instruction(&mut returned, &catalog, &entry, &operation, &path).unwrap();
+        assert_eq!(returned, before);
+
+        crate::game::effects::execute_instruction(&mut state, &catalog, &entry, &operation, &path).unwrap();
+        assert_eq!(state.object(object).unwrap().attachments.len(), 1);
+        let facts = layers::current_characteristics(&state, &catalog, object).unwrap().unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(1), Some(1)));
+    }
+
+    #[test]
     fn role_creation_publishes_an_attached_modifier_and_rejects_a_noncreature() {
         use crate::game::artifacts::{ControllerRelation, Keyword, Operation, TargetRequirement};
         use crate::game::artifacts::continuous::{ContinuousModifier, RecipientBinding};
@@ -2151,6 +2604,158 @@ mod tests {
         let before = state.clone();
         assert!(!create_attached_role(&mut state, &catalog, &entry, &id, aura).unwrap());
         assert_eq!(state, before);
+    }
+
+    #[test]
+    fn triggered_role_creation_publishes_an_attached_modifier_and_rejects_a_noncreature() {
+        use crate::game::artifacts::{ControllerRelation, Keyword, Operation, TargetRequirement, TriggerEvent};
+        use crate::game::artifacts::instruction_path::InstructionPath;
+        use crate::game::scheduler::StackKind;
+        use crate::game::wire::Target;
+        use crate::game::artifacts::continuous::{ContinuousModifier, RecipientBinding};
+        use crate::game::state::FixtureCard;
+        let host_id = "30000000-0000-0000-0000-000000000002";
+        let trigger = format!("{SPELL_ID}:trigger:front:n1");
+        let id = format!("token:{trigger}:0");
+        let mut spell = dummy_card(SPELL_ID);
+        spell.abilities.push(fixture_ability(
+            trigger.clone(),
+            AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield },
+            vec![TargetRequirement::Creature],
+            vec![Operation::CreateAttachedRoleToken { token: id.clone(), target: 0 }],
+        ));
+        let mut role = elemental_token_def(&id);
+        role.parent_ability = trigger.clone();
+        role.name = "Monster".into();
+        role.card_types = vec![CardType::Enchantment];
+        role.subtypes = vec!["aura".into(), "role".into()];
+        role.colors.clear();
+        role.power = None;
+        role.toughness = None;
+        role.abilities = vec![fixture_ability(
+            format!("{id}:role:modifier"),
+            AbilityKind::Continuous {
+                modifier: ContinuousModifier {
+                    recipients: RecipientBinding::AttachedObject {
+                        predicate: crate::game::artifacts::attachment::creature_predicate(
+                            ControllerRelation::Any, false),
+                    },
+                    modifier: layers::Modifier {
+                        power: 1, toughness: 1, keywords: vec![Keyword::Trample],
+                        granted_abilities: vec![], remove_keywords: vec![], protection: vec![],
+                    },
+                },
+            }, vec![], vec![],
+        )];
+        let mut wrong = role.clone();
+        wrong.name = "Royal".into();
+        assert!(!wrong.validate_for_pack(6));
+        let mut invalid_creator = spell.clone();
+        invalid_creator.abilities[1].targets = vec![TargetRequirement::Player];
+        assert!(fixture_catalog_v6_with_tokens(
+            vec![invalid_creator, dummy_card(host_id)], vec![role.clone()],
+        ).is_err());
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![spell, dummy_card(host_id)], vec![role],
+        ).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "attached-role".into(), seed: 42, first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer {
+                label: label.into(), life: 40,
+            }).collect(),
+            cards: [SPELL_ID, host_id].into_iter().map(|definition| FixtureCard {
+                definition: definition.into(), owner: SeatId(0), controller: SeatId(0),
+                zone: Zone::Battlefield, tapped: false, commander: false,
+            }).collect(),
+        }).unwrap();
+        let host = state.battlefield().find(|object| object.definition == host_id).unwrap().reference();
+        let source = state.battlefield().find(|object| object.definition == SPELL_ID).unwrap().reference();
+        let mut entry = graveyard_copy_entry(source, None);
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.targets = vec![Target::Object { object: host }];
+        entry.object.program.ability = Some(trigger.clone());
+        let op = &catalog.ability(&trigger).unwrap().instructions[0];
+        crate::game::effects::execute_instruction(&mut state, &catalog, &entry, op, &InstructionPath::flat(0).unwrap()).unwrap();
+        let aura = *state.object(host).unwrap().attachments.iter().next().unwrap();
+        let facts = layers::current_characteristics(&state, &catalog, host).unwrap().unwrap();
+        assert!(facts.has_keyword(Keyword::Trample));
+        let before = state.clone();
+        assert!(!create_attached_role(&mut state, &catalog, &entry, &id, aura).unwrap());
+        assert_eq!(state, before);
+        let before = state.clone();
+        entry.object.targets = vec![Target::Object { object: aura }];
+        crate::game::effects::execute_instruction(&mut state, &catalog, &entry, op, &InstructionPath::flat(0).unwrap()).unwrap();
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn entry_x_cohort_publishes_both_groups_once_from_the_paid_incarnation() {
+        use crate::game::artifacts::{Operation, TriggerEvent};
+        use crate::game::artifacts::derivative_id;
+        use crate::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
+        use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        let parent = format!("{SPELL_ID}:trigger:entry");
+        let mut defs = Vec::new();
+        let mut body = Vec::new();
+        for (index, name) in ["Elemental", "Spirit"].into_iter().enumerate() {
+            let path = InstructionPath::flat(0).unwrap().child(InstructionBranch::Sequence, index).unwrap();
+            let id = derivative_id(&parent, &path).unwrap();
+            let mut token = elemental_token_def(&id);
+            token.parent_ability = parent.clone();
+            token.instruction_path = Some(path);
+            token.name = name.into();
+            defs.push(token);
+            body.push(Operation::CreateTokenAmount {
+                token: id, amount: AmountExpr::Captured(BoundAmountRef::SourceEntryX),
+                recipient: None, tapped: false, attacking: false, cleanup: None,
+            });
+        }
+        let mut source = dummy_card(SPELL_ID);
+        source.abilities[0].costs = Some(crate::game::artifacts::CostSpec {
+            x_units: 1, ..Default::default()
+        });
+        source.abilities.push(fixture_ability(parent.clone(),
+            AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield }, vec![],
+            vec![Operation::EntryXTokenCohort { body }]));
+        let catalog = fixture_catalog_v6_with_tokens(vec![source],defs.clone()).unwrap();
+        let mut state = test_state(&catalog, Step::PrecombatMain, 2);
+        let actor = SeatId(0);
+        let spell = ObjectRef { id: crate::game::state::ObjectId(101), incarnation: 1 };
+        let permanent = ObjectRef { incarnation: 2, ..spell };
+        let cast = events::emit(&mut state, events::EventKind::SpellCast {
+            seat: actor, source: spell, origin: Zone::Hand, ability: format!("{SPELL_ID}:spell"),
+            targets: vec![], spent: [0; 6], spent_sources: vec![], kicker_paid: false,
+            warped: false, evoked: false, offering: None, announced_x: Some(2), addons: vec![],
+            default_destination: None, facts: None,
+        }).unwrap();
+        let event = events::emit_caused(&mut state, cast, events::EventKind::ZoneChanged {
+            from: Some(spell), origin: Zone::Stack, to: Some(permanent),
+            destination: Zone::Battlefield, entry: None, details: None,
+        }).unwrap();
+        let mut entry = graveyard_copy_entry(permanent, None);
+        entry.object.source = Some(permanent);
+        entry.object.kind = scheduler::StackKind::TriggeredAbility;
+        entry.object.program.card = SPELL_ID.into();
+        entry.object.program.ability = Some(parent);
+        entry.trigger_context = events::TriggerContext::Entry { permanent };
+        entry.trigger_occurrence = Some(events::TriggerReceiptId { id: events::TriggerId(1), cause: event, discovery: None });
+        entry.targets_checked = true;
+        let mut bad = entry.clone();
+        bad.object.source = Some(spell);
+        assert!(super::super::resolve_next_instruction(&mut state,&catalog,&bad).is_err());
+        assert!(state.battlefield().next().is_none());
+        super::super::resolve_next_instruction(&mut state,&catalog,&entry).unwrap();
+        let created = events::journal(&state).iter().filter_map(|row| match &row.kind {
+            events::EventKind::TokensCreated { creator, objects, .. } if *creator == actor => Some(objects),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(created.len(),1);
+        assert_eq!(created[0].len(),4);
+        for definition in defs {
+            assert_eq!(created[0].iter().filter(|&&reference|
+                state.object(reference).unwrap().definition == definition.id).count(),2);
+        }
     }
 
     #[test]
@@ -2340,6 +2945,196 @@ mod tests {
             reflexive_body: Vec::new(),
             reflexive_paid_x: None,
         }
+    }
+
+    #[test]
+    fn announced_opponent_copies_skip_a_target_that_changes_controller() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroupId};
+        use crate::game::state::FixtureCard;
+        use crate::game::wire::Target;
+        let catalog = fixture_catalog_v6(vec![dummy_card(SPELL_ID)]).unwrap();
+        let mut state = test_state(&catalog, Step::PrecombatMain, 2);
+        let (actor, opponent) = (SeatId(0), SeatId(1));
+        let model = state.insert_card(FixtureCard {
+            definition: SPELL_ID.into(), owner: opponent, controller: opponent,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        let mut entry = graveyard_copy_entry(model, None);
+        entry.object.targets = vec![Target::Object { object: model }];
+        entry.triggered_target_groups = vec![DeclaredTargetGroup {
+            group: TargetGroupId(0), count: 1, controllers: vec![opponent],
+        }];
+        assert_eq!(opposing_creature_copy_sources(&state, &catalog, &entry).unwrap(), [model]);
+        state.change_control(model, actor).unwrap();
+        assert!(opposing_creature_copy_sources(&state, &catalog, &entry).unwrap().is_empty());
+        entry.triggered_target_groups[0].controllers[0] = actor;
+        assert!(opposing_creature_copy_sources(&state, &catalog, &entry).is_err());
+    }
+
+    #[test]
+    fn grouped_attacking_token_count_applies_controller_replacements_before_choices() {
+        use crate::game::artifacts::{
+            Operation, TokenCreationReplacementRule, TokenReplacementController,
+            TokenReplacementEffect, TokenReplacementFilter,
+        };
+        use crate::game::state::FixtureCard;
+        let token_id = format!("token:{SPELL_ID}:spell:0");
+        let mut spell = dummy_card(SPELL_ID);
+        spell.card_types = vec![CardType::Instant];
+        spell.power = None;
+        spell.toughness = None;
+        spell.abilities[0].instructions = vec![Operation::CreateToken {
+            token: token_id.clone(), count: 1, recipient: None, tapped: false,
+            attacking: false, cleanup: None,
+        }];
+        let rule_id = "30000000-0000-0000-0000-000000000015";
+        let mut replacement = dummy_card(rule_id);
+        replacement.abilities.push(fixture_ability(
+            format!("{rule_id}:replace"),
+            AbilityKind::TokenCreationReplacement { rule: TokenCreationReplacementRule {
+                filter: TokenReplacementFilter {
+                    controller: TokenReplacementController::SourceController,
+                    types_all: vec![CardType::Creature],
+                    subtypes_all: vec![],
+                    effect_generated: true,
+                },
+                effect: TokenReplacementEffect::MultiplyQuantity { multiplier: 2 },
+            }},
+            vec![], vec![],
+        ));
+        let catalog = fixture_catalog_v6_with_tokens(vec![spell, replacement], vec![elemental_token_def(&token_id)]).unwrap();
+        let mut state = test_state(&catalog, Step::DeclareAttackers, 2);
+        let actor = SeatId(0);
+        let subject = state.create_token(token_id.clone(), actor).unwrap();
+        let receipt = events::publish_created_token_entries(&mut state, &catalog, actor, &[subject]).unwrap()[0];
+        let mut entry = graveyard_copy_entry(subject, None);
+        assert!(resolve_grouped_attack_token_count(&state, &catalog, &entry, &token_id, 2).is_err());
+        entry.action_announcement = Some(receipt);
+        for (controller, expected) in [(SeatId(1), 2), (actor, 4)] {
+            state.insert_card(FixtureCard {
+                definition: rule_id.into(), owner: controller, controller, zone: Zone::Battlefield,
+                tapped: false, commander: false,
+            }, ObjectKind::Card).unwrap();
+            assert_eq!(resolve_grouped_attack_token_count(&state, &catalog, &entry, &token_id, 2).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn overloaded_copy_batch_checks_both_types_and_its_paired_normal_spell() {
+        use crate::game::artifacts::instruction::{Operation, TokenCopyBatchSubjects};
+        use crate::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
+        use crate::game::state::FixtureCard;
+        let mut spell = dummy_card(SPELL_ID);
+        spell.card_types = vec![CardType::Sorcery];
+        spell.power = None;
+        spell.toughness = None;
+        spell.abilities[0].targets = vec![TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature, CardType::Artifact], ..Default::default()
+        }}];
+        spell.abilities[0].instructions = vec![Operation::CreateTokenCopy {
+            target: 0, amount: AmountExpr::Fixed(1), recipient: None, tapped: false,
+            attacking: false, cleanup: None, origin: CopySpecOrigin::Target, copy_exception: None,
+            temporary_keywords: vec![], keyword_duration: None,
+        }];
+        spell.abilities.push(fixture_ability(
+            format!("{SPELL_ID}:overload"),
+            AbilityKind::OverloadedSpell { mana: ManaCost { generic: 6, colored: [0; 6] } },
+            vec![], vec![Operation::CreateTokenCopyBatch { subjects: TokenCopyBatchSubjects::ControlledArtifactCreatures }],
+        ));
+        let mut alien_normal = spell.clone();
+        let TargetRequirement::Object { predicate } = &mut alien_normal.abilities[0].targets[0]
+            else { panic!("expected exact object predicate"); };
+        predicate.types_all.pop();
+        assert!(fixture_catalog_v6(vec![alien_normal]).is_err());
+        let mut wrongly_plain = spell.clone();
+        wrongly_plain.abilities[1].kind = AbilityKind::Spell;
+        assert!(fixture_catalog_v6(vec![wrongly_plain]).is_err());
+
+        let artifact_creature = "30000000-0000-0000-0000-000000000016";
+        let creature = "30000000-0000-0000-0000-000000000017";
+        let artifact = "30000000-0000-0000-0000-000000000018";
+        let mut both = dummy_card(artifact_creature);
+        both.card_types = vec![CardType::Creature, CardType::Artifact];
+        let mut only_artifact = dummy_card(artifact);
+        only_artifact.card_types = vec![CardType::Artifact];
+        only_artifact.power = None;
+        only_artifact.toughness = None;
+        let catalog = fixture_catalog_v6(vec![spell,both,dummy_card(creature),only_artifact]).unwrap();
+        let mut state = test_state(&catalog, Step::PrecombatMain, 2);
+        let actor = SeatId(0);
+        let mut add = |definition: &str, controller| state.insert_card(FixtureCard {
+            definition: definition.into(), owner: controller, controller, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        let expected = add(artifact_creature, actor);
+        let phased = add(artifact_creature, actor);
+        add(creature, actor);
+        add(artifact, actor);
+        add(artifact_creature, SeatId(1));
+        state.object_mut(phased).unwrap().phased_out = true;
+        assert_eq!(copy_batch::controlled_sources(
+            &state, &catalog, actor, TokenCopyBatchSubjects::ControlledArtifactCreatures,
+        ).unwrap(), [expected]);
+    }
+
+    #[test]
+    fn controlled_token_copies_publish_one_current_cohort_and_preserve_copy_sources() {
+        use crate::game::artifacts::Operation;
+        let token_id = format!("token:{SPELL_ID}:spell:0");
+        let mut spell = dummy_card(SPELL_ID);
+        spell.card_types = vec![CardType::Instant];
+        spell.power = None;
+        spell.toughness = None;
+        spell.abilities[0].instructions = vec![Operation::CreateToken {
+            token: token_id.clone(), count: 1, recipient: None, tapped: false,
+            attacking: false, cleanup: None,
+        }];
+        let catalog = fixture_catalog_v6_with_tokens(vec![spell], vec![elemental_token_def(&token_id)]).unwrap();
+        let mut state = test_state(&catalog, Step::PrecombatMain, 2);
+        let actor = SeatId(0);
+        let opponent = SeatId(1);
+        let model = state.create_token(token_id.clone(), actor).unwrap();
+        let opponent_token = state.create_token(token_id, opponent).unwrap();
+        let copy_with_exception = state.create_token_copy_of_permanent_with_exception(
+            &catalog, actor, actor, model, false, None,
+            Some(TokenCopyException { power: Some(7), ..Default::default() }),
+        ).unwrap();
+        let arrivals = events::publish_created_token_entries(
+            &mut state, &catalog, actor, &[model, copy_with_exception],
+        ).unwrap();
+        let mut entry = graveyard_copy_entry(model, None);
+        entry.object.kind = crate::game::scheduler::StackKind::Spell;
+        entry.action_announcement = Some(arrivals[0]);
+        let mut replay = state.clone();
+        for run in [&mut state, &mut replay] {
+            create_controlled_token_copies(run, &catalog, &entry, TokenCopyBatchSubjects::Tokens).unwrap();
+            let (creator, created) = events::journal(run).iter().rev().find_map(|row| match &row.kind {
+                events::EventKind::TokensCreated { creator, objects, .. } => Some((*creator, objects)),
+                _ => None,
+            }).unwrap();
+            assert_eq!(creator, actor);
+            assert_eq!(created.len(), 2);
+            let sources = created.iter().map(|object| {
+                run.copied_token_form(*object).unwrap().source
+            }).collect::<Vec<_>>();
+            assert_eq!(sources, vec![model, copy_with_exception]);
+            assert!(!sources.contains(&opponent_token));
+            assert_eq!(layers::current_characteristics(run, &catalog, created[1])
+                .unwrap().unwrap().power, Some(7));
+        }
+        assert_eq!(state, replay);
+
+        layers::add_copy_values_for_duration(
+            &mut state, &catalog, &[model],
+            layers::CopyValues { name: Some("Temporary Name".into()), ..Default::default() },
+            layers::Duration::UntilEndOfTurn,
+        ).unwrap();
+        let unchanged = state.clone();
+        assert!(create_controlled_token_copies(
+            &mut state, &catalog, &entry, TokenCopyBatchSubjects::Tokens,
+        ).is_err());
+        assert_eq!(state, unchanged);
     }
 
     #[test]

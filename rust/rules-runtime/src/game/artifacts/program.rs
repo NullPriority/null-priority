@@ -23,6 +23,23 @@ use crate::game::state::{SeatId, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
+/// Which activated abilities a battlefield source-type rule prohibits.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BattlefieldActivationBanScope {
+    All,
+    Nonmana,
+    Loyalty,
+}
+
+/// Class of actions prohibited independently of the activated source.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerActivationBanScope {
+    Cycling,
+    DuringOtherPlayersTurn,
+}
+
 /// Player scope for a static hand-size adjustment (`rule.cleanup.fixed-hand-size-adjustment.v1`).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -795,6 +812,7 @@ impl ExertAsAttacksSpec {
 #[serde(rename_all = "snake_case")]
 pub enum PlayerTargetProtection {
     Hexproof,
+    HexproofDuringControllerTurn,
     Shroud,
 }
 
@@ -852,8 +870,12 @@ pub enum AbilityKind {
     ControlledEnchantmentAnimation,
     LastLinkedCreature,
     OwnedCreatureFlash,
+    CascadeGrant { rule: super::cast_permissions::CascadeGrant },
+    /// A spell's own Flash keyword varies with public state in the represented zone.
+    ConditionalFlashKeyword { scope: Zone, condition: Box<super::quantity::PublicCondition> },
     LinkedOpponentHandSize { amount: u16 },
     UnlimitedHandSize,
+    UnlimitedHandSizeAllPlayers,
     FixedHandSize { maximum: u16 },
     HandSizeAdjustment {
         delta: i64,
@@ -918,6 +940,8 @@ pub enum AbilityKind {
     Ascend,
     /// CR 702.179: "Start your engines!" static keyword ability.
     StartYourEngines,
+    /// CR 613.1d: Add the creature type chosen as this permanent entered.
+    AddChosenCreatureTypeToSource,
     /// CR 702.145: Daybound static keyword ability on a double-faced card face.
     Daybound,
     /// CR 702.145: Nightbound static keyword ability on a double-faced card face.
@@ -973,6 +997,16 @@ pub enum AbilityKind {
     AssignCombatDamageAsUnblocked,
     /// CR 602.2 and 605. Artifacts on the battlefield cannot activate abilities.
     ProhibitArtifactActivations,
+    /// CR 602.2 and 605. Prohibits activation by matching battlefield sources.
+    BattlefieldActivationBan {
+        types_any: Vec<CardType>,
+        scope: BattlefieldActivationBanScope,
+        opponents_only: bool,
+    },
+    PlayerActivationBan {
+        scope: PlayerActivationBanScope,
+    },
+    AllowControlledCreatureBoastTwice,
     /// CR 104.2 and 104.3. Each restriction also protects the opposite outcome
     /// for opponents. Neither affects concessions or the last survivor.
     ControllerCannotLose,
@@ -990,10 +1024,14 @@ pub enum AbilityKind {
     ExertAsAttacks {
         spec: ExertAsAttacksSpec,
     },
+    /// Optional attack cost paired with a reflexive trigger on the same face.
+    EnlistAsAttacks { linked_program: AbilityId },
     /// CR 601.2c / 702.11 / 702.18: Static rule prohibiting targeting matching objects.
     TargetProhibition {
         rule: super::TargetProhibitionRule,
     },
+    /// Each opponent may venture into the dungeon at most once per turn.
+    OpponentVentureLimit,
     /// CR 702.11c / 702.18a: Static rule granting hexproof or shroud to this permanent's controller.
     ControllerPlayerTargetProtection {
         protection: PlayerTargetProtection,
@@ -1028,6 +1066,10 @@ pub enum AbilityKind {
         minimum_level: u8,
         child_ability_ids: Vec<AbilityId>,
     },
+    /// CR 702.178 and 702.179e: a child is available only at exactly speed four.
+    MaxSpeedScope {
+        child_ability_id: AbilityId,
+    },
 }
 
 impl AbilityKind {
@@ -1042,8 +1084,11 @@ impl AbilityKind {
             Self::ControlledEnchantmentAnimation => "controlled_enchantment_animation",
             Self::LastLinkedCreature => "last_linked_creature",
             Self::OwnedCreatureFlash => "owned_creature_flash",
+            Self::CascadeGrant { .. } => "cascade_grant",
+            Self::ConditionalFlashKeyword { .. } => "conditional_flash_keyword",
             Self::LinkedOpponentHandSize { .. } => "linked_opponent_hand_size",
             Self::UnlimitedHandSize => "unlimited_hand_size",
+            Self::UnlimitedHandSizeAllPlayers => "unlimited_hand_size_all_players",
             Self::FixedHandSize { .. } => "fixed_hand_size",
             Self::HandSizeAdjustment { .. } => "hand_size_adjustment",
             Self::TriggerMultiplier { .. } => "trigger_multiplier",
@@ -1066,6 +1111,7 @@ impl AbilityKind {
             Self::UmbraArmor => "umbra_armor",
             Self::Ascend => "ascend",
             Self::StartYourEngines => "start_your_engines",
+            Self::AddChosenCreatureTypeToSource => "add_chosen_creature_type_to_source",
             Self::Daybound => "daybound",
             Self::Nightbound => "nightbound",
             Self::ImmediateManaRider { .. } => "immediate_mana_rider",
@@ -1084,12 +1130,17 @@ impl AbilityKind {
             Self::ToughnessAssignment { .. } => "toughness_assignment",
             Self::AssignCombatDamageAsUnblocked => "assign_combat_damage_as_unblocked",
             Self::ProhibitArtifactActivations => "prohibit_artifact_activations",
+            Self::BattlefieldActivationBan { .. } => "battlefield_activation_ban",
+            Self::PlayerActivationBan { .. } => "player_activation_ban",
+            Self::AllowControlledCreatureBoastTwice => "allow_controlled_creature_boast_twice",
             Self::ControllerCannotLose => "controller_cannot_lose",
             Self::ControllerCannotWin => "controller_cannot_win",
             Self::AttachedActivationRule { .. } => "attached_activation_rule",
             Self::AttachedGoad { .. } => "attached_goad",
             Self::ExertAsAttacks { .. } => "exert_as_attacks",
+            Self::EnlistAsAttacks { .. } => "enlist_as_attacks",
             Self::TargetProhibition { .. } => "target_prohibition",
+            Self::OpponentVentureLimit => "opponent_venture_limit",
             Self::ControllerPlayerTargetProtection { .. } => "controller_player_target_protection",
             Self::Splice { .. } => "splice",
             Self::TokenCreationReplacement { .. } => "token_creation_replacement",
@@ -1098,6 +1149,7 @@ impl AbilityKind {
             Self::OpeningHandReveal { .. } => "opening_hand_reveal",
             Self::GraveyardContinuous { .. } => "graveyard_continuous",
             Self::ClassLevelScope { .. } => "class_level_scope",
+            Self::MaxSpeedScope { .. } => "max_speed_scope",
         }
     }
 
@@ -1112,6 +1164,7 @@ impl AbilityKind {
                 | Self::UmbraArmor
                 | Self::Ascend
                 | Self::StartYourEngines
+                | Self::AddChosenCreatureTypeToSource
                 | Self::Daybound
                 | Self::Nightbound
                 | Self::AttackTax { .. }
@@ -1123,11 +1176,14 @@ impl AbilityKind {
                 | Self::DeckConstructionRule { .. }
                 | Self::StaticActionPermission { .. }
                 | Self::CastStaticRule { .. }
+                | Self::UnlimitedHandSizeAllPlayers
                 | Self::FixedHandSize { .. }
                 | Self::ConditionalTriggerGrant { .. }
                 | Self::ControlledEnchantmentAnimation
                 | Self::LastLinkedCreature
                 | Self::OwnedCreatureFlash
+                | Self::CascadeGrant { .. }
+                | Self::ConditionalFlashKeyword { .. }
                 | Self::LinkedOpponentHandSize { .. }
                 | Self::HandSizeAdjustment { .. }
                 | Self::TriggerMultiplier { .. }
@@ -1138,12 +1194,17 @@ impl AbilityKind {
                 | Self::ToughnessAssignment { .. }
                 | Self::AssignCombatDamageAsUnblocked
                 | Self::ProhibitArtifactActivations
+                | Self::BattlefieldActivationBan { .. }
+                | Self::PlayerActivationBan { .. }
+                | Self::AllowControlledCreatureBoastTwice
                 | Self::ControllerCannotLose
                 | Self::ControllerCannotWin
                 | Self::AttachedActivationRule { .. }
                 | Self::AttachedGoad { .. }
                 | Self::ExertAsAttacks { .. }
+                | Self::EnlistAsAttacks { .. }
                 | Self::TargetProhibition { .. }
+                | Self::OpponentVentureLimit
                 | Self::ControllerPlayerTargetProtection { .. }
                 | Self::Splice { .. }
                 | Self::TokenCreationReplacement { .. }
@@ -1153,6 +1214,7 @@ impl AbilityKind {
                 | Self::ActivationCost { .. }
                 | Self::GraveyardContinuous { .. }
                 | Self::ClassLevelScope { .. }
+                | Self::MaxSpeedScope { .. }
         )
     }
 
@@ -1170,6 +1232,7 @@ impl AbilityKind {
                 | Self::QualifiedContinuous { .. }
                 | Self::QualifiedContinuousGroup { .. }
                 | Self::GraveyardContinuous { .. }
+                | Self::ConditionalFlashKeyword { .. }
         )
     }
 
@@ -1181,6 +1244,7 @@ impl AbilityKind {
                 | Self::AttackTax { .. }
                 | Self::AssignCombatDamageAsUnblocked
             | Self::ExertAsAttacks { .. }
+            | Self::EnlistAsAttacks { .. }
         )
     }
 }
@@ -1227,6 +1291,16 @@ pub struct AbilityDefinition {
 }
 
 impl AbilityDefinition {
+    pub(crate) fn has_optional_wicked_role_host(&self) -> bool {
+        matches!(self.kind, AbilityKind::Spell)
+            && self.targets.is_empty() && !self.has_mode_shape()
+            && matches!(self.instructions.as_slice(),
+                [first, Operation::CreateAttachedRoleToken { target: 0, .. }]
+                if super::action_targets::TargetGroup::optional_wicked_role_leading_effect(
+                    &self.target_groups,
+                ).as_ref() == Some(first))
+    }
+
     /// Exact non-mana stack item tax from a paid hand activation.
     pub(crate) fn hand_counter_price(&self) -> Option<super::ManaCost> {
         let AbilityKind::Activated { activation } = &self.kind else { return None };
@@ -1243,7 +1317,7 @@ impl AbilityDefinition {
     }
 
     /// The owner-death trigger and payment branches shared by both forms of recover.
-    pub(crate) fn is_recover_trigger(&self) -> bool {
+    pub fn is_recover_trigger(&self) -> bool {
         use super::RecipientRef;
         use super::instruction::OptionalPaymentCost;
         use crate::game::events::SourceRoster;
@@ -1303,6 +1377,54 @@ impl AbilityDefinition {
         )
     }
 
+    /// Direct terminal Discover can finish its parent above an authenticated child.
+    pub fn is_terminal_discover(&self, index: usize) -> bool {
+        let resolver = match &self.kind {
+            AbilityKind::Spell | AbilityKind::Triggered { .. } => true,
+            AbilityKind::Activated { activation } =>
+                activation.result == super::activation::ActivationResult::Stack,
+            _ => false,
+        };
+        if !resolver || self.has_mode_shape() || index.checked_add(1) != Some(self.instructions.len()) {
+            return false;
+        }
+        match self.instructions.get(index) {
+            Some(Operation::Discover { .. }) => true,
+            Some(Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target }) =>
+                *target == 0 && self.targets.len() == 1 && self.target_groups.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// One chosen mode can issue a mandatory stack reaction. Every sibling
+    /// mode is confined to battlefield targets, so the original stack target
+    /// also identifies the reaction after its resolver leaves the stack.
+    pub fn single_mode_stack_change(&self) -> Option<&ModeDefinition> {
+        if !matches!(self.kind, AbilityKind::Spell) || !self.targets.is_empty()
+            || !self.target_groups.is_empty() || !self.instructions.is_empty()
+            || !matches!(self.mode_count, None | Some(1))
+            || self.min_modes.is_some() || self.max_modes.is_some() || self.allow_repeat_modes
+        {
+            return None;
+        }
+        let mut retarget = None;
+        for mode in &self.modes {
+            if mode.instructions == [Operation::ChangeSingleStackTarget] {
+                if retarget.is_some() || mode.distinct_this_turn || !mode.target_groups.is_empty()
+                    || !matches!(mode.targets.as_slice(), [target] if target.is_single_stack_item())
+                {
+                    return None;
+                }
+                retarget = Some(mode);
+            } else if !mode.targets.iter().all(TargetRequirement::is_battlefield_object)
+                || !mode.target_groups.iter().all(|group| group.requirement.is_battlefield_object())
+            {
+                return None;
+            }
+        }
+        retarget
+    }
+
     pub fn has_mode_shape(&self) -> bool {
         !self.modes.is_empty()
             || self.mode_count.is_some()
@@ -1360,6 +1482,30 @@ impl AbilityDefinition {
             .iter()
             .chain(self.modes.iter().flat_map(|mode| mode.targets.iter()))
             .chain(self.all_target_groups().map(|group| &group.requirement))
+    }
+
+    pub fn created_group_sacrifice_companion(&self) -> Option<String> {
+        use super::instruction::{AttackDestinationScope, AttackingTokenSource, TokenCleanup};
+        use super::quantity::AmountExpr;
+
+        (matches!(self.kind, AbilityKind::Triggered { event: super::TriggerEvent::SelfAttacked })
+            && self.targets.is_empty() && self.target_groups.is_empty()
+            && !self.has_mode_shape() && self.costs.is_none()
+            && matches!(self.instructions.as_slice(), [Operation::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::Fixed { .. }, amount: AmountExpr::Fixed(1..),
+                tapped: true, cleanup: Some(TokenCleanup::SacrificeCreatedGroupAtEndStep),
+                destination_scope: AttackDestinationScope::ChooseAnyDefender,
+                declared_defender_token: false, other_attacker_token_result: false,
+            }])).then(|| format!("{}:delayed:0", self.id))
+    }
+
+    pub fn is_created_group_sacrifice(&self) -> bool {
+        matches!(self.kind, AbilityKind::Triggered { event: super::TriggerEvent::DelayedBoundary })
+            && self.targets.is_empty() && self.target_groups.is_empty()
+            && !self.has_mode_shape() && self.costs.is_none()
+            && matches!(self.instructions.as_slice(), [Operation::ApplyDelayedReferredObject {
+                action: super::instruction::DelayedFixedObjectAction::SacrificeCreatedTokenGroup,
+            }])
     }
 
     pub fn all_instruction_bodies(&self) -> impl Iterator<Item = &[Operation]> {

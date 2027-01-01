@@ -322,6 +322,21 @@ pub(crate) const PREDEFINED_TOKENS: &[PredefinedTokenSpec] = &[
         error: "Powerstone result lacks its exact typed restricted token mana activation",
     },
     PredefinedTokenSpec {
+        profile: "tap_add_colorless_nonartifact_restriction_indestructible_v1",
+        subtype: "vibranium",
+        type_line: "Token Artifact \u{2014} Vibranium",
+        display_text: "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.",
+        card_types: &[CardType::Artifact],
+        capability: "mana.activated.restricted_fixed_output",
+        ability_suffix: "mana:0",
+        timing: ActivationTiming::Priority,
+        generic: 0,
+        tap_source: true,
+        min_version: 6,
+        kind: PredefinedTokenKind::RestrictedMana,
+        error: "indestructible restricted-mana result lacks its exact typed token definition",
+    },
+    PredefinedTokenSpec {
         profile: "two_transform_incubator_v1",
         subtype: "incubator",
         type_line: "Token Artifact \u{2014} Incubator",
@@ -708,10 +723,10 @@ fn exact_role(
     keywords: &[Keyword], legendary: bool, power: Option<i32>, toughness: Option<i32>,
     abilities: &[AbilityDefinition], version: u16,
 ) -> bool {
-    use super::continuous::{GrantedAbility, RecipientBinding};
+    use super::continuous::{AttachedFormChange, GrantedAbility, RecipientBinding};
     let ability = match (name, abilities) {
         ("Wicked", [modifier, trigger]) if exact_wicked_trigger(id, trigger) => modifier,
-        ("Monster" | "Royal", [modifier]) => modifier,
+        ("Monster" | "Royal" | "Cursed", [modifier]) => modifier,
         _ => return false,
     };
     if version < 6 || card_types != [CardType::Enchantment]
@@ -729,6 +744,17 @@ fn exact_role(
             if modifier.validate().is_ok() && modifier.modifier.keywords.is_empty() => modifier,
         (AbilityKind::Continuous { modifier }, "Monster")
             if modifier.validate().is_ok() && modifier.modifier.keywords == [Keyword::Trample] => modifier,
+        (AbilityKind::QualifiedContinuous { modifier }, "Cursed")
+            if modifier.validate(version).is_ok()
+                && modifier.form_changes == [AttachedFormChange::SetBasePowerToughness { base_power: 1, base_toughness: 1 }]
+                && modifier.base.modifier.keywords.is_empty() => {
+            let mut remainder = modifier.clone();
+            remainder.form_changes.clear();
+            if remainder.has_qualifier() || remainder.exclude_recipient_from_quantity {
+                return false;
+            }
+            &modifier.base
+        }
         (AbilityKind::QualifiedContinuous { modifier }, "Royal")
             if modifier.validate(version).is_ok()
                 && modifier.granted_abilities == [GrantedAbility::WardGeneric { mana_cost: 1 }]
@@ -742,7 +768,8 @@ fn exact_role(
         }
         _ => return false,
     };
-    base.modifier.power == 1 && base.modifier.toughness == 1
+    let delta = if name == "Cursed" { 0 } else { 1 };
+    base.modifier.power == delta && base.modifier.toughness == delta
         && base.modifier.granted_abilities.is_empty()
         && base.modifier.remove_keywords.is_empty()
         && base.modifier.protection.is_empty()
@@ -794,6 +821,7 @@ fn is_predefined_ability_header(
     (card_types == [CardType::Artifact] || card_types == [CardType::Enchantment])
         && colors == expected_colors
         && unique(keywords)
+        && (subtypes != ["vibranium"] || keywords == [Keyword::Indestructible])
         && power.is_none()
         && toughness.is_none()
 }
@@ -891,6 +919,12 @@ fn exact_predefined_ability_token(
             ability.targets.is_empty()
                 && ability.instructions.is_empty()
                 && is_colorless_mana(&activation.result)
+        }
+        "vibranium" => {
+            ability.targets.is_empty()
+                && ability.target_groups.is_empty()
+                && ability.instructions.is_empty()
+                && activation.result == ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]))
         }
         "food" => {
             ability.targets.is_empty()

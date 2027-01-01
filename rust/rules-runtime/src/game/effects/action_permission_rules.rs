@@ -40,6 +40,8 @@ pub const HANDLER_LIBRARY_TOP_ACTION_V2: &str = "permission.action.library-top-a
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum ActionPermissionRule {
+    OpeningHandExileRedraw,
+    LibraryTopLife,
     /// `permission.action.forest-play-from-own-graveyard.v1`
     /// Controller may play Forest land cards from their own graveyard.
     ForestPlayOwnGraveyard,
@@ -157,7 +159,8 @@ fn controller_has_battlefield_rule(
             continue;
         };
         if active.programs.iter().any(|program| {
-            crate::game::layers::class_level_ability_active(
+            crate::game::layers::component_ability_active(
+                state,
                 card,
                 active.registry_owner,
                 &program.id,
@@ -269,7 +272,8 @@ pub fn source_has_self_loyalty_instant(
         return Ok(false);
     };
     Ok(active.programs.iter().any(|program| {
-        crate::game::layers::class_level_ability_active(
+        crate::game::layers::component_ability_active(
+            state,
             card,
             active.registry_owner,
             &program.id,
@@ -494,7 +498,8 @@ pub fn has_battlefield_top_library_land_action_permission(
             continue;
         };
         for program in active.programs {
-            if !crate::game::layers::class_level_ability_active(
+            if !crate::game::layers::component_ability_active(
+                state,
                 card,
                 active.registry_owner,
                 &program.id,
@@ -514,7 +519,7 @@ pub fn has_battlefield_top_library_land_action_permission(
                         computed
                     }
                 }
-                ActionPermissionRule::LibraryTopLandAndMinManaValueSpell { .. } => true,
+                ActionPermissionRule::LibraryTopLandAndMinManaValueSpell { .. } | ActionPermissionRule::LibraryTopLife => true,
                 ActionPermissionRule::LibraryTopAnyWhenAttachedToCreature => {
                     source_attached_to_creature(state, catalog, card_ref)?
                 }
@@ -538,7 +543,8 @@ pub fn has_battlefield_top_library_land_action_permission(
                 | ActionPermissionRule::LibraryTopCreatureSpellDistinctPowers
                 | ActionPermissionRule::LibraryTopArtifactOrColorlessSpell
                 | ActionPermissionRule::LibraryTopChosenCreatureTypeSpell
-                | ActionPermissionRule::LibraryTopCreatureSpellWhenAttachedToCreature => false,
+                | ActionPermissionRule::LibraryTopCreatureSpellWhenAttachedToCreature
+                | ActionPermissionRule::OpeningHandExileRedraw => false,
             };
             if allowed {
                 return Ok(true);
@@ -580,7 +586,8 @@ pub fn has_battlefield_top_library_spell_permission(
             continue;
         };
         for program in active.programs {
-            if !crate::game::layers::class_level_ability_active(
+            if !crate::game::layers::component_ability_active(
+                state,
                 card,
                 active.registry_owner,
                 &program.id,
@@ -653,7 +660,9 @@ pub fn has_battlefield_top_library_spell_permission(
                 | ActionPermissionRule::ActivateControlledLoyaltyTwice
                 | ActionPermissionRule::ActivateSourceLoyaltyAtInstant
                 | ActionPermissionRule::ActivateEnteredSourceLoyaltyAtInstant
-                | ActionPermissionRule::LibraryTopLandPlayOpponentMoreLands => false,
+                | ActionPermissionRule::LibraryTopLandPlayOpponentMoreLands
+                | ActionPermissionRule::LibraryTopLife
+                | ActionPermissionRule::OpeningHandExileRedraw => false,
             };
             if allowed {
                 return Ok(true);
@@ -1324,6 +1333,8 @@ mod tests {
                 spent_sources: vec![],
                 kicker_paid: false,
                 warped: false,
+                evoked: false,
+                offering: None,
                 announced_x: None,
                 addons: vec![],
                 default_destination: None,
@@ -1344,6 +1355,8 @@ mod tests {
                 spent_sources: vec![],
                 kicker_paid: false,
                 warped: false,
+                evoked: false,
+                offering: None,
                 announced_x: None,
                 addons: vec![],
                 default_destination: None,

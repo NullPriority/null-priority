@@ -1,13 +1,8 @@
 //! Extended `counter_stack_target` lowering helpers for non-base stack sources,
 //! conditional spell counters, and ability-counter activation locks.
 //!
-//! Supported runtime lowering emits `Operation::CounterStackTarget` or
-//! `Operation::CounterContextStack` directly. Shapes whose exact rules
-//! semantics lack a `rules-runtime` primitive (conditional target-spell
-//! predicates such as Corrupted Resolve / Unified Will, and single-permanent
-//! activation-prohibition locks such as Interdict / Trickbind) are validated
-//! here and fail closed with descriptive errors instead of falling into
-//! `check_map_exact_keys`.
+//! Admitted forms share the runtime's exact stack target and counter transaction.
+//! Conditional forms lacking an authenticated operand or mutation fail closed.
 
 #![allow(dead_code)]
 
@@ -138,6 +133,12 @@ fn classify_counter_unless_pay_dynamic_cost(
             )));
         }
     };
+    if shape != DynamicCounterUnlessGeneric::PublicQueryEffectAmount {
+        check_map_exact_keys(cost, &["W", "U", "B", "R", "G", "C", "GENERIC"], "dynamic counter cost")?;
+        if ["W", "U", "B", "R", "G", "C"].iter().any(|color| cost.get(*color).and_then(Value::as_u64) != Some(0)) {
+            return Err(err("dynamic counter generic price requires exactly zero colored pips"));
+        }
+    }
     Ok((shape, generic_value))
 }
 
@@ -155,23 +156,78 @@ pub(crate) fn validate_counter_unless_pay_dynamic_cost(
 }
 
 /// Lower a `counter_unless_pay` instruction with dynamic `cost.GENERIC` (`schema_version == 3`).
-/// `public_query_effect_amount` v1 lowers to `Operation::CounterUnlessPaidAmount`; remaining
-/// dynamic shapes fail closed with explicit diagnostics.
+/// The supported current board queries share `Operation::CounterUnlessPaidAmount`.
+/// Stack mana value needs a stack-characteristics operand with copied X.
 pub(crate) fn lower_counter_unless_pay_dynamic_cost(
     schema_version: u16,
     map: &Map<String, Value>,
 ) -> LoweringResult<Operation> {
     let (shape, generic_value) = classify_counter_unless_pay_dynamic_cost(map)?;
-    match shape {
-        DynamicCounterUnlessGeneric::PublicQueryEffectAmount => {
-            let amount = crate::lowering::quantities::lower_amount(generic_value, schema_version)?;
-            Ok(Operation::CounterUnlessPaidAmount { target: 0, amount, result: None })
+    use _np_rules_native::game::artifacts::{
+        CardType, ControllerRelation, ObjectPredicate,
+        quantity::{AmountArithmetic, AmountExpr, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity, QueryReduction},
+    };
+    use _np_rules_native::game::state::Zone;
+    require_schema_v6(u32::from(schema_version), "dynamic counter payment")?;
+    let amount = match shape {
+        DynamicCounterUnlessGeneric::PublicQueryEffectAmount =>
+            crate::lowering::quantities::lower_amount(generic_value, schema_version)?,
+        DynamicCounterUnlessGeneric::OnePlusParty => {
+            check_map_exact_keys(generic_value.as_object().expect("classified generic price"),
+                &["kind", "schema_version"], "party counter price")?;
+            AmountExpr::Adjusted {
+                expr: Box::new(AmountExpr::PublicQuery {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::PartySize,
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    read: ObjectRead::Current,
+                }),
+                arithmetic: AmountArithmetic { offset: 1, ..AmountArithmetic::default() },
+            }
         }
-        _ => Err(err(format!(
+        DynamicCounterUnlessGeneric::ScalarPublicCharacteristicAggregate => {
+            let expected = serde_json::json!({
+                "aggregate": {
+                    "characteristic": "power", "controller_relation": "source_controller",
+                    "query": {
+                        "colors_all": [], "colors_any": [], "controller": null,
+                        "exclude_ref": null, "excluded_types": [], "include_phased_out": false,
+                        "keywords_all": [], "known_to_actor": null, "owner": null,
+                        "subtypes_all": [], "supertypes_all": [], "tapped": null, "token": null,
+                        "types_all": ["creature"], "types_any": [], "zones": ["battlefield"],
+                    },
+                    "reduction": "maximum", "schema_version": 1,
+                },
+                "binding_id": null, "characteristic": null, "coefficient": 1,
+                "history_fact": null, "kind": "scalar_effect_amount",
+                "origin": "public_characteristic_aggregate", "schema_version": 3,
+            });
+            if generic_value != &expected {
+                return Err(err("dynamic counter maximum requires the exact current controlled creature power query"));
+            }
+            AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        controller: ControllerRelation::ContextController,
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Maximum(EffectiveStat::Power),
+                },
+                read: ObjectRead::Current,
+            }
+        }
+        DynamicCounterUnlessGeneric::TargetManaValue => return Err(err(format!(
             "dynamic counter_unless_pay requires runtime {}",
             shape.missing_runtime_note()
         ))),
-    }
+    };
+    amount.validate().map_err(|error| err(error.to_string()))?;
+    Ok(Operation::CounterUnlessPaidAmount { target: 0, amount, result: None })
 }
 
 const COUNTER_KEYS_BASE: &[&str] = &["op", "stack"];
@@ -322,6 +378,7 @@ pub(crate) enum CounterStackSourceKind {
     ActivatedBattlefield,
     TriggeredBattlefieldEnterSelf,
     TriggeredBattlefieldTurnedFaceUp,
+    TriggeredBattlefieldSelfExploited,
     TriggeredBattlefieldSpellCast,
     TriggeredBattlefieldBecameTarget,
     TriggeredHandCycledSelf,
@@ -396,6 +453,9 @@ fn classify_counter_source_kind(
         }
         ("triggered", "battlefield", "permanent.turned_face_up") => {
             Ok(CounterStackSourceKind::TriggeredBattlefieldTurnedFaceUp)
+        }
+        ("triggered", "battlefield", "creature.exploits.self") => {
+            Ok(CounterStackSourceKind::TriggeredBattlefieldSelfExploited)
         }
         ("triggered", "battlefield", "spell.cast") => {
             Ok(CounterStackSourceKind::TriggeredBattlefieldSpellCast)
@@ -545,7 +605,36 @@ pub(crate) fn lower_counter_stack_target_native_ext(
             color: resolution_target_color(map, "counter_stack_target", "stack")?,
         });
     }
+    use _np_rules_native::game::artifacts::instruction::CounterSpellCondition;
+    for (field, condition) in [
+        ("counter_if_controller_poisoned_version", CounterSpellCondition::ControllerPoisoned),
+        ("counter_if_controller_creature_count_greater_version", CounterSpellCondition::ControlMoreCreatures),
+        ("counter_if_shares_color_with_controlled_creature_version", CounterSpellCondition::SharesColorWithControlledCreature),
+        ("counter_if_no_mana_spent_version", CounterSpellCondition::NoManaSpent),
+    ] {
+        if map.contains_key(field) {
+            require_schema_v6(schema_version, "conditional counter")?;
+            check_map_exact_keys(map, &["op", "stack", field], "conditional counter_stack_target")?;
+            if map["op"].as_str() != Some("counter_stack_target")
+                || map["stack"].as_str() != Some(TARGET_ZERO_BINDING)
+                || map[field].as_u64() != Some(1)
+                || classify_counter_source_kind(ability_kind, active_zone, event)?
+                    != CounterStackSourceKind::SpellStack
+                || !matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: None }])
+            {
+                return Err(err("conditional counter requires its exact version and one other spell target"));
+            }
+            return Ok(Operation::CounterSpellIf { target: 0, condition });
+        }
+    }
     let spec = lower_counter_stack_ext(schema_version, map, ability_kind, active_zone, event)?;
+    if spec.source_kind == CounterStackSourceKind::TriggeredBattlefieldSelfExploited
+        && (spec.binding != (CounterStackBinding::Target { slot: 0 })
+            || spec.destination != CounterTargetDestination::Graveyard
+            || map.len() != 2)
+    {
+        return Err(err("self-exploit counter requires an announced stack target and ordinary counter destination"));
+    }
     let target_slot: u8 = match (spec.source_kind, &spec.binding) {
         (CounterStackSourceKind::TriggeredHandCycledSelf, _) => {
             return Err(err(
@@ -1042,6 +1131,21 @@ mod tests {
     }
 
     #[test]
+    fn self_exploit_counter_preserves_the_announced_stack_target() {
+        let base = json!({"op":"counter_stack_target","stack":"$target.0"});
+        let sea = [TargetRequirement::StackSpellOrAbility { exclude_self: false, predicate: None }];
+        let lower = |value: &Value, zone, event, targets: &[TargetRequirement]| {
+            lower_counter_stack_target_native_ext(6, value.as_object().unwrap(), "triggered", zone, event, targets)
+        };
+        assert_eq!(lower(&base, "battlefield", "creature.exploits.self", &sea).unwrap(),
+            Operation::CounterStackTarget { target: 0, destination: CounterTargetDestination::Graveyard });
+        assert!(lower(&base, "graveyard", "creature.exploits.self", &sea).is_err());
+        assert!(lower(&base, "battlefield", "creature.exploits.self", &[]).is_err());
+        let bad = json!({"op":"counter_stack_target","stack":"$context.stack"});
+        assert!(lower(&bad, "battlefield", "creature.exploits.self", &sea).is_err());
+    }
+
+    #[test]
     fn test_counter_stack_target_native_ext_rejects_missing_engine_shapes() {
         let base = json!({"op": "counter_stack_target", "stack": "$target.0"});
         let base_map = base.as_object().unwrap();
@@ -1129,7 +1233,7 @@ mod tests {
     }
 
     #[test]
-    fn test_conditional_and_activation_lock_counters_fail_closed_cleanly() {
+    fn test_conditional_counters_and_activation_lock_validate_exact_bindings() {
         let spell_tgt = vec![TargetRequirement::StackSpell {
             exclude_self: true,
             predicate: None,
@@ -1147,10 +1251,11 @@ mod tests {
             "resolve",
             &spell_tgt,
         )
-        .unwrap_err()
-        .to_string();
-        assert!(err_poisoned.contains("target spell controller poisoned"));
-        assert!(!err_poisoned.contains("unexpected fields"));
+        .unwrap();
+        assert_eq!(err_poisoned, Operation::CounterSpellIf {
+            target: 0,
+            condition: _np_rules_native::game::artifacts::instruction::CounterSpellCondition::ControllerPoisoned,
+        });
 
         let unified = json!({
             "op": "counter_stack_target",
@@ -1165,9 +1270,17 @@ mod tests {
             "resolve",
             &spell_tgt,
         )
-        .unwrap_err()
-        .to_string();
-        assert!(err_unified.contains("creature-count comparison"));
+        .unwrap();
+        assert_eq!(err_unified, Operation::CounterSpellIf {
+            target: 0,
+            condition: _np_rules_native::game::artifacts::instruction::CounterSpellCondition::ControlMoreCreatures,
+        });
+        assert!(lower_counter_stack_target_native_ext(
+            6, unified.as_object().unwrap(), "triggered", "battlefield", "spell.cast", &spell_tgt,
+        ).is_err());
+        assert!(lower_counter_stack_target_native_ext(
+            6, poisoned.as_object().unwrap(), "spell", "stack", "resolve", &[TargetRequirement::Player],
+        ).is_err());
 
         let lock_ok = json!({
             "op": "counter_stack_target",
@@ -1338,6 +1451,29 @@ mod tests {
                 .to_string()
                 .contains("unsupported dynamic counter_unless_pay GENERIC kind")
         );
+    }
+
+    #[test]
+    fn dynamic_party_counter_keeps_offset_and_rejects_unknown_price_fields() {
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, QueryDomain};
+        let mut op = json!({
+            "op": "counter_unless_pay", "schema_version": 3,
+            "player": "$target.current_controller.0", "stack": "$target.0",
+            "cost": {
+                "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0,
+                "GENERIC": {"kind": "counter_payment_one_plus_party", "schema_version": 1}
+            }
+        });
+        let Operation::CounterUnlessPaidAmount { amount: AmountExpr::Adjusted { expr, arithmetic }, .. } =
+            lower_counter_unless_pay_dynamic_cost(6, op.as_object().unwrap()).unwrap()
+        else { panic!("expected adjusted party size"); };
+        assert_eq!(arithmetic.offset, 1);
+        assert!(matches!(*expr, AmountExpr::PublicQuery { quantity, .. } if quantity.domain == QueryDomain::PartySize));
+        op["cost"]["GENERIC"]["offset"] = json!(2);
+        assert!(lower_counter_unless_pay_dynamic_cost(6, op.as_object().unwrap()).is_err());
+        op["cost"]["GENERIC"].as_object_mut().unwrap().remove("offset");
+        op["cost"]["C"] = json!("0");
+        assert!(lower_counter_unless_pay_dynamic_cost(6, op.as_object().unwrap()).is_err());
     }
 
     #[test]

@@ -117,6 +117,67 @@ fn catalog_ability(
 }
 
 #[test]
+fn fixed_mana_authority_preserves_hybrid_filter_price_and_bundle_choice() {
+    let cost_text = "{R/G}, {T}";
+    let effect_text = "Add {R}{R}, {R}{G}, or {G}{G}.";
+    let oracle_line = format!("{cost_text}: {effect_text}");
+    let price = |id, red, green| json!({
+        "id":id, "schema_version":1, "life_payment":0, "snow_payment":0,
+        "requirements":{"W":0,"U":0,"B":0,"R":red,"G":green,"C":0,"GENERIC":0}
+    });
+    let options = json!([price("complex-1", 0, 1), price("complex-2", 1, 0)]);
+    let bundle = |red, green| json!({"bundle":{"W":0,"U":0,"B":0,"R":red,"G":green,"C":0}});
+    let modes = json!([bundle(2,0), bundle(1,1), bundle(0,2)]);
+    let fixed = json!({
+        "handler_id":FIXED, "event":"activate","schema_version":1,
+        "ability":{
+            "ability_id":"ab1","line_index":0,"oracle_line":oracle_line,
+            "cost_text":cost_text,"effect_text":effect_text,"mana_cost":mana_cost_to_json(zero_mana()),
+            "tap_source":true,"sacrifice_source":false,"life_payment":0,
+            "mana_cost_options":options,"modes":modes,
+        }
+    });
+    let ability = catalog_ability(
+        zero_mana(), cost_text,
+        ActivationFlags { tap_source:true, sacrifice_source:false, mana_ability:true, sorcery_speed:false },
+        &[("mana_cost_options",options.clone()),("fixed_mana_outputs",modes),
+          ("oracle_line",json!(oracle_line)),("effect_text",json!(effect_text))],
+        &[("mana_cost_options", options)], vec![fixed],
+        &[FIXED_MANA_OUTPUT_CAPABILITY,MANA_COST_OPTIONS_CAPABILITY], vec![], "battlefield",
+    );
+    let (record, program) = base_ctx("Land", vec![ability.clone()]);
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let Some(AbilityKind::Activated { activation }) = lower_activation(&ctx,&ability).unwrap() else {
+        panic!("expected a hybrid-paid mana activation");
+    };
+    assert!(activation.cost.tap_source);
+    assert_eq!(activation.cost.mana, zero_mana());
+    assert_eq!(activation.timing, ActivationTiming::Priority);
+    assert_eq!(activation.requirements.price_options.iter().map(|option| option.mana.colored)
+        .collect::<Vec<_>>(), [[0,0,0,0,1,0],[0,0,0,1,0,0]]);
+    assert_eq!(activation.result, ActivationResult::Mana(ManaOutput::Combination {
+        amount:2, domain:ManaColorDomain::FixedColors(vec![ManaColor::Red, ManaColor::Green]),
+        distinct_colors:false,
+    }));
+
+    let mut changed_authority = ability.clone();
+    changed_authority.handlers[1]["ability"]["mana_cost_options"][0]["requirements"]["G"] = json!(2);
+    assert!(lower_activation(&ctx, &changed_authority).is_err());
+    let mut absent_authority = ability.clone();
+    absent_authority.handlers[1]["ability"].as_object_mut().unwrap().remove("mana_cost_options");
+    assert!(lower_activation(&ctx, &absent_authority).is_err());
+    let mut changed_outputs = ability.clone();
+    changed_outputs.handlers[1]["ability"]["modes"][0]["bundle"]["R"] = json!(1);
+    assert!(lower_activation(&ctx, &changed_outputs).is_err());
+    let mut forged_prices = ability;
+    for handler in &mut forged_prices.handlers {
+        handler["ability"]["mana_cost_options"][0]["requirements"]["G"] = json!(2);
+    }
+    forged_prices.cost_schema.as_mut().unwrap()["mana_cost_options"][0]["requirements"]["G"] = json!(2);
+    assert!(lower_activation(&ctx, &forged_prices).is_err());
+}
+
+#[test]
 fn storage_pair_routes_past_generic_tap_free_mana() {
     for pair in ["GW", "UB", "WU", "BR", "RG"] {
         let raw = [
@@ -1670,6 +1731,73 @@ fn lowers_level_up_fixed_counter_keyword_and_rejects_mismatch() {
     let (record, program) = base_ctx("Creature", vec![bad_ab]);
     let ctx = LoweringContext::new(&record, &program, 6);
     assert!(lower_activation(&ctx, &program.abilities[0]).is_err());
+}
+
+#[test]
+fn graveyard_return_requires_its_exact_ordered_controller_followup() {
+    let mana = ManaCost { generic:1, colored:[1,0,0,0,0,0] };
+    let first = json!({
+        "op":"self_zone_move","origin":"graveyard","destination":"battlefield",
+        "source_form":"card","tapped":true,"self_entry_followup":{"kind":"skip_next_turn","version":1}
+    });
+    let follow = json!({"op":"schedule_turn_skip","player":"$controller",
+        "spec":{"boundary":"turn","count":1,"scope":"next"}});
+    let mut ability = catalog_ability(mana, "{1}{W}",
+        ActivationFlags { tap_source:false, sacrifice_source:false, mana_ability:false, sorcery_speed:false },
+        &[("zones",json!(["graveyard"]))], &[], vec![],
+        &["zone.self_move.activated","zone.self_move.fixed_player_followup","turn.boundary.scheduled_skip"],
+        vec![first, follow], "graveyard");
+    ability.provenance["template_id"] = json!("activated-self-zone-move-v1");
+    let mut stock = ability.handlers[0]["ability"].clone();
+    stock["builtin_semantic_key"] = Value::Null;
+    ability.handlers.push(json!({
+        "handler_id":SELF_ZONE_MOVE,"event":"activate","schema_version":1,
+        "requires_complete_card_program":true,"move":{
+            "ability":stock,"origin":"graveyard","destination":"battlefield",
+            "requires_complete_card_program":true,"schema_version":2,"source_form":"card",
+            "tapped":true,"followup":"skip_next_turn"
+        }
+    }));
+    let (record, mut program) = base_ctx("Creature", vec![ability]);
+    let lower = |program: &CardProgram| {
+        let ctx = LoweringContext::new(&record, program, 6);
+        lower_activation(&ctx, &program.abilities[0])
+    };
+    assert!(matches!(lower(&program).unwrap(), Some(AbilityKind::Activated { activation })
+        if activation.access == ActivationAccess::OwnGraveyard));
+    program.abilities[0].effects[1]["player"] = json!("$target.0");
+    assert!(lower(&program).is_err());
+}
+
+#[test]
+fn energy_unearth_reconciles_printed_price_and_the_owner_catalog() {
+    let cost_text = "Pay eight {E}";
+    let oracle_line = "Unearth—Pay eight {E}.";
+    let descriptor = json!({
+        "handler_id":"ability.activated.unearth.v2","schema_version":2,
+        "event":"activate","requires_complete_card_program":true,
+        "ability":{"ability_id":"ab1","cost_text":cost_text,"energy_payment":8,
+            "line_index":0,"oracle_line":oracle_line,"schema_version":2}
+    });
+    let zero = ManaCost { generic:0, colored:[0;6] };
+    let effect = json!({"op":"unearth","action":"return"});
+    let ability = catalog_ability(zero, cost_text,
+        ActivationFlags { tap_source:false, sacrifice_source:false, mana_ability:false, sorcery_speed:true },
+        &[("zones",json!(["graveyard"])),("energy_payment",json!(8)),("oracle_line",json!(oracle_line))],
+        &[("energy_payment",json!(8))], vec![descriptor],
+        &[UNEARTH_CAPABILITY, "activation.energy.fixed_payment", "activation.unearth.energy_payment"],
+        vec![effect], "graveyard");
+    let (record, mut program) = base_ctx("Artifact Creature — Construct", vec![ability]);
+    program.faces[0].oracle_text = oracle_line.into();
+    let lower = |program: &CardProgram| {
+        let ctx = LoweringContext::new(&record, program, 6);
+        lower_activation(&ctx, &program.abilities[0])
+    };
+    assert!(matches!(lower(&program).unwrap(), Some(AbilityKind::Activated { activation })
+        if activation.access == ActivationAccess::GraveyardOwner
+            && activation.timing == ActivationTiming::Sorcery && activation.cost.energy_payment == 8));
+    program.abilities[0].handlers[1]["ability"]["energy_payment"] = json!(7);
+    assert!(lower(&program).is_err());
 }
 
 #[test]
@@ -6187,6 +6315,89 @@ fn make_equip_pair(
         ..AbilityIR::default()
     };
     base_ctx("Artifact — Equipment", vec![equip_ability, auth_ability])
+}
+
+#[test]
+fn face_local_equip_checks_catalog_identity_printed_price_and_authority() {
+    let (mut record, mut program) = make_equip_pair(
+        "ab2", "builtin:equip", EQUIP_CAPABILITY, equip_target_schema(), 1, None, &[],
+    );
+    let front = LoweringContext::new(&record, &program, 6);
+    assert!(equip_payload(&front, &program.abilities[0]).unwrap().is_some());
+
+    let equipment_face = "Named Equipment";
+    let reverse_face = "Named Adventure";
+    record.layout = "adventure".into();
+    program.faces[0].face_id = equipment_face.into();
+    program.faces[0].name = equipment_face.into();
+    program.faces.push(FaceIR {
+        face_id: reverse_face.into(), name: reverse_face.into(), type_line: "Instant — Adventure".into(),
+        ..FaceIR::default()
+    });
+    record.faces = program.faces.clone();
+    record.faces[0].oracle_text = "Equipped creature gets +1/+0.\nEquip {1}{R}".into();
+    let catalog = &mut program.abilities[0];
+    catalog.ability_id = format!("ability:catalog:{equipment_face}:ab2");
+    catalog.key = format!("{}:catalog:{equipment_face}:ability:ab2", record.oracle_id);
+    catalog.face_id = Some(equipment_face.into());
+    catalog.provenance["face_id"] = json!(equipment_face);
+    let price = ManaCost { generic: 1, colored: [0, 0, 0, 1, 0, 0] };
+    let raw = &mut catalog.handlers[0]["ability"];
+    raw["oracle_line"] = json!("Equip {1}{R}");
+    raw["effect_text"] = json!("Attach this Equipment to target creature you control. Activate only as a sorcery.");
+    raw["cost_text"] = json!("{1}{R}");
+    raw["mana"] = mana_cost_to_json(price);
+    program.abilities[1].face_id = Some(equipment_face.into());
+    program.abilities[1].event = "continuous".into();
+    let ability = &program.abilities[0];
+    let ctx = LoweringContext::new(&record, &program, 6).for_ability(ability).unwrap();
+    let Some(AbilityKind::Activated { activation }) = lower_activation(&ctx, ability).unwrap() else {
+        panic!("expected a named-face Equip activation");
+    };
+    assert_eq!(activation.timing, ActivationTiming::Sorcery);
+    assert_eq!(activation.cost.mana, price);
+    let (targets, operations) = equip_payload(&ctx, ability).unwrap().unwrap();
+    assert_eq!(targets, lower_targets(&ctx, &equip_target_schema()).unwrap());
+    assert_eq!(operations, [Operation::AttachSource { target: 0 }]);
+
+    let (mut reminder_record, mut reminder_program) = (record.clone(), program.clone());
+    let reminder = "Equip {1}{R} ({1}{R}: Attach to target creature you control. Equip only as a sorcery.)";
+    reminder_record.faces[0].oracle_text = format!("Equipped creature gets +1/+0.\n{reminder}");
+    reminder_program.abilities[0].handlers[0]["ability"]["oracle_line"] = json!(reminder);
+    let entry = &reminder_program.abilities[0];
+    let reminder_ctx = LoweringContext::new(&reminder_record, &reminder_program, 6)
+        .for_ability(entry).unwrap();
+    assert_eq!(equip_payload(&reminder_ctx, entry).unwrap(), Some((targets, operations)));
+    reminder_record.faces[0].oracle_text = reminder_record.faces[0].oracle_text
+        .replace("Equip only as a sorcery.", "Equip only during combat.");
+    let changed_ctx = LoweringContext::new(&reminder_record, &reminder_program, 6)
+        .for_ability(entry).unwrap();
+    assert!(equip_payload(&changed_ctx, entry).is_err());
+
+    for mismatch in ["catalog key", "front alias", "line ordinal", "mana vector", "printed price",
+        "printed face", "duplicate printed face", "effect recipient", "provenance face", "sibling face", "sibling trust", "schema version"]
+    {
+        let (mut record, mut program) = (record.clone(), program.clone());
+        let mut version = 6;
+        match mismatch {
+            "catalog key" => program.abilities[0].key = format!("{}:catalog:{reverse_face}:ability:ab2", record.oracle_id),
+            "front alias" => program.abilities[0].ability_id = "ability:catalog:front:ab2".into(),
+            "line ordinal" => program.abilities[0].handlers[0]["ability"]["line_index"] = json!(0),
+            "mana vector" => program.abilities[0].handlers[0]["ability"]["mana"]["R"] = json!(0),
+            "printed price" => record.faces[0].oracle_text = "Equipped creature gets +1/+0.\nEquip {2}".into(),
+            "printed face" => record.faces[0].face_id = "Unrelated Face".into(),
+            "duplicate printed face" => record.faces.push(record.faces[0].clone()),
+            "effect recipient" => program.abilities[0].handlers[0]["ability"]["effect_text"] = json!("Attach this Equipment to target creature an opponent controls."),
+            "provenance face" => program.abilities[0].provenance["face_id"] = json!(reverse_face),
+            "sibling face" => program.abilities[1].face_id = Some(reverse_face.into()),
+            "sibling trust" => program.abilities[1].trust_level = "provisional".into(),
+            "schema version" => version = 5,
+            _ => unreachable!(),
+        }
+        let ability = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, &program, version).for_ability(ability).unwrap();
+        assert!(equip_payload(&ctx, ability).is_err(), "accepted mismatched {mismatch}");
+    }
 }
 
 #[test]

@@ -13,15 +13,20 @@ use crate::game::{combat, effects, sba};
 use std::collections::BTreeSet;
 pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), Error> {
     combat::validate_checkpoint(catalog, state)?;
+    combat::enlist::validate_restored(catalog, state)?;
     super::policies::validate_restored(state)?;
     super::turn::validate_restored_agenda(catalog, state)?;
     if catalog.schema_version() >= 6 {
         super::turn::validate_step_clock(state)?;
         super::opening::validate_round_history(state)?;
+        super::opening_hand_redraw::validate_history(state, catalog)?;
     }
     super::phase_insertion::validate_restored_beginning(catalog, state)?;
     super::phase_insertion::validate_restored_extra_combats(catalog, state)?;
     events::validate_waiting_trigger_receipts(state, catalog)?;
+    super::cascade::validate_history(state, catalog)?;
+    super::child_cast::validate_history(state, catalog)?;
+    super::runestone::validate_history(state, catalog)?;
     let scheduler = &state.scheduler;
     state.scheduler.validate(|seat| state.player(seat).is_ok())?;
     let turn = turn(state);
@@ -52,8 +57,21 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
         placement::validate_cast_placement(catalog, state, entry)?;
         placement::validate_stack_note(catalog, state, entry)?;
         placement::validate_trigger_declaration(catalog, state, entry)?;
-        effects::validate_previous_result(state, catalog, entry)?;
-        placement::validate_public_announcement(state, entry)?;
+        // These exact entries have been checked by their scheduler owners.
+        // They do not execute ordinary authored effect instructions.
+        let scheduler_owned = super::cascade::is_program(&entry.object.program)
+            || super::miracle::is_entry(catalog, entry)
+            || super::suspend::is_entry(catalog, entry)
+            || events::player_speed::is_inherent_program(&entry.object.program)
+            || entry.ward_payment.is_some();
+        if scheduler_owned {
+            if entry.previous_effect_result.is_some() {
+                return Err(invalid_state("Scheduler-owned stack entry cannot retain an instruction result"));
+            }
+        } else {
+            effects::validate_previous_result(state, catalog, entry)?;
+        }
+        placement::validate_public_announcement(catalog, state, entry)?;
     }
     if state.result().is_some() {
         if turn.priority.is_some() || scheduler.pending.is_some() || !scheduler.passes.is_empty() {
@@ -69,10 +87,14 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
         return Err(invalid_state("Saved decision lacks its issuance revision"));
     }
     validate_pending_header(state, pending)?;
-    if stack(state).iter().any(|entry| entry.targets_checked)
+    if !matches!(pending.kind, PendingKind::Runestone(_))
+        && stack(state).iter().any(|entry| entry.targets_checked)
         && (!matches!(
             pending.kind,
             PendingKind::Effect(_) | PendingKind::Entry(_) | PendingKind::WardPayment(_)
+                | PendingKind::SuspendCast { .. }
+                | PendingKind::CascadeCast { .. }
+                | PendingKind::MiracleCast { .. }
         )
             || stack(state)
                 .iter()
@@ -124,6 +146,19 @@ pub(crate) fn validate_restored(catalog: &Catalog, state: &State) -> Result<(), 
                 return Err(invalid_state("Effect request changed"));
             }
             effects::validate_continuation(state, catalog, entry, continuation)?;
+        }
+        PendingKind::Runestone(window) => {
+            super::runestone::offers(state, catalog, window, pending.actor)?;
+        }
+        PendingKind::MiracleReveal(frame) => frame.validate(state, catalog, pending.actor)?,
+        PendingKind::MiracleCast { parent } => {
+            super::miracle::cast_offers(state, catalog, *parent, pending.actor)?;
+        }
+        PendingKind::CascadeCast { parent, scan } => {
+            super::cascade::decision_offers(state, catalog, *parent, *scan, pending.actor)?;
+        }
+        PendingKind::SuspendCast { parent } => {
+            super::suspend::decision_offers(state, catalog, *parent, pending.actor)?;
         }
         PendingKind::Entry(frame) => frame.validate(catalog, state, pending.actor)?,
         PendingKind::WardPayment(request) => {
@@ -294,13 +329,25 @@ fn validate_priority(state: &State, actor: SeatId) -> Result<(), Error> {
 
 fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) -> Result<(), Error> {
     let object = &entry.object;
+    if events::initiative::is_program(catalog, &object.program.card, object.program.ability.as_deref()) {
+        events::initiative::validate_stack(state, catalog, entry)?;
+    }
+    if super::miracle::is_entry(catalog, entry) {
+        return super::miracle::validate_stack(state, catalog, entry);
+    }
+    if super::cascade::is_program(&object.program) {
+        return super::cascade::validate_stack(state, catalog, entry);
+    }
+    if events::player_speed::is_inherent_program(&object.program) {
+        return events::player_speed::validate_stack(state, catalog, entry);
+    }
     let card = catalog
         .card(&object.program.card)
         .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Invalid stack card definition"))?;
     if !live(state, object.controller) {
         return Err(invalid_state("Stack controller is no longer a live seat"));
     }
-    if object.kind == StackKind::Spell {
+    let physical_spell = if object.kind == StackKind::Spell {
         let source = object
             .source
             .ok_or_else(|| invalid_state("Spell has no physical card"))?;
@@ -313,8 +360,19 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                 "Spell source is no longer its stack incarnation",
             ));
         }
-    }
+        Some(source)
+    } else {
+        None
+    };
     if object.kind == StackKind::ActivatedAbility {
+        if object.program.ability.as_deref().and_then(|id| catalog.ability(id)).is_some_and(|ability|
+            matches!(ability.instructions.as_slice(), [
+                crate::game::artifacts::Operation::PhaseOutEquippedCreature,
+            ]))
+            && events::occurrences::equipped_phasing_activation(state, entry).is_none()
+        {
+            return Err(invalid_state("saved equipped phasing lacks its activation attachment snapshot"));
+        }
         let source = object
             .source
             .ok_or_else(|| invalid_state("Activated ability has no original source"))?;
@@ -327,27 +385,36 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
             ));
         }
     }
-    let instruction_count = if object.kind == StackKind::TriggeredAbility
-        && entry.ward_payment.is_some()
+    let bestow = object.kind == StackKind::Spell
+        && (entry.paid_cost.as_ref().is_some_and(|paid|
+            paid.declaration.cast_method == crate::game::artifacts::CastMethod::Bestow)
+            || (entry.is_copy && object.source.is_some_and(|source|
+                state.object(source).is_ok_and(|card|
+                    card.is_bestowed() || card.bestow_reverted_on_stack()))));
+    if object.kind == StackKind::Spell
+        && object.source.is_some_and(|source| state.object(source).is_ok_and(|card|
+            card.bestow_reverted_on_stack() && !entry.targets_checked))
     {
-        if object.source.is_none()
-            || !matches!(
-                object.targets.as_slice(),
-                [Target::Stack { .. }]
-            )
-            || entry.instruction != 0
-        {
-            return Err(invalid_state("Ward trigger stack entry is invalid"));
-        }
+        return Err(invalid_state("Bestow reverted before its resolution target check"));
+    }
+    let instruction_count = if entry.ward_payment.is_some()
+        || matches!(entry.trigger_context, events::TriggerContext::Ward { .. })
+    {
+        placement::validate_ward_stack(state, catalog, entry)?;
         0
     } else {
         match &object.program.ability {
             Some(id) => {
-                let ability = card
-                    .abilities
-                    .iter()
-                    .find(|ability| ability.id == *id)
-                    .ok_or_else(|| {
+                let ability = if object.kind == StackKind::Spell
+                    && id == crate::game::actions::disguise::PROGRAM
+                {
+                    Some(crate::game::actions::disguise::spell_program())
+                } else if let Some(source) = physical_spell {
+                    card.live_face_abilities(source).iter().find(|ability| ability.id == *id)
+                } else {
+                    card.all_face_abilities().find(|ability| ability.id == *id)
+                }
+                .ok_or_else(|| {
                         Error::new(
                             ErrorCode::InvalidArtifact,
                             "Ability is outside its stack card",
@@ -362,6 +429,11 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                         let cleave = entry.paid_cost.as_ref().is_some_and(|paid| {
                             paid.declaration.cast_method == CastMethod::Cleave
                         });
+                        let disguise = entry.paid_cost.as_ref().is_some_and(|paid|
+                            paid.declaration.cast_method == CastMethod::Disguise);
+                        if disguise != (id == crate::game::actions::disguise::PROGRAM) {
+                            return Err(invalid_state("Disguise cast lost its anonymous spell program"));
+                        }
                         matches!(ability.kind, AbilityKind::Spell) && !overload && !cleave
                             || matches!(ability.kind, AbilityKind::OverloadedSpell { .. })
                                 && overload
@@ -369,6 +441,7 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                     }
                     StackKind::TriggeredAbility => {
                         matches!(ability.kind, AbilityKind::Triggered { .. })
+                            || super::suspend::is_permission(ability)
                     }
                     StackKind::ActivatedAbility => matches!(&ability.kind,
                         AbilityKind::Activated { activation } if matches!(activation.result, ActivationResult::Stack)
@@ -403,7 +476,12 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                         }
                     }
                     use crate::game::artifacts::action_targets::TargetCount;
-                    let instructions = if let [group] = ability.target_groups.as_slice()
+                    let instructions = if bestow {
+                        let bound = crate::game::artifacts::cast_permissions::priced_spell(
+                            card, ability, crate::game::artifacts::CastMethod::Bestow,
+                        )?;
+                        crate::game::actions::validate_stack_declaration(catalog, entry, &bound)?
+                    } else if let [group] = ability.target_groups.as_slice()
                         && group.count == TargetCount::UpToSourceVerse
                     {
                         let maximum = effects::paid_verse_limit(state, entry)?;
@@ -586,7 +664,9 @@ fn validate_paid_action(
                 .ok_or_else(|| invalid_state("Stack action lost its committed announcement"))
         })
         .transpose()?;
-    crate::game::actions::validate_paid_activation_price(state, entry, ability)?;
+    if !crate::game::actions::has_route_bound_life_price(state, catalog, entry, ability) {
+        crate::game::actions::validate_paid_activation_price(state, entry, ability)?;
+    }
     let activated_damage = entry.object.kind == StackKind::ActivatedAbility && source_damage;
     let source_cost = expected_source_cost(ability)?;
     let cycling = source_cost == Some((Zone::Hand, PaidDepartureKind::Discard));
@@ -620,7 +700,15 @@ fn validate_paid_action(
         return Ok(());
     };
     let printed_ability = ability;
-    let priced = if matches!(paid.declaration.cast_method, CastMethod::WebSlinging | CastMethod::GraveyardDiscard) {
+    let priced = if paid.declaration.cast_method == CastMethod::Harmonize {
+        let definition = catalog.card(&entry.object.program.card)
+            .ok_or_else(|| invalid_state("Missing Harmonize spell definition"))?;
+        Some(crate::game::actions::harmonize::priced_spell(definition, ability, !paid.objects.is_empty())?)
+    } else if matches!(
+        paid.declaration.cast_method,
+        CastMethod::WebSlinging | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Evoke
+            | CastMethod::Offering | CastMethod::Sneak | CastMethod::AlternativeFixedMana
+    ) {
         let definition = catalog.card(&entry.object.program.card)
             .ok_or_else(|| invalid_state("Missing paid spell definition"))?;
         Some(crate::game::artifacts::cast_permissions::priced_spell(
@@ -629,6 +717,18 @@ fn validate_paid_action(
     } else {
         None
     };
+    let priced = if entry.object.kind == StackKind::Spell && paid.default_destination == Some(Zone::Hand) {
+        let definition = catalog.card(&entry.object.program.card)
+            .ok_or_else(|| invalid_state("Missing paid Buyback spell definition"))?;
+        let source = entry.object.source.ok_or_else(|| invalid_state("Missing paid Buyback source"))?;
+        let face = state.object(source)?.face_state();
+        let price = crate::game::actions::buyback_price(catalog.schema_version(), definition, face)
+            .filter(|price| price.graveyard_resolution)
+            .ok_or_else(|| invalid_state("Paid Buyback has no exact printed price"))?;
+        Some(price.paid_ability(priced.unwrap_or(std::borrow::Cow::Borrowed(ability)))?)
+    } else {
+        priced
+    };
     let ability = priced.as_deref().unwrap_or(ability);
     if let Some(recipient) = paid.declaration.gift_recipient
         && (recipient == paid.payer || state.player(recipient).is_err() || entry.object.kind != StackKind::Spell)
@@ -636,13 +736,17 @@ fn validate_paid_action(
         return Err(invalid_state("restored gift promise does not name an opponent of the spell's payer"));
     }
     paid.validate_for(ability.costs.as_ref())?;
+    if paid.declaration.resolution_parent.is_some() && entry.object.kind != StackKind::Spell {
+        return Err(invalid_state("Resolution cast authority cannot pay an activation"));
+    }
     let source = entry
         .object
         .source
         .ok_or_else(|| invalid_state("Paid stack action has no original source binding"))?;
     let source_matches = if entry.object.kind == StackKind::Spell {
-        paid.announced_source.id == source.id
-            && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
+        (paid.announced_source.id == source.id
+            && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation))
+            || crate::game::actions::prepared_cast::has_binding(state, catalog, entry, paid)
     } else {
         paid.announced_source == source
     };
@@ -670,7 +774,8 @@ fn validate_paid_action(
         {
             return Err(invalid_state("activation payment witness changed"));
         }
-        events::validate_payer_cost(state, action, activation.requirements.source_payment)?;
+        events::validate_payer_cost(state, catalog, action, activation.requirements.source_payment,
+            activation.requirements.pay_mana_of_source_chosen_color)?;
     } else if paid.declaration.payer_cost.is_some() {
         return Err(invalid_state("activation payment witness on non-activation"));
     }
@@ -688,10 +793,16 @@ fn validate_paid_action(
             spent,
             spent_sources,
             origin,
+            targets,
             kicker_paid,
             addons,
             ..
         } => {
+            if ability.costs.as_ref().is_some_and(|cost| cost.per_target_mana.is_some())
+                && targets.len() != entry.object.targets.len()
+            {
+                return Err(invalid_state("Saved targets changed the cast's per-target mana count"));
+            }
             if catalog.schema_version() >= 5 && *kicker_paid != paid.declaration.kicker_paid {
                 return Err(invalid_state(
                     "Cast announcement differs from its paid Kicker declaration",
@@ -706,6 +817,21 @@ fn validate_paid_action(
                 events::departures::validate_random_spell_discard(
                     state, source, paid.payer, &paid.ability, action.id,
                 )?;
+            }
+            if let Some(amount) = ability.costs.as_ref().and_then(|cost| cost.kicker_life)
+                && *kicker_paid
+            {
+                let life = paid.activation_price.and_then(|price| price.life_payment)
+                    .filter(|event| *event < action.id)
+                    .and_then(|event| events::event_at(state, event))
+                    .ok_or_else(|| invalid_state("Kicker life payment lacks its committed debit"))?;
+                if !matches!(life.kind, EventKind::LifeChanged { seat, delta }
+                        if seat == paid.payer && delta < 0 && delta.unsigned_abs() == amount)
+                    || !life.cause.and_then(|id| events::event_at(state, id)).is_some_and(|row|
+                        row.id < life.id && row.kind.matches_cast_arrival(*origin, paid.announced_source, source))
+                {
+                    return Err(invalid_state("Kicker debit differs from its source, payer or price"));
+                }
             }
             crate::game::actions::validate_cast_method_receipt(
                 state, catalog, entry, printed_ability, *origin,
@@ -739,6 +865,14 @@ fn validate_paid_action(
             || loyalty_x.is_some() != authored_loyalty_x)
     {
         return Err(invalid_state("Loyalty X differs from its committed announcement"));
+    }
+    if let EventKind::AbilityActivated { channel_x, .. } = &action.kind {
+        let authored_channel_x = crate::game::effects::admission::is_hand_channel_damage_x(ability);
+        if *channel_x != paid.declaration.announced_x.filter(|_| authored_channel_x)
+            || channel_x.is_some() != authored_channel_x
+        {
+            return Err(invalid_state("Channel X differs from its committed activation"));
+        }
     }
     let counter_cost = match &ability.kind {
         AbilityKind::Activated { activation } if ability.costs.as_ref().is_some_and(|c| c.loyalty_x) => {
@@ -785,7 +919,8 @@ fn validate_paid_action(
                 "Paid object departure must precede announcement",
             ));
         }
-        let authored = ability.costs.as_ref().and_then(|cost| cost.object(choice.slot));
+        let authored = ability.costs.as_ref().and_then(|cost|
+            cost.object_with_kicker(choice.slot, paid.declaration.kicker_paid));
         let resolved = if matches!(authored, Some(ObjectCost::Alternative { .. })) {
             let (object, _) = ability.costs.as_ref()
                 .and_then(crate::game::actions::supported_sacrifice_or_mana)

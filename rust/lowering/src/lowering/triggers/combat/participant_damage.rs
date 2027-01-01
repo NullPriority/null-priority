@@ -1,0 +1,155 @@
+//! Per-creature damage on an actual attack or block declaration.
+
+use crate::lowering::context::{LoweringError, LoweringResult, exact_keys, exact_u32};
+use crate::lowering::input::AbilityIR;
+use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, TriggerEvent};
+use _np_rules_native::game::events::{
+    AttackSubject, BlockSubject, Cardinality, SourceRoster, Subscription, Timing,
+};
+use _np_rules_native::game::state::Zone;
+use serde_json::{Map, Value, json};
+
+pub(crate) fn combat_participant_damage_amount(map: &Map<String, Value>) -> LoweringResult<u32> {
+    if !exact_keys(map, &["amount", "op", "source", "target"])
+        || map["op"].as_str() != Some("damage")
+        || map["source"].as_str() != Some("$source")
+        || map["target"].as_str() != Some("$event.permanent_object")
+    {
+        return Err(LoweringError::native(
+            "combat participant damage requires the exact event object",
+        ));
+    }
+    let amount = exact_u32(&map["amount"], "combat participant damage amount")?;
+    if amount == 0 {
+        return Err(LoweringError::native(
+            "combat participant damage amount must be positive",
+        ));
+    }
+    Ok(amount)
+}
+
+pub(crate) fn lower_combat_participant_trigger(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<TriggerEvent>> {
+    let expected = json!({"event_subscriptions": [
+        {"event": "creature.attacks", "condition": null},
+        {"event": "creature.blocks", "condition": null},
+    ]});
+    if schema_version < 6
+        || ability.event != "creature.attacks"
+        || ability.active_zone != "battlefield"
+        || !ability
+            .event_condition
+            .as_ref()
+            .is_some_and(|condition| condition == &expected)
+        || !ability.handlers.is_empty()
+        || !ability.modes.is_empty()
+        || ability.cost_schema.is_some()
+        || ability.target_schema.is_some()
+        || ability.trigger_limit.is_some()
+        || ability.destination.is_some()
+        || !ability.has_coverage(super::super::COVERAGE_MULTI_EVENT)
+        || ability.has_coverage(super::super::COVERAGE_BATCH)
+        || ability.has_coverage(super::super::COVERAGE_INTERVENING)
+        || ![
+            "damage.amount.positive",
+            "damage.effect.fixed_referenced_recipient",
+            "damage.result.multitype_permanent",
+            "damage.source.stack_current_or_lki",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.subscription.fixed_multi_event",
+        ]
+        .iter()
+        .all(|cap| ability.has_capability(cap))
+    {
+        return Ok(None);
+    }
+    let [effect] = ability.effects.as_slice() else {
+        return Ok(None);
+    };
+    let Some(effect) = effect.as_object() else {
+        return Ok(None);
+    };
+    combat_participant_damage_amount(effect)?;
+    let member = |timing| Subscription {
+        source: SourceRoster::Battlefield,
+        timing,
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    let event = TriggerEvent::Subscriptions(vec![
+        member(Timing::Attack {
+            subject: AttackSubject::QualifiedBatch {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                controller_only: false,
+            },
+        }),
+        member(Timing::Block {
+            subject: BlockSubject::Any,
+        }),
+    ]);
+    if !event.is_closed() {
+        return Err(LoweringError::native(
+            "combat participant subscriptions are not closed",
+        ));
+    }
+    Ok(Some(event))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combat_participant_damage_requires_exact_attack_and_block_receivers() {
+        let mut ability = AbilityIR {
+            event: "creature.attacks".into(),
+            active_zone: "battlefield".into(),
+            event_condition: Some(json!({"event_subscriptions": [
+                {"event": "creature.attacks", "condition": null},
+                {"event": "creature.blocks", "condition": null},
+            ]})),
+            effects: vec![json!({"op": "damage", "source": "$source",
+                "target": "$event.permanent_object", "amount": 2})],
+            coverage: vec![super::super::super::COVERAGE_MULTI_EVENT.into()],
+            capability_dependencies: [
+                "damage.amount.positive",
+                "damage.effect.fixed_referenced_recipient",
+                "damage.result.multitype_permanent",
+                "damage.source.stack_current_or_lki",
+                "trigger.effect.fixed_event",
+                "trigger.event.normalized_public_action",
+                "trigger.placement.apnap",
+                "trigger.subscription.fixed_multi_event",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            ..AbilityIR::default()
+        };
+        let event = lower_combat_participant_trigger(6, &ability)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(event.subscriptions(), [attack, block]
+            if matches!(attack.timing, Timing::Attack { .. })
+            && matches!(block.timing, Timing::Block { subject: BlockSubject::Any })));
+        let mut wrong = ability.clone();
+        wrong.effects[0]["target"] = json!("$source");
+        assert!(lower_combat_participant_trigger(6, &wrong).is_err());
+        ability.event_condition.as_mut().unwrap()["event_subscriptions"][1]["event"] =
+            json!("creature.becomes_blocked");
+        assert!(
+            lower_combat_participant_trigger(6, &ability)
+                .unwrap()
+                .is_none()
+        );
+    }
+}

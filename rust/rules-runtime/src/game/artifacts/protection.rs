@@ -341,6 +341,9 @@ pub enum ProtectionQuality {
     Color(ManaColor),
     /// Dynamic input only, resolved to Color by the granting Aura's layer.
     AttachedSourceChosenColor,
+    /// Fixed qualities with an exception for the granting Aura's own edge.
+    AttachedSourceFixedColor(ManaColor),
+    AttachedSourceEnchantment,
     ManaValue(ManaValueFilter),
     Predicate(Box<ProtectionPredicate>),
 }
@@ -360,7 +363,7 @@ struct RawProtectionQuality {
 impl Serialize for ProtectionQuality {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let len = match self {
-            Self::Color(_) | Self::ManaValue(_) | Self::Predicate(_) => 2,
+            Self::Color(_) | Self::AttachedSourceFixedColor(_) | Self::ManaValue(_) | Self::Predicate(_) => 2,
             _ => 1,
         };
         let mut map = serializer.serialize_map(Some(len))?;
@@ -380,12 +383,14 @@ impl Serialize for ProtectionQuality {
             Self::Everything => "everything",
             Self::Color(_) => "color",
             Self::AttachedSourceChosenColor => "attached_source_chosen_color",
+            Self::AttachedSourceFixedColor(_) => "attached_source_fixed_color",
+            Self::AttachedSourceEnchantment => "attached_source_enchantment",
             Self::ManaValue(_) => "mana_value",
             Self::Predicate(_) => "predicate",
         };
         map.serialize_entry("kind", kind)?;
         match self {
-            Self::Color(color) => map.serialize_entry("color", color)?,
+            Self::Color(color) | Self::AttachedSourceFixedColor(color) => map.serialize_entry("color", color)?,
             Self::ManaValue(filter) => map.serialize_entry("filter", filter)?,
             Self::Predicate(predicate) => map.serialize_entry("predicate", predicate)?,
             _ => {}
@@ -420,7 +425,8 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
             "player" => unit(Self::Player),
             "everything" => unit(Self::Everything),
             "attached_source_chosen_color" => unit(Self::AttachedSourceChosenColor),
-            "color" => {
+            "attached_source_enchantment" => unit(Self::AttachedSourceEnchantment),
+            "color" | "attached_source_fixed_color" => {
                 if raw.filter.is_some() || raw.predicate.is_some() {
                     return Err(serde::de::Error::custom(
                         "color protection quality cannot carry filter or predicate",
@@ -429,7 +435,11 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
                 let color = raw
                     .color
                     .ok_or_else(|| serde::de::Error::missing_field("color"))?;
-                Ok(Self::Color(color))
+                if raw.kind == "attached_source_fixed_color" {
+                    Ok(Self::AttachedSourceFixedColor(color))
+                } else {
+                    Ok(Self::Color(color))
+                }
             }
             "mana_value" => {
                 if raw.color.is_some() || raw.predicate.is_some() {
@@ -481,15 +491,21 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
 }
 
 impl ProtectionQuality {
+    pub(crate) fn is_attachment_exception(&self) -> bool {
+        matches!(self, Self::AttachedSourceChosenColor | Self::AttachedSourceFixedColor(_)
+            | Self::AttachedSourceEnchantment)
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         if *self == Self::SourceEntryColor {
             return Err(Error::new(ErrorCode::InvalidArtifact,
                 "entry-color protection must be resolved on its own source"));
         }
         match self {
-            Self::AttachedSourceChosenColor => Err(Error::new(
+            Self::AttachedSourceChosenColor | Self::AttachedSourceFixedColor(_)
+            | Self::AttachedSourceEnchantment => Err(Error::new(
                 ErrorCode::InvalidArtifact,
-                "chosen color protection requires its own attached Aura",
+                "protection exception requires its own attached Aura",
             )),
             Self::Color(ManaColor::Colorless) => Err(Error::new(
                 ErrorCode::InvalidArtifact,
@@ -518,7 +534,8 @@ impl ProtectionQuality {
             Self::Monocolored => subject.color_count() == 1,
             Self::AllColors => subject.color_count() >= 1,
             Self::Color(color) => subject.has_color(*color),
-            Self::AttachedSourceChosenColor => false,
+            Self::AttachedSourceChosenColor | Self::AttachedSourceFixedColor(_)
+            | Self::AttachedSourceEnchantment => false,
             Self::Player => subject.is_player,
             Self::Everything => true,
             Self::ManaValue(filter) => {

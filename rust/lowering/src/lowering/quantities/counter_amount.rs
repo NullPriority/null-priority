@@ -714,6 +714,8 @@ pub(crate) fn contains_announced_x(expr: &AmountExpr) -> bool {
         | AmountExpr::PublicQuery { .. }
         | AmountExpr::FractionOfSubject { .. }
         | AmountExpr::ContextPlayerQuery { .. }
+        | AmountExpr::TargetPlayerBattlefieldCount { .. }
+        | AmountExpr::OpponentLifeLoss(_)
         | AmountExpr::Captured(BoundAmountRef::SourceEntryX)
         | AmountExpr::Captured(_) => false,
     }

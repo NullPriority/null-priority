@@ -19,6 +19,8 @@ pub enum CommittedTapCause {
     Effect,
     Cost,
     Attack,
+    Enlist,
+    PowerCost { permanent: ObjectRef, saddle: bool, own_main_phase: bool },
     Regeneration { receipt: EventId },
     UntapStep,
     ManaCost { positive_output: bool },
@@ -31,6 +33,8 @@ pub enum TapManaScope {
     PaidForMana,
     PositivePaidMana,
     ExceptAttackDeclaration,
+    CrewPayment,
+    CrewOrSaddlePaymentInOwnMain,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -46,6 +50,9 @@ impl TapManaScope {
     pub fn admits(self, cause: CommittedTapCause) -> bool {
         match self {
             Self::AnyTap => true,
+            Self::CrewPayment => matches!(cause, CommittedTapCause::PowerCost { saddle: false, .. }),
+            Self::CrewOrSaddlePaymentInOwnMain => matches!(cause,
+                CommittedTapCause::PowerCost { own_main_phase: true, .. }),
             Self::ExceptAttackDeclaration => !matches!(cause, CommittedTapCause::Attack),
             Self::PaidForMana => matches!(cause, CommittedTapCause::ManaCost { .. }),
             Self::PositivePaidMana => matches!(
@@ -104,8 +111,16 @@ impl TapPlan {
         reference: ObjectRef,
         tapped: bool,
     ) -> Result<Option<Self>, EventError> {
+        Self::prepare_with_face_down(state, catalog, reference, tapped, false)
+    }
+
+    fn prepare_with_face_down(
+        state: &State, catalog: &Catalog, reference: ObjectRef, tapped: bool, represented_face_down: bool,
+    ) -> Result<Option<Self>, EventError> {
         let card = state.object(reference)?;
-        if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+        if card.zone != Zone::Battlefield || card.phased_out
+            || (card.face_down && !(represented_face_down && state.face_down_form(reference).is_some()))
+        {
             return Err(EventError::Invalid(
                 "tap needs a represented current battlefield object",
             ));
@@ -147,7 +162,7 @@ fn append_tap_with_payment(
         || current.controller != plan.subject.controller
         || current.tapped != plan.tapped
         || current.phased_out
-        || current.face_down
+        || (current.face_down && !represented_face_down_cause(cause))
         || (!plan.tapped && matches!(cause, CommittedTapCause::ManaCost { .. }))
     {
         return Err(EventError::Invalid(
@@ -179,6 +194,32 @@ pub(crate) fn pay_selected_tap(
     state:&mut State,catalog:&Catalog,object:ObjectRef,payer:SeatId,ability:&str,
     slot:CostSlotId,occurrence:u16,
 ) -> Result<EventId,EventError> {
+    pay_selected_tap_with_cause(state, catalog, object, payer, ability, slot, occurrence, CommittedTapCause::Cost)
+}
+
+/// The caller already validated the full selected power cohort for the
+/// authorized activation and supplies the exact activation source incarnation.
+pub(crate) fn pay_power_cost_tap(
+    state: &mut State, catalog: &Catalog, object: ObjectRef, payer: SeatId,
+    ability: &str, permanent: ObjectRef, saddle: bool, occurrence: u16,
+) -> Result<EventId, EventError> {
+    let receiver = state.object(permanent)?;
+    if object == permanent || receiver.zone != Zone::Battlefield || receiver.controller != payer
+        || receiver.phased_out
+    {
+        return Err(EventError::Invalid("power cost requires the payer's different live permanent"));
+    }
+    let turn = crate::game::scheduler::turn(state);
+    let own_main_phase = turn.active == payer && matches!(turn.step,
+        crate::game::scheduler::Step::PrecombatMain | crate::game::scheduler::Step::PostcombatMain);
+    let cause = CommittedTapCause::PowerCost { permanent, saddle, own_main_phase };
+    pay_selected_tap_with_cause(state, catalog, object, payer, ability, CostSlotId::SOURCE, occurrence, cause)
+}
+
+fn pay_selected_tap_with_cause(
+    state: &mut State, catalog: &Catalog, object: ObjectRef, payer: SeatId, ability: &str,
+    slot: CostSlotId, occurrence: u16, cause: CommittedTapCause,
+) -> Result<EventId, EventError> {
     if catalog.schema_version()<6 || ability.is_empty() || !state.player(payer)?.in_game {
         return Err(EventError::Invalid("selected tap requires its actual paid scope"));
     }
@@ -186,7 +227,6 @@ pub(crate) fn pay_selected_tap(
         .filter(|plan|plan.facts().controller==payer)
         .ok_or(EventError::Invalid("selected tap requires the payer's exact untapped permanent"))?;
     state.set_tapped(object,true)?;
-    let cause=CommittedTapCause::Cost;
     let receipt=append_tap_with_payment(state,&plan,cause,Some(SelectedTapPayment{payer,ability:ability.into(),slot,occurrence}))?;
     publish_tap_observers(state,catalog,receipt,&plan,cause)?;
     Ok(receipt)
@@ -349,7 +389,7 @@ pub(super) fn has_tap_observers(
                 controller: card.controller,
                 zone: Zone::Battlefield,
             };
-            if definition.abilities.iter().chain(granted.iter()).any(|ability| {
+            if definition.live_programs(card).iter().chain(granted.iter()).any(|ability| {
                 matches!(
                     &ability.kind,
                     AbilityKind::Triggered { event }
@@ -428,6 +468,10 @@ pub fn commit_ordinary_tap(
     )
 }
 
+fn represented_face_down_cause(cause: CommittedTapCause) -> bool {
+    matches!(cause, CommittedTapCause::Enlist | CommittedTapCause::Attack | CommittedTapCause::UntapStep)
+}
+
 /// Stage the complete cohort before writing. All actual transitions are
 /// visible to the subscribers, including other members later in this batch.
 pub fn commit_ordinary_taps(
@@ -437,18 +481,42 @@ pub fn commit_ordinary_taps(
     tapped: bool,
     cause: CommittedTapCause,
 ) -> Result<Vec<EventId>, EventError> {
+    commit_ordinary_taps_inner(state, catalog, objects, tapped, cause,
+        represented_face_down_cause(cause))
+}
+
+pub(crate) fn commit_public_tap_state_snapshot(
+    state: &mut State,
+    catalog: &Catalog,
+    objects: &[ObjectRef],
+    tapped: bool,
+) -> Result<Vec<EventId>, EventError> {
+    commit_ordinary_taps_inner(state, catalog, objects, tapped, CommittedTapCause::Effect, true)
+}
+
+fn commit_ordinary_taps_inner(
+    state: &mut State,
+    catalog: &Catalog,
+    objects: &[ObjectRef],
+    tapped: bool,
+    cause: CommittedTapCause,
+    represented_face_down: bool,
+) -> Result<Vec<EventId>, EventError> {
     match cause {
         CommittedTapCause::ManaCost { .. } => {
             return Err(EventError::Invalid(
                 "a mana tap must commit its actual production",
             ));
         }
+        CommittedTapCause::PowerCost { .. } => {
+            return Err(EventError::Invalid("power cost taps require the committed activation payment"));
+        }
         CommittedTapCause::Regeneration { .. } => {
             return Err(EventError::Invalid(
                 "regeneration taps commit with destruction",
             ));
         }
-        CommittedTapCause::Cost | CommittedTapCause::Attack if !tapped => {
+        CommittedTapCause::Cost | CommittedTapCause::Attack | CommittedTapCause::Enlist if !tapped => {
             return Err(EventError::Invalid(
                 "this occurrence requires an actual tap",
             ));
@@ -465,7 +533,9 @@ pub fn commit_ordinary_taps(
         if !seen.insert(object) {
             return Err(EventError::Invalid("tap cohort repeats an object"));
         }
-        let Some(plan) = TapPlan::prepare(state, catalog, object, tapped)? else {
+        let Some(plan) = TapPlan::prepare_with_face_down(
+            state, catalog, object, tapped, represented_face_down,
+        )? else {
             continue;
         };
         // CR 122.1d: if a tapped permanent with a stun counter would become
@@ -516,6 +586,7 @@ pub fn commit_ordinary_taps(
 /// subscription. Liveness can change after nomination; context is immutable.
 pub(super) fn validate_tap_subscription(
     state: &State,
+    catalog: &Catalog,
     trigger: &super::Trigger,
     subscription: &super::Subscription,
     source: ObjectRef,
@@ -532,13 +603,37 @@ pub(super) fn validate_tap_subscription(
                 before,
                 tapped,
                 cause,
-                ..
+                payment,
             },
         ..
     }) = super::event_at(state, event)
     else {
         return false;
     };
+    if let CommittedTapCause::PowerCost { permanent, saddle, own_main_phase } = cause {
+        let Some(paid) = payment else { return false; };
+        let Some(time) = super::event_time(state, event) else { return false; };
+        let actual_main = time.active_player == Some(paid.payer)
+            && matches!(time.step, crate::game::scheduler::Step::PrecombatMain
+                | crate::game::scheduler::Step::PostcombatMain);
+        let exact_cost = catalog.ability(&paid.ability).is_some_and(|ability| {
+            matches!(&ability.kind, crate::game::artifacts::AbilityKind::Activated { activation }
+                if if *saddle { activation.requirements.saddle_threshold.is_some() }
+                   else { activation.cost.crew_power.is_some() })
+        });
+        let committed_activation = super::events_after(state, event).iter()
+            .take_while(|row| super::event_time(state, row.id).is_some_and(|actual| actual.revision == time.revision))
+            .any(|row| matches!(&row.kind,
+                EventKind::AbilityActivated { seat, source, ability, .. }
+                    if *seat == paid.payer && source == permanent && ability == &paid.ability));
+        if *permanent == before.reference || !state.recognized_incarnation(*permanent)
+            || paid.payer != before.controller || paid.slot != CostSlotId::SOURCE
+            || !before.has_type(crate::game::artifacts::CardType::Creature)
+            || *own_main_phase != actual_main || !exact_cost || !committed_activation
+        {
+            return false;
+        }
+    }
     matches_tap(
         state,
         None,
@@ -569,6 +664,22 @@ mod tests {
         assert!(!should_replace_untap_with_stun(false, false));
         assert!(!should_replace_untap_with_stun(true, true));
         assert!(!should_replace_untap_with_stun(true, false));
+    }
+
+    #[test]
+    fn power_cost_tap_filters_crew_saddle_and_main_phase_without_admitting_ordinary_taps() {
+        let permanent = ObjectRef { id: crate::game::state::ObjectId(7), incarnation: 1 };
+        for (saddle, own_main_phase) in [(false,false), (false,true), (true,false), (true,true)] {
+            let cause = CommittedTapCause::PowerCost { permanent, saddle, own_main_phase };
+            assert_eq!(TapManaScope::CrewPayment.admits(cause), !saddle);
+            assert_eq!(TapManaScope::CrewOrSaddlePaymentInOwnMain.admits(cause), own_main_phase);
+            assert!(TapManaScope::AnyTap.admits(cause));
+            assert!(!TapManaScope::PaidForMana.admits(cause));
+        }
+        for cause in [CommittedTapCause::Cost, CommittedTapCause::Effect, CommittedTapCause::Attack] {
+            assert!(!TapManaScope::CrewPayment.admits(cause));
+            assert!(!TapManaScope::CrewOrSaddlePaymentInOwnMain.admits(cause));
+        }
     }
 
     #[test]

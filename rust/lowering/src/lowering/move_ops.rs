@@ -271,6 +271,7 @@ pub fn lower_move(
         "graveyard_library_target_version",
         "draw_source_owner_top_version",
         "stack_spell_owner_hand_return",
+        "opponent_spell_or_nonland_return",
     ];
     require_allowed_keys(map, ALLOWED, "move")?;
 
@@ -320,6 +321,24 @@ fn lower_move_target(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
+    if map.contains_key("opponent_spell_or_nonland_return") {
+        let exact = serde_json::json!({
+            "op":"move","card":"$target.0","destination":"hand","opponent_spell_or_nonland_return":1
+        });
+        if ctx.schema_version < 6 || !super::context::is_spell_source(ctx)
+            || ctx.current_mode.is_some() || ctx.has_instruction_children()
+            || ctx.current_instruction_index != Some(0)
+            || !ctx.current_ability.is_some_and(|ability| ability.effects.as_slice() == std::slice::from_ref(&exact))
+            || exact.as_object() != Some(map)
+            || !matches!(targets, [target] if target.is_opponent_spell_or_nonland_permanent())
+            || ![CAP_FIXED_OWNER_ZONE_MOVE, "zone.move.opponent_spell_or_nonland_owner_hand",
+                "zone.change.destination_replacement", "target.revalidate_resolution"]
+                .into_iter().all(|capability| ctx.has_capability(capability))
+        {
+            return Err(err("owner-hand return requires an opposing spell or nonland permanent"));
+        }
+        return Ok(Operation::ReturnOpponentSpellOrNonlandToHand);
+    }
     if map.contains_key("stack_spell_owner_hand_return") {
         require_exact_keys(map, &["op", "card", "destination", "stack_spell_owner_hand_return"], "move")?;
         if ctx.schema_version < 6 || !ctx.current_ability.is_some_and(|ab|
@@ -343,6 +362,20 @@ fn lower_move_target(
         return Err(err(
             "`move` cannot combine `draw_source_owner_top_version` with `$target.0`",
         ));
+    }
+
+    if map.get("destination").and_then(Value::as_str) == Some("graveyard") {
+        require_exact_keys(map, &["op", "card", "destination"], "move")?;
+        if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.instruction_child_depth != 0
+            || ctx.current_instruction_index != Some(0) || !super::context::is_spell_source(ctx)
+            || targets != [TargetRequirement::face_up_exiled_card()]
+            || !ctx.current_ability.is_some_and(|ability| ability.effects.len() == 1)
+            || !ctx.has_capability(CAP_FIXED_OWNER_ZONE_MOVE)
+            || !ctx.has_capability("target.revalidate_resolution")
+        {
+            return Err(err("owner graveyard move requires one face-up exiled card"));
+        }
+        return Ok(Operation::PutExiledCardInOwnerGraveyard { target: 0 });
     }
 
     let destination = parse_move_destination(map, "move")?;
@@ -1373,6 +1406,26 @@ mod tests {
             },
             maximum_mana_value: None,
         }
+    }
+
+    #[test]
+    fn move_from_exile_requires_the_exact_face_up_target_and_owner_graveyard() {
+        let effect = json!({"op":"move","card":"$target.0","destination":"graveyard"});
+        let (record, program) = make_ctx_data(
+            "resolve", "stack", vec![CAP_FIXED_OWNER_ZONE_MOVE, "target.revalidate_resolution"],
+            vec![effect.clone()],
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let lower = |target| lower_move(&ctx, as_map(&effect), &[target], &mut Vec::new());
+        assert_eq!(lower(TargetRequirement::face_up_exiled_card()).unwrap(),
+            Operation::PutExiledCardInOwnerGraveyard { target: 0 });
+        assert!(lower(graveyard_target()).is_err());
+        let mut wrong_position = effect;
+        wrong_position["position"] = json!("top");
+        assert!(lower_move(
+            &ctx, as_map(&wrong_position), &[TargetRequirement::face_up_exiled_card()], &mut Vec::new(),
+        ).is_err());
     }
 
     #[test]

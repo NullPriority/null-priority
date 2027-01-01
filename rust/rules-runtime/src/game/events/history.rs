@@ -412,6 +412,48 @@ mod tests {
     }
 
     #[test]
+    fn revolt_counts_battlefield_departure_for_the_last_controller_in_the_current_turn() {
+        use crate::game::artifacts::{CardDefinition, CardType, ManaCost, AbilityKind,
+            fixture_ability, fixture_card_provenance, fixture_catalog_v6};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+        let card = "00000000-0000-0000-0000-000000000381";
+        let [owner, controller] = [SeatId(0), SeatId(1)];
+        let catalog = fixture_catalog_v6(vec![CardDefinition {
+            id: card.into(), name:"Departure fixture".into(), layout:Default::default(),
+            secondary_face:None, card_types:vec![CardType::Creature], legendary:false, basic:false,
+            snow:false, world:false, token:false, subtypes:vec![], keywords:vec![], colors:vec![],
+            color_identity:vec![], power:Some(2), toughness:Some(2),
+            mana_cost:Some(ManaCost {generic:2,colored:[0;6]}), aura_enchant:None,
+            abilities:vec![fixture_ability(format!("{card}:spell"),AbilityKind::Spell,vec![],vec![])],
+            source:fixture_card_provenance(),saga_final_chapter:None,
+        }]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id:"revolt-history".into(),seed:78,first_player:owner,config:GameConfig::default(),
+            players:vec![FixturePlayer {label:"Owner".into(),life:40},FixturePlayer {label:"Controller".into(),life:40}],
+            cards: vec![FixtureCard {definition:card.into(), owner, controller,
+                zone:Zone::Battlefield,tapped:false,commander:false}],
+        }).unwrap();
+        crate::game::events::enable_event_time(&mut state).unwrap();
+        crate::game::scheduler::initialize_fixture(&catalog, &mut state).unwrap();
+        let subject=state.battlefield().next().unwrap().reference();
+        assert!(!controller_had_battlefield_departure_this_turn(&state,controller));
+        let proposal=crate::game::events::ZoneProposal::for_object(&state,subject,Zone::Exile,None).unwrap();
+        let crate::game::events::ZoneProgress::Complete(draft)=
+            crate::game::events::prepare_zone_change(&state,&catalog,vec![proposal]).unwrap()
+        else { panic!("ordinary departure has no selection") };
+        let arrival = crate::game::events::commit_zone_change(&mut state,&catalog,draft)
+            .unwrap().remove(0);
+        assert!(matches!(event_kind_at(&state, arrival.event),
+            Some(EventKind::ZoneChanged { from: Some(prior), details: Some(details), .. })
+                if *prior == subject && details.before.is_none()
+                    && details.participants.is_some_and(|roles| roles.controller == controller)));
+        assert!(controller_had_battlefield_departure_this_turn(&state,controller));
+        assert!(!controller_had_battlefield_departure_this_turn(&state,owner));
+        state.scheduler.turn.number=2;
+        assert!(!controller_had_battlefield_departure_this_turn(&state,controller));
+    }
+
+    #[test]
     fn imported_suffix_checks_actual_identity_and_nonzero_origin() {
         let make = |id| Event {
             id: EventId(id),
@@ -540,4 +582,19 @@ mod tests {
         assert!(crime_matches_actor(SeatId(0), SeatId(0), PlayerRelation::Any));
         assert!(crime_matches_actor(SeatId(1), SeatId(0), PlayerRelation::Any));
     }
+}
+
+/// Query the controller immediately before an actual battlefield departure in the current turn.
+pub(crate) fn controller_had_battlefield_departure_this_turn(state: &State, controller: SeatId) -> bool {
+    let turn = state.turn_sequence();
+    turn != 0 && super::journal(state).iter().rev().any(|row| {
+        matches!(&row.kind,
+            EventKind::ZoneChanged {
+                from: Some(_), origin: Zone::Battlefield, destination, details: Some(details), ..
+            } if *destination != Zone::Battlefield
+                && details.participants.map(|roles| roles.controller)
+                    .or_else(|| details.before.as_ref().map(|before| before.controller))
+                    == Some(controller))
+            && super::event_time(state, row.id).is_some_and(|time| time.turn_sequence == turn)
+    })
 }

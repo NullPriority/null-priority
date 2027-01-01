@@ -15,6 +15,7 @@ mod mana;
 mod object_forms;
 mod objects;
 mod play_permissions;
+mod preparation;
 mod player_counters;
 mod private_domains;
 mod registration;
@@ -23,7 +24,7 @@ mod transaction;
 mod upkeep_clock;
 
 pub use entry_designation::SiegeMode;
-pub use exile_links::{ExileLink, ExileLinkLifetime};
+pub use exile_links::{ChampionPairKey, ExileLink, ExileLinkLifetime};
 pub use goad::{GoadDesignation, GoadExpiry};
 pub use links::ObjectLki;
 pub use mana::{
@@ -271,6 +272,8 @@ pub struct Card {
     manifest_arrival: Option<super::events::EventId>,
     #[serde(default, skip_serializing_if = "FaceState::is_default")]
     face_state: FaceState,
+    #[serde(default, skip_serializing_if = "is_false")]
+    flipped: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transformed_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -300,6 +303,8 @@ pub struct Card {
     pub revealed_to: BTreeSet<SeatId>,
     pub attached_to: Option<AttachmentTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    bestow_form: Option<BestowForm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_timestamp: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_effect: Option<AttachmentEffect>,
@@ -325,8 +330,8 @@ pub struct Card {
     registered_copy: Option<RegisteredCopy>,
     pub attachments: BTreeSet<ObjectRef>,
     pub has_left_battlefield: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub prepared: bool,
+    #[serde(default, skip_serializing_if = "preparation::PreparedStatus::is_empty")]
+    prepared: preparation::PreparedStatus,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub prototyped: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -335,6 +340,13 @@ pub struct Card {
     pub mutation_count: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     legacy_identity: Option<legacy::LegacyObjectIdentity>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum BestowForm {
+    Bestowed,
+    RevertedOnStack,
 }
 
 impl Card {
@@ -350,6 +362,10 @@ impl Card {
         self.suspected = value;
     }
 
+    pub fn is_prepared(&self) -> bool {
+        !self.prepared.is_empty()
+    }
+
     pub fn permanent_statuses(&self) -> PermanentStatuses {
         self.permanent_statuses
     }
@@ -359,7 +375,11 @@ impl Card {
     }
 
     pub fn face_state(&self) -> FaceState {
-        self.face_state
+        if self.flipped {
+            FaceState::Back
+        } else {
+            self.face_state
+        }
     }
 
     pub fn transformed_timestamp(&self) -> Option<u64> {
@@ -397,7 +417,16 @@ impl Card {
         }
     }
 
+    pub(crate) fn is_bestowed(&self) -> bool {
+        self.bestow_form == Some(BestowForm::Bestowed)
+    }
+
+    pub(crate) fn bestow_reverted_on_stack(&self) -> bool {
+        self.bestow_form == Some(BestowForm::RevertedOnStack)
+    }
+
     pub(super) fn clear_attachment(&mut self) {
+        self.bestow_form = None;
         self.attached_to = None;
         self.attachment_timestamp = None;
         self.attachment_effect = None;
@@ -447,6 +476,8 @@ pub struct Player {
     pub last_turn_started_at: u64,
     #[serde(default, skip_serializing_if = "is_false")]
     pub(crate) hexproof_until_end_of_turn: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) lands_prohibited_next_untap: bool,
     /// Controllers barred from attacking this player and their planeswalkers
     /// until this player's next actual turn.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -544,6 +575,7 @@ impl Player {
             turns_begun: 0,
             last_turn_started_at: 0,
             hexproof_until_end_of_turn: false,
+            lands_prohibited_next_untap: false,
             attack_truces: BTreeSet::new(),
             upkeep_boundary: None,
             imported_last_upkeep: None,
@@ -1106,6 +1138,7 @@ impl Snapshot {
                 StateError::InvalidSnapshot("invalid historical event departure history")
             })?;
         self.state.validate(catalog)?;
+        crate::game::events::player_speed::validate_designations(&self.state, catalog)?;
         Ok(self.state)
     }
 }
@@ -1173,7 +1206,12 @@ impl State {
                     "fixture requires an ordinary seat zone",
                 ));
             }
-            state.insert_card(card, ObjectKind::Card)?;
+            let battlefield_room = card.zone == Zone::Battlefield
+                && catalog.card(&card.definition).is_some_and(|definition| definition.printed_room_faces().is_some());
+            let object = state.insert_card(card, ObjectKind::Card)?;
+            if battlefield_room {
+                state.install_room_entry(catalog, object, None)?;
+            }
         }
         state.validate(catalog)?;
         Ok(state)
@@ -1759,6 +1797,14 @@ impl State {
                 super::layers::SourceTransition::ControlChanged,
                 &mut clock,
             )?;
+        }
+        if let Some(dungeon) = &mut self.dungeon_state {
+            for seat in seats {
+                dungeon.journeys.remove(seat);
+            }
+            if dungeon.is_empty() {
+                self.dungeon_state = None;
+            }
         }
         let mut departures = Vec::with_capacity(departing.len() + foreign_spells.len());
         for reference in departing {

@@ -143,6 +143,7 @@ pub fn read_quantity_wide(
         | QueryDomain::ControllerCommanderCastCount
         | QueryDomain::PlayersAtOrBelowHalfStartingLife
         | QueryDomain::OpponentsWithMoreLands
+        | QueryDomain::OpponentsWithFewerCreatures
         | QueryDomain::OpponentsBelowHalfStartingLife
         | QueryDomain::ControllerTransformedPermanents
         | QueryDomain::ControlledCreatureAuras
@@ -506,31 +507,35 @@ pub fn read_quantity_wide(
         }
         // The controller never controls strictly more lands than themself.
         // Both wordings count the same set of other live players.
-        QueryDomain::OpponentsWithMoreLands | QueryDomain::PlayersControllingMoreLands => {
+        QueryDomain::OpponentsWithMoreLands | QueryDomain::PlayersControllingMoreLands
+        | QueryDomain::OpponentsWithFewerCreatures => {
             quantity.validate()?;
             let Some(controller) = active_controller(
                 state,
                 context.controller,
-                "opponents with more lands requires a known controller",
+                "relative permanent count requires a known controller",
             )?
             else {
                 return Ok(None);
             };
-            let controller_lands =
-                count_controlled_type(state, catalog, controller, CardType::Land)?;
+            let fewer_creatures = matches!(quantity.domain, QueryDomain::OpponentsWithFewerCreatures);
+            let card_type = if fewer_creatures { CardType::Creature } else { CardType::Land };
+            let controller_count = count_controlled_type(state, catalog, controller, card_type)?;
             let mut count = 0i64;
             for player in state
                 .players()
                 .iter()
                 .filter(|player| player.in_game && player.id != controller)
             {
-                if count_controlled_type(state, catalog, player.id, CardType::Land)?
-                    > controller_lands
-                {
+                let opponent_count = count_controlled_type(state, catalog, player.id, card_type)?;
+                let qualifies = if fewer_creatures {
+                    opponent_count < controller_count
+                } else {
+                    opponent_count > controller_count
+                };
+                if qualifies {
                     count = count.checked_add(1).ok_or_else(|| {
-                        invalid_state(
-                            "opponents with more lands exceeds the supported integer range",
-                        )
+                        invalid_state("relative permanent count exceeds the supported integer range")
                     })?;
                 }
             }
@@ -715,7 +720,10 @@ pub fn read_quantity_wide(
             let mut seen = BTreeSet::new();
             let mut count = 0i64;
             for link in state.all_exile_links() {
-                if link.source != source || !seen.insert(link.subject) {
+                if link.source != source
+                    || matches!(link.lifetime, crate::game::state::ExileLinkLifetime::Encoded { .. })
+                    || !seen.insert(link.subject)
+                {
                     continue;
                 }
                 if state
@@ -1329,6 +1337,30 @@ pub(crate) fn reduce_extended<'a>(
     })
 }
 
+pub(crate) fn current_creature_counts(
+    state: &State,
+    catalog: &Catalog,
+) -> Result<BTreeMap<SeatId, i64>, Error> {
+    let mut counts: BTreeMap<_, _> = state.live_seats().map(|seat| (seat, 0)).collect();
+    let frame = CharacteristicRead::new(state, catalog);
+    for card in state.battlefield().filter(|card| !card.phased_out) {
+        let Some(facts) = frame.current(card.reference())? else { continue };
+        if facts.has_type(CardType::Creature)
+            && let Some(count) = counts.get_mut(&facts.controller)
+        {
+            *count = checked_add_i64(*count, 1, "creature count overflow")?;
+        }
+    }
+    Ok(counts)
+}
+
+fn unique_leader(counts: &BTreeMap<SeatId, i64>) -> Option<SeatId> {
+    let maximum = counts.values().max()?;
+    let mut leaders = counts.iter().filter(|(_, value)| *value == maximum);
+    let first = leaders.next().map(|(seat, _)| *seat);
+    if leaders.next().is_none() { first } else { None }
+}
+
 /// Read live seats and current characteristics for both CR 603.4 checks
 /// and for the resolution-time recipient. A tied maximum selects no one.
 pub(crate) fn unique_player_maximum(
@@ -1364,21 +1396,7 @@ pub(crate) fn unique_player_maximum(
             }
         }
         PlayerMaximumMetric::CreatureCount => {
-            let frame = CharacteristicRead::new(state, catalog);
-            for card in state.battlefield() {
-                if card.phased_out {
-                    continue;
-                }
-                let Some(facts) = frame.current(card.reference())? else {
-                    continue;
-                };
-                if !facts.has_type(CardType::Creature) {
-                    continue;
-                }
-                if let Some(slot) = counts.get_mut(&facts.controller) {
-                    *slot = checked_add_i64(*slot, 1, "creature count overflow")?;
-                }
-            }
+            return Ok(unique_leader(&current_creature_counts(state, catalog)?));
         }
         PlayerMaximumMetric::Subtype { subtype } => {
             if !is_valid_player_maximum_subtype(subtype) {
@@ -1411,13 +1429,47 @@ pub(crate) fn unique_player_maximum(
             }
         }
     }
-    let Some(&maximum) = counts.values().max() else { return Ok(None) };
-    let mut leaders = counts.into_iter().filter(|(_, value)| *value == maximum);
-    let first = leaders.next().map(|(seat, _)| seat);
-    Ok(if leaders.next().is_none() { first } else { None })
+    Ok(unique_leader(&counts))
 }
 
 /// Evaluate an admitted source or recipient condition before additive P/T.
+pub(crate) fn controller_largest_creature_type_group(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+) -> Result<u32, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut subtype_counts = BTreeMap::<String, u32>::new();
+    let mut changelings = 0u32;
+    for card in state.battlefield() {
+        if card.phased_out {
+            continue;
+        }
+        let Some(facts) = frame.current(card.reference())? else {
+            continue;
+        };
+        if facts.controller != controller || !facts.has_type(CardType::Creature) {
+            continue;
+        }
+        if facts.all_creature_types {
+            changelings = changelings.saturating_add(1);
+        } else {
+            let mut seen = BTreeSet::new();
+            for subtype in &facts.subtypes {
+                let lowered = subtype.to_ascii_lowercase();
+                if !super::forms::is_non_creature_subtype(&lowered) {
+                    seen.insert(lowered);
+                }
+            }
+            for lowered in seen {
+                *subtype_counts.entry(lowered).or_insert(0) += 1;
+            }
+        }
+    }
+    let max_named = subtype_counts.values().copied().max().unwrap_or(0);
+    Ok(max_named.saturating_add(changelings))
+}
+
 pub fn public_condition_holds(
     state: &State,
     catalog: &Catalog,
@@ -1476,6 +1528,13 @@ pub fn public_condition_holds(
         }
         PublicCondition::AnyLibraryCountAtMost { maximum } => Ok(state.live_seats()
             .any(|seat| state.objects_in(seat, Zone::Library).len() <= usize::from(*maximum))),
+        PublicCondition::AnyHandCountAtMost { maximum } => Ok(state.live_seats()
+            .any(|seat| state.objects_in(seat, Zone::Hand).len() <= usize::from(*maximum))),
+        PublicCondition::OpponentGraveyardCountAtLeast { minimum } => Ok(state.live_seats()
+            .filter(|seat| *seat != context.controller)
+            .any(|seat| state.objects_in(seat, Zone::Graveyard).len() >= usize::from(*minimum))),
+        PublicCondition::Not { condition } =>
+            Ok(!public_condition_holds(state, catalog, condition, context, recipient)?),
         PublicCondition::AnyGraveyardCountAtLeast { minimum } => Ok(state.live_seats()
             .any(|seat| state.objects_in(seat, Zone::Graveyard).len() >= usize::from(*minimum))),
         PublicCondition::ControllerAttackedWithTwoDistinctCreatures => {
@@ -1562,6 +1621,7 @@ pub fn public_condition_holds(
                 | QueryDomain::ControllerCommanderCastCount
                 | QueryDomain::PlayersAtOrBelowHalfStartingLife
                 | QueryDomain::OpponentsWithMoreLands
+                | QueryDomain::OpponentsWithFewerCreatures
                 | QueryDomain::OpponentsBelowHalfStartingLife
                 | QueryDomain::ControllerTransformedPermanents
                 | QueryDomain::ControlledCreatureAuras
@@ -1685,6 +1745,43 @@ pub fn public_condition_holds(
             .any(|player| {
                 player.in_game && player.id != context.controller && player.life <= *maximum
             })),
+        PublicCondition::AllPlayersLifeAtMost { maximum } => {
+            let controller = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("life condition requires a known seat"))?;
+            Ok(controller.in_game && state.players().iter().all(|player| {
+                !player.in_game || player.life <= *maximum
+            }))
+        }
+        PublicCondition::ControllerGraveyardReceivedPermanentTypeThisTurn { card_type } => {
+            let Some(controller) = active_controller(
+                state, context.controller, "graveyard movement requires a known seat",
+            )? else {
+                return Ok(false);
+            };
+            Ok(current_turn_events(state)?.into_iter().any(|event| {
+                let EventKind::ZoneChanged {
+                    from, origin: Zone::Battlefield, to, destination: Zone::Graveyard,
+                    details: Some(details), ..
+                } = &event.kind else {
+                    return false;
+                };
+                details.before.as_ref().is_some_and(|facts| facts.has_type(*card_type))
+                    && details.committed_owner().or_else(|| {
+                        (*to).or(*from)
+                            .and_then(|object| state.card(object.id))
+                            .map(|card| card.owner)
+                    }) == Some(controller)
+            }))
+        }
+        PublicCondition::ControllerControlsGreatestCreatureStat { stat } => {
+            let Some(controller) = active_controller(
+                state, context.controller, "greatest creature stat requires a known seat",
+            )? else {
+                return Ok(false);
+            };
+            controls_creature_with_greatest_stat(state, catalog, controller, *stat)
+        }
         PublicCondition::SourceTotalCountersAtLeast { minimum } => {
             let source = context
                 .source
@@ -2231,6 +2328,12 @@ pub fn public_condition_holds(
                 }
             }))
         }
+        PublicCondition::ControllerAtOrBelowHalfStartingLife => {
+            let player = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("life condition requires a known seat"))?;
+            Ok(player.in_game && i64::from(player.life) * 2 <= i64::from(state.config().starting_life))
+        }
         PublicCondition::ControllerBelowStartingLife => {
             let player = state
                 .player(context.controller)
@@ -2285,36 +2388,7 @@ pub fn public_condition_holds(
                     "creature type group threshold must be positive",
                 ));
             }
-            let frame = CharacteristicRead::new(state, catalog);
-            let mut subtype_counts = BTreeMap::<String, u32>::new();
-            let mut changelings = 0u32;
-            for card in state.battlefield() {
-                if card.phased_out {
-                    continue;
-                }
-                let Some(facts) = frame.current(card.reference())? else {
-                    continue;
-                };
-                if facts.controller != context.controller || !facts.has_type(CardType::Creature) {
-                    continue;
-                }
-                if facts.all_creature_types {
-                    changelings = changelings.saturating_add(1);
-                } else {
-                    let mut seen = BTreeSet::new();
-                    for subtype in &facts.subtypes {
-                        let lowered = subtype.to_ascii_lowercase();
-                        if !super::forms::is_non_creature_subtype(&lowered) {
-                            seen.insert(lowered);
-                        }
-                    }
-                    for lowered in seen {
-                        *subtype_counts.entry(lowered).or_insert(0) += 1;
-                    }
-                }
-            }
-            let max_named = subtype_counts.values().copied().max().unwrap_or(0);
-            Ok(max_named.saturating_add(changelings) >= *minimum)
+            Ok(controller_largest_creature_type_group(state, catalog, context.controller)? >= *minimum)
         }
         PublicCondition::NamedEquipmentOnControlledCreature { name } => {
             condition.validate_stable()?;
@@ -2494,7 +2568,7 @@ pub(super) fn base_values(
     early: &EarlyFacts<'_>,
     contextual_controller: SeatId,
 ) -> Result<ResultValues, Error> {
-    let mut values = ResultValues::printed(early.printed);
+    let mut values = ResultValues::printed(early.printed, card);
     if early.has_type(CardType::Creature) && super::owned_creature_flash(state, catalog, card)? {
         grant_keywords(&mut values.keywords, &[crate::game::artifacts::Keyword::Flash]);
     }
@@ -2517,7 +2591,7 @@ pub(super) fn base_values(
         .printed
         .filter(|_| early.ability_loss_at.is_none())
         .into_iter()
-        .flat_map(|printed| &printed.abilities)
+        .flat_map(|printed| printed.live_programs(card))
     {
         let AbilityKind::StatDefinition { definition } = &ability.kind else {
             continue;
@@ -2827,7 +2901,8 @@ fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
         | TurnMetric::ControlledNontokenCreaturesEntered
         | TurnMetric::OpponentsWhoDrewAtLeastTwo
         | TurnMetric::OpponentsWhoHadTwoLandsEnter
-        | TurnMetric::PlayersWhoDiscarded => None,
+        | TurnMetric::PlayersWhoDiscarded
+        | TurnMetric::ControllerTokensCreated => None,
         TurnMetric::SpellsCast { scope }
         | TurnMetric::CreatureSpellsCast { scope }
         | TurnMetric::NoncreatureSpellsCast { scope }
@@ -3054,6 +3129,41 @@ fn zone_change_graveyard_seat(
         })
 }
 
+fn controls_creature_with_greatest_stat(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    stat: EffectiveStat,
+) -> Result<bool, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut global_max = None::<i32>;
+    let mut controller_max = None::<i32>;
+    for card in state.battlefield() {
+        if card.phased_out {
+            continue;
+        }
+        let Some(facts) = frame.current(card.reference())? else {
+            continue;
+        };
+        if !facts.has_type(CardType::Creature) {
+            continue;
+        }
+        let value = match stat {
+            EffectiveStat::Power => facts.power,
+            EffectiveStat::Toughness => facts.toughness,
+        }
+        .ok_or_else(|| invalid_state("admitted creature needs fixed power and toughness"))?;
+        global_max = Some(global_max.map_or(value, |prior| prior.max(value)));
+        if card.controller == controller {
+            controller_max = Some(controller_max.map_or(value, |prior| prior.max(value)));
+        }
+    }
+    Ok(matches!(
+        (controller_max, global_max),
+        (Some(controlled), Some(all)) if controlled == all
+    ))
+}
+
 fn read_turn_history(
     state: &State,
     catalog: &Catalog,
@@ -3073,31 +3183,9 @@ fn read_turn_history(
     };
     match metric {
         TurnMetric::ControlsGreatestPowerCreature => {
-            let frame = CharacteristicRead::new(state, catalog);
-            let mut global_max: Option<i32> = None;
-            let mut controller_max: Option<i32> = None;
-            for card in state.battlefield() {
-                if card.phased_out {
-                    continue;
-                }
-                let Some(facts) = frame.current(card.reference())? else {
-                    continue;
-                };
-                if !facts.has_type(CardType::Creature) {
-                    continue;
-                }
-                let power = facts.power.ok_or_else(|| {
-                    invalid_state("admitted creature needs fixed power and toughness")
-                })?;
-                global_max = Some(global_max.map_or(power, |prior| prior.max(power)));
-                if card.controller == active {
-                    controller_max = Some(controller_max.map_or(power, |prior| prior.max(power)));
-                }
-            }
-            let has_greatest = matches!(
-                (controller_max, global_max),
-                (Some(ctrl), Some(all)) if ctrl >= all
-            );
+            let has_greatest = controls_creature_with_greatest_stat(
+                state, catalog, active, EffectiveStat::Power,
+            )?;
             return Ok(Some(i64::from(has_greatest)));
         }
         TurnMetric::CommittedCrime { scope } => {
@@ -3331,6 +3419,10 @@ fn read_turn_history(
                 }
             }
             count
+        }
+        TurnMetric::ControllerTokensCreated => {
+            crate::game::events::controller_tokens_created_this_turn(state, active)
+                .map_err(|_| invalid_state("token creation turn count overflow"))?
         }
         TurnMetric::CardsDrawn { scope } => {
             let mut count = 0i64;
@@ -4821,6 +4913,8 @@ mod tests {
                     spent_sources: vec![],
                     kicker_paid: false,
                     warped: false,
+                    evoked: false,
+                    offering: None,
                     announced_x: None,
                     addons: vec![],
                     default_destination: None,
@@ -4943,6 +5037,8 @@ mod tests {
                     spent_sources: vec![],
                     kicker_paid: false,
                     warped: false,
+                    evoked: false,
+                    offering: None,
                     announced_x: None,
                     addons: vec![],
                     default_destination: None,
@@ -5249,6 +5345,48 @@ mod tests {
         assert_eq!(read_more(&ahead, A), Some(1));
         ahead.player_mut(A).unwrap().in_game = false;
         assert_eq!(read_more(&ahead, A), None);
+    }
+
+    #[test]
+    fn opponents_with_fewer_creatures_uses_current_phased_in_control() {
+        let seat_c = SeatId(2);
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def(
+            SMALL_CREATURE, "Creature", vec![CardType::Creature], Vec::new(),
+            Vec::new(), Some(ManaCost { generic: 1, colored: [0; 6] }), Some((1, 1)),
+            AbilityKind::Spell,
+        )]).unwrap();
+        let creature = |owner, controller| FixtureCard {
+            definition: SMALL_CREATURE.into(), owner, controller,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "fewer-creatures".into(),
+            seed: 1,
+            first_player: A,
+            config: GameConfig::default(),
+            players: ["A", "B", "C"].into_iter().map(|label| FixturePlayer {
+                label: label.into(), life: 40,
+            }).collect(),
+            cards: vec![creature(A, A), creature(B, A), creature(B, B), creature(seat_c, B)],
+        }).unwrap();
+        let quantity = QueryQuantity {
+            domain: QueryDomain::OpponentsWithFewerCreatures,
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        let count = |state: &State| read_quantity(
+            state, &catalog, &quantity, MatchContext { controller: A, source: None },
+            ReadStage::StablePublic,
+        ).unwrap();
+        // A and B tie at two each. C owns a creature but controls none.
+        assert_eq!(count(&state), Some(1));
+        let phased = state.battlefield().find(|card| card.owner == seat_c).unwrap().reference();
+        state.object_mut(phased).unwrap().phased_out = true;
+        assert_eq!(count(&state), Some(2));
+        state.player_mut(seat_c).unwrap().in_game = false;
+        assert_eq!(count(&state), Some(1));
+        let malformed = QueryQuantity { reduction: QueryReduction::MaximumNameCount, ..quantity };
+        assert!(malformed.validate().is_err());
     }
 
     #[test]
@@ -6432,6 +6570,8 @@ mod tests {
                     spent_sources: vec![],
                     kicker_paid: false,
                     warped: false,
+                    evoked: false,
+                    offering: None,
                     announced_x: None,
                     addons: vec![],
                     default_destination: None,
@@ -7286,6 +7426,15 @@ mod tests {
             controller: B,
             source: Some(giant_ref),
         };
+
+        // Compare with the configured starting total, including the inclusive boundary.
+        let starting = state.config().starting_life;
+        for (life, expected) in [(starting / 2, true), (starting / 2 + 1, false)] {
+            state.player_mut(B).unwrap().life = life;
+            assert_eq!(public_condition_holds(
+                &state, &catalog, &PublicCondition::ControllerAtOrBelowHalfStartingLife, ctx_b, None,
+            ).unwrap(), expected);
+        }
 
         // ControllerBelowStartingLife (default starting_life is 40).
         assert!(

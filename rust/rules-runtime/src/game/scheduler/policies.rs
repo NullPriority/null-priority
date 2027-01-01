@@ -498,6 +498,13 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::PriorityYieldAccepted { .. }
                 | SchedulerEvent::StepBegan { .. }
                 | SchedulerEvent::TurnBegan { .. }
+                | SchedulerEvent::DiscoverShuffledTarget { .. }
+                | SchedulerEvent::DiscoverScan { .. }
+                | SchedulerEvent::CascadeScan { .. }
+                | SchedulerEvent::CascadeGrantsLocked { .. }
+                | SchedulerEvent::CascadeFinished { .. }
+                | SchedulerEvent::DiscoverDeclined { .. }
+                | SchedulerEvent::CreatedTokenGroupCleanup { .. }
                 | SchedulerEvent::TurnAgendaInitialized { .. }
                 | SchedulerEvent::TurnEntryBegan { .. }
                 | SchedulerEvent::TurnDepartureReconciled { .. }
@@ -505,8 +512,16 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::ExtraCombatAdvanced { .. }
                 | SchedulerEvent::TriggerDeclared { .. }
             | SchedulerEvent::TriggerCopyDeclared { .. }
+            | SchedulerEvent::WardObserved { .. }
+            | SchedulerEvent::WardAnswered { .. }
                 | SchedulerEvent::StackConcluded { .. }
-                | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::SpellPlaced { .. }
+                | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::StackSingleTargetChanged { .. } | SchedulerEvent::SpellPlaced { .. }
+                | SchedulerEvent::PreparedCopyMade { .. } | SchedulerEvent::CipherCopyMade { .. }
+                | SchedulerEvent::HarmonizeCostLocked { .. }
+                | SchedulerEvent::CommanderFlashbackLocked { .. }
+                | SchedulerEvent::ResolutionCastCommitted { .. }
+            | SchedulerEvent::RunestoneLandPlayed { .. }
+            | SchedulerEvent::RunestoneClosed { .. }
                 | SchedulerEvent::StackNoteAuthored { .. }
                 | SchedulerEvent::LandEntryAccepted { .. }
 

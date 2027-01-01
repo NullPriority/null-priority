@@ -93,6 +93,18 @@ pub(super) fn is_defending_player_occurrence_binding(version: u16, kind: &Abilit
 /// `Timing::Attack`, `Timing::Block`, `Timing::BecomesBlockedBy`, or `Timing::Tap`
 /// with `Cardinality::EachMember` (covering both single `TriggerEvent::Subscription`
 /// and multi-event `TriggerEvent::Subscriptions`).
+pub(in crate::game::effects) fn is_attached_creature_damage_binding(version: u16, kind: &AbilityKind) -> bool {
+    use crate::game::artifacts::{DamageDealtFilter, DamageRecipientFilter};
+    version >= 6 && matches!(kind, AbilityKind::Triggered {
+        event: TriggerEvent::DamageDealtFiltered {
+            filter, batch: false, limit: None, intervening: None,
+        }
+    } if *filter == DamageDealtFilter {
+        recipient: DamageRecipientFilter::SourceAttachedCreature,
+        ..DamageDealtFilter::default()
+    })
+}
+
 pub(super) fn is_occurrence_controller_binding(version: u16, kind: &AbilityKind) -> bool {
     if version >= 6 && matches!(kind, AbilityKind::Triggered {
         event: TriggerEvent::EnteredBattlefield { .. }

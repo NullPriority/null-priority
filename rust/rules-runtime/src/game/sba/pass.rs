@@ -28,12 +28,16 @@ pub(super) struct PassBasis {
     defeated: Vec<SeatId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     protected_draws: Vec<SeatId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    start_speed: Vec<SeatId>,
     graveyard: BTreeSet<ObjectRef>,
     destruction: BTreeSet<ObjectRef>,
     detach: Vec<(ObjectRef, AttachmentTarget)>,
     opposed_counters: Vec<(ObjectRef, u32)>,
     deathtouch: BTreeSet<ObjectRef>,
     cease: BTreeSet<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    finished_dungeons: Vec<(SeatId, crate::game::effects::dungeon::DungeonVisit, ObjectRef)>,
     pub(super) choices: Vec<SbaChoice>,
 }
 
@@ -41,12 +45,14 @@ impl PassBasis {
     pub(super) fn is_stable(&self) -> bool {
         self.defeated.is_empty()
             && self.protected_draws.is_empty()
+            && self.start_speed.is_empty()
             && self.graveyard.is_empty()
             && self.destruction.is_empty()
             && self.detach.is_empty()
             && self.opposed_counters.is_empty()
             && self.deathtouch.is_empty()
             && self.cease.is_empty()
+            && self.finished_dungeons.is_empty()
             && self.choices.is_empty()
     }
 }
@@ -138,11 +144,14 @@ pub(super) fn capture(
         apnap: apnap.to_vec(),
         defeated: Vec::new(),
         protected_draws: Vec::new(),
+        start_speed: Vec::new(),
         graveyard: BTreeSet::new(),
         destruction: BTreeSet::new(),
         detach: Vec::new(),
         opposed_counters: Vec::new(),
         deathtouch: BTreeSet::new(),
+        finished_dungeons: crate::game::effects::dungeon::rooms::ready(catalog, state, apnap)?,
+
         cease: BTreeSet::new(),
         choices: Vec::new(),
     };
@@ -163,6 +172,7 @@ pub(super) fn capture(
         }
     }
 
+    let mut start_speed = BTreeSet::new();
     let mut protector_choices = BTreeMap::<SeatId, Vec<SbaChoice>>::new();
     let mut roles = BTreeMap::<(SeatId, ObjectRef), (u64, ObjectRef)>::new();
     let mut legends = BTreeMap::<(SeatId, String), Vec<ObjectRef>>::new();
@@ -179,6 +189,20 @@ pub(super) fn capture(
         let Some(facts) = characteristics.current(object)? else {
             continue;
         };
+        if catalog.tracks_player_speed
+            && state.player(facts.controller)?.speed.is_none()
+            && !basis.defeated.contains(&facts.controller)
+            && let Some(active) = crate::game::layers::active_source_abilities(&characteristics, object)?
+        {
+            for ability in active.programs {
+                if matches!(ability.kind, AbilityKind::StartYourEngines)
+                    && characteristics.ability_available(object, &ability.id)?
+                {
+                    start_speed.insert(facts.controller);
+                    break;
+                }
+            }
+        }
         // CR 704.5k: `facts.world` carries printed/copied/layer world status (and
         // clears it for face-down); also respect explicit `world_supertype_timestamp`
         // when a face-up permanent gained the world supertype after entering.
@@ -359,7 +383,8 @@ pub(super) fn capture(
     basis.detach.sort_by_key(|(object, _)| *object);
     basis.opposed_counters.sort_by_key(|(object, _)| *object);
     for &seat in apnap {
-        for ((controller, _), group) in &mut legends {
+        basis.start_speed = apnap.iter().copied().filter(|seat| start_speed.contains(seat)).collect();
+    for ((controller, _), group) in &mut legends {
             if *controller == seat && group.len() > 1 {
                 group.sort_unstable();
                 basis.choices.push(SbaChoice::Legend {
@@ -431,6 +456,9 @@ fn attachment_outcome(
         }
         _ => false,
     };
+    if card.is_bestowed() && illegal {
+        return Ok(Some(AttachmentStateBasedAction::Detach));
+    }
     Ok(attachment_state_based_action(
         aura,
         equipment || fortification,
@@ -701,7 +729,7 @@ pub(super) fn commit_compatible(
 }
 
 fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommit, Error> {
-    let mut performed = !plan.basis.defeated.is_empty();
+    let mut performed = !plan.basis.defeated.is_empty() || !plan.basis.start_speed.is_empty();
     let mut state_changed = !plan.commander_declines.is_empty() || !plan.basis.protected_draws.is_empty();
     for &seat in &plan.basis.protected_draws {
         state.player_mut(seat)?.attempted_empty_draw = false;
@@ -737,6 +765,9 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
         .iter()
         .map(|row| row.previous)
         .collect::<BTreeSet<_>>();
+    for &seat in &plan.basis.start_speed {
+        events::player_speed::start(state, seat)?;
+    }
     let mut non_zone_events = Vec::new();
     for (object, protector) in plan.battle_protectors {
         if !movers.contains(&object) {
@@ -783,6 +814,10 @@ fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommi
             origin: ceased.zone,
             owner: ceased.owner,
         });
+    }
+    for (owner, visit, source) in plan.basis.finished_dungeons {
+        crate::game::effects::dungeon::rooms::finish(catalog, state, owner, visit, source)?;
+        performed = true;
     }
     performed |= !non_zone_events.is_empty();
     for event in non_zone_events.into_iter().chain(plan.outcomes) {
@@ -879,6 +914,88 @@ mod tests {
             cards,
         };
         State::from_fixture(catalog, fixture).unwrap()
+    }
+
+    #[test]
+    fn speed_starts_from_current_control_and_first_opponent_life_loss_waits_for_apnap() {
+        use crate::game::artifacts::quantity::PublicCondition;
+        use crate::game::layers::{MatchContext, component_ability_active, public_condition_holds};
+
+        let own = SeatId(0);
+        let next = SeatId(1);
+        let other = SeatId(2);
+        let id = "60000000-0000-4000-8000-000000000089";
+        let mut card = card_def(id, "Starter", vec![CardType::Artifact]);
+        let mut starter = spell_ability(&format!("{id}:static:starter"));
+        starter.kind = AbilityKind::StartYourEngines;
+        card.abilities.push(starter);
+        let catalog = fixture_catalog_v6(vec![card]).unwrap();
+        let mut state = make_state(&catalog, 3, vec![
+            FixtureCard {
+                definition: id.into(), owner: other, controller: own,
+                zone: Zone::Battlefield, tapped: false, commander: false,
+            },
+            FixtureCard {
+                definition: id.into(), owner: own, controller: own,
+                zone: Zone::Battlefield, tapped: false, commander: false,
+            },
+            FixtureCard {
+                definition: id.into(), owner: other, controller: other,
+                zone: Zone::Hand, tapped: false, commander: false,
+            },
+        ]);
+        events::enable_event_time(&mut state).unwrap();
+        assert_eq!(state.player(own).unwrap().speed, None);
+        events::lose_life(&mut state, &catalog, other, 1, None, None).unwrap();
+        assert!(!events::has_waiting_triggers(&state));
+
+        let order = crate::game::scheduler::apnap_order(&state);
+        assert!(matches!(crate::game::sba::prepare(&catalog, &state, &order).unwrap(), SbaProgress::Ready(_)));
+        crate::game::scheduler::initialize_fixture(&catalog, &mut state).unwrap();
+        assert_eq!(state.player(own).unwrap().speed, Some(1));
+        assert_eq!(state.player(other).unwrap().speed, None);
+        assert_eq!(events::journal(&state).iter().filter(|row| matches!(
+            row.kind, events::EventKind::PlayerSpeedChanged { seat, before: None, after: 1 } if seat == own
+        )).count(), 1);
+        assert!(matches!(crate::game::sba::prepare(&catalog, &state, &order).unwrap(), SbaProgress::Stable));
+
+        let source = state.battlefield().next().unwrap().reference();
+        let body = &state.object(source).unwrap().definition;
+        let mut definition = catalog.card(body).unwrap().clone();
+        let child = format!("{id}:child");
+        let mut scope = spell_ability(&format!("{id}:scope"));
+        scope.kind = AbilityKind::MaxSpeedScope { child_ability_id: child.clone() };
+        definition.abilities.push(scope);
+        assert!(!component_ability_active(&state, state.object(source).unwrap(), &definition, &child));
+        assert!(!public_condition_holds(&state, &catalog, &PublicCondition::ControllerMaxSpeed,
+            MatchContext { source: Some(source), controller: own }, None).unwrap());
+
+        events::lose_life(&mut state, &catalog, own, 1, None, None).unwrap();
+        events::lose_life(&mut state, &catalog, next, 0, None, None).unwrap();
+        assert!(!events::has_waiting_triggers(&state));
+        let losses =
+            events::lose_life_batch(&mut state, &catalog, &[(next, 1), (other, 1)], None, None).unwrap();
+        let [first_loss, _] = losses.as_slice() else {
+            panic!("expected two committed positive life losses");
+        };
+        events::lose_life(&mut state, &catalog, next, 1, None, None).unwrap();
+        assert_eq!(state.player(own).unwrap().speed, Some(1));
+
+        let wire = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+        let snapshot: crate::game::state::Snapshot = serde_json::from_slice(&wire).unwrap();
+        let mut restored = snapshot.restore(&catalog).unwrap();
+        let events::TriggerProgress::Ready(waiting) = events::next_triggers(&mut restored, &order).unwrap()
+            else { panic!("one inherent trigger needs no APNAP order choice"); };
+        let [trigger] = waiting.as_slice() else { panic!("only one trigger per turn"); };
+        assert_eq!(trigger.source, None);
+        assert_eq!(trigger.controller, own);
+        assert_eq!(trigger.cause, *first_loss);
+        events::validate_trigger_receipt(&restored, &catalog, trigger).unwrap();
+        let mut forged = trigger.clone();
+        forged.controller = next;
+        assert!(events::validate_trigger_receipt(&restored, &catalog, &forged).is_err());
+        events::lose_life(&mut restored, &catalog, other, 1, None, None).unwrap();
+        assert!(!events::has_waiting_triggers(&restored));
     }
 
     #[test]
@@ -1360,6 +1477,7 @@ mod tests {
         let continuation = SbaContinuation {
             version: CONTINUATION_VERSION,
             basis: PassBasis {
+                start_speed: Vec::new(),
                 apnap: vec![SeatId(0), SeatId(1)],
                 defeated: vec![],
                 protected_draws: vec![],
@@ -1368,6 +1486,7 @@ mod tests {
                 detach: vec![(equipped, AttachmentTarget::Object(first))],
                 opposed_counters: vec![(second, 1)],
                 deathtouch: BTreeSet::new(),
+                finished_dungeons: Vec::new(),
                 cease: BTreeSet::new(),
                 choices: vec![choice.clone()],
             },

@@ -50,6 +50,10 @@ fn collect_scope_creatures(
 ) -> Result<Vec<ObjectRef>, Error> {
     match scope {
         ExtraCombatUntapScope::None => Ok(Vec::new()),
+        ExtraCombatUntapScope::Source => Ok(super::bindings::live_battlefield_source(state, entry)
+            .into_iter().collect()),
+        ExtraCombatUntapScope::TargetCreature =>
+            Ok(super::bindings::legal_target_object(state, catalog, entry, 0)?.into_iter().collect()),
         ExtraCombatUntapScope::AttackingCreatures => {
             Ok(combat::current_attackers(state).collect())
         }
@@ -309,14 +313,11 @@ pub(super) fn execute(
         .collect();
 
     if !tapped_objects.is_empty() {
-        let emitted = events::commit_ordinary_taps(
-            state,
-            catalog,
-            &tapped_objects,
-            false,
-            events::CommittedTapCause::Effect,
-        )
-        .map_err(|error| effect_error(entry, error))?;
+        let emitted = if matches!(plan.untap, ExtraCombatUntapScope::Source | ExtraCombatUntapScope::TargetCreature) {
+            events::commit_public_tap_state_snapshot(state, catalog, &tapped_objects, false)
+        } else {
+            events::commit_ordinary_taps(state, catalog, &tapped_objects, false, events::CommittedTapCause::Effect)
+        }.map_err(|error| effect_error(entry, error))?;
         changed |= !emitted.is_empty();
     }
 
@@ -814,6 +815,34 @@ mod tests {
                     )
                 })
                 .count()
+        }
+
+        #[test]
+        fn extra_combat_untaps_only_the_trigger_source_and_still_schedules_if_absent() {
+            let catalog = v6_catalog();
+            for source_live in [true, false] {
+                let mut state = make_state(&catalog, vec![
+                    bf(CELEBRANT_ID, P0, P0, true), bf(BEAR_ID, P0, P0, true),
+                ]);
+                let source = state.battlefield().find(|card| card.definition == CELEBRANT_ID)
+                    .unwrap().reference();
+                let other = state.battlefield().find(|card| card.definition == BEAR_ID)
+                    .unwrap().reference();
+                let announced = if source_live { source } else {
+                    ObjectRef { incarnation: source.incarnation + 1, ..source }
+                };
+                enter_declare_attackers(&mut state, P0, true);
+                let plan = ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::Source,
+                    phase_mode: ExtraCombatPhaseMode::OneCombatAfterCurrent,
+                    rider: ExtraCombatRider::None,
+                };
+                assert!(matches!(run_plan(&mut state, &catalog, CELEBRANT_ID, Some(announced), plan),
+                    EffectProgress::Complete(InstructionOutcome::Applied)));
+                assert_eq!(state.object(source).unwrap().tapped, !source_live);
+                assert!(state.object(other).unwrap().tapped);
+                assert_eq!(scheduled_one_combat_count(&state), 1);
+            }
         }
 
         #[test]

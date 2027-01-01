@@ -755,9 +755,11 @@ mod tests {
         let action_id = emit(
             state,
             EventKind::AbilityActivated {
+                equipment_attachment: None,
                 permanent_types: Vec::new(), payer_cost: None,
                 waterbend: None,
                 loyalty_x: None,
+                channel_x: None,
                 seat: actor,
                 source: ninja,
                 ability: ability_id.into(),

@@ -140,6 +140,7 @@ type Handler = fn(
 const OPCODE_TABLE: &[(&str, Handler)] = &[
     // Damage & combat-power interaction
     ("damage", lower_damage),
+    ("rakshasa_vizier_graveyard_exile_growth", counters_tokens::lower_graveyard_exile_counter_growth),
     ("damage_each_opponent", lower_damage_batch),
     ("damage_fixed_set", lower_damage_fixed_set),
     ("creature_power_damage", lower_creature_power_damage),
@@ -178,6 +179,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::instructions::zone_moves::graveyard_return::lower_choose_own_graveyard_return,
     ),
     ("exile", lower_exile),
+    (
+        "exile_self_and_nonflying_attacker",
+        zone_moves::exile::lower_exile_source_with_attacker,
+    ),
     ("exile_permanent", lower_exile_permanent),
     (
         "exile_public_graveyard_card",
@@ -219,6 +224,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("remove_all_counters", lower_remove_all_counters),
     // Tokens & Living Weapon
     ("create_token", lower_create_token),
+    ("p2_b2_23_dinosaurs_token", counters_tokens::lower_exile_time_counter_token),
     ("create_tokens_per_opponent_less_life", counters_tokens::lower_tokens_for_lower_life),
     ("create_role_token", crate::lowering::tokens::roles::lower_create_role_token),
     ("create_token_then_attach_source", lower_living_weapon),
@@ -255,6 +261,11 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         lower_declaration_restriction,
     ),
     // Library & hand selection
+    (
+        "etb_any_player_sac_land_top_library",
+        library_hand::selection::lower_any_player_land_sacrifice,
+    ),
+    ("reveal_each_library_top", library_hand::parley::lower),
     ("scry", lower_scry),
     ("surveil", lower_surveil),
     ("mill", lower_mill),
@@ -272,6 +283,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         library_hand::top_order::lower_choose_owner_library_position,
     ),
     ("fixed_library_selection", lower_fixed_library_selection),
+    (
+        "etb_look_top_keep_one_mill_rest",
+        library_hand::selection::lower_keep_one_mill_rest,
+    ),
     (
         "variable_library_selection",
         library_hand::selection::lower_variable_library_selection,
@@ -325,6 +340,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     // V6 lowered opcodes (fail closed on unsupported sub-shapes)
     ("linked_exile_return", lower_linked_exile_return),
     ("return_linked_exiled_objects", lower_linked_exile_return),
+    (
+        "flip_source_permanent",
+        super::transform_layouts::transform::lower_flip_source_permanent,
+    ),
     ("transform", lower_transform),
     ("madness_cast_choice", lower_madness_cast_choice),
     ("offer_optional_mana_payment", lower_optional_mana_payment),
@@ -469,6 +488,14 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "damage_batch",
         damage_life::scoped_damage::lower_damage_batch_w9,
     ),
+    (
+        "abzan_beastmaster_greatest_toughness_draw",
+        crate::lowering::triggers::steps_and_draw::greatest_stat_draw::lower,
+    ),
+    (
+        "dragonscale_general_end_step_bolster",
+        counters_tokens::bolster::lower_tapped_creature_count,
+    ),
     ("fixed_bolster", counters_tokens::bolster::lower_bolster),
     ("bolster", counters_tokens::bolster::lower_bolster),
     (
@@ -505,6 +532,8 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "create_distributed_tokens",
         counters_tokens::token_batch::lower_create_distributed_tokens,
     ),
+    ("double_counters_on_controller", counters_tokens::sets::lower_double_controller_counters),
+    ("increment_each_counter_kind_on_target", counters_tokens::sets::lower_increment_counter_kinds),
     ("amass", counters_tokens::amass::lower_amass),
     (
         "remove_counters",
@@ -682,11 +711,14 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "schedule_fixed_object_action",
         crate::lowering::delayed_trigger::scheduled_actions::lower_schedule_fixed_object_action,
     ),
+    ("encode_cipher", crate::lowering::cast_permissions::cipher::lower_encode_cipher),
     ("win_game", crate::lowering::instructions::control_stack_turns::outcome_misc_tail::lower_win_game),
     (
         "grant_next_spell_cost_reduction",
         crate::lowering::costs::reductions::lower_grant_next_spell_cost_reduction,
     ),
+    ("adjust_time_counters", crate::lowering::instructions::counters_tokens::time_travel::lower_adjust_time_counters),
+    ("return_nonland_or_suspended", crate::lowering::instructions::counters_tokens::time_travel::lower_return_nonland_or_suspended),
     (
         "time_travel",
         crate::lowering::instructions::counters_tokens::time_travel::lower_time_travel,
@@ -713,9 +745,9 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     (
         "cumulative_upkeep_life",
-        crate::lowering::instructions::control_stack_turns::outcome_life::lower_cumulative_upkeep_life_gap_w7,
+        crate::lowering::instructions::control_stack_turns::outcome_life::lower_cumulative_upkeep_life,
     ),
-    ("lose_game", crate::lowering::instructions::control_stack_turns::outcome_life::lower_lose_game_gap_w7),
+    ("lose_game", crate::lowering::instructions::control_stack_turns::outcome_life::lower_lose_game),
     (
         "exchange_life_and_source_characteristic",
         crate::lowering::instructions::damage_life::life_changes_life::lower_exchange_life_and_source_characteristic_w7,
@@ -854,6 +886,9 @@ pub fn lower_instruction_with_derivatives(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if ctx.current_ability.is_some_and(|ability| crate::lowering::enlist::is_event(&ability.event)) {
+        return crate::lowering::enlist::lower_effect(ctx, effect, targets);
+    }
     let map = effect
         .as_object()
         .ok_or_else(|| err("effect instruction must be a JSON object"))?;
@@ -883,6 +918,34 @@ pub fn lower_instruction_with_groups(
     target_groups: &[TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if effect.get("op").and_then(Value::as_str) == Some("life")
+        && effect.get("players").and_then(Value::as_str) == Some("$targets")
+    {
+        return damage_life::recipient_sets::lower_selected_player_gain(ctx, effect, targets, target_groups);
+    }
+    if ctx.schema_version >= 6 && targets.is_empty() && !target_groups.is_empty()
+        && ctx.current_ability.is_some_and(crate::lowering::tokens::roles::has_optional_wicked_role)
+    {
+        return crate::lowering::tokens::roles::lower_optional_wicked_role(ctx, effect, target_groups, derivatives);
+    }
+    if !target_groups.is_empty()
+        && effect.get("op").and_then(Value::as_str) == Some("exile_all")
+        && effect.get("airbend_selected_permanents").is_some()
+    {
+        return zone_moves::exile::lower_airbend_groups(ctx, effect, targets, target_groups);
+    }
+    if let Some(grant) = crate::lowering::activations::temporary_mana::lower_spell(ctx, effect)? {
+        if !targets.is_empty() || !target_groups.is_empty() {
+            return Err(err("temporary land mana grant has no announced targets"));
+        }
+        return Ok(grant);
+    }
+    if ctx.schema_version >= 6 && targets.is_empty() && !target_groups.is_empty()
+        && ctx.current_ability.is_some_and(crate::lowering::tokens::roles::has_grouped_wicked_role)
+    {
+        return crate::lowering::tokens::roles::lower_grouped_wicked_role(ctx, effect, target_groups, derivatives);
+    }
+
         if target_groups.iter().any(|g| g.count == TargetCount::OpponentsAttackedThisTurn) {
             let ability = ctx.current_ability.ok_or_else(|| err("missing attack trigger"))?;
             if ctx.schema_version < 6 || !targets.is_empty() || ability.event != "creature.attacks"
@@ -911,6 +974,14 @@ pub fn lower_instruction_with_groups(
             }
             return Err(err("attack group differs from the exact counter or goad result"));
         }
+    if !target_groups.is_empty()
+        && ctx.current_ability.is_some_and(control_stack_turns::extra_turn::has_grouped_turn_and_return)
+    {
+        return control_stack_turns::extra_turn::lower_grouped_turn_and_return(ctx,effect,targets,target_groups);
+    }
+    if effect.pointer("/copy_batch/kind").and_then(Value::as_str) == Some("announced_opponent_creatures") {
+        return counters_tokens::token_batch::lower_announced_opponent_copy_batch(ctx, effect, targets, target_groups);
+    }
     if matches!(target_groups.first().map(|g| g.count), Some(TargetCount::Fixed(2 | 3)))
         && ctx.current_ability.is_some_and(|ability| ability.effects.first()
             .and_then(|first| first.get("op")).and_then(Value::as_str)
@@ -974,6 +1045,22 @@ pub fn lower_instruction_with_groups(
             );
         }
         match op {
+            "reanimate_targets" if ctx.has_capability("zone.reanimate.returned_creature_counters") => {
+                return zone_moves::lower_small_graveyard_creatures_then_counter(ctx, map, targets, target_groups);
+            }
+            "reanimate" if map.get("controller").and_then(Value::as_str) == Some("$target.owner.0") => {
+                return zone_moves::lower_optional_target_owner_reanimation(ctx, map, targets, target_groups);
+            }
+            "bounce" | "return_graveyard_card_to_owner_hand"
+                if ctx.current_ability.is_some_and(|ability| ability.effects.as_slice() == [
+                    serde_json::json!({"op":"bounce","card":"$target_group.clause_0.0"}),
+                    serde_json::json!({"op":"return_graveyard_card_to_owner_hand","card":"$target_group.clause_1.0"}),
+                ]) =>
+            {
+                return zone_moves::lower_battlefield_then_own_graveyard_return(
+                    ctx, effect, targets, target_groups,
+                );
+            }
             "tap" if map.contains_key("controlled_source_untap_restraint_version") => {
                 return permanent_state::lower_controlled_tap(ctx, map, targets, target_groups);
             }
@@ -1105,6 +1192,13 @@ pub fn lower_instruction_with_groups(
                     ctx, effect, targets, target_groups,
                 );
             }
+            "schedule_turn_skip" | "tap_targets"
+                if ctx.current_ability.is_some_and(control_stack_turns::skip::has_targeted_untap_skip_and_tap) =>
+            {
+                return control_stack_turns::skip::lower_targeted_untap_skip_and_tap(
+                    ctx, effect, targets, target_groups,
+                );
+            }
             "tap_targets" if map.contains_key("announced_target_count") => {
                 return permanent_state::tap::lower_announced_tap(ctx, map, targets, target_groups);
             }
@@ -1117,11 +1211,37 @@ pub fn lower_instruction_with_groups(
                     ctx, effect, targets, target_groups,
                 );
             }
-            "exile_public_graveyard_targets" => {
+            "shuffle_target_player_selected_graveyard" => {
+                return zone_moves::put_graveyard_targets_in_library::lower_shuffle_target_player(
+                    ctx, effect, targets, target_groups,
+                );
+            }
+            "exile_public_graveyard_targets" if effect.pointer("/followup/outcome")
+                .and_then(Value::as_str) == Some("drain_two_once") =>
+            {
+                return zone_moves::exile_gy_exact_ops::lower_same_graveyard_exile_with_drain(
+                    ctx, effect, targets, target_groups,
+                );
+            }
+            "exile_public_graveyard_targets" if !ctx.current_ability
+                .is_some_and(zone_moves::announced_move::has_announced_target_move) => {
                 let slots = crate::lowering::targets::same_owner_graveyard_exile_slots(
                     ctx, effect, targets, target_groups,
                 )?;
                 return Ok(Operation::ExileTargets { targets: slots });
+            }
+            "offer_optional_effect" => {
+                if let Some(op) = zone_moves::bounce_bounce_multi::try_lower_optional_group_bounce(
+                    ctx, map, targets, target_groups, derivatives,
+                )? {
+                    return Ok(op);
+                }
+            }
+            "return_permanent_targets_to_owner_hand" | "exile_permanent_targets"
+            | "exile_public_graveyard_targets" | "reanimate_targets"
+                if ctx.current_ability.is_some_and(zone_moves::announced_move::has_announced_target_move) =>
+            {
+                return zone_moves::announced_move::lower(ctx, effect, targets, target_groups);
             }
             "return_permanent_targets_to_owner_hand" => {
                 return crate::lowering::instructions::zone_moves::bounce_bounce_multi::lower_return_permanent_targets_with_group(
@@ -1132,10 +1252,30 @@ pub fn lower_instruction_with_groups(
                     derivatives,
                 );
             }
+            "creature_power_damage"
+                if map.get("source").and_then(Value::as_object).and_then(|source| str_field(source, "kind")) == Some("source_attachment") =>
+            {
+                return damage_life::creature_power::lower_enchanted_fight(ctx, map, targets, target_groups);
+            }
+            "apply_source_characteristics_until_end_of_turn"
+                if map.contains_key("subtype_set_result") =>
+            {
+                return modifiers_keywords::lower_creature_subtype_set(ctx, map, targets, target_groups);
+            }
+            "apply_source_characteristics_until_end_of_turn"
+                if modifiers_keywords::stat_changes_modify_multi::has_announced_fixed_modifier(effect) =>
+            {
+                return modifiers_keywords::stat_changes_modify_multi::lower_announced_fixed_modifier(
+                    ctx, effect, targets, target_groups,
+                );
+            }
             "apply_source_characteristics_until_end_of_turn"
                 if map.get("until_controller_next_turn").and_then(Value::as_bool) == Some(true)
                     && targets.is_empty() =>
             {
+                if map.get("schema_version").and_then(Value::as_u64) == Some(6) {
+                    return modifiers_keywords::lower_optional_creature_next_turn(ctx, map, target_groups);
+                }
                 return modifiers_keywords::stat_changes_modifiers_pump::lower_optional_artifact_animation(
                     ctx, map, target_groups,
                 );
@@ -1145,6 +1285,11 @@ pub fn lower_instruction_with_groups(
             {
                 if map.contains_key("color_mode") {
                     return modifiers_keywords::lower_target_group_color(ctx, map, targets, target_groups);
+                }
+                if map.get("maximum_targets").and_then(Value::as_u64) == Some(7) {
+                    return modifiers_keywords::stat_changes_modify_multi::lower_targeted_attack_flying(
+                        ctx, map, targets, target_groups,
+                    );
                 }
                 return crate::lowering::instructions::modifiers_keywords::stat_changes_modify_multi::lower_multi_target_modifier_with_group(
                     map,
@@ -1185,9 +1330,12 @@ pub fn lower_instruction_with_groups(
                 let [group] = target_groups else {
                     return Err(err("tap_targets requires one declared group"));
                 };
+                if let Some(op) = counters_tokens::sets::lower_entry_tap_then_stun(ctx, effect, group)? {
+                    return Ok(op);
+                }
                 if ctx.schema_version < 6
                     || !matches!(group.count, TargetCount::UpTo(2)
-                        | TargetCount::Range { minimum: 1, maximum: 2 })
+                        | TargetCount::Range { minimum: 0 | 1, maximum: 2 })
                     || group.division.is_some()
                     || group.division_spec.is_some()
                     || !group.requirement.is_battlefield_object()
@@ -1197,6 +1345,16 @@ pub fn lower_instruction_with_groups(
                     return Err(err("unsupported declared tap target group"));
                 }
                 return Ok(Operation::SetAnnouncedTargetsTapped { tapped: true });
+            }
+            "create_token" if map.get("quantity").and_then(|raw| raw.get("kind"))
+                .and_then(Value::as_str) == Some("selected_opponent_creature_count") =>
+            {
+                return counters_tokens::lower_announced_opponent_count_tokens(
+                    ctx, map, targets, target_groups, derivatives,
+                );
+            }
+            "put_counters_on_grouped_targets" => {
+                return counters_tokens::sets::lower_typed_counter_groups(ctx, effect, targets, target_groups);
             }
             "place_counters_on_targets" => {
                 return counters_tokens::sets::lower_place_counters_on_targets_with_group(
@@ -1281,6 +1439,32 @@ fn lower_hand_shuffle(
              "zone.draw.library_to_hand"].iter().all(|cap| ability.has_capability(cap))
     {
         return Err(err("hand shuffle requires its complete untargeted single-effect authority"));
+    }
+    if spec.placement == HandLibraryRedrawPlacement::Bottom {
+        let (all, event_player, draw_offset) = match (
+            spec.scope, spec.selection, spec.draw_offset, ability.event.as_str(), ability.active_zone.as_str(),
+        ) {
+            (HandLibraryRedrawScope::Controller, HandLibraryRedrawSelection::Any, 1, "resolve", "stack") =>
+                (false, false, 1),
+            (HandLibraryRedrawScope::Controller, HandLibraryRedrawSelection::All, 0, "spell.cast", "battlefield")
+                if ability.has_capability("trigger.event.normalized_spell_cast")
+                    && ability.has_capability("trigger.placement.apnap")
+                    && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                        "field":"controller","op":"eq","value":"$source.controller"
+                    })) => (true, false, 0),
+            (HandLibraryRedrawScope::EventPlayer, HandLibraryRedrawSelection::All, 0, "step.begin", "battlefield")
+                if ability.has_capability("trigger.event.scheduled_player_result")
+                    && ability.has_capability("trigger.placement.apnap")
+                    && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                        "all":[{"field":"step","op":"eq","value":"draw"}]
+                    })) => (true, true, 0),
+            _ => return Err(err("unsupported ordered hand redraw scope or event binding")),
+        };
+        return Ok(Operation::SelectFromHand {
+            instruction: _np_rules_native::game::artifacts::HandSelection::BottomThenDraw {
+                all, event_player, draw_offset,
+            },
+        });
     }
     if spec.placement != HandLibraryRedrawPlacement::Shuffle
         || spec.selection != HandLibraryRedrawSelection::All
@@ -1376,6 +1560,94 @@ fn selected_counter_target_count_preserves_any_number_reflexive_group() {
     });
     effect["maximum_targets"]["schema_version"] = json!(2);
     assert!(lower(&effect).is_err());
+}
+
+#[test]
+fn ordered_hand_redraw_dispatch_preserves_player_and_order_authority() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::HandSelection;
+    use serde_json::json;
+
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    for (event, zone, scope, player, selection, offset, condition) in [
+        ("resolve","stack","controller","$controller","any", 1, None),
+        ("spell.cast","battlefield","controller","$controller","all", 0,
+            Some(json!({"field":"controller","op":"eq","value":"$source.controller"}))),
+        ("step.begin","battlefield","event_player","$context.player","all", 0,
+            Some(json!({"all":[{"field":"step","op":"eq","value":"draw"}]}))),
+    ] {
+        let mut ability = AbilityIR {
+            event: event.into(), active_zone: zone.into(), event_condition: condition,
+            effects: vec![json!({"op":"hand_library_redraw","actor":"$controller","player":player,
+                "redraw":{"schema_version":1,"scope":scope,"selection":selection,
+                    "placement":"bottom","draw_offset":offset}
+            })],
+            coverage: vec!["hand-library-redraw".into()],
+            capability_dependencies: [
+                "zone.hand.library_redraw","zone.change.destination_replacement","zone.draw.library_to_hand",
+                "trigger.event.normalized_spell_cast","trigger.event.scheduled_player_result","trigger.placement.apnap",
+            ].map(str::to_owned).to_vec(),
+            ..Default::default()
+        };
+        let lower = |ability: &AbilityIR, version| {
+            let mut ctx = LoweringContext::new(&record, &program, version);
+            ctx.current_ability = Some(ability);
+            lower_instruction(&ctx, &ability.effects[0], &[])
+        };
+        assert_eq!(lower(&ability, 6).unwrap(), Operation::SelectFromHand {
+            instruction: HandSelection::BottomThenDraw {
+                all: selection == "all", event_player: scope == "event_player", draw_offset: offset,
+            },
+        });
+        assert!(lower(&ability, 5).is_err());
+        ability.effects[0]["redraw"]["draw_offset"] = json!(2);
+        assert!(lower(&ability, 6).is_err());
+    }
+}
+
+#[test]
+fn expend_source_leaves_bind_only_the_existing_exact_payment_trigger() {
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use serde_json::json;
+    use _np_rules_native::game::artifacts::instruction::CounterKind;
+
+    let record = CardRecord::default();
+    let program = CardProgram::default();
+    for (effect, caps) in [
+        (json!({"amount":1,"card":"$source.zone_object","counter":"+1/+1","op":"place_counters","source":"$source"}),
+            &["counter.producer.fixed_effect","counter.producer.fixed_event_trigger","counter.producer.fixed_public_source_event"][..]),
+        (json!({"amount":2,"op":"damage_each_opponent","source":"$source"}),
+            &["damage.amount.positive","damage.result.player_life","damage.source.stack_current_or_lki","trigger.effect.fixed_event"][..]),
+    ] {
+        let mut ability = AbilityIR {
+            event: "spell.mana_paid".into(), active_zone: "battlefield".into(),
+            coverage: vec!["current_ability_fragment_required".into()],
+            capability_dependencies: caps.iter().copied().chain(std::iter::once("trigger.event.expend"))
+                .map(str::to_owned).collect(),
+            event_condition: Some(json!({"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"mana_before","op":"lt","value":4},
+                {"field":"mana_after","op":"gte","value":4}
+            ]})),
+            effects: vec![effect], ..Default::default()
+        };
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            lower_instruction(&ctx, &ability.effects[0], &[])
+        };
+        match lower(&ability).unwrap() {
+            Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count: 1 }
+            | Operation::DamageBatch { .. } => {}
+            other => panic!("wrong Expend resolution: {other:?}"),
+        }
+        let mut malformed = ability.clone();
+        malformed.event_condition.as_mut().unwrap()["all"][2]["value"] = json!(5);
+        assert!(lower(&malformed).is_err());
+        ability.effects[0]["source"] = json!("$context.card");
+        assert!(lower(&ability).is_err());
+    }
 }
 
 #[test]

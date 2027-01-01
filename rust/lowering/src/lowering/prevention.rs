@@ -39,6 +39,7 @@ const ALLOWED_KEYS: &[&str] = &[
     "chosen_source",
     "source_predicate",
     "source_next_instance_batch_version",
+    "selector",
     "aftermath",
 ];
 
@@ -63,7 +64,6 @@ const ALLOWED_SCOPE_KEYS: &[&str] = &[
 ];
 
 const TIER3_REJECTED_KEYS: &[&str] = &[
-    "selector",
     "subject_binding_version",
     "source_controller_target",
     "source_controller_target_version",
@@ -744,6 +744,32 @@ pub(super) fn lower_create_damage_prevention_shield(
         ));
     }
 
+    if let Some(selector) = map.get("selector") {
+        if map.len() != 7
+            || selector != &serde_json::json!({
+                "kind": "current_creatures_and_players", "schema_version": 1
+            })
+            || map.get("subject").and_then(Value::as_str) != Some("*")
+            || map.get("mode").and_then(Value::as_str) != Some("amount")
+            || !targets.is_empty()
+        {
+            return Err(err("invalid current creature and player prevention descriptor"));
+        }
+        let subject = DamagePreventionSubject::CurrentCreaturesAndPlayers;
+        let mode = parse_mode(ctx, map, subject)?;
+        if !matches!(mode, DamagePreventionMode::Amount { amount: AmountExpr::Fixed(1..) }) {
+            return Err(err("current creature and player shields require a positive fixed amount"));
+        }
+        return Ok(Operation::CreateDamagePreventionShield {
+            subject,
+            mode,
+            damage_kind: DamagePreventionKind::Any,
+            application_group: None,
+            scope: None,
+            aftermath: None,
+        });
+    }
+
     let damage_kind = parse_damage_kind(map)?;
     let subject = parse_subject(map, targets)?;
     let mode = parse_mode(ctx, map, subject)?;
@@ -1285,6 +1311,39 @@ mod tests {
         let map = value.as_object().expect("effect must be an object");
         let mut derivatives = Vec::new();
         lower_create_damage_prevention_shield(&ctx, map, targets, &mut derivatives)
+    }
+
+    #[test]
+    fn lowers_exact_current_creatures_and_players_prevention() {
+        let descriptor = json!({
+            "amount": 1,
+            "duration": "until_end_of_turn",
+            "mode": "amount",
+            "op": "create_damage_prevention_shield",
+            "selector": {"kind": "current_creatures_and_players", "schema_version": 1},
+            "source": "$source",
+            "subject": "*"
+        });
+        assert!(matches!(
+            lower_json(6, descriptor.clone(), &[]).unwrap(),
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::CurrentCreaturesAndPlayers,
+                mode: DamagePreventionMode::Amount { amount: AmountExpr::Fixed(1) },
+                ..
+            }
+        ));
+        for (field, invalid) in [
+            ("subject", json!("$source")),
+            ("selector", json!({"kind": "current_creatures_and_players", "schema_version": 2})),
+            ("amount", json!(0)),
+            ("amount", json!("$x")),
+            ("duration", json!("permanent")),
+            ("damage_kind", json!("combat")),
+        ] {
+            let mut malformed = descriptor.clone();
+            malformed[field] = invalid;
+            assert!(lower_json(6, malformed, &[]).is_err(), "invalid {field} lowered");
+        }
     }
 
     #[test]

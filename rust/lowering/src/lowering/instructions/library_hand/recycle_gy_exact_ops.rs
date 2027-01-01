@@ -196,6 +196,10 @@ pub(crate) fn lower_recycle_graveyards_into_libraries(
     let players = match (scope, player) {
         ("controller", "$controller") => RecipientRef::Controller,
         ("all_players", "all") => RecipientRef::AllPlayers,
+        ("arrival_owner", "$context.owner")
+            if ctx.current_ability.is_some_and(|ability| {
+                crate::lowering::triggers::arrival_is_library_self(ctx.schema_version, ability)
+            }) => RecipientRef::OccurrenceOwner,
         ("arrival_owner", "$context.owner") => RecipientRef::ContextPlayer,
         ("target_player", "$target.0") => match targets {
             [TargetRequirement::Player | TargetRequirement::OpponentPlayer] => {

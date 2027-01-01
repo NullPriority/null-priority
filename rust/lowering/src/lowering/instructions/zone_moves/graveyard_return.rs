@@ -173,7 +173,8 @@ pub(crate) fn lower_choose_own_graveyard_return(
                 total_mana_value_max: None,
                 max_count: Some(1),
                 tapped: false,
-                optional: false,
+                optional: sel.schema_version == 1
+                    && crate::lowering::instructions::library_hand::manifest::has_optional_permanent_return(ctx, map),
                 greatest_power_only: false,
                 different_names: false,
                 draw_if_none_returned: false,

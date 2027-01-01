@@ -44,11 +44,18 @@ pub(super) enum CastPath {
     Spectacle,
     Foretell,
     Plot,
+    Disguise,
     Warp,
     AlternativeFixedMana,
     WebSlinging,
     GraveyardDiscard,
+    JumpStart,
+    Aftermath,
+    Harmonize,
+    Offering,
+    Sneak,
     WithoutManaCost,
+    LibraryTopLife,
 }
 
 impl CastPath {
@@ -65,11 +72,18 @@ impl CastPath {
             CastMethod::Spectacle => Self::Spectacle,
             CastMethod::Foretell => Self::Foretell,
             CastMethod::Plot => Self::Plot,
+            CastMethod::Disguise => Self::Disguise,
             CastMethod::Warp => Self::Warp,
             CastMethod::AlternativeFixedMana => Self::AlternativeFixedMana,
             CastMethod::WebSlinging => Self::WebSlinging,
             CastMethod::GraveyardDiscard => Self::GraveyardDiscard,
+            CastMethod::JumpStart => Self::JumpStart,
+            CastMethod::Aftermath => Self::Aftermath,
+            CastMethod::Harmonize => Self::Harmonize,
+            CastMethod::Offering => Self::Offering,
+            CastMethod::Sneak => Self::Sneak,
             CastMethod::WithoutManaCost => Self::WithoutManaCost,
+            CastMethod::LibraryTopLife => Self::LibraryTopLife,
         }
     }
 
@@ -86,11 +100,18 @@ impl CastPath {
             "spectacle" => Some(Self::Spectacle),
             "foretell" => Some(Self::Foretell),
             "plot" => Some(Self::Plot),
+            "disguise" => Some(Self::Disguise),
             "warp" => Some(Self::Warp),
             "alternative_fixed_mana" => Some(Self::AlternativeFixedMana),
             "web_slinging" => Some(Self::WebSlinging),
             "graveyard_discard" => Some(Self::GraveyardDiscard),
+            "jump_start" => Some(Self::JumpStart),
+            "aftermath" => Some(Self::Aftermath),
+            "harmonize" => Some(Self::Harmonize),
+            "offering" => Some(Self::Offering),
+            "sneak" => Some(Self::Sneak),
             "without_mana_cost" => Some(Self::WithoutManaCost),
+            "library_top_life" => Some(Self::LibraryTopLife),
             _ => None,
         }
     }
@@ -108,18 +129,26 @@ impl CastPath {
             Self::Spectacle => "spectacle",
             Self::Foretell => "foretell",
             Self::Plot => "plot",
+            Self::Disguise => "disguise",
             Self::Warp => "warp",
             Self::AlternativeFixedMana => "alternative_fixed_mana",
             Self::WebSlinging => "web_slinging",
             Self::GraveyardDiscard => "graveyard_discard",
+            Self::JumpStart => "jump_start",
+            Self::Aftermath => "aftermath",
+            Self::Harmonize => "harmonize",
+            Self::Offering => "offering",
+            Self::Sneak => "sneak",
             Self::WithoutManaCost => "without_mana_cost",
+            Self::LibraryTopLife => "library_top_life",
         }
     }
 
     pub(super) const fn expected_origin(self) -> Option<Zone> {
         match self {
-            Self::WebSlinging => Some(Zone::Hand),
-            Self::GraveyardDiscard => Some(Zone::Graveyard),
+            Self::LibraryTopLife => Some(Zone::Library),
+            Self::WebSlinging | Self::Offering | Self::Disguise | Self::Sneak => Some(Zone::Hand),
+            Self::GraveyardDiscard | Self::JumpStart | Self::Aftermath | Self::Harmonize => Some(Zone::Graveyard),
             Self::Flashback | Self::Escape => Some(Zone::Graveyard),
             Self::Madness | Self::Foretell | Self::Plot => Some(Zone::Exile),
             Self::Printed
@@ -159,7 +188,7 @@ pub(super) const fn classify_cast_permission(permission: &CastPermission) -> &'s
         CastPermission::PrintedFlash => "flash",
         CastPermission::FlashWithCondition { .. } => "flash_with_condition",
         CastPermission::CannotBeCountered => "cannot_be_countered",
-        CastPermission::Flashback { .. } => "flashback",
+        CastPermission::Flashback { .. } | CastPermission::CommanderFlashback { .. } => "flashback",
         CastPermission::Escape { .. } => "escape",
         CastPermission::Evoke { .. } => "evoke",
         CastPermission::Bestow { .. } => "bestow",
@@ -169,6 +198,7 @@ pub(super) const fn classify_cast_permission(permission: &CastPermission) -> &'s
         CastPermission::Plot { .. } => "plot",
         CastPermission::Warp { .. } => "warp",
         CastPermission::Suspend { .. } => "suspend",
+        CastPermission::Miracle { .. } => "miracle",
         CastPermission::Buyback { .. } => "buyback",
         CastPermission::Dash { .. } => "dash",
         CastPermission::Blitz { .. } => "blitz",
@@ -189,7 +219,8 @@ pub(super) const fn classify_cast_permission(permission: &CastPermission) -> &'s
         CastPermission::Cloak { .. } => "cloak",
         CastPermission::PlayFromTopOfLibrary { .. } => "play_from_top_of_library",
         CastPermission::CastFromExile { .. } => "cast_from_exile",
-        CastPermission::AlternativeFixedMana { .. } => "alternative_fixed_mana",
+        CastPermission::AlternativeFixedMana { .. } | CastPermission::AlternativeFixedPayment { .. } =>
+            "alternative_fixed_mana",
         CastPermission::AlternateCostWithObjectCost { .. } => "alternate_cost_with_object_cost",
         CastPermission::FlashIf { .. } => "conditional_flash",
         CastPermission::GraveyardIf { .. } => "conditional_graveyard",
@@ -260,6 +291,9 @@ pub(super) fn validate_ordinary_paid_receipt(
     }
     if origin != Zone::Hand {
         return Err(unsupported("legacy ordinary cast requires hand origin"));
+    }
+    if paid.default_destination == Some(Zone::Hand) {
+        return Err(unsupported("legacy ordinary cast does not admit paid Buyback"));
     }
     if decl.play_permission.is_some() {
         return Err(unsupported("legacy ordinary cast does not admit play_permission"));
@@ -654,6 +688,9 @@ mod tests {
             (CastMethod::AlternativeFixedMana, "alternative_fixed_mana", None),
             (CastMethod::WebSlinging, "web_slinging", Some(Zone::Hand)),
             (CastMethod::GraveyardDiscard, "graveyard_discard", Some(Zone::Graveyard)),
+            (CastMethod::JumpStart, "jump_start", Some(Zone::Graveyard)),
+            (CastMethod::Aftermath, "aftermath", Some(Zone::Graveyard)),
+            (CastMethod::Harmonize, "harmonize", Some(Zone::Graveyard)),
             (CastMethod::WithoutManaCost, "without_mana_cost", None),
         ];
         for (method, wire, origin) in cases {

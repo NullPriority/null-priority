@@ -210,6 +210,26 @@ fn require_event_zone_in(
     }
 }
 
+fn require_v6_search_source(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
+    if crate::lowering::layouts_extra::has_checked_room_unlock(ctx) {
+        return Ok(());
+    }
+    if let Some(ability) = ctx.current_ability
+        && ability.event == crate::lowering::layouts_extra::EVENT_CLASS_LEVEL_CHANGED_SELF
+    {
+        if !matches!(crate::lowering::layouts_extra::lower_class_level_change_trigger(ctx, ability)?,
+            Some(_np_rules_native::game::artifacts::AbilityKind::Triggered { .. }))
+            || !ctx.has_capability("library.search.fixed_counted")
+            || !ctx.has_capability("permanent.class.fixed_lifecycle")
+        {
+            return Err(err("Class search requires its checked Class level trigger"));
+        }
+    } else {
+        require_event_zone_in(ctx, SEARCH_LIBRARY_V6_EVENTS)?;
+    }
+    Ok(())
+}
+
 fn require_spell_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
     if ctx.schema_version >= 6 && ctx.current_ability.is_some_and(crate::lowering::activations::has_loyalty_x) {
         return Ok(());
@@ -394,6 +414,208 @@ fn lower_search_rule(
     Ok(Operation::Library { instruction: LibraryInstruction::Selection { selection } })
 }
 
+fn lower_find_before_discard(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let search = json!({
+        "op":"search","zone":"library","destination":"hand","reveal":false,"shuffle_after":false,
+        "count":{"minimum":1,"maximum":1},"schema_version":20,"shuffle_before_placement":false,
+        "selector":{}
+    });
+    let discard = json!({"op":"discard_random_cards","actor":"$controller","players":["$controller"],"count":1});
+    let shuffle = json!({"op":"shuffle_controller_library","player":"$controller"});
+    if ctx.schema_version < 6 || !targets.is_empty() || !is_spell_source(ctx)
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+        || !["library.search.hand_random_discard_shuffle","library.search.fixed_counted",
+            "zone.discard.fixed_random","library.shuffle.fixed_controller"]
+            .into_iter().all(|cap| ctx.has_capability(cap))
+        || search.as_object() != Some(map)
+        || !ctx.current_ability.is_some_and(|ability| ability.effects == [search, discard, shuffle])
+    {
+        return Err(err("unrestricted search requires its exact following random discard and shuffle"));
+    }
+    Ok(Operation::Library { instruction: LibraryInstruction::Selection {
+        selection: LibrarySearchRule::UnrestrictedFindBeforeRandomDiscard.selection(),
+    }})
+}
+
+fn lower_publicly_qualified_search(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use LibrarySearchRule::*;
+    use serde_json::json;
+    if ctx.schema_version < 6 || !targets.is_empty() || !ctx.has_capability("library.search.fixed_counted") {
+        return Err(err("publicly qualified search requires an untargeted V6 library instruction"));
+    }
+    let mut expected = json!({
+        "op":"search","zone":"library","destination":"hand","reveal":true,"shuffle_after":true,
+        "count":{"minimum":1,"maximum":1},"schema_version":2,"shuffle_before_placement":false,
+        "selector":{"mana_value":{"maximum":0}}
+    });
+    let rule = if ctx.has_capability("library.search.controlled_land_mana_value")
+        && ctx.has_capability("quantity_expression.public_query_effect_amount")
+    {
+        require_event_zone_in(ctx, &[("resolve","stack")])?;
+        expected["controlled_land_mana_value_version"] = json!(1);
+        ManaValueByControlledLands
+    } else if ctx.has_capability("library.search.controller_black_devotion_mana_value")
+        && ctx.has_capability("state_query.devotion.current")
+    {
+        require_event_zone_in(ctx, &[("permanent.enter.self","battlefield")])?;
+        expected["controller_black_devotion_mana_value_version"] = json!(1);
+        ManaValueByBlackDevotion
+    } else if ctx.has_capability("library.search.legendary_creature_shared_color_after_ring")
+        && ctx.has_capability("designation.ring.temptation")
+        && ctx.current_instruction_index == Some(1)
+        && ctx.current_ability.is_some_and(|ability| matches!(ability.effects.as_slice(), [first, second]
+            if first == &json!({"op":"tempt_with_the_ring","player":"$controller"})
+                && second.as_object() == Some(map)))
+    {
+        require_event_zone_in(ctx, &[("resolve","stack")])?;
+        expected["selector"] = json!({"no_matching_colors":true});
+        expected["ring_legendary_color_search_version"] = json!(1);
+        ColorSharedWithLegendaryCreature
+    } else {
+        return Err(err("unsupported source for publicly qualified search"));
+    };
+    if expected.as_object() != Some(map) {
+        return Err(err("publicly qualified search changed its filter, reveal, or shuffle"));
+    }
+    Ok(Operation::Library { instruction: LibraryInstruction::Selection { selection: rule.selection() } })
+}
+
+fn lower_search_cohort(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use LibrarySearchRule::*;
+    use serde_json::json;
+    if ctx.schema_version < 6 || !targets.is_empty() || !ctx.has_capability("library.search.fixed_counted") {
+        return Err(err("search cohort requires its exact untargeted library instruction"));
+    }
+    let mut expected = json!({
+        "op":"search","zone":"library","destination":"battlefield","reveal":false,"shuffle_after":true,
+        "count":{"minimum":0,"maximum":2},"schema_version":2,"enters_tapped_override":true,
+        "shuffle_before_placement":false
+    });
+    let rule = if ctx.has_capability("library.search.creature_subset_total_mana_value") {
+        require_event_zone_in(ctx, &[("creature.dies.self", "battlefield")])?;
+        if !ctx.has_capability("trigger.event.normalized_zone_change") {
+            return Err(err("creature cohort requires its self-death occurrence"));
+        }
+        expected = json!({
+            "op":"search","zone":"library","destination":"battlefield","reveal":false,"shuffle_after":true,
+            "count":{"minimum":0,"maximum":"all_eligible"},"schema_version":23,
+            "combined_mana_value_maximum":6,"selector":{"types_any":["creature"],"mana_value":{"maximum":6}}
+        });
+        CreatureCohortManaValueAtMostSix
+    } else {
+        require_event_zone_in(ctx, &[("activate", "battlefield")])?;
+        if !ctx.has_capability("activation.source_zone_change.fixed") {
+            return Err(err("paired land search requires its paid source departure"));
+        }
+        if ctx.has_capability("library.search.paired_land_subtypes") {
+            expected["paired_land_subtypes"] = json!(true);
+            expected["selector"] = json!({"types":["land"],"subtypes_any":["forest","plains"]});
+            PairedForestAndPlains
+        } else if ctx.has_capability("library.search.two_basic_lands_shared_type") {
+            expected["shared_land_type"] = json!(true);
+            expected["selector"] = json!({"types":["land"],"supertypes":["basic"]});
+            TwoBasicLandsWithSharedType
+        } else {
+            return Err(err("unsupported library cohort relation"));
+        }
+    };
+    if expected.as_object() != Some(map) {
+        return Err(err("search cohort changed its role, aggregate, or timing"));
+    }
+    Ok(Operation::Library { instruction: LibraryInstruction::Selection { selection: rule.selection() } })
+}
+
+fn lower_sacrifice_bound_search(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use LibrarySearchRule::*;
+    use serde_json::json;
+    if ctx.schema_version < 6 || !targets.is_empty() || !ctx.has_capability("library.search.fixed_counted") {
+        return Err(err("sacrifice search requires one untargeted library instruction"));
+    }
+    let selector = map.get("selector").ok_or_else(|| err("sacrifice search requires a selector"))?;
+    let ability = ctx.current_ability.ok_or_else(|| err("sacrifice search requires an authored ability"))?;
+    let mut expected = json!({
+        "op":"search", "zone":"library", "selector": selector,
+        "count":{"minimum":1,"maximum":1}, "destination":"battlefield",
+        "reveal":false, "shuffle_after":true, "schema_version":25
+    });
+    let rule = if ctx.has_capability("library.search.basic_land_after_shuffle_untap") {
+        require_event_zone_in(ctx, &[("activate", "battlefield")])?;
+        if !ctx.has_capability("activation.source_zone_change.fixed")
+            || ability.cost_schema.as_ref().and_then(|cost| cost.get("tap_source")) != Some(&Value::Bool(true))
+            || ability.cost_schema.as_ref().and_then(|cost| cost.get("sacrifice_source")) != Some(&Value::Bool(true))
+        {
+            return Err(err("post-shuffle land untap requires tap-and-sacrifice source payment"));
+        }
+        expected["selector"] = json!({"types":["land"],"supertypes":["basic"]});
+        expected["schema_version"] = json!(38);
+        expected["enters_tapped_override"] = json!(true);
+        expected["shuffle_before_placement"] = json!(false);
+        BasicLandTappedThenUntapIfFour
+    } else if is_spell_source(ctx) {
+        if !ctx.has_capability("casting.additional_cost.fixed_sacrifice")
+            || !ctx.has_capability("quantity_expression.paid_sacrifice_mana_value")
+            || !ctx.has_capability("library.search.paid_creature_mana_value_bound")
+        {
+            return Err(err("paid creature search requires its exact additional spell cost"));
+        }
+        let template = ability.template_id().unwrap_or_default();
+        expected["selector"] = json!({"types":["creature"]});
+        expected["schema_version"] = json!(26);
+        if template.split('+').any(|part| part == "paid-creature-next-mana-value-entry-counter-v1")
+            && ctx.has_capability("counter.producer.effect_entry")
+            && ctx.has_capability("counter.placement.quantity_replacement")
+        {
+            expected["paid_creature_entry_counter"] = json!(true);
+            PaidCreatureNextManaValueWithCounter
+        } else if template.split('+').any(|part| part == "paid-creature-mana-value-library-search-v1") {
+            PaidCreatureManaValueAtMostTwoMore
+        } else {
+            return Err(err("unsupported paid creature search template"));
+        }
+    } else {
+        require_event_zone_in(ctx, &[("activate", "battlefield")])?;
+        if !ctx.has_capability("activation.selected_zone_change.fixed") {
+            return Err(err("paid search lacks the selected sacrifice capability"));
+        }
+        if selector == &json!({"types":["artifact"]})
+            && ctx.has_capability("library.search.paid_artifact_mana_value_plus_one")
+        {
+            PaidArtifactNextManaValue
+        } else if ctx.has_capability("library.search.paid_creature_mana_value_plus_one") {
+            if selector == &json!({"types":["creature"]}) {
+                PaidCreatureNextManaValue { shared_type:false }
+            } else if selector == &json!({"types":["creature"],"share_paid_creature_type":true}) {
+                PaidCreatureNextManaValue { shared_type:true }
+            } else {
+                return Err(err("paid creature search has unsupported selector fields"));
+            }
+        } else {
+            return Err(err("paid search does not bind the sacrifice characteristic"));
+        }
+    };
+    if expected.as_object() != Some(map) {
+        return Err(err("sacrifice search changed count, destination, or ordering"));
+    }
+    Ok(Operation::Library { instruction: LibraryInstruction::Selection { selection: rule.selection() } })
+}
+
 /// Drop-in handler matching `OPCODE_TABLE`'s `("search", Handler)` signature.
 ///
 /// Preserves every existing V4/V5/V6 `SearchBasicLand` and `LandSelector` fast path
@@ -405,6 +627,31 @@ pub(crate) fn lower_search_w9(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("schema_version").and_then(Value::as_u64) == Some(20)
+        && ctx.has_capability("library.search.hand_random_discard_shuffle")
+    {
+        return lower_find_before_discard(ctx, map, targets);
+    }
+    if ["controlled_land_mana_value_version", "controller_black_devotion_mana_value_version",
+        "ring_legendary_color_search_version"].into_iter().any(|key| map.contains_key(key))
+    {
+        return lower_publicly_qualified_search(ctx, map, targets);
+    }
+    if ["paired_land_subtypes","shared_land_type","combined_mana_value_maximum"].into_iter()
+        .any(|key| map.contains_key(key))
+    {
+        return lower_search_cohort(ctx, map, targets);
+    }
+    if matches!(map.get("schema_version").and_then(Value::as_u64), Some(25 | 26 | 38))
+        && [
+            "library.search.paid_creature_mana_value_plus_one",
+            "library.search.paid_artifact_mana_value_plus_one",
+            "library.search.paid_creature_mana_value_bound",
+            "library.search.basic_land_after_shuffle_untap",
+        ].into_iter().any(|cap| ctx.has_capability(cap))
+    {
+        return lower_sacrifice_bound_search(ctx, map, targets);
+    }
     if has_search_rule(map) {
         return lower_search_rule(ctx, map, targets);
     }
@@ -445,7 +692,7 @@ pub(crate) fn lower_search_w9(
                     // 1. Announced-{X} mana-value filters require a resolving {X} spell.
                     // 2. Filtered library searches to hand must reveal (CR 701.19b);
                     //    unrestricted searches (e.g. Diabolic Intent) do not.
-                    // 3. Widened V6+ event/zone check matches SEARCH_LIBRARY_V6_EVENTS.
+                    // 3. Share the checked V6 source guard with the primary decoder.
                     if let Operation::Library {
                         instruction:
                             LibraryInstruction::Selection {
@@ -459,7 +706,7 @@ pub(crate) fn lower_search_w9(
                             },
                     } = op
                     {
-                        require_event_zone_in(ctx, SEARCH_LIBRARY_V6_EVENTS)?;
+                        require_v6_search_source(ctx)?;
                         if filter_uses_announced_x(filter) {
                             require_spell_announced_x(ctx)?;
                         }
@@ -1014,7 +1261,7 @@ pub(crate) fn lower_existing_land_search_fast_path(
         if ctx.schema_version >= 6
             && targets.is_empty()
             && str_field(map, "zone") == Some("library")
-            && require_event_zone_in(ctx, SEARCH_LIBRARY_V6_EVENTS).is_ok()
+            && require_v6_search_source(ctx).is_ok()
         {
             return Ok(None);
         }
@@ -1321,7 +1568,7 @@ pub(crate) fn validate_search_op_envelope<'a>(
     map: &'a Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<ValidatedSearchEnvelope<'a>> {
-    require_event_zone_in(ctx, SEARCH_LIBRARY_V6_EVENTS)?;
+    require_v6_search_source(ctx)?;
     if !targets.is_empty() || str_field(map, "zone") != Some("library") {
         return Err(err("search requires untargeted library search"));
     }
@@ -1650,6 +1897,95 @@ mod tests {
             .for_instruction(0);
         let mut derivatives = Vec::new();
         lower_search_w9(&ctx, effect.as_object().unwrap(), targets, &mut derivatives)
+    }
+
+    #[test]
+    fn paid_and_post_shuffle_searches_preserve_their_exact_operands() {
+        let (record, mut program) = make_ctx("activate", "battlefield", None);
+        let ability = &mut program.abilities[0];
+        ability.capability_dependencies = [
+            "library.search.fixed_counted", "library.search.paid_creature_mana_value_plus_one",
+            "activation.selected_zone_change.fixed",
+        ].into_iter().map(str::to_owned).collect();
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let mut effect = json!({
+            "op":"search", "zone":"library", "selector":{"types":["creature"],"share_paid_creature_type":true},
+            "count":{"minimum":1,"maximum":1},"destination":"battlefield","reveal":false,
+            "shuffle_after":true,"schema_version":25
+        });
+        let lower = |effect: &Value| lower_search_w9(&ctx, effect.as_object().unwrap(), &[], &mut Vec::new());
+        assert!(matches!(lower(&effect).unwrap(), Operation::Library {
+            instruction: LibraryInstruction::Selection { selection }
+        } if selection == (LibrarySearchRule::PaidCreatureNextManaValue { shared_type:true }).selection()));
+        effect["selector"]["share_paid_creature_type"] = json!(false);
+        assert!(lower(&effect).is_err());
+        effect["selector"]["share_paid_creature_type"] = json!(true);
+        effect["shuffle_after"] = json!(false);
+        assert!(lower(&effect).is_err());
+
+        let ability = &mut program.abilities[0];
+        ability.capability_dependencies = [
+            "library.search.fixed_counted", "library.search.basic_land_after_shuffle_untap",
+            "activation.source_zone_change.fixed",
+        ].into_iter().map(str::to_owned).collect();
+        ability.cost_schema = Some(json!({"sacrifice_source":true,"tap_source":true}));
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let mut effect = json!({
+            "op":"search", "zone":"library", "selector":{"types":["land"],"supertypes":["basic"]},
+            "count":{"minimum":1,"maximum":1},"destination":"battlefield","reveal":false,
+            "enters_tapped_override":true,"shuffle_after":true,"shuffle_before_placement":false,"schema_version":38
+        });
+        let lower = |effect: &Value| lower_search_w9(&ctx, effect.as_object().unwrap(), &[], &mut Vec::new());
+        assert!(matches!(lower(&effect).unwrap(), Operation::Library {
+            instruction: LibraryInstruction::Selection { selection }
+        } if selection == LibrarySearchRule::BasicLandTappedThenUntapIfFour.selection()));
+        effect["shuffle_before_placement"] = json!(true);
+        assert!(lower(&effect).is_err());
+    }
+
+    #[test]
+    fn class_level_trigger_keeps_private_search_and_rejects_mismatched_envelope() {
+        let event = crate::lowering::layouts_extra::EVENT_CLASS_LEVEL_CHANGED_SELF;
+        let search = json!({
+            "op": "search", "zone": "library", "count": {"minimum": 1, "maximum": 1},
+            "selector": {}, "destination": "hand", "reveal": false,
+            "shuffle_after": true, "shuffle_before_placement": false, "schema_version": 2
+        });
+        let lower = |layout: &str, zone: &str, level: u32, lifecycle: bool, search: &Value| {
+            let (mut record, mut program) = make_ctx(event, zone, None);
+            record.layout = layout.to_owned();
+            let ability = &mut program.abilities[0];
+            ability.event_condition = Some(json!({"field": "level", "op": "eq", "value": level}));
+            ability.effects = vec![
+                search.clone(),
+                json!({"op":"discard_random_cards","actor":"$controller","players":["$controller"],"count":1}),
+            ];
+            ability.capability_dependencies = vec!["library.search.fixed_counted".into()];
+            if lifecycle {
+                ability.capability_dependencies.push("permanent.class.fixed_lifecycle".into());
+            }
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_search_w9(&ctx, search.as_object().unwrap(), &[], &mut vec![])
+        };
+        assert!(matches!(lower("class", "battlefield", 3, true, &search).unwrap(),
+            Operation::Library { instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLibrary {
+                    max_count: 1, destination: LibrarySearchDestination::Hand,
+                    reveal: false, ordered: false, ..
+                }
+            }}
+        ));
+        assert!(lower("normal", "battlefield", 3, true, &search).is_err());
+        assert!(lower("class", "graveyard", 3, true, &search).is_err());
+        assert!(lower("class", "battlefield", 1, true, &search).is_err());
+        assert!(lower("class", "battlefield", 3, false, &search).is_err());
+        let mut filtered_without_reveal = search.clone();
+        filtered_without_reveal["selector"] = json!({"types":["creature"]});
+        assert!(lower("class", "battlefield", 3, true, &filtered_without_reveal).is_err());
+        let mut wrong_order = search;
+        wrong_order["shuffle_after"] = json!(false);
+        assert!(lower("class", "battlefield", 3, true, &wrong_order).is_err());
     }
 
     #[test]

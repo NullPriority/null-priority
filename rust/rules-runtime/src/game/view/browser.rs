@@ -409,6 +409,9 @@ fn project_player(observation: &Observation, player: &PlayerView, viewer: Option
         "bf": cards(&player.battlefield), "gy": cards(&player.graveyard),
         "ex": cards(&player.exile), "cmd": cards(&player.command),
     });
+    if let Some(speed) = player.speed {
+        value["speed"] = json!(speed);
+    }
     if viewer == Some(player.seat) {
         value["hand"] = json!(cards(&player.hand));
     } else if !player.hand.is_empty() {
@@ -431,6 +434,7 @@ fn card_type_label(kind: CardType) -> &'static str {
         CardType::Planeswalker => "Planeswalker",
         CardType::Battle => "Battle",
         CardType::Kindred => "Kindred",
+        CardType::Dungeon => "Dungeon",
     }
 }
 
@@ -474,6 +478,9 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
     if card.phased_out {
         value["phased_out"] = json!(true);
     }
+    if card.prepared {
+        value["prepared"] = json!(true);
+    }
     if let Some(form) = card.face_down_form {
         value["face_down_form"] = json!(face_down_form_label(form));
     }
@@ -501,8 +508,17 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
     if card.world {
         value["world"] = json!(true);
     }
+    if card.case_solved {
+        value["case_solved"] = json!(true);
+    }
     if let Some(chapter) = card.saga_chapter {
         value["saga_chapter"] = json!(chapter);
+    }
+    if let Some(doors) = &card.unlocked_doors {
+        value["room_doors"] = json!({
+            "faces": &doors.faces,
+            "unlocked": doors.unlocked_names(),
+        });
     }
     if let Some(leveler) = &card.leveler_progress {
         let mut payload = json!({
@@ -576,6 +592,9 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
         .and_then(|object| observation.visible_card(object))
     {
         value["at"] = json!(host.public_ref);
+    }
+    if let Some(host) = card.encoded_on.and_then(|reference| observation.battlefield_card(reference)) {
+        value["encoded_on"] = json!(host.public_ref);
     }
     if let Some(partner) = card
         .paired_with
@@ -886,12 +905,15 @@ mod tests {
             tapped: false,
             face_down: true,
             phased_out: false,
+            prepared: false,
+            case_solved: false,
             card_types: vec![CardType::Creature],
             power: Some(2),
             toughness: Some(2),
             keywords: vec![Keyword::Flying],
             attached_to: None,
             paired_with: None,
+            encoded_on: None,
             battle_protector: None,
             face_down_form: Some(FaceDownForm::Disguise),
             ward_two: true,
@@ -902,6 +924,7 @@ mod tests {
             exile_designation: None,
             siege_mode: None,
             leveler_progress: None,
+            unlocked_doors: None,
             colors: Vec::new(),
             protection: Vec::new(),
             current_characteristics: true,

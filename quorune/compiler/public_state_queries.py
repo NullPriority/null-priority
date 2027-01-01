@@ -96,6 +96,11 @@ _GLOBAL_SUBJECT = re.compile(
     r"planeswalkers)$",
     re.IGNORECASE,
 )
+_GLOBAL_SUBTYPE_TOKENS = re.compile(
+    r"^(?P<other>Other )?(?:All )?"
+    r"(?P<subtype>[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)?) tokens$",
+    flags=re.IGNORECASE,
+)
 _GLOBAL_SUBTYPE_CREATURES = re.compile(
     r"^(?P<other>Other )?(?:All )?"
     r"(?P<subtype>[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)?) creatures$",
@@ -608,6 +613,11 @@ def _global_battlefield_query(
         )
         if quality:
             fields["colors_all"] = (_COLOR_SYMBOLS[quality],)
+    elif (match := _GLOBAL_SUBTYPE_TOKENS.fullmatch(text)):
+        subtype = canonical_creature_subtype(match.group("subtype"))
+        if subtype is None:
+            return None
+        fields.update(subtypes_all=(subtype,), token=True)
     elif (match := _GLOBAL_SUBTYPE_CREATURES.fullmatch(text)):
         subtype = canonical_creature_subtype(match.group("subtype"))
         if subtype is None:

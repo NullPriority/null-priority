@@ -1527,8 +1527,8 @@ pub(crate) fn lower_damage_dealt_condition(condition: &Value) -> LoweringResult<
 /// *Kazarov, Sengir Pureblood*, *Wrathful Raptors*, *Wrathful Red Dragon*).
 ///
 /// Returns `Ok(None)` when the ability is not a v6 `damage.received` trigger on
-/// `battlefield`. Unsupported clauses (such as `source_attachment_target_ref == $context.card`)
-/// fail closed with `Err`.
+/// `battlefield`. An attachment relation to `$context.card` binds the damaged
+/// creature, with a committed attachment receipt distinct from the dealer.
 pub(crate) fn lower_damage_received_filter(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1542,7 +1542,48 @@ pub(crate) fn lower_damage_received_filter(
     let Some(condition) = condition_opt(ability) else {
         return Ok(None);
     };
+    if let Some(filter) = lower_attached_creature_damage_received(ability, condition)? {
+        return Ok(Some(filter));
+    }
     lower_damage_dealt_condition(condition).map(Some)
+}
+
+pub(crate) fn is_exact_attached_creature_damage_received(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<bool> {
+    Ok(lower_damage_received_filter(ctx, ability)? == Some(DamageDealtFilter {
+        recipient: DamageRecipientFilter::SourceAttachedCreature,
+        ..DamageDealtFilter::default()
+    }))
+}
+
+fn lower_attached_creature_damage_received(
+    ability: &AbilityIR,
+    condition: &Value,
+) -> LoweringResult<Option<DamageDealtFilter>> {
+    use serde_json::json;
+    let terms = flatten_all_conjuncts(condition)?;
+    let relation = json!({"field":"source_attachment_target_ref","op":"eq","value":"$context.card"});
+    if !terms.iter().any(|term| json_exact_eq(term, &relation)) {
+        return Ok(None);
+    }
+    let expected = [
+        relation,
+        json!({"field":"target_kind","op":"eq","value":"permanent"}),
+        json!({"field":"target_types","op":"contains_any","value":["creature"]}),
+    ];
+    if terms.len() != expected.len()
+        || !expected.iter().all(|item| terms.iter().any(|term| json_exact_eq(term, item)))
+        || !ability.has_capability("attachment.reference.current_or_lki")
+        || !ability.has_capability("trigger.event.normalized_received_damage")
+    {
+        return Err(err("unsupported attached creature recipient condition in damage.received"));
+    }
+    Ok(Some(DamageDealtFilter {
+        recipient: DamageRecipientFilter::SourceAttachedCreature,
+        ..DamageDealtFilter::default()
+    }))
 }
 
 /// Lower a schema-v6, non-batch `damage.dealt` or `damage.dealt.self` triggered
@@ -2163,6 +2204,29 @@ mod tests {
             ]
         });
         assert!(lower_damage_dealt_condition(&binding_agony).is_err());
+        let mut receiver = AbilityIR {
+            event: "damage.received".into(),
+            active_zone: "battlefield".into(),
+            event_condition: Some(binding_agony.clone()),
+            capability_dependencies: vec![
+                "attachment.reference.current_or_lki".into(),
+                "trigger.event.normalized_received_damage".into(),
+            ],
+            ..AbilityIR::default()
+        };
+        let record = crate::lowering::input::CardRecord::default();
+        let program = crate::lowering::input::CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert_eq!(lower_damage_received_filter(&ctx, &receiver).unwrap(),
+            Some(DamageDealtFilter {
+                recipient: DamageRecipientFilter::SourceAttachedCreature,
+                ..DamageDealtFilter::default()
+            }));
+        receiver.event_condition.as_mut().unwrap()["all"][2]["value"] = json!(["artifact"]);
+        assert!(lower_damage_received_filter(&ctx, &receiver).is_err());
+        receiver.event_condition = Some(binding_agony);
+        receiver.capability_dependencies.clear();
+        assert!(lower_damage_received_filter(&ctx, &receiver).is_err());
 
         // Multi-element supertypes contains_any has no supertypes_any field
         let multi_super = json!({

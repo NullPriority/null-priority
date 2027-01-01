@@ -2329,6 +2329,9 @@ pub fn lower_entry(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if let Some(binding) = super::chosen_entry_type::lower(ctx, ability, true)? {
+        return Ok(Some(binding));
+    }
     let Some(handler) = zone_change_handler(ability, 3, ctx.schema_version) else {
         let Some(handler) = zone_change_envelope_handler(ability, 6, ctx.schema_version) else {
             return Ok(None);

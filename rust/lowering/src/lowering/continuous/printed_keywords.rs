@@ -427,12 +427,18 @@ pub fn lower_printed_qualified_hexproof(
     }
     let mut base = empty_modifier();
     let mut qualification = normalized;
-    if let Some(rest) = normalized.strip_prefix("reach, ") {
-        require_capabilities(ability, &["combat.block.reach"])?;
-        if !coverage.remove("reach") {
-            return Err(LoweringError::native("missing printed reach evidence"));
+    while let Some((printed, rest)) = qualification.split_once(", ") {
+        let (keyword, capability) = match printed {
+            "reach" => (Keyword::Reach, "combat.block.reach"),
+            "flying" => (Keyword::Flying, "combat.block.flying"),
+            "lifelink" => (Keyword::Lifelink, "damage.result.lifelink"),
+            _ => break,
+        };
+        require_capabilities(ability, &[capability])?;
+        if !coverage.remove(printed) {
+            return Err(LoweringError::native("missing printed keyword evidence"));
         }
-        base.keywords.push(Keyword::Reach);
+        base.keywords.push(keyword);
         qualification = rest;
     }
     if let Some((body, reminder)) = qualification.split_once(" (") {
@@ -455,6 +461,26 @@ pub fn lower_printed_qualified_hexproof(
             return Err(LoweringError::native("incomplete each-color hexproof evidence"));
         }
         (vec![ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green], vec![])
+    } else if let Some((prefix, last)) = qualification
+        .strip_prefix("hexproof from ")
+        .and_then(|body| body.split_once(", and "))
+    {
+        let mut qualities = Vec::new();
+        for member in prefix.split(", ").chain(std::iter::once(last)) {
+            let expected = format!("hexproof from {member}");
+            let (colors, parsed) = parse_hexproof_clause(&expected)?;
+            let [quality @ HexproofQuality::CardType { .. }] = parsed.as_slice() else {
+                return Err(LoweringError::native("unsupported listed hexproof qualification"));
+            };
+            if !colors.is_empty() || qualities.contains(quality) || !coverage.remove(expected.as_str()) {
+                return Err(LoweringError::native("inexact listed hexproof evidence"));
+            }
+            qualities.push(quality.clone());
+        }
+        if qualities.len() < 3 || !coverage.is_empty() {
+            return Err(LoweringError::native("incomplete listed hexproof evidence"));
+        }
+        (Vec::new(), qualities)
     } else {
         if coverage.len() != 1 || !(coverage.contains(qualification)
             || (qualification == normalized && coverage.contains(clause.as_str())))
@@ -535,10 +561,14 @@ pub fn lower_printed_keyword_handlers(
                     (HANDLER_PRINTED_WARD, GrantedAbility::WardGeneric { .. }) => {
                         require_capabilities(ability, &[CAP_WARD_GENERIC])?;
                     }
-                    (HANDLER_PRINTED_WARD_NONMANA, GrantedAbility::WardLife { .. }) => {
+                    (HANDLER_PRINTED_WARD, GrantedAbility::WardDiscardOrGeneric { .. }) => {
                         require_capabilities(ability, &[CAP_WARD_NONMANA])?;
                     }
-                    (HANDLER_PRINTED_WARD_SACRIFICE, GrantedAbility::WardSacrificePermanent) => {
+                    (HANDLER_PRINTED_WARD_NONMANA, GrantedAbility::WardLife { .. } | GrantedAbility::WardDiscardOne
+                        | GrantedAbility::WardCollectEvidence { .. }) => {
+                        require_capabilities(ability, &[CAP_WARD_NONMANA])?;
+                    }
+                    (HANDLER_PRINTED_WARD_SACRIFICE, GrantedAbility::WardSacrificePermanent | GrantedAbility::WardSacrifice { .. }) => {
                         require_capabilities(ability, &[CAP_WARD_SACRIFICE])?;
                     }
                     _ => {
@@ -758,8 +788,7 @@ fn counter_definition_quantity(raw: &Value, version: u16) -> LoweringResult<Quer
 /// Covers Tier 1+2+3 (`Battlefield`, `Graveyard`, `Exile`, `Hand`/`ControllerHandCount`,
 /// `BasicLandTypes`, `ControllerDevotion`/`ControllerDevotionColors`, `DistinctTypes`,
 /// `DistinctColors`, with `DefinedStat.offset`). Fails closed on Tier 4 tail
-/// (other multipliers, unrecognized sums and counters, `defining_life_total`,
-/// other linked collections, `total_mana_value`,
+/// (other multipliers, unrecognized sums and counters, other linked collections,
 /// `maximum_zone_size`, `colored_mana_symbols`, `combat_state_basic_land_zone`,
 /// `opponent_chosen_color_permanents`, `literal_name`).
 pub fn lower_power_toughness_definition(
@@ -870,6 +899,7 @@ pub fn lower_power_toughness_definition(
         let term = lower_public_query(&single, ctx.schema_version)?;
         if !matches!(term.domain, QueryDomain::ControllerHandCount
             | QueryDomain::BasicLandTypes { scope: ZoneScope::Controller })
+            && !DefinedStat::doubled_spell_graveyard_count(&term)
         {
             return Err(invalid());
         }
@@ -885,7 +915,22 @@ pub fn lower_power_toughness_definition(
         }
         return Ok(Some(out));
     }
+    let life_total = qty_map.get("scope").and_then(Value::as_str) == Some("defining_life_total");
+    if life_total {
+        ctx.require_version(6, "life total characteristic definition")?;
+        require_capabilities(ability, &["quantity_expression.current_player_value"])?;
+        if frag_version != 1 || !define_power || !define_toughness
+            || fv["quantity"] != serde_json::json!({
+                "counter_name":null, "exclude_attached_object":false, "exclude_source":false,
+                "query":null, "schema_version":11, "scope":"defining_life_total"
+            })
+        {
+            return Err(LoweringError::native("invalid life total characteristic definition"));
+        }
+    }
     let counter = qty_map.get("scope").and_then(Value::as_str) == Some("source_counter");
+    let named_total = qty_map.get("reduction").and_then(Value::as_str) == Some("named_counter_total");
+    let mana_total = qty_map.get("reduction").and_then(Value::as_str) == Some("total_mana_value");
     let sum = qty_map.get("reduction").and_then(Value::as_str) == Some("sum_quantities");
     let names = qty_map.get("reduction").and_then(Value::as_str) == Some("distinct_public_names");
     if counter || sum || names {
@@ -900,7 +945,7 @@ pub fn lower_power_toughness_definition(
         }
     }
     if (!sum && qty_map.get("terms").is_some_and(|v| !v.is_null()))
-        || (!counter && qty_map.get("counter_name").is_some_and(|v| !v.is_null()))
+        || (!counter && !named_total && qty_map.get("counter_name").is_some_and(|v| !v.is_null()))
     {
         return Err(LoweringError::native("inconsistent characteristic count operands"));
     }
@@ -920,7 +965,7 @@ pub fn lower_power_toughness_definition(
     if !matches!(
         scope,
         "controller_zone" | "all_zones" | "opponent_zones" | "opponent_zone" | "all_players"
-            | "linked_opponent_definition" | "source_counter"
+            | "linked_opponent_definition" | "source_counter" | "defining_life_total"
     ) {
         return Err(LoweringError::native(format!(
             "power/toughness definition scope {scope:?} is outside Tier 1-3"
@@ -942,6 +987,8 @@ pub fn lower_power_toughness_definition(
                 | "colored_mana_symbols"
                 | "distinct_colors"
                 | "maximum_mana_value"
+                | "named_counter_total"
+                | "total_mana_value"
         ) {
             return Err(LoweringError::native(format!(
                 "power/toughness definition reduction {reduction:?} is outside Tier 1-3"
@@ -953,7 +1000,49 @@ pub fn lower_power_toughness_definition(
         None | Some(Value::Null) => 0i32,
         Some(raw) => exact_i32(raw, "pt_definition.quantity.offset")?,
     };
-    let quantity = if counter {
+    let quantity = if life_total {
+        QueryQuantity {
+            domain: QueryDomain::ControllerLifeTotal,
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        }
+    } else if named_total || mana_total {
+        ctx.require_version(6, "live characteristic total")?;
+        if frag_version != 1 || scope != "controller_zone" || quantity_offset != 0
+            || !define_power || (named_total == define_toughness)
+            || qty_map.get("schema_version").and_then(Value::as_u64) != Some(2)
+        {
+            return Err(LoweringError::native("invalid live characteristic total"));
+        }
+        let mut operand = fv["quantity"].clone();
+        if mana_total {
+            operand["reduction"] = Value::from("object_count");
+        } else {
+            require_capabilities(ability, &["quantity_expression.public_named_counter_total"])?;
+        }
+        let mut quantity = lower_public_query(&operand, ctx.schema_version)?;
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: _np_rules_native::game::artifacts::ControllerRelation::ContextController,
+            types_all: vec![if named_total { CardType::Land } else { CardType::Creature }],
+            exclude_source: mana_total,
+            ..Default::default()
+        };
+        let expected_reduction = if named_total {
+            QueryReduction::NamedCounterTotal(CounterKind::PlusOnePlusOne)
+        } else {
+            QueryReduction::Count
+        };
+        if quantity.domain != QueryDomain::Battlefield || quantity.predicate != expected
+            || quantity.reduction != expected_reduction
+        {
+            return Err(LoweringError::native("inexact live characteristic total query"));
+        }
+        if mana_total {
+            quantity.reduction = QueryReduction::SumManaValue;
+        }
+        quantity
+    } else if counter {
         counter_definition_quantity(&fv["quantity"], ctx.schema_version)?
     } else if sum || names {
         if scope != "controller_zone" || quantity_offset != 0

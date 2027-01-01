@@ -252,7 +252,7 @@ fn lower_fixed_combats_after_main(
 pub(super) fn lower_delayed_trigger_with_companion(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<LoweredDelayedTrigger> {
     if ctx.schema_version < 6 {
@@ -269,6 +269,9 @@ pub(super) fn lower_delayed_trigger_with_companion(
         return lower_next_cast_copy(ctx, spec);
     }
 
+    if map.get("turn_creature_cast_draw").and_then(Value::as_u64) == Some(1) {
+        return lower_same_turn_creature_cast_draw(ctx, map, targets);
+    }
     reject_deferred_watcher_keys(map)?;
 
     if map.contains_key("next_end_step_destruction_version") {
@@ -358,6 +361,38 @@ pub(super) fn lower_delayed_trigger_with_companion(
     Err(err(
         "delayed_trigger condition must be next_turn_after_sequence upkeep or ending/end_step",
     ))
+}
+
+fn lower_same_turn_creature_cast_draw(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<LoweredDelayedTrigger> {
+    if !map_has_exact_keys(map, &["op", "controller", "turn_creature_cast_draw"])
+        || map["op"].as_str() != Some("delayed_trigger")
+        || map["controller"].as_str() != Some("$controller")
+        || !targets.is_empty()
+        || !crate::lowering::context::is_spell_source(ctx)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || ctx.current_instruction_index != Some(0)
+        || !ctx.current_ability.is_some_and(|ability|
+            ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map))
+        || !["trigger.event.normalized_spell_cast", "trigger.placement.apnap", "zone.draw.library_to_hand"]
+            .into_iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("turn_creature_cast_draw requires its closed untargeted spell"));
+    }
+    let companion_ability_id = companion_ability_id(ctx)?;
+    Ok(LoweredDelayedTrigger {
+        schedule: Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::SameTurnCreatureCasts,
+            ability_id: companion_ability_id.clone(),
+            bind_source: false,
+            object_binding: None,
+        },
+        companion_ability_id,
+        companion_instructions: vec![Operation::Draw { amount: 1 }],
+    })
 }
 
 fn lower_next_end_step_destruction(
@@ -852,6 +887,18 @@ fn collect_from_effect_value(
         return Ok(());
     };
     match op {
+        "choose_attacking_token_destinations" => {
+            super::tokens::myriad::lower_choose_attacking_token_destinations(ctx, map, targets, derivatives)?;
+            companions.push(AbilityDefinition {
+                id: companion_ability_id(ctx)?,
+                kind: AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary },
+                instructions: vec![Operation::ApplyDelayedReferredObject {
+                    action: _np_rules_native::game::artifacts::instruction::DelayedFixedObjectAction::SacrificeCreatedTokenGroup,
+                }],
+                targets: vec![], target_groups: vec![], costs: None, modes: vec![],
+                mode_count: None, min_modes: None, max_modes: None, allow_repeat_modes: false,
+            });
+        }
         "delayed_trigger" => {
             if map.contains_key("fixed_combats_after_main") {
                 let _ = lower_fixed_combats_after_main(ctx, map, targets)?;
@@ -881,6 +928,22 @@ fn collect_from_effect_value(
                 max_modes: None,
                 allow_repeat_modes: false,
                 target_groups: Vec::new(),
+            });
+        }
+        "reanimate" if map.get("schema_version").and_then(Value::as_u64) == Some(37)
+            && map.get("phase").and_then(Value::as_str) == Some("schedule") =>
+        {
+            use _np_rules_native::game::artifacts::instruction::DelayedFixedObjectAction;
+            lower_equipped_death_return_schedule(ctx, map, targets)?;
+            companions.push(AbilityDefinition {
+                id: companion_ability_id(ctx)?,
+                kind: AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary },
+                targets: vec![], target_groups: vec![],
+                instructions: vec![Operation::ApplyDelayedReferredObject {
+                    action: DelayedFixedObjectAction::ReturnDeathArrivalToOwnerBattlefield,
+                }],
+                costs: None, modes: vec![], mode_count: None, min_modes: None, max_modes: None,
+                allow_repeat_modes: false,
             });
         }
         "schedule_fixed_object_action" => {
@@ -1095,6 +1158,39 @@ fn collect_from_child_slice(
     Ok(())
 }
 
+pub(super) fn lower_equipped_death_return_schedule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::DelayedObjectBinding;
+    let error = || err("delayed equipped death return requires its original equipped creature arrival");
+    let ability = ctx.current_ability.ok_or_else(error)?;
+    if ctx.schema_version < 6 || ctx.instruction_child_depth != 0
+        || ctx.current_instruction_index != Some(0) || !targets.is_empty() || ability.target_schema.is_some()
+        || ability.active_zone != "battlefield" || ability.event != "creature.dies"
+        || ability.effects.len() != 1 || !ability.modes.is_empty()
+        || ability.event_condition.as_ref() != Some(&serde_json::json!({
+            "field":"attachments","op":"contains_any","value":["$source.ref"],
+        }))
+        || !["attachment.reference.current_or_lki", "trigger.delayed.fixed_object_action",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+            "zone.change.destination_replacement", "zone.composition.destination_result",
+            "zone.return.equipped_death_owner_next_end_step"]
+            .iter().all(|capability| ability.has_capability(capability))
+        || Some(map) != serde_json::json!({
+            "op":"reanimate","controller":"$controller","death_battlefield_arrivals":"$context.death_battlefield_arrivals",
+            "phase":"schedule","schema_version":37,
+        }).as_object()
+    {
+        return Err(error());
+    }
+    Ok(Operation::ScheduleDelayedTrigger {
+        timing: DelayedScheduleTiming::NextEndStep, ability_id: companion_ability_id(ctx)?,
+        bind_source: false, object_binding: Some(DelayedObjectBinding::EquippedCreatureDeathArrival),
+    })
+}
+
 fn companion_ability_id(ctx: &LoweringContext<'_>) -> LoweringResult<AbilityId> {
     let ability = ctx
         .current_ability
@@ -1168,6 +1264,38 @@ mod tests {
             instruction_children: [None; MAX_CHILD_DEPTH],
             instruction_child_depth: 0,
         }
+    }
+
+    #[test]
+    fn creature_cast_draw_lowers_only_its_explicit_repeating_spell_envelope() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let effect = json!({
+            "op":"delayed_trigger", "controller":"$controller", "turn_creature_cast_draw":1
+        });
+        let mut ability = make_ability("fixture:spell", "resolve", "stack");
+        ability.effects = vec![effect.clone()];
+        ability.capability_dependencies = vec![
+            "trigger.event.normalized_spell_cast".into(), "trigger.placement.apnap".into(),
+            "zone.draw.library_to_hand".into(),
+        ];
+        let ctx = make_ctx(&record, &program, &ability, 6, 0);
+        let lower = |effect: &Value, targets: &[TargetRequirement]| {
+            lower_delayed_trigger_with_companion(&ctx, effect.as_object().unwrap(), targets, &mut Vec::new())
+        };
+        let result = lower(&effect, &[]).unwrap();
+        assert_eq!(result.companion_ability_id, "fixture:spell:delayed:0");
+        assert_eq!(result.companion_instructions, [Operation::Draw { amount: 1 }]);
+        assert!(matches!(result.schedule, Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::SameTurnCreatureCasts, ..
+        }));
+        assert!(lower(&effect, &[TargetRequirement::Creature]).is_err());
+        let mut other = effect.clone();
+        other["controller"] = json!("$opponent");
+        assert!(lower(&other, &[]).is_err());
+        other = effect;
+        other["turn_creature_cast_draw"] = json!(2);
+        assert!(lower(&other, &[]).is_err());
     }
 
     #[test]
@@ -1608,11 +1736,18 @@ mod tests {
             let mut obj = slowtrip.as_object().unwrap().clone();
             obj.insert(extra_key.to_string(), json!(1));
             let err = lower_delayed_trigger(&ctx_v6, &obj, &[], &mut Vec::new()).unwrap_err();
-            assert!(
-                err.message.contains("deferred"),
-                "expected deferred error for {label}, got: {}",
-                err.message
-            );
+            if label == "turn_creature_cast_draw" {
+                assert_eq!(
+                    err.message,
+                    "turn_creature_cast_draw requires its closed untargeted spell",
+                );
+            } else {
+                assert!(
+                    err.message.contains("deferred"),
+                    "expected deferred error for {label}, got: {}",
+                    err.message
+                );
+            }
         }
 
         // Missing capability, missing stack label and a string cost remain invalid.

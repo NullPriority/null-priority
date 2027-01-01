@@ -101,6 +101,7 @@ pub enum RecipientBinding {
     BattlefieldOfChosenColor { predicate: ObjectPredicate },
     BattlefieldOfChosenCreatureType { predicate: ObjectPredicate },
     AttachedObject { predicate: ObjectPredicate },
+    EnchantedEquipmentBearer { predicate: ObjectPredicate },
     EnchantedPlayerCreatures { predicate: ObjectPredicate },
     EquippedCombatCounterpart { predicate: ObjectPredicate, subtypes: Vec<String> },
     SourceObject { predicate: ObjectPredicate },
@@ -416,6 +417,14 @@ impl HexproofQuality {
 }
 
 /// Non-protection ability granted by a continuous modifier (CR 613.1f).
+/// Mana abilities granted to the exact lands chosen when a spell resolves.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TemporaryLandMana {
+    TapAnyColor,
+    SacrificeBlack,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GrantedAbility {
@@ -426,9 +435,14 @@ pub enum GrantedAbility {
     WardGeneric { mana_cost: u32 },
     WardLife { life: u32 },
     WardSacrificePermanent,
+    WardCollectEvidence { minimum: u16 },
+    WardDiscardOrGeneric { generic: u16 },
+    WardDiscardOne,
+    WardSacrifice { scope: WardSacrificeScope },
     TreasureManaTap,
     ColorlessLandManaTap,
     ActivatedManaTap { colors: Vec<ManaColor> },
+    TemporaryLandMana { grant: TemporaryLandMana },
     TapActivated { label: String },
     Triggered {
         ability_id: AbilityId,
@@ -449,14 +463,40 @@ pub enum GrantedAbility {
     },
 }
 
+/// Closed qualities used by the printed fixed sacrifice Ward family.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WardSacrificeScope {
+    Creature,
+    FoodArtifact,
+    PositiveManaValue,
+    ThreeNonlandPermanents,
+}
+
+impl WardSacrificeScope {
+    pub(crate) const fn count(self) -> u16 {
+        match self {
+            Self::ThreeNonlandPermanents => 3,
+            _ => 1,
+        }
+    }
+}
+
 impl GrantedAbility {
+    pub(crate) fn is_ward(&self) -> bool {
+        matches!(self, Self::WardGeneric { .. } | Self::WardLife { .. }
+            | Self::WardCollectEvidence { .. } | Self::WardDiscardOrGeneric { .. }
+            | Self::WardDiscardOne | Self::WardSacrificePermanent | Self::WardSacrifice { .. })
+    }
+
     pub fn requires_v6(&self) -> bool {
         true
     }
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::Keyword(_) | Self::Flash | Self::WardSacrificePermanent | Self::AssignCombatDamageAsUnblocked | Self::TreasureManaTap | Self::ColorlessLandManaTap => Ok(()),
+            Self::Keyword(_) | Self::Flash | Self::WardSacrificePermanent
+                | Self::WardDiscardOne | Self::WardSacrifice { .. } | Self::AssignCombatDamageAsUnblocked | Self::TreasureManaTap | Self::ColorlessLandManaTap => Ok(()),
             Self::Toxic { value } if *value > 0 => Ok(()),
             Self::Toxic { .. } => Err(invalid("toxic grant value must be positive")),
             Self::CrewWithToughness => Ok(()),
@@ -464,10 +504,14 @@ impl GrantedAbility {
             Self::CrewPowerBonus { .. } => {
                 Err(invalid("crew power bonus grant amount must be positive"))
             }
-            Self::WardGeneric { mana_cost } if *mana_cost > 0 => Ok(()),
-            Self::WardGeneric { .. } => Err(invalid("generic ward grant cost must be positive")),
-            Self::WardLife { life } if *life > 0 => Ok(()),
-            Self::WardLife { .. } => Err(invalid("life ward grant payment must be positive")),
+            Self::WardCollectEvidence { minimum: 1.. } | Self::WardDiscardOrGeneric { generic: 1.. } => Ok(()),
+            Self::WardCollectEvidence { .. } | Self::WardDiscardOrGeneric { .. } =>
+                Err(invalid("Ward payment must be positive")),
+            Self::WardGeneric { mana_cost } if (1..=u32::from(u16::MAX)).contains(mana_cost) => Ok(()),
+            Self::WardGeneric { .. } => Err(invalid("generic ward grant cost must be positive and bounded")),
+            Self::WardLife { life } if (1..=i32::MAX as u32).contains(life) => Ok(()),
+            Self::WardLife { .. } => Err(invalid("life ward grant payment must be positive and bounded")),
+            Self::TemporaryLandMana { .. } => Ok(()),
             Self::ActivatedManaTap { colors } => {
                 if colors.is_empty() {
                     return Err(invalid("granted mana ability must produce at least one color"));
@@ -835,6 +879,7 @@ impl RecipientBinding {
             | Self::BattlefieldOfChosenColor { predicate }
             | Self::BattlefieldOfChosenCreatureType { predicate }
             | Self::AttachedObject { predicate }
+            | Self::EnchantedEquipmentBearer { predicate }
             | Self::EnchantedPlayerCreatures { predicate }
             | Self::EquippedCombatCounterpart { predicate, .. }
             | Self::SourceObject { predicate }
@@ -853,6 +898,7 @@ impl RecipientBinding {
         matches!(
             self,
             Self::BattlefieldOfChosenCreatureType { .. }
+                | Self::EnchantedEquipmentBearer { .. }
                 | Self::EnchantedPlayerCreatures { .. }
                 | Self::EquippedCombatCounterpart { .. }
                 | Self::SoulbondPair { .. }
@@ -884,6 +930,11 @@ impl RecipientBinding {
             ));
         }
         match self {
+            Self::EnchantedEquipmentBearer { predicate } => {
+                if predicate != &exact_battlefield_creature_predicate() {
+                    return Err(invalid("enchanted Equipment requires its exact creature recipient"));
+                }
+            }
             Self::EnchantedPlayerCreatures { predicate } => {
                 let mut expected = exact_battlefield_creature_predicate();
                 expected.legendary = predicate.legendary;
@@ -1055,6 +1106,13 @@ impl ContinuousModifier {
             ));
         }
         let predicate = self.recipients.predicate();
+        if matches!(self.recipients, RecipientBinding::EnchantedEquipmentBearer { .. })
+            && (quantified || protected || restricted || allow_all_zones || allow_non_creature_receiver
+                || !self.modifier.granted_abilities.is_empty() || !self.modifier.remove_keywords.is_empty()
+                || self.modifier.keywords.len() != 1)
+        {
+            return Err(invalid("enchanted Equipment grant requires one fixed additive characteristic modifier"));
+        }
         let fixed_stats = self.modifier.power != 0 || self.modifier.toughness != 0;
         let zone_ok = predicate.zones.as_slice() == [Zone::Battlefield]
             || (allow_all_zones && predicate.zones.contains(&Zone::Battlefield));
@@ -1252,8 +1310,8 @@ impl QualifiedContinuousModifier {
         let allow_unqualified = modifiers.len() >= 2
             && (schema_version >= 6 || modifiers.iter().any(Self::has_qualifier));
         for modifier in modifiers {
-            if modifier.protection.contains(&ProtectionQuality::AttachedSourceChosenColor) {
-                return Err(invalid("chosen color protection must be a standalone Aura grant"));
+            if modifier.protection.iter().any(ProtectionQuality::is_attachment_exception) {
+                return Err(invalid("protection exception must be a standalone Aura grant"));
             }
             modifier.validate_in_group(schema_version, allow_unqualified)?;
         }
@@ -1606,7 +1664,11 @@ impl QualifiedContinuousModifier {
                 item,
                 GrantedAbility::WardGeneric { .. }
                     | GrantedAbility::WardLife { .. }
-                    | GrantedAbility::WardSacrificePermanent
+                    | GrantedAbility::WardCollectEvidence { .. }
+                    | GrantedAbility::WardDiscardOrGeneric { .. }
+                    | GrantedAbility::WardDiscardOne
+                | GrantedAbility::WardSacrifice { .. }
+                | GrantedAbility::WardSacrificePermanent
             ) && self.granted_abilities[..index].contains(item)
             {
                 return Err(invalid("duplicate granted ability"));
@@ -1632,14 +1694,22 @@ impl QualifiedContinuousModifier {
             }
             recipient_quantity.validate()?;
         }
-        if self.protection.as_slice() == [ProtectionQuality::AttachedSourceChosenColor] {
+        if let [exception] = self.protection.as_slice()
+            && exception.is_attachment_exception()
+        {
             let mut other = self.clone();
             other.protection.clear();
-            if schema_version < 6 || other.has_qualifier() || !self.base.modifier.is_empty()
+            if !matches!(exception, ProtectionQuality::AttachedSourceChosenColor) {
+                // The fixed protection grant may also give a P/T bonus.
+                other.base.modifier.power = 0;
+                other.base.modifier.toughness = 0;
+            }
+            if schema_version < 6 || other.has_qualifier() || !other.base.modifier.is_empty()
+                || matches!(exception, ProtectionQuality::AttachedSourceFixedColor(ManaColor::Colorless))
                 || !matches!(&self.base.recipients, RecipientBinding::AttachedObject { predicate }
                     if *predicate == exact_battlefield_creature_predicate())
             {
-                return Err(invalid("chosen color protection requires only the enchanted creature"));
+                return Err(invalid("protection exception requires only the enchanted creature"));
             }
         } else {
             validate_protection_grants(&self.protection)?;

@@ -47,6 +47,8 @@ pub(super) enum EntryResume {
         turn_sequence: u64,
         step_occurrence: u64,
         beginning: EventId,
+        #[serde(default, skip_serializing_if = "super::miracle::zero_u32")]
+        remaining: u32,
     },
 }
 
@@ -173,12 +175,20 @@ impl EntryFrame {
                 {
                     return Err(invalid_state("Saved entry changed its resolving spell"));
                 }
+                if crate::game::actions::sneak::is_cast(entry)
+                    && self.zone.options() != &crate::game::actions::sneak::resolution_options(
+                        state, entry, *source,
+                    )?
+                {
+                    return Err(invalid_state("Saved Sneak entry changed its tapped arrival"));
+                }
             }
             EntryResume::TurnDraw {
                 actor,
                 turn_sequence,
                 step_occurrence,
                 beginning,
+                remaining,
             } => {
                 let turn = super::turn(state);
                 let event = events::journal(state).iter().rev().find(|row| {
@@ -194,6 +204,7 @@ impl EntryFrame {
                     || turn.step != super::Step::Draw
                     || state.scheduler.step_occurrence != *step_occurrence
                     || !stack(state).is_empty()
+                    || *remaining > events::effective_draw_amount(state, catalog, *actor, 1)?.saturating_sub(1)
                     || proposal.origin != Zone::Library
                     || proposal.destination != Zone::Hand
                     || state.objects_in(*actor, Zone::Library).last() != Some(&proposal.object.id)
@@ -606,7 +617,8 @@ fn has_battlefield_top_library_land_permission(
             continue;
         };
         if active.programs.iter().any(|program| {
-            crate::game::layers::class_level_ability_active(
+            crate::game::layers::component_ability_active(
+                state,
                 card,
                 active.registry_owner,
                 &program.id,
@@ -642,7 +654,8 @@ fn collect_own_graveyard_land_permissions(
             continue;
         };
         for program in active.programs {
-            if !crate::game::layers::class_level_ability_active(
+            if !crate::game::layers::component_ability_active(
+                state,
                 card,
                 active.registry_owner,
                 &program.id,

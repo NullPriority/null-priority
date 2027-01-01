@@ -106,11 +106,7 @@ pub(crate) fn lower_choose_objects_w7(
         return super::lower_landfall_ordinal(ctx, map, targets, derivatives);
     }
     if map.contains_key("bounded_hand_cast") {
-        // CR 608.2g requires casting during resolution. A permission that
-        // survives the resolving instruction changes both timing and priority.
-        return Err(err(
-            "choose_objects `bounded_hand_cast` requires Operation::BoundedHandCast casting during resolution",
-        ));
+        return super::bounded_hand_cast::lower_bounded_hand_cast(ctx, map);
     }
     if map.contains_key("revealed_library_cast_by_mana_value") {
         return missing_variant(
@@ -233,7 +229,7 @@ pub(crate) fn lower_unsupported_modal_choice_opcode(
             Ok(Operation::ChangeSingleSpellTarget)
         }
         Some("retarget_stack_item") => {
-            missing_variant("retarget_stack_item", "Operation::RetargetStackItem")
+            crate::lowering::instructions::control_stack_turns::retarget::lower_single_change(ctx, map, targets)
         }
         Some("all_player_turn_rule")
             if map.get("schema_version").and_then(Value::as_u64) == Some(2) =>

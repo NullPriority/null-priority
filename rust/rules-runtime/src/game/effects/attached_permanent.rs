@@ -97,6 +97,21 @@ pub fn resolve_attached_permanent(
     Ok(Some(host))
 }
 
+/// For a reference to the source Aura's enchanted permanent, use its latest
+/// link while present or the committed link for the exact departed incarnation.
+pub(super) fn source_aura_attachment(
+    state: &State, catalog: &Catalog, source: ObjectRef,
+) -> Result<Option<ObjectRef>, Error> {
+    if state.object(source).is_ok() {
+        return resolve_attached_permanent(state, catalog, source, &[], None);
+    }
+    let Some(receipt) = events::departure(state, source).filter(|receipt|
+        receipt.before.origin == Zone::Battlefield && receipt.before.object == source)
+    else { return Ok(None); };
+    Ok(receipt.attached_object_before_departure().filter(|&object| state.object(object)
+        .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)))
+}
+
 /// A live Aura uses its current link. After departure use only the
 /// pre-departure attachment of the exact activated source incarnation.
 pub(super) fn enchanted_creature_for_move(
@@ -106,6 +121,42 @@ pub(super) fn enchanted_creature_for_move(
     if entry.object.kind != crate::game::scheduler::StackKind::ActivatedAbility {
         return Err(super::invalid_state("Aura move needs an activated source"));
     }
+    live_or_departed_attached_creature(state, catalog, source)
+}
+
+pub(super) fn prepare_enchanted_fight(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    slot: Option<u8>,
+) -> Result<Vec<events::DamageProposal>, Error> {
+    let source = entry.object.source.ok_or_else(|| super::invalid_state("enchanted fight lost its Aura"))?;
+    if entry.object.kind != crate::game::scheduler::StackKind::TriggeredAbility
+        || !catalog.card(&entry.object.program.card).is_some_and(|card| card.aura_enchant.is_some())
+        || super::bindings::bound_entry_controller(state, entry)?.0 != source
+    {
+        return Err(super::invalid_state("enchanted fight requires the exact originating Aura entry"));
+    }
+    let target_slot = if let Some(slot) = slot {
+        usize::from(slot)
+    } else {
+        match super::single_declared_target_group_len(entry)? {
+            Some(0) if entry.object.targets.is_empty() => return Ok(Vec::new()),
+            Some(1) if entry.object.targets.len() == 1 => 0,
+            _ => return Err(super::invalid_state("enchanted fight lost its up-to-one creature group")),
+        }
+    };
+    let opponent = super::bindings::legal_bound_object(state, catalog, entry, target_slot)?;
+    let enchanted = live_or_departed_attached_creature(state, catalog, source)?;
+    crate::game::combat::creature_damage::prepare_creature_damage(
+        state, catalog, enchanted, opponent,
+        crate::game::combat::creature_damage::CreatureDamageMode::Fight,
+    )
+}
+
+pub(super) fn live_or_departed_attached_creature(
+    state: &State, catalog: &Catalog, source: ObjectRef,
+) -> Result<Option<ObjectRef>, Error> {
     if state.object(source).is_ok() {
         return resolve_attached_permanent(state, catalog, source, &[CardType::Creature], None);
     }
@@ -768,6 +819,69 @@ mod tests {
     }
 
     #[test]
+    fn aura_owner_shuffle_uses_the_departed_aura_link_once() {
+        use crate::game::artifacts::instruction_path::InstructionPath;
+        use crate::game::state::LibraryPosition;
+        let mut aura_definition = card_def(AURA_ID, "Attached Test Aura", CardType::Enchantment);
+        let activation = &mut aura_definition.abilities[1];
+        activation.targets.clear();
+        let operation = Operation::MoveEnchantedCreature {
+            destination: Zone::Library,
+            position: Some(LibraryPosition::Shuffle),
+        };
+        activation.instructions = vec![operation.clone()];
+        let (catalog, mut state, aura, host) = setup_with_aura(aura_definition);
+        let entry = make_entry(aura, Some(REGEN_ABILITY_ID), vec![], None);
+        let remove = events::ZoneProposal::for_object(&state, aura, Zone::Graveyard, None).unwrap();
+        events::move_zone(&mut state, &catalog, remove).unwrap();
+
+        super::super::start_zone_change(
+            &mut state, &catalog, &entry, &operation, None, &InstructionPath::flat(0).unwrap(),
+        ).unwrap();
+        assert_eq!(state.card(host.id).unwrap().zone, Zone::Library);
+        assert_eq!(events::journal(&state).iter()
+            .filter(|event| matches!(event.kind, EventKind::LibraryShuffled { .. }))
+            .count(), 1);
+    }
+
+    #[test]
+    fn enchanted_fight_uses_the_departure_link_but_never_a_new_host_incarnation() {
+        use crate::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement, TriggerEvent, fixture_ability};
+        use crate::game::events::{TriggerContext, TriggerId, TriggerReceiptId};
+        let mut aura_definition=card_def(AURA_ID,"Attached Test Aura",CardType::Enchantment);
+        let ability=format!("{AURA_ID}:fight");
+        aura_definition.abilities.push(fixture_ability(ability.clone(),AbilityKind::Triggered {
+            event:TriggerEvent::SelfEnteredBattlefield,
+        },vec![TargetRequirement::Object { predicate:ObjectPredicate {
+            zones:vec![Zone::Battlefield],types_any:vec![CardType::Creature],
+            controller:ControllerRelation::Opponent,..Default::default()
+        }}],vec![Operation::FightWithEnchantedCreature { target:Some(0) }]));
+        let (catalog,mut state,aura,host)=setup_with_aura(aura_definition);
+        let foe=state.create_copy_of_object(&catalog,SeatId(1),SeatId(1),host,Zone::Battlefield,false,None).unwrap();
+        let entry_facts=layers::current_characteristics(&state,&catalog,aura).unwrap();
+        let cause=events::emit(&mut state,EventKind::ZoneChanged {
+            origin:Zone::Hand,from:None,destination:Zone::Battlefield,to:Some(aura),
+            entry:entry_facts,details:None,
+        }).unwrap();
+        let mut entry=make_entry(aura,Some(ability.as_str()),vec![Target::Object { object:foe }],None);
+        entry.object.kind=StackKind::TriggeredAbility;
+        entry.trigger_context=TriggerContext::Entry { permanent:aura };
+        entry.trigger_occurrence=Some(TriggerReceiptId { id:TriggerId(1),cause,discovery:Some(EventId(cause.0+1)) });
+        let hits=|state:&State| prepare_enchanted_fight(state,&catalog,&entry,Some(0)).unwrap();
+        assert_eq!(hits(&state).len(),2);
+        let departure=events::ZoneProposal::for_object(&state,aura,Zone::Graveyard,None).unwrap();
+        events::move_zone(&mut state,&catalog,departure).unwrap();
+        let rows=hits(&state);
+        assert_eq!(rows.len(),2);
+        assert!(rows.iter().any(|row|row.source.object==Some(host) && row.target==events::DamageTarget::Object(foe)));
+        let leave=events::ZoneProposal::for_object(&state,host,Zone::Hand,None).unwrap();
+        let moved=events::move_zone(&mut state,&catalog,leave).unwrap();
+        let enter=events::ZoneProposal::for_object(&state,moved.object,Zone::Battlefield,Some(ACTOR)).unwrap();
+        events::move_zone(&mut state,&catalog,enter).unwrap();
+        assert!(hits(&state).is_empty());
+    }
+
+    #[test]
     fn aura_move_retains_the_departed_link_but_not_a_reentered_host() {
         let (catalog, mut state, aura, host) = setup();
         let entry = make_entry(aura, None, vec![], None);
@@ -888,9 +1002,11 @@ mod tests {
         let activation = events::emit(
             &mut state,
             EventKind::AbilityActivated {
+                equipment_attachment: None,
                 permanent_types: Vec::new(), payer_cost: None,
                 waterbend: None,
                 loyalty_x: None,
+                channel_x: None,
                 seat: ACTOR,
                 source: aura,
                 ability: REGEN_ABILITY_ID.into(),
@@ -936,7 +1052,7 @@ mod tests {
         let spell = ObjectRef { id:aura.id, incarnation:0 };
         let cast = events::emit(&mut state,EventKind::SpellCast {
             seat:ACTOR,source:spell,origin:Zone::Hand,ability:format!("{AURA_ID}:spell"),
-            targets:vec![],spent:[0;6],spent_sources:vec![],kicker_paid:false,warped:false,
+            targets:vec![],spent:[0;6],spent_sources:vec![],kicker_paid:false,warped:false,evoked:false, offering:None,
             announced_x:Some(3),addons:vec![],default_destination:None,facts:None,
         }).unwrap();
         let arrival = events::emit_caused(&mut state,cast,EventKind::ZoneChanged {
@@ -1013,6 +1129,23 @@ mod tests {
     }
 
     #[test]
+    fn source_aura_attachment_keeps_only_the_original_departure_link() {
+        let (catalog, mut state, aura, host) = setup();
+        assert_eq!(source_aura_attachment(&state, &catalog, aura).unwrap(), Some(host));
+        let movement = events::ZoneProposal::for_object(&state, aura, Zone::Hand, None).unwrap();
+        events::move_zone_for_cost(&mut state, &catalog, movement, events::DepartureCause::PaidCost {
+            payer: ACTOR, ability: REGEN_ABILITY_ID.into(),
+            cost_slot: crate::game::artifacts::cost::CostSlotId::SOURCE,
+            operation: events::PaidDepartureKind::ReturnToOwnerHand,
+        }, events::DepartureDemand { attachments: true, ..Default::default() }).unwrap();
+        assert_eq!(source_aura_attachment(&state, &catalog, aura).unwrap(), Some(host));
+
+        let hand_ref = state.move_object(host, Zone::Hand, None).unwrap();
+        state.move_object(hand_ref, Zone::Battlefield, Some(ACTOR)).unwrap();
+        assert_eq!(source_aura_attachment(&state, &catalog, aura).unwrap(), None);
+    }
+
+    #[test]
     fn detached_and_off_battlefield_source_fizzle_cleanly() {
         let (catalog, mut state, aura, host) = setup();
         let entry = make_entry(aura, None, vec![], None);
@@ -1077,6 +1210,22 @@ mod tests {
             resolve_attached_permanent(&state, &catalog, aura, &[], None).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn colored_attached_counter_commits_only_for_current_matching_host() {
+        let (catalog, mut state, source, host) = setup();
+        let entry = make_entry(source, None, vec![], None);
+        let place = |state: &mut State, color| {
+            add_counters_attached(state, &catalog, &entry, source, &[CardType::Creature],
+                Some(color), CounterKind::PlusOnePlusOne, 1).unwrap()
+        };
+        assert!(place(&mut state, ManaColor::Red).is_empty());
+        let receipts = place(&mut state, ManaColor::Green);
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(state.object(host).unwrap().counters.get("+1/+1"), Some(&1));
+        state.move_object(host, Zone::Graveyard, None).unwrap();
+        assert!(place(&mut state, ManaColor::Green).is_empty());
     }
 
     #[test]

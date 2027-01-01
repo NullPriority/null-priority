@@ -7,7 +7,11 @@ use super::{
     pending_effect,
 };
 use crate::game::actions::{self, ResolutionManaRequest, ResolutionPaymentAnswer};
-use crate::game::artifacts::{Catalog, CounterKind, ManaCost};
+use crate::game::artifacts::{Catalog, CounterKind, ManaCost, Operation, RecipientRef};
+use crate::game::artifacts::instruction::OptionalPaymentCost;
+use crate::game::artifacts::instruction_path::InstructionPath;
+use crate::game::wire::ChoiceSlot;
+use super::optional_payment::{OptionalPaymentOutcome, OptionalPaymentRequest};
 use crate::game::events::{
     self, EventError, EventKind, TriggerContext, ZoneOptions, ZoneProgress, ZoneProposal,
 };
@@ -15,7 +19,7 @@ use crate::game::scheduler::{SchedulerEvent, StackEntry, StackKind, Step};
 use crate::game::state::{ObjectRef, State, Zone};
 use crate::game::wire::{Error, Selection};
 
-fn source(state: &State, entry: &StackEntry) -> Result<Option<ObjectRef>, Error> {
+fn upkeep_source(state: &State, entry: &StackEntry) -> Result<Option<ObjectRef>, Error> {
     let TriggerContext::ActualStep {
         event,
         source_owner,
@@ -62,10 +66,16 @@ fn source(state: &State, entry: &StackEntry) -> Result<Option<ObjectRef>, Error>
     Ok(
         bindings::live_battlefield_source(state, entry).filter(|&object| {
             state.object(object).is_ok_and(|card| {
-                card.controller == entry.object.controller && card.owner == source_owner
+                card.owner == source_owner
             })
         }),
     )
+}
+
+fn source(state: &State, entry: &StackEntry) -> Result<Option<ObjectRef>, Error> {
+    Ok(upkeep_source(state, entry)?.filter(|&object| {
+        state.object(object).is_ok_and(|card| card.controller == entry.object.controller)
+    }))
 }
 
 fn scale_cost(cost_per_counter: &ManaCost, age: u32) -> Result<ManaCost, Error> {
@@ -208,12 +218,261 @@ pub(super) fn resume(
     Ok(completed(true))
 }
 
+fn object_cost_at_age(unit: &OptionalPaymentCost, age: u32) -> Option<OptionalPaymentCost> {
+    let scale = |unit: u16| u32::from(unit).checked_mul(age).and_then(|n| u16::try_from(n).ok());
+    match unit {
+        OptionalPaymentCost::Sacrifice { predicate, amount } => Some(OptionalPaymentCost::Sacrifice {
+            predicate: predicate.clone(), amount: scale(*amount)?,
+        }),
+        OptionalPaymentCost::Discard { predicate, amount } => Some(OptionalPaymentCost::Discard {
+            predicate: predicate.clone(), amount: scale(*amount)?,
+        }),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ObjectRequest {
+    request: OptionalPaymentRequest,
+    source: ObjectRef,
+    age: u32,
+}
+
+pub(super) fn begin_objects(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    unit: &OptionalPaymentCost,
+) -> Result<EffectProgress, Error> {
+    let Some(object) = upkeep_source(state, entry)? else {
+        return Ok(completed(false));
+    };
+    let op = Operation::CumulativeUpkeepObjects { cost_per_counter: unit.clone() };
+    op.validate()?;
+    super::place_counters(state, catalog, entry, object, CounterKind::Age, 1)?;
+    let age = state.counter_kind_count(object, CounterKind::Age)
+        .map_err(|error| effect_error(entry, error))?;
+    if age == 0 {
+        return Ok(completed(true));
+    }
+    let payer = RecipientRef::Controller;
+    if let Some(cost) = object_cost_at_age(unit, age)
+        && OptionalPaymentRequest::is_payable(state, catalog, entry, &payer, &cost)?
+        && let Some(request) = OptionalPaymentRequest::prepare(
+            state, entry, path.clone(), &payer, &cost, &[], &[Operation::SacrificeSource], false,
+        )?
+    {
+        return Ok(pending_effect(entry, PendingInstruction::CumulativeUpkeepObjects {
+            request: ObjectRequest { request, source: object, age },
+        }));
+    }
+    super::start_zone_change(state, catalog, entry, &op, None, path)
+}
+
+impl ObjectRequest {
+    pub(super) fn actor(&self) -> crate::game::state::SeatId { self.request.actor() }
+
+    pub(super) fn path(&self) -> &InstructionPath { self.request.path() }
+
+    fn cost(&self, state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<OptionalPaymentCost, Error> {
+        let Operation::CumulativeUpkeepObjects { cost_per_counter } =
+            super::path::operation_at(catalog, entry, self.request.path())?
+        else {
+            return Err(invalid_state("object upkeep lost its authored operation"));
+        };
+        if self.age == 0 || self.request.is_mandatory()
+            || upkeep_source(state, entry)? != Some(self.source)
+            || state.counter_kind_count(self.source, CounterKind::Age)
+                .map_err(|error| effect_error(entry, error))? != self.age
+        {
+            return Err(invalid_state("object upkeep lost its original source or committed age count"));
+        }
+        object_cost_at_age(cost_per_counter, self.age)
+            .ok_or_else(|| invalid_state("object upkeep lost its scaled price"))
+    }
+
+    pub(super) fn validate(&self, state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<(), Error> {
+        let cost = self.cost(state, catalog, entry)?;
+        self.request.validate(state, entry, &RecipientRef::Controller, &cost)
+    }
+
+    pub(super) fn slots(&self, state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<Vec<ChoiceSlot>, Error> {
+        let cost = self.cost(state, catalog, entry)?;
+        self.request.slots(state, catalog, entry, &RecipientRef::Controller, &cost)
+    }
+
+    pub(super) fn resume(
+        self, state: &mut State, catalog: &Catalog, entry: &StackEntry,
+        selection: &Selection, actor: crate::game::state::SeatId,
+    ) -> Result<EffectProgress, Error> {
+        let cost = self.cost(state, catalog, entry)?;
+        match self.request.commit_payment(state, catalog, entry, &RecipientRef::Controller, &cost, actor, selection)? {
+            OptionalPaymentOutcome::Paid => Ok(completed(true)),
+            OptionalPaymentOutcome::Declined => {
+                let path = self.request.path();
+                let op = super::path::operation_at(catalog, entry, path)?;
+                super::start_zone_change(state, catalog, entry, op, None, path)
+            }
+        }
+    }
+}
+
+const LIFE_SLOT: &str = "cumulative_upkeep_life";
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LifeRequest {
+    stack: crate::game::state::StackId,
+    actor: crate::game::state::SeatId,
+    source: ObjectRef,
+    age: u32,
+    price: u32,
+}
+
+pub(super) fn can_sacrifice(state: &State, entry: &StackEntry) -> Result<bool, Error> {
+    Ok(source(state, entry)?.is_some())
+}
+
+pub(super) fn begin_life(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &super::InstructionPath,
+    life_per_counter: u16,
+) -> Result<EffectProgress, Error> {
+    let Some(source) = upkeep_source(state, entry)? else {
+        return Ok(completed(false));
+    };
+    let actor = entry.object.controller;
+    super::commit_counter_legs(state, catalog, entry, vec![events::ResolvedCounterLeg {
+        object: source,
+        counter: CounterKind::Age,
+        direction: events::CounterDirection::Place,
+        amount: 1,
+        cause: super::cause(entry),
+    }])?;
+    let age = state.counter_kind_count(source, CounterKind::Age)
+        .map_err(|error| effect_error(entry, error))?;
+    if age == 0 {
+        return Ok(completed(true));
+    }
+    let price = age.checked_mul(u32::from(life_per_counter));
+    if let Some(price) = price
+        && events::can_pay_life_with_catalog(state, catalog, actor, price)
+            .map_err(|error| effect_error(entry, error))?
+    {
+        return Ok(pending_effect(entry, PendingInstruction::CumulativeUpkeepLife {
+            request: LifeRequest { stack: entry.id, actor, source, age, price },
+        }));
+    }
+    sacrifice_after_life_upkeep(state, catalog, entry, path, life_per_counter)
+}
+
+fn sacrifice_after_life_upkeep(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &super::InstructionPath,
+    life_per_counter: u16,
+) -> Result<EffectProgress, Error> {
+    if !can_sacrifice(state, entry)? {
+        return Ok(completed(true));
+    }
+    super::start_zone_change(
+        state, catalog, entry,
+        &super::Operation::CumulativeUpkeepLife { life_per_counter },
+        None, path,
+    )
+}
+
+impl LifeRequest {
+    pub(super) fn actor(&self) -> crate::game::state::SeatId {
+        self.actor
+    }
+
+    pub(super) fn validate(
+        &self,
+        state: &State,
+        entry: &StackEntry,
+        life_per_counter: u16,
+    ) -> Result<(), Error> {
+        if self.stack != entry.id || self.actor != entry.object.controller
+            || upkeep_source(state, entry)? != Some(self.source)
+            || self.age == 0
+            || self.price == 0
+            || self.age.checked_mul(u32::from(life_per_counter)) != Some(self.price)
+            || state.counter_kind_count(self.source, CounterKind::Age)
+                .map_err(|error| effect_error(entry, error))? != self.age
+        {
+            return Err(invalid_state("life upkeep lost its occurrence, payer, source, or price"));
+        }
+        Ok(())
+    }
+
+    fn pay_option(&self) -> String {
+        format!("pay_{}_life", self.price)
+    }
+
+    pub(super) fn slot(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+    ) -> Result<crate::game::wire::ChoiceSlot, Error> {
+        use crate::game::wire::{ChoiceSlot, ChoiceValue};
+        let mut options = vec![ChoiceValue::Option { id: "decline".into() }];
+        if events::can_pay_life_with_catalog(state, catalog, self.actor, self.price)
+            .map_err(|error| effect_error(entry, error))?
+        {
+            options.push(ChoiceValue::Option { id: self.pay_option() });
+        }
+        Ok(ChoiceSlot { id: LIFE_SLOT.into(), options, min: 1, max: 1 })
+    }
+
+    pub(super) fn resume(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        path: &super::InstructionPath,
+        selection: &Selection,
+    ) -> Result<EffectProgress, Error> {
+        use crate::game::wire::ChoiceValue;
+        let super::Operation::CumulativeUpkeepLife { life_per_counter } =
+            super::path::operation_at(catalog, entry, path)?
+        else {
+            return Err(invalid_state("life upkeep lost its authored operation"));
+        };
+        self.validate(state, entry, *life_per_counter)?;
+        let [choice] = selection.choices.as_slice() else {
+            return Err(invalid_state("life upkeep requires one answer"));
+        };
+        let [ChoiceValue::Option { id }] = choice.values.as_slice() else {
+            return Err(invalid_state("life upkeep answer must be a payment option"));
+        };
+        if choice.slot != LIFE_SLOT || !self.slot(state, catalog, entry)?.options.contains(&choice.values[0]) {
+            return Err(invalid_state("life upkeep answer is not currently authorized"));
+        }
+        if id == "decline" {
+            return sacrifice_after_life_upkeep(state, catalog, entry, path, *life_per_counter);
+        }
+        let attribution = events::damage_source_for_object(state, catalog, self.source)
+            .map_err(|error| effect_error(entry, error))?;
+        events::pay_life_with_event(
+            state, catalog, self.actor, self.price, attribution, super::cause(entry),
+        ).map_err(|error| effect_error(entry, error))?;
+        Ok(completed(true))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-        fixture_catalog_with_tokens,
+        fixture_catalog_v6,
     };
     use crate::game::effects::InstructionOutcome;
     use crate::game::events::{TriggerId, TriggerReceiptId};
@@ -227,8 +486,12 @@ mod tests {
     const CARD_ID: &str = "20000000-0000-0000-0000-000000000001";
 
     fn upkeep_catalog() -> Catalog {
+        upkeep_catalog_for(Operation::CumulativeUpkeepLife { life_per_counter: 2 })
+    }
+
+    fn upkeep_catalog_for(operation: Operation) -> Catalog {
         let pin = "2".repeat(64);
-        let card = CardDefinition {
+        let mut card = CardDefinition {
             layout: Default::default(),
             secondary_face: None,
             snow: false,
@@ -271,10 +534,41 @@ mod tests {
             },
                 saga_final_chapter: None,
         };
-        fixture_catalog_with_tokens(vec![card], vec![]).unwrap()
+        use crate::game::artifacts::{TriggerEvent, trigger::PlayerRelation};
+        use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+        let mut upkeep = card.abilities[0].clone();
+        upkeep.id = format!("{CARD_ID}:cumulative_upkeep");
+        upkeep.kind = AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Step {
+                    step: Step::Upkeep,
+                    player: StepPlayer::Controller(PlayerRelation::Controller),
+                    only_first_postcombat_main: false,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        };
+        upkeep.instructions = vec![operation];
+        card.abilities.push(upkeep);
+        fixture_catalog_v6(vec![card]).unwrap()
     }
 
     fn setup_state(catalog: &Catalog, zone: Zone) -> (State, ObjectRef, StackEntry) {
+        setup_state_with_hand(catalog, zone, 0)
+    }
+
+    fn setup_state_with_hand(catalog: &Catalog, zone: Zone, cards_in_hand: usize) -> (State, ObjectRef, StackEntry) {
+        let mut cards = vec![FixtureCard {
+            definition: CARD_ID.into(), owner: CONTROLLER, controller: CONTROLLER,
+            zone, tapped: false, commander: false,
+        }];
+        cards.extend((0..cards_in_hand).map(|_| FixtureCard {
+            definition: CARD_ID.into(), owner: CONTROLLER, controller: CONTROLLER,
+            zone: Zone::Hand, tapped: false, commander: false,
+        }));
         let mut state = State::from_fixture(
             catalog,
             Fixture {
@@ -292,14 +586,7 @@ mod tests {
                         life: 40,
                     },
                 ],
-                cards: vec![FixtureCard {
-                    definition: CARD_ID.into(),
-                    owner: CONTROLLER,
-                    controller: CONTROLLER,
-                    zone,
-                    tapped: false,
-                    commander: false,
-                }],
+                cards,
             },
         )
         .unwrap();
@@ -379,6 +666,124 @@ mod tests {
                 panic!("expected pending cumulative upkeep prompt, got {outcome:?}")
             }
         }
+    }
+
+    #[test]
+    fn cumulative_objects_pay_exact_post_placement_age_and_replay_distinct_cards() {
+        use crate::game::artifacts::object_predicate::{ObjectPredicate, SeatRelation};
+        use crate::game::effects::optional_payment::{OPTIONAL_PAYMENT_ANSWER, OPTIONAL_PAYMENT_OBJECTS};
+
+        let catalog = upkeep_catalog_for(Operation::CumulativeUpkeepObjects {
+            cost_per_counter: OptionalPaymentCost::Discard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand], owner: Some(SeatRelation::ContextController),
+                    ..ObjectPredicate::default()
+                },
+                amount: 1,
+            },
+        });
+        let (mut state, permanent, entry) = setup_state_with_hand(&catalog, Zone::Battlefield, 2);
+        state.add_counters(permanent, "age", 1).unwrap();
+        let EffectProgress::Pending(decision) =
+            super::super::resolve_next_instruction(&mut state, &catalog, &entry).unwrap()
+        else { panic!("expected two-card upkeep choice"); };
+        let PendingInstruction::CumulativeUpkeepObjects { request } = decision.continuation.pending
+        else { panic!("expected upkeep object request"); };
+        let slots = request.slots(&state, &catalog, &entry).unwrap();
+        let objects = slots.iter().find(|slot| slot.id == OPTIONAL_PAYMENT_OBJECTS).unwrap();
+        assert_eq!(objects.min, 2);
+        assert_eq!(objects.max, 2);
+        assert_eq!(objects.options.len(), 2);
+
+        let invalid = Selection { choices: vec![
+            ChoiceInput { slot: OPTIONAL_PAYMENT_ANSWER.into(), values: vec![ChoiceValue::Option { id:"pay".into() }] },
+            ChoiceInput { slot: OPTIONAL_PAYMENT_OBJECTS.into(), values: vec![objects.options[0].clone();2] },
+        ] };
+        let before = serde_json::to_vec(&state).unwrap();
+        assert!(request.clone().resume(&mut state, &catalog, &entry, &invalid, CONTROLLER).is_err());
+        assert_eq!(serde_json::to_vec(&state).unwrap(), before);
+        let mut valid = invalid;
+        valid.choices[1].values = objects.options.clone();
+        let restored: ObjectRequest = serde_json::from_slice(&serde_json::to_vec(&request).unwrap()).unwrap();
+        assert!(restored.clone().resume(&mut state, &catalog, &entry, &valid, SeatId(1)).is_err());
+        assert_eq!(serde_json::to_vec(&state).unwrap(), before);
+        let mut replay = state.clone();
+        request.resume(&mut state, &catalog, &entry, &valid, CONTROLLER).unwrap();
+        restored.resume(&mut replay, &catalog, &entry, &valid, CONTROLLER).unwrap();
+        assert_eq!(serde_json::to_vec(&state).unwrap(), serde_json::to_vec(&replay).unwrap());
+        assert!(state.objects_in(CONTROLLER, Zone::Hand).is_empty());
+        assert_eq!(state.objects_in(CONTROLLER, Zone::Graveyard).len(), 2);
+        assert_eq!(state.counter_kind_count(permanent, CounterKind::Age).unwrap(), 2);
+    }
+
+    #[test]
+    fn life_upkeep_restores_exact_price_and_pays_once_after_age_placement() {
+        let catalog = upkeep_catalog();
+        let (mut state, permanent, entry) = setup_state(&catalog, Zone::Battlefield);
+        state.add_counters(permanent, "age", 2).unwrap();
+        let EffectProgress::Pending(decision) =
+            super::super::resolve_next_instruction(&mut state, &catalog, &entry).unwrap()
+        else {
+            panic!("the controller must be offered the actual life payment");
+        };
+        let path = decision.continuation.instruction_path.unwrap();
+        let PendingInstruction::CumulativeUpkeepLife { request } = decision.continuation.pending
+        else {
+            panic!("the held decision must bind the life upkeep request");
+        };
+        let request: LifeRequest = serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
+        assert_eq!(request.age, 3);
+        assert_eq!(request.price, 6);
+        let mut forged = request.clone();
+        forged.price = 4;
+        assert!(forged.validate(&state, &entry, 2).is_err());
+        let answer = |id: &str| Selection { choices: vec![ChoiceInput {
+            slot: LIFE_SLOT.into(), values: vec![ChoiceValue::Option { id: id.into() }],
+        }] };
+        assert!(request.clone().resume(&mut state, &catalog, &entry, &path, &answer("pay_4_life")).is_err());
+        assert_eq!(state.player(CONTROLLER).unwrap().life, 40);
+        request.resume(&mut state, &catalog, &entry, &path, &answer("pay_6_life")).unwrap();
+        assert_eq!(state.player(CONTROLLER).unwrap().life, 34);
+        assert_eq!(state.counter_kind_count(permanent, CounterKind::Age).unwrap(), 3);
+        let journal = events::journal(&state);
+        let age = journal.iter().position(|row| matches!(&row.kind,
+            EventKind::CounterPlaced { subject, counter, amount: 1, .. }
+                if *subject == permanent && counter == "age"
+        )).unwrap();
+        let loss = journal.iter().enumerate().filter(|(_, row)| matches!(&row.kind,
+            EventKind::LifeLost { seat: CONTROLLER, amount: 6, source }
+                if source.object == Some(permanent)
+        )).collect::<Vec<_>>();
+        let [(life, payment)] = loss.as_slice() else { panic!("expected one attributed life payment") };
+        assert_eq!(payment.cause, super::super::cause(&entry));
+        assert!(age < *life);
+    }
+
+    #[test]
+    fn life_upkeep_decline_sacrifices_and_wrong_step_cannot_place_age() {
+        let catalog = upkeep_catalog();
+        let (mut state, permanent, entry) = setup_state(&catalog, Zone::Battlefield);
+        let mut wrong = entry.clone();
+        wrong.trigger_context = TriggerContext::default();
+        assert!(super::super::resolve_next_instruction(&mut state, &catalog, &wrong).is_err());
+        assert_eq!(state.counter_kind_count(permanent, CounterKind::Age).unwrap(), 0);
+        let EffectProgress::Pending(decision) =
+            super::super::resolve_next_instruction(&mut state, &catalog, &entry).unwrap()
+        else {
+            panic!("expected the upkeep payment prompt");
+        };
+        let path = decision.continuation.instruction_path.unwrap();
+        let PendingInstruction::CumulativeUpkeepLife { request } = decision.continuation.pending
+        else {
+            panic!("expected the life upkeep request");
+        };
+        let decline = Selection { choices: vec![ChoiceInput {
+            slot: LIFE_SLOT.into(),
+            values: vec![ChoiceValue::Option { id: "decline".into() }],
+        }] };
+        request.resume(&mut state, &catalog, &entry, &path, &decline).unwrap();
+        assert_eq!(state.card(permanent.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(state.player(CONTROLLER).unwrap().life, 40);
     }
 
     #[test]

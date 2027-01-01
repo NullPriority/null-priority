@@ -218,11 +218,21 @@ impl TriggerState {
     pub(super) fn validate_catalog(&self, catalog: &Catalog) -> Result<(), EventError> {
         for batch in &self.pending {
             for trigger in &batch.triggers {
-                if trigger.granted {
+                if matches!(trigger.context, TriggerContext::Ward { .. }) {
+                    if catalog.schema_version() < 6 || trigger.ability != super::occurrences::WARD_ABILITY {
+                        return Err(EventError::Invalid("ward trigger is outside its native artifact"));
+                    }
+                } else if trigger.granted {
                     if trigger.reflexive_body.is_empty() {
                         return Err(EventError::Invalid("granted trigger lacks embedded body"));
                     }
-                } else {
+                } else if !super::player_speed::is_inherent_trigger(trigger)
+                    && !crate::game::scheduler::cascade::is_trigger(trigger)
+                    && crate::game::scheduler::miracle::permission(catalog, &trigger.card)
+                        .is_none_or(|ability| ability.id != trigger.ability)
+                    && crate::game::scheduler::suspend::permission(catalog, &trigger.card)
+                    .is_none_or(|ability| ability.id != trigger.ability)
+                {
                     validate_program(catalog, &trigger.card, &trigger.ability)?;
                 }
             }
@@ -425,7 +435,7 @@ fn validate_program(catalog: &Catalog, card: &str, ability: &str) -> Result<(), 
     };
     if !definition.abilities.iter().any(|candidate| {
         candidate.id == ability && matches!(candidate.kind, AbilityKind::Triggered { .. })
-    }) {
+    }) && !definition.prepared_next_cast_pair().is_some_and(|(_, companion)| companion.id == ability) {
         return Err(EventError::Unsupported("trigger lacks its native ability"));
     }
     Ok(())
@@ -481,6 +491,19 @@ fn schedule_delay(
         return Err(EventError::Invalid("invalid delay authority"));
     }
     validate_program(catalog, &spec.card, &spec.ability)?;
+    let group = catalog.ability(&spec.ability).is_some_and(|ability| ability.is_created_group_sacrifice());
+    let group_cause = matches!(super::event_at(state, cause).map(|row| &row.kind),
+        Some(EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::CreatedTokenGroupCleanup { .. })));
+    if group != group_cause || group && (!matches!(clock, DelayClock::EndStep { .. })
+        || !registration.as_ref().is_some_and(|r| r.repetition == DelayRepetition::Once
+            && r.expires_turn.is_none() && crate::game::effects::delayed::valid_created_token_group(state, &spec, cause, &r.referred))
+        || state.events.triggers.delayed.iter().any(|delay|
+            delay.cause == cause || super::event_at(state, delay.cause).is_some_and(|old|
+                matches!(old.kind, EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::CreatedTokenGroupCleanup { .. }))
+                    && old.cause == super::event_at(state, cause).and_then(|row| row.cause))))
+    {
+        return Err(EventError::Invalid("invalid or repeated created-token group registration"));
+    }
     let id = DelayedTriggerId(
         state.events.triggers.last_delay
             .checked_add(1)
@@ -655,7 +678,30 @@ pub(super) fn valid_delayed_binding(state: &State, trigger: &Trigger, event: Eve
     })
 }
 
+pub(crate) fn created_token_group_firing<'a>(state: &'a State, entry: &crate::game::scheduler::StackEntry) -> Option<&'a [ObjectRef]> {
+    let TriggerContext::Delayed { event } = entry.trigger_context else { return None; };
+    let (delay, _) = registered_firing(state, event)?;
+    (entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility
+        && entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+        && entry.object.controller == delay.spec.controller && entry.object.source == delay.spec.source
+        && entry.object.program.card == delay.spec.card
+        && entry.object.program.ability.as_deref() == Some(delay.spec.ability.as_str())
+        && crate::game::effects::delayed::valid_created_token_group(state, &delay.spec, delay.cause, delay.referred()))
+        .then(|| delay.referred())
+}
+
 pub(super) fn validate_delayed_firings(state: &State) -> Result<(), EventError> {
+    use crate::game::scheduler::SchedulerEvent;
+    let mut cohorts = BTreeSet::new();
+    for delay in &state.events.triggers.delayed {
+        if let Some(row) = super::event_at(state, delay.cause)
+            && matches!(row.kind, EventKind::Scheduler(SchedulerEvent::CreatedTokenGroupCleanup { .. }))
+            && (!row.cause.is_some_and(|creation| cohorts.insert(creation))
+                || !crate::game::effects::delayed::valid_created_token_group(state, &delay.spec, delay.cause, delay.referred()))
+        {
+            return Err(EventError::Invalid("saved token group differs from its creation"));
+        }
+    }
     let mut boundaries = BTreeSet::new();
     for row in super::journal(state) {
         if matches!(row.kind, EventKind::DelayedTriggerFired { .. })

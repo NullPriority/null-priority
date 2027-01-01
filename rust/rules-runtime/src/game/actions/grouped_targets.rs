@@ -64,7 +64,7 @@ pub fn declaration_slot(slot: &str) -> Option<DeclarationSlot> {
     })
 }
 
-fn target_slot(group: TargetGroupId) -> String {
+pub(super) fn target_slot(group: TargetGroupId) -> String {
     format!("target_group_{}", group.0)
 }
 fn share_slot(group: TargetGroupId, occurrence: u16) -> String {
@@ -146,7 +146,7 @@ fn division_group_bounds(
 ) -> Result<Option<(u16, u16)>, Error> {
     if let TargetCount::AnyNumber { minimum } = group.count {
         if !has_division(group) {
-            return Ok(None);
+            return Ok(Some((minimum, u16::MAX)));
         }
         let Some(division) = resolved_division(group, announced_x)? else {
             return Ok(None);
@@ -813,7 +813,8 @@ pub(super) fn group_slots(
             }
             TargetCount::AnnouncedX { minimum: 0, coefficient: 1, .. }
                 if groups.len() == 1 && !has_division(group) => group_capacity,
-            TargetCount::AnnouncedX { .. } | TargetCount::AnyNumber { .. } => return Ok(None),
+            TargetCount::AnyNumber { .. } => group_capacity,
+            TargetCount::AnnouncedX { .. } => return Ok(None),
             TargetCount::PaidAddon { .. } => group_capacity,
         };
         if maximum < minimum {
@@ -1191,10 +1192,10 @@ pub(super) fn quote_groups(
             TargetCount::Range { maximum, .. } => maximum,
             TargetCount::AnyNumber { .. } if group.optional_combat_x_split() => group_capacity,
             TargetCount::AnyNumber { .. } if has_division(group) => authored_maximum,
+            TargetCount::AnyNumber { .. } => group_capacity,
             TargetCount::OpponentsAttackedThisTurn |
             TargetCount::UpToSourceVerse | TargetCount::PaidAddon { .. }
-            | TargetCount::AnnouncedX { .. }
-            | TargetCount::AnyNumber { .. } => {
+            | TargetCount::AnnouncedX { .. } => {
                 if group.division_spec.is_some() {
                     maximum
                 } else {

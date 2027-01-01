@@ -896,6 +896,67 @@ pub(crate) fn parse_while_source_remains_tapped_rider(
 /// (`WhileSourceRemainsTapped`, `UntilControllerNextTurn`, `color_mode`, `SwitchPowerToughness`,
 /// dynamic turn-history P/T, `announced_target_count`, unaligned slot counts, `maximum_targets > 5`)
 /// fail closed with an exact diagnostic naming the missing runtime primitive or slot mismatch.
+pub(crate) fn has_announced_fixed_modifier(node: &Value) -> bool {
+    node.get("op").and_then(Value::as_str) == Some("apply_source_characteristics_until_end_of_turn")
+        && node.get("schema_version").and_then(Value::as_u64) == Some(6)
+        && node.get("announced_target_count").and_then(Value::as_bool) == Some(true)
+        && node.pointer("/maximum_targets/kind").and_then(Value::as_str)
+            .is_some_and(|kind| matches!(kind, "cast_x_effect_amount" | "selected_target_count"))
+}
+
+pub(crate) fn lower_announced_fixed_modifier(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    node: &Value,
+    targets: &[TargetRequirement],
+    groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    let ability = ctx.current_ability.ok_or_else(|| LoweringError::native("missing modifier spell"))?;
+    let [group] = groups else {
+        return Err(LoweringError::native("announced modifier requires one target group"));
+    };
+    let spell = crate::lowering::context::is_spell_source(ctx);
+    let hand_channel = !spell && crate::lowering::activations::verified_hand_channel_x(ctx)?;
+    if ctx.schema_version < 6 || !(spell || hand_channel) || !targets.is_empty()
+        || group.id.0 != 0 || group.division.is_some() || group.division_spec.is_some()
+        || ability.effects.as_slice() != std::slice::from_ref(node)
+        || ctx.has_instruction_children()
+        || !["continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_target_characteristic_set", "target.revalidate_resolution"]
+            .into_iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(LoweringError::native("announced modifier lacks its closed resolving spell"));
+    }
+    let raw = node.as_object().ok_or_else(|| LoweringError::native("invalid modifier operands"))?;
+    let MultiTargetModifierSpec::StatsAndKeywords {
+        stats: StatDeltaSpec::Fixed { power, toughness }, keywords,
+        maximum_targets, announced_target_count: true,
+        duration: MultiModifierDuration::UntilEndOfTurn, schema_version: 6,
+    } = parse_apply_source_characteristics_multi(raw, ctx.schema_version)?
+    else { return Err(LoweringError::native("announced modifier needs fixed stats or keywords")) };
+    let price = if hand_channel {
+        crate::lowering::activations::lower_object_costs(ctx, ability)?
+    } else {
+        crate::lowering::costs::lower_spell_cost(ctx, ability)?
+    }.ok_or_else(|| LoweringError::native("announced modifier lacks a price"))?;
+    let valid_count = match (group.count, maximum_targets) {
+        (TargetCount::AnnouncedX { minimum: 0, coefficient: 1, up_to: false },
+         MaximumTargetsSpec::CastXEffectAmount { coefficient: 1, schema_version: 1 }) =>
+            price.x_units > 0 && ability.has_capability("target.cardinality.mana_announced_x"),
+        (TargetCount::AnyNumber { minimum: 0 }, MaximumTargetsSpec::SelectedTargetCount { schema_version: 1 }) =>
+            spell && price.per_target_mana.is_some() && ability.has_capability("target.cardinality.any_number"),
+        _ => false,
+    };
+    if !valid_count {
+        return Err(LoweringError::native("announced modifier target count differs from its price"));
+    }
+    let modifier = Modifier {
+        power, toughness, keywords, remove_keywords: vec![], protection: vec![], granted_abilities: vec![],
+    };
+    let op = Operation::ModifyAnnouncedCreatures { modifier };
+    op.validate().map_err(|error| LoweringError::native(error.to_string()))?;
+    Ok(op)
+}
+
 pub(crate) fn lower_multi_target_modifier_v6(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -1088,6 +1149,60 @@ fn is_battlefield_permanent_target(requirement: &TargetRequirement) -> bool {
 /// on dynamic counts, non-fixed P/T, non-EOT durations, announced counts, multiple
 /// groups, non-empty flat `targets`, division specs, mismatched `maximum_targets`,
 /// or `max > 5`.
+pub(crate) fn lower_targeted_attack_flying(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::object_predicate::CombatStateFilter;
+    let [group] = groups else {
+        return Err(LoweringError::native("attacker flying requires one announced group"));
+    };
+    let expected = serde_json::json!({
+        "op":"apply_source_characteristics_until_end_of_turn","cards":"$targets","maximum_targets":7,
+        "power":0,"toughness":0,"keywords":["Flying"],"schema_version":6,
+    });
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !crate::lowering::context::is_event_zone(ctx, "creature.attacks", "battlefield")
+        || expected.as_object() != Some(map) || !targets.is_empty()
+        || group.id.0 != 0 || group.count != TargetCount::up_to(7)
+        || group.division.is_some() || group.division_spec.is_some()
+        || !matches!(&group.requirement, TargetRequirement::Object { predicate }
+            if predicate.zones == [Zone::Battlefield] && predicate.types_any == [CardType::Creature]
+                && predicate.combat_state == Some(CombatStateFilter::Attacking))
+        || ![
+            "combat.block.flying", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_target_characteristic_set", "target.revalidate_resolution",
+            "trigger.event.normalized_self_attack",
+        ].iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(LoweringError::native("flying grant requires the exact self-attack and up-to-seven attacking creatures"));
+    }
+    Ok(Operation::GrantFlyingToAnnouncedAttackers)
+}
+
+pub(crate) fn requires_modal_creature_modifier_group(schema: &Value, effects: &[Value]) -> bool {
+    let [effect] = effects else { return false };
+    let Some(map) = effect.as_object() else { return false };
+    if *schema != serde_json::json!({
+        "categories":["permanent"], "types_any":["creature"], "zones":["battlefield"], "up_to":2,
+    }) && *schema != serde_json::json!({
+        "categories":["permanent"], "types_any":["creature"], "zones":["battlefield"], "min":1, "max":2,
+    }) {
+        return false;
+    }
+    matches!(parse_apply_source_characteristics_multi(map, 6), Ok(
+        MultiTargetModifierSpec::StatsAndKeywords {
+            stats: StatDeltaSpec::Fixed { .. },
+            maximum_targets: MaximumTargetsSpec::Fixed(2),
+            duration: MultiModifierDuration::UntilEndOfTurn,
+            announced_target_count: false,
+            schema_version: 6,
+            ..
+        }))
+}
+
 pub(crate) fn lower_multi_target_modifier_with_group(
     map: &Map<String, Value>,
     targets: &[TargetRequirement],

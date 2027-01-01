@@ -6,18 +6,17 @@
 //! `chosen_card_type_target_protection_version: 2`,
 //! `chosen_permanent_type_destruction: 1`), protection-color branch
 //! lowerings backed by `Modifier.protection`, and `choose_objects`
-//! (`controlled_return` v1/v2).
+//! (`controlled_return` v1/v2 and terminal fixed bounded hand casts).
 //!
 //! Explicitly rejects all other marker-subsystem variants (e.g. `venture`,
 //! `take_initiative`, `entry_return_payment_version` [handled by
 //! `w7_inst_graveyard_mill::lower_entry_return_payment`],
 //! `optional_source_damage` v2 mill follow-up, `ripple`,
-//! `demonstrate`, `bounded_hand_cast`, `controlled_return` v3) so unsupported
+//! `demonstrate`, other bounded cast variants, `controlled_return` v3) so unsupported
 //! contracts never silently drop semantics.
 
 pub(crate) mod apnap_draw_hand;
 pub(crate) mod apnap_sacrifice;
-#[cfg(test)]
 mod bounded_hand_cast;
 pub(crate) mod damage_source;
 pub(crate) mod designations;
@@ -440,7 +439,16 @@ fn lower_optional_source_damage(
         ));
     }
     let player_val = &map["player"];
-    let (player, is_player_target) = if player_val.as_str() == Some("$target.0") {
+    let stack_controller_chooses = version == Some(1)
+        && player_val.as_str() == Some("$target.current_controller.0")
+        && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.event == "resolve" && ability.active_zone == "stack" && ability.modes.is_empty()
+                && ability.effects.len() == 1
+        });
+    let (player, is_player_target) = if stack_controller_chooses {
+        (RecipientRef::TargetController { slot: 0 }, false)
+    } else if player_val.as_str() == Some("$target.0") {
         if !matches!(
             targets[0],
             TargetRequirement::Player | TargetRequirement::OpponentPlayer
@@ -513,6 +521,11 @@ fn lower_optional_source_damage(
     let decline_arr = branches_map["decline_damage"].as_array().ok_or_else(|| {
         err("`choose_option.optional_source_damage.then_by_choice[decline_damage]` must be an array")
     })?;
+    if stack_controller_chooses && decline_arr.as_slice() != [
+        serde_json::json!({"op": "counter_stack_target", "stack": "$target.0"}),
+    ] {
+        return Err(err("spell controller damage choice requires the exact counter alternative"));
+    }
     let mut decline_body = Vec::with_capacity(decline_arr.len());
     for (item_idx, item) in decline_arr.iter().enumerate() {
         let child_ctx =
@@ -1542,7 +1555,9 @@ pub(super) fn lower_choose_option(
     let _prompt = exact_nonempty_str(&map["prompt"], "choose_option.prompt")?;
 
     let target = match map.get("target") {
-        None => player_binds_target_0.then_some(0u8),
+        None => (player_binds_target_0
+            || (targets.len() == 1 && crate::lowering::instructions::modifiers_keywords::type_grants::exact_five_color_choice(ctx)))
+            .then_some(0u8),
         Some(value) => {
             if value.as_str() != Some("$target.0") {
                 return Err(err("`choose_option` optional `target` must be `$target.0`"));
@@ -3552,7 +3567,41 @@ mod tests {
     }
 
     #[test]
-    fn lowers_optional_source_damage_v1_v3_and_rejects_v2_and_stack_targets() {
+    fn lowers_exact_spell_controller_damage_or_counter_choice() {
+        let (record, mut program) = make_ctx_data("resolve", "stack", vec![]);
+        let mut input = json!({
+            "op": "choose_option", "optional_source_damage": 1,
+            "player": "$target.current_controller.0", "prompt": "Allow damage?",
+            "options": [
+                {"id": "accept_damage", "label": "Accept damage"},
+                {"id": "decline_damage", "label": "Decline damage"},
+            ],
+            "then_by_choice": {
+                "accept_damage": [{"op": "damage", "amount": 4,
+                    "source": "$source", "target": "$target.current_controller.0"}],
+                "decline_damage": [{"op": "counter_stack_target", "stack": "$target.0"}],
+            },
+        });
+        program.abilities[0].effects = vec![input.clone()];
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap();
+        let targets = [TargetRequirement::StackSpell { exclude_self: true, predicate: None }];
+        let lower = |node: &Value| lower_choose_option(&ctx, as_map(node), &targets, &mut vec![]);
+        assert!(matches!(lower(&input).unwrap(), Operation::ChooseOption {
+            player: RecipientRef::TargetController { slot: 0 }, target: Some(0), options,
+        } if matches!(options.as_slice(), [accept, decline]
+            if matches!(accept.as_slice(), [Operation::DamageTo {
+                amount: 4, recipient: RecipientRef::TargetController { slot: 0 },
+            }]) && matches!(decline.as_slice(), [Operation::CounterStackTarget { target: 0, .. }]))));
+        input["then_by_choice"]["decline_damage"] = json!([]);
+        assert!(lower(&input).is_err());
+        input["then_by_choice"]["decline_damage"] = program.abilities[0].effects[0]["then_by_choice"]["decline_damage"].clone();
+        input["then_by_choice"]["accept_damage"][0]["target"] = json!("$controller");
+        assert!(lower(&input).is_err());
+    }
+
+    #[test]
+    fn lowers_optional_source_damage_v1_v3_and_rejects_v2_and_unbound_stack_targets() {
         let (record, program) = make_ctx_data(
             "resolve",
             "stack",

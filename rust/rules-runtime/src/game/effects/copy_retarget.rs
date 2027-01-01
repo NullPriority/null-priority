@@ -29,13 +29,24 @@ pub(crate) struct CopyRetargetRequest {
     original: StackId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     change_from: Option<Target>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    any_stack_item: bool,
 }
 
 impl CopyRetargetRequest {
-    pub(super) fn is_mandatory(&self) -> bool { self.change_from.is_some() }
+    pub(super) fn matches_operation(&self, operation: &crate::game::artifacts::Operation) -> bool {
+        use crate::game::artifacts::Operation;
+        match operation {
+            Operation::ChangeSingleSpellTarget => self.change_from.is_some() && !self.any_stack_item,
+            Operation::ChangeSingleStackTarget => self.change_from.is_some() && self.any_stack_item,
+            Operation::CopyStackItem { .. } => self.change_from.is_none() && !self.any_stack_item,
+            _ => false,
+        }
+    }
 
     pub(super) fn mandatory(
         state: &State, catalog: &Catalog, entry: &StackEntry, original: StackId,
+        any_stack_item: bool,
     ) -> Result<Option<Self>, Error> {
         let Some(spell) = scheduler::stack(state).iter().find(|item| item.id == original) else {
             return Ok(None);
@@ -43,7 +54,7 @@ impl CopyRetargetRequest {
         let [old] = spell.object.targets.as_slice() else { return Ok(None) };
         let request = Self {
             stack: entry.id, actor: entry.object.controller,
-            original, change_from: Some(*old),
+            original, change_from: Some(*old), any_stack_item,
         };
         if request.mandatory_options(state, catalog, entry)?.is_empty() { return Ok(None); }
         Ok(Some(request))
@@ -58,7 +69,7 @@ impl CopyRetargetRequest {
         if !entry.targets_checked || entry.id != self.stack || entry.id == self.original
             || entry.object.controller != self.actor || !state.player(self.actor)?.in_game
             || entry.object.targets != [Target::Stack { stack: self.original }]
-            || spell.object.kind != scheduler::StackKind::Spell
+            || (!self.any_stack_item && spell.object.kind != scheduler::StackKind::Spell)
             || spell.targets_checked || spell.object.targets != [old]
         {
             return Err(invalid_state("Single-target spell changed before reply"));
@@ -70,11 +81,24 @@ impl CopyRetargetRequest {
         {
             return Err(invalid_state("Retargeting cannot bypass the original controller's payment"));
         }
-        let requirement = single_requirement(catalog, spell)?;
+        let requirement = if self.any_stack_item {
+            stack_single_requirement(state, catalog, spell)?
+        } else {
+            single_requirement(state, catalog, spell)?
+        };
         let mut choices = actions::legal_target_candidates(
-            state, catalog, super::bindings::target_context(spell), requirement,
+            state, catalog, super::bindings::target_context(spell), &requirement,
         )?;
         choices.retain(|choice| *choice != old);
+        if self.any_stack_item {
+            let mut valid = Vec::new();
+            for choice in choices {
+                if legal_stack_single_change(state, catalog, spell, choice)? {
+                    valid.push(choice);
+                }
+            }
+            return Ok(valid);
+        }
         Ok(choices)
     }
 
@@ -100,14 +124,14 @@ impl CopyRetargetRequest {
         if !state.player(actor)?.in_game {
             return Ok(None);
         }
-        let reqs = resolve_requirements(catalog, orig)?;
+        let reqs = resolve_requirements(state, catalog, orig)?;
         let ctx = TargetContext {
             actor,
             source: orig.object.source,
             source_stack: None,
         };
         let mut has_any_candidate = false;
-        for req in reqs {
+        for req in reqs.iter() {
             if !actions::legal_target_candidates(state, catalog, ctx, req)?.is_empty() {
                 has_any_candidate = true;
                 break;
@@ -121,6 +145,7 @@ impl CopyRetargetRequest {
             actor,
             original,
             change_from: None,
+            any_stack_item: false,
         }))
     }
 
@@ -154,13 +179,13 @@ impl CopyRetargetRequest {
                 "copy retarget prompt lost its original stack item",
             ));
         };
-        if self.is_mandatory() {
+        if self.change_from.is_some() {
             if self.mandatory_options(state, catalog, entry)?.is_empty() {
                 return Err(invalid_state("Mandatory change lost every legal alternative"));
             }
             return Ok(());
         }
-        let _ = resolve_requirements(catalog, orig)?;
+        let _ = resolve_requirements(state, catalog, orig)?;
         Ok(())
     }
 
@@ -171,7 +196,7 @@ impl CopyRetargetRequest {
         entry: &StackEntry,
     ) -> Result<Vec<ChoiceSlot>, Error> {
         self.validate(state, catalog, entry)?;
-        if self.is_mandatory() {
+        if self.change_from.is_some() {
             let options = self.mandatory_options(state, catalog, entry)?.into_iter()
                 .map(|target| ChoiceValue::Target { target }).collect();
             return Ok(vec![ChoiceSlot { id: CHANGE_SLOT.into(), min: 1, max: 1, options }]);
@@ -180,7 +205,7 @@ impl CopyRetargetRequest {
             .iter()
             .find(|e| e.id == self.original)
             .ok_or_else(|| invalid_state("copy retarget prompt lost its original stack item"))?;
-        let reqs = resolve_requirements(catalog, orig)?;
+        let reqs = resolve_requirements(state, catalog, orig)?;
         let ctx = TargetContext {
             actor: self.actor,
             source: orig.object.source,
@@ -235,10 +260,10 @@ impl CopyRetargetRequest {
         if let Some(old) = self.change_from {
             let choices = self.mandatory_options(state, catalog, entry)?;
             let new = decode_change(selection, &choices)?;
-            scheduler::change_spell_target(state, catalog, entry, self.original, old, new)?;
+            scheduler::change_single_target(state, catalog, entry, self.original, old, new, self.any_stack_item)?;
             return Ok(true);
         }
-        let reqs = resolve_requirements(catalog, orig)?;
+        let reqs = resolve_requirements(state, catalog, orig)?;
         let orig_targets = orig.object.targets.clone();
         let orig_source = orig.object.source;
         let ctx = TargetContext {
@@ -333,13 +358,46 @@ fn decode_change(selection: &Selection, choices: &[Target]) -> Result<Target, Er
 pub(crate) fn legal_single_change(
     state: &State, catalog: &Catalog, spell: &StackEntry, replacement: &Target,
 ) -> Result<bool, Error> {
-    actions::target_is_legal(state, catalog, super::bindings::target_context(spell),
-        single_requirement(catalog, spell)?, replacement)
+    let requirement = single_requirement(state, catalog, spell)?;
+    actions::target_is_legal(
+        state, catalog, super::bindings::target_context(spell), requirement.as_ref(), replacement,
+    )
+}
+
+pub(crate) fn legal_stack_single_change(
+    state: &State,
+    catalog: &Catalog,
+    item: &StackEntry,
+    replacement: Target,
+) -> Result<bool, Error> {
+    let mut proposed = item.clone();
+    let [target] = proposed.object.targets.as_mut_slice() else { return Ok(false) };
+    *target = replacement;
+    super::validate_resolution_targets(state, catalog, &proposed)
+}
+
+fn stack_single_requirement<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    item: &'a StackEntry,
+) -> Result<std::borrow::Cow<'a, TargetRequirement>, Error> {
+    if let Some(bestow) = super::bestow_resolution_target(state, catalog, item)? {
+        return Ok(std::borrow::Cow::Owned(bestow));
+    }
+    let ability = super::resolution_ability(catalog, item)?;
+    let requirements = super::target_bindings(catalog, ability, item)?;
+    let [requirement] = requirements.as_slice() else {
+        return Err(invalid_state("Target change requires one bound requirement"));
+    };
+    Ok(std::borrow::Cow::Borrowed(*requirement))
 }
 
 fn single_requirement<'a>(
-    catalog: &'a Catalog, spell: &StackEntry,
-) -> Result<&'a TargetRequirement, Error> {
+    state: &State, catalog: &'a Catalog, spell: &StackEntry,
+) -> Result<std::borrow::Cow<'a, TargetRequirement>, Error> {
+    if let Some(requirement) = super::bestow_resolution_target(state, catalog, spell)? {
+        return Ok(std::borrow::Cow::Owned(requirement));
+    }
     let ability = spell.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
         .ok_or_else(|| invalid_state("Retargeted spell lacks an authored ability"))?;
     actions::validate_stack_declaration(catalog, spell, ability)?;
@@ -365,7 +423,8 @@ fn single_requirement<'a>(
             }
         }
     }
-    selected.ok_or_else(|| invalid_state("Mandatory target change lacks a bound requirement"))
+    selected.map(std::borrow::Cow::Borrowed)
+        .ok_or_else(|| invalid_state("Mandatory target change lacks a bound requirement"))
 }
 
 #[test]
@@ -388,9 +447,13 @@ fn copy_target_slot_id(index: usize) -> String {
 }
 
 fn resolve_requirements<'a>(
+    state: &State,
     catalog: &'a Catalog,
     orig: &StackEntry,
-) -> Result<&'a [TargetRequirement], Error> {
+) -> Result<std::borrow::Cow<'a, [TargetRequirement]>, Error> {
+    if let Some(requirement) = super::bestow_resolution_target(state, catalog, orig)? {
+        return Ok(std::borrow::Cow::Owned(vec![requirement]));
+    }
     if !orig.triggered_target_groups.is_empty() {
         return Err(Error::new(
             ErrorCode::UnsupportedCapability,
@@ -409,14 +472,14 @@ fn resolve_requirements<'a>(
         .find(|candidate| candidate.id == ability_id)
         .ok_or_else(|| invalid_state("copied stack item ability is missing from catalog"))?;
     if ability.targets.len() == orig.object.targets.len() {
-        return Ok(&ability.targets);
+        return Ok(std::borrow::Cow::Borrowed(&ability.targets));
     }
     if ability.targets.is_empty() && orig.triggered_modes.len() == 1 {
         let mode_id = orig.triggered_modes[0];
         if let Some(mode) = ability.modes.iter().find(|m| m.id == mode_id)
             && mode.targets.len() == orig.object.targets.len()
         {
-            return Ok(&mode.targets);
+            return Ok(std::borrow::Cow::Borrowed(&mode.targets));
         }
     }
     Err(Error::new(

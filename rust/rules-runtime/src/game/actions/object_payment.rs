@@ -85,6 +85,16 @@ fn append_paid_object_demands(
 ) {
     let mut inspect_body = |body: &[crate::game::artifacts::Operation]| {
         let _ = visit_instruction_paths(body, |_, op| {
+            if slot == CostSlotId(0)
+                && let crate::game::artifacts::Operation::Library {
+                    instruction: crate::game::artifacts::LibraryInstruction::Selection {
+                        selection: crate::game::artifacts::LibrarySelection::SearchLibrary { filter, .. },
+                    },
+                } = op
+                && filter.search_rule.as_ref().is_some_and(|rule| rule.paid_sacrifice_type().is_some())
+            {
+                demand.effective = true;
+            }
             for expr in op.amount_operands() {
                 append_paid_object_expr_demand(expr, slot, demand);
             }
@@ -359,6 +369,8 @@ fn available(
             if !payer_access_ok(card, actor, term.access)
                 || (term.source_relation == SourceRelation::Another
                     && !is_other_object(chosen, source))
+                || (term.operation == SelectedOperation::Exile && term.access == PayerAccess::OwnHand
+                    && (card.physical.is_none() || card.face_down))
                 || (term.operation == SelectedOperation::Tap && card.tapped)
             {
                 return Ok(false);
@@ -809,7 +821,9 @@ fn can_pay_object_life_cost(
     frame: &CharacteristicRead<'_>,
     actor: SeatId,
     source: ObjectRef,
+    spec: &CostSpec,
     total_life: u32,
+    fixed_alternate: Option<&crate::game::artifacts::cast_permissions::FixedAlternatePayment>,
 ) -> Result<bool, Error> {
     if frame.catalog().schema_version() < 6 {
         return Ok(false);
@@ -817,7 +831,12 @@ fn can_pay_object_life_cost(
     let Ok(card) = frame.state().object(source) else {
         return Ok(false);
     };
-    if card.zone != Zone::Battlefield || card.controller != actor {
+    let valid_source = if let Some(payment) = fixed_alternate {
+        card.zone == Zone::Hand && card.owner == actor && spec == &payment.cost_spec()
+    } else {
+        card.zone == Zone::Battlefield && card.controller == actor
+    };
+    if !valid_source {
         return Ok(false);
     }
     can_pay_life_with_catalog(frame.state(), frame.catalog(), actor, total_life).map_err(Error::from)
@@ -927,11 +946,30 @@ pub(super) fn squad_discard_slot(
         max: u16::try_from(options.len()).unwrap_or(u16::MAX), options })
 }
 
+pub(super) fn offer_kicker_object(
+    frame: &CharacteristicRead<'_>, actor: SeatId, source: ObjectRef, cost: &CostSpec,
+) -> Result<Option<ChoiceSlot>, Error> {
+    let Some(object) = &cost.kicker_object else { return Ok(None) };
+    let spec = CostSpec { objects: vec![object.as_ref().clone()], ..CostSpec::default() };
+    let Some(slots) = offer_slots(frame, actor, source, &spec)? else { return Ok(None) };
+    let [mut slot]: [ChoiceSlot; 1] = slots.try_into()
+        .map_err(|_| reject("Selected kicker requires exactly one object slot"))?;
+    slot.id = slot_name(index(cost.objects.len())?);
+    Ok(Some(slot))
+}
+
 pub(super) fn offer_slots(
     frame: &CharacteristicRead<'_>,
     actor: SeatId,
     source: ObjectRef,
     spec: &CostSpec,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    offer_slots_with_fixed_alternate(frame, actor, source, spec, None)
+}
+
+pub(super) fn offer_slots_with_fixed_alternate(
+    frame: &CharacteristicRead<'_>, actor: SeatId, source: ObjectRef, spec: &CostSpec,
+    fixed_alternate: Option<&crate::game::artifacts::cast_permissions::FixedAlternatePayment>,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     if spec.random_discard > 0 {
         let hand = random_discard_hand_candidates(frame.state(), actor, source)?;
@@ -940,7 +978,7 @@ pub(super) fn offer_slots(
         }
     }
     let life_total = spec.checked_life_payment_total()?;
-    if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, life_total)? {
+    if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, spec, life_total, fixed_alternate)? {
         return Ok(None);
     }
     let mut slots = Vec::with_capacity(spec.objects.len());
@@ -1164,6 +1202,14 @@ pub(super) fn declare(
     selection: &Selection,
     terms: super::declaration::Terms,
 ) -> Result<CostDeclaration, Error> {
+    declare_with_fixed_alternate(frame, actor, source, spec, selection, terms, None)
+}
+
+pub(super) fn declare_with_fixed_alternate(
+    frame: &CharacteristicRead<'_>, actor: SeatId, source: ObjectRef, spec: Option<&CostSpec>,
+    selection: &Selection, terms: super::declaration::Terms,
+    fixed_alternate: Option<&crate::game::artifacts::cast_permissions::FixedAlternatePayment>,
+) -> Result<CostDeclaration, Error> {
     let mut declaration = CostDeclaration {
         announced_x: terms.announced_x,
         kicker_paid: terms.kicker_paid,
@@ -1190,7 +1236,7 @@ pub(super) fn declare(
             }
         }
         let life_total = spec.checked_life_payment_total()?;
-        if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, life_total)? {
+        if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, spec, life_total, fixed_alternate)? {
             return Err(reject("Insufficient life to pay the additional cost"));
         }
         let mut total_life = life_total;
@@ -1201,7 +1247,12 @@ pub(super) fn declare(
                 _ => return Err(reject("One explicit alternative payment is required")),
             });
         }
-        for (position, cost) in spec.objects.iter().enumerate() {
+        if spec.kicker_object.is_some() && !terms.kicker_paid
+            && !choice_values(selection, &slot_name(index(spec.objects.len())?)).is_empty()
+        {
+            return Err(reject("Kicker objects require an announced Kicker payment"));
+        }
+        for (position, cost) in spec.objects.iter().chain(spec.kicker_object.as_deref().filter(|_| terms.kicker_paid)).enumerate() {
             let slot = index(position)?;
             let values = choice_values(selection, &slot_name(slot));
             let cost = match cost {
@@ -1457,11 +1508,14 @@ pub(super) fn commit_life_payments(
     source: ObjectRef,
     ability: &AbilityDefinition,
     declaration: &CostDeclaration,
+    cast_arrival: Option<EventId>,
 ) -> Result<Vec<EventId>, Error> {
     let Some(spec) = ability.costs.as_ref() else {
         return Ok(Vec::new());
     };
-    let fixed_total = spec.checked_life_payment_total()?;
+    let fixed_total = spec.checked_life_payment_total()?
+        .checked_add(spec.kicked_life_amount(declaration.kicker_paid))
+        .ok_or_else(|| reject("Life kicker amount overflows its payment"))?;
     let has_fixed_life = spec
         .objects
         .iter()
@@ -1551,7 +1605,12 @@ pub(super) fn commit_life_payments(
         return Err(reject("Insufficient life to pay the additional cost"));
     }
     if !is_activated {
-        let event = pay_life_with_event(state, catalog, actor, total, None, None)
+        let debit_cause = if spec.kicked_life_amount(declaration.kicker_paid) > 0 {
+            Some(cast_arrival.ok_or_else(|| reject("Life kicker lacks its stack arrival"))?)
+        } else {
+            None
+        };
+        let event = pay_life_with_event(state, catalog, actor, total, None, debit_cause)
             .map_err(Error::from)?
             .ok_or_else(|| {
                 Error::new(
@@ -1750,7 +1809,8 @@ pub(super) fn commit(
         let cost = if squad_discard {
             &ObjectCost::Discard
         } else {
-            spec.object(selected.slot).ok_or_else(|| reject("Additional cost slot is stale"))?
+            spec.object_with_kicker(selected.slot, declaration.kicker_paid)
+                .ok_or_else(|| reject("Additional cost slot is stale"))?
         };
         let cost = match cost {
             ObjectCost::Alternative { options } => {
@@ -1985,10 +2045,28 @@ pub(super) fn commit(
                 ));
             }
         };
-        if declaration.cast_method == crate::game::artifacts::CastMethod::WebSlinging {
+        if matches!(
+            declaration.cast_method,
+            crate::game::artifacts::CastMethod::WebSlinging | crate::game::artifacts::CastMethod::Offering
+        ) || (declaration.cast_method == crate::game::artifacts::CastMethod::AlternativeFixedMana
+            && matches!(cost, ObjectCost::Selected { .. }))
+            || (declaration.cast_method == crate::game::artifacts::CastMethod::Evoke
+            && operation == PaidDepartureKind::Exile)
+        {
+            demand.effective = true;
+        }
+        if declaration.cast_method == crate::game::artifacts::CastMethod::Sneak {
+            if operation != PaidDepartureKind::ReturnToOwnerHand
+                || !super::sneak::in_window(state, actor)
+                || !crate::game::combat::ninjutsu_return_candidates(catalog, state, actor)?
+                    .iter().any(|candidate| candidate.attacker == selected.object)
+            {
+                return Err(reject("Sneak requires its exact controlled unblocked attacker"));
+            }
             demand.effective = true;
         }
         if operation == PaidDepartureKind::Sacrifice {
+            demand.offering_cost = declaration.cast_method == crate::game::artifacts::CastMethod::Offering;
             append_paid_object_demands(ability, selected.slot, &mut demand);
         }
         let context = |error: crate::game::events::EventError| {
@@ -2006,7 +2084,9 @@ pub(super) fn commit(
         };
         let movement =
             ZoneProposal::for_object(state, selected.object, destination, None).map_err(context)?;
-        let movement = if squad_discard {
+        let movement = if squad_discard || (declaration.cast_method == crate::game::artifacts::CastMethod::AlternativeFixedMana
+            && operation == PaidDepartureKind::Discard)
+        {
             movement.with_discard_actor(actor)?
         } else {
             movement
@@ -2664,6 +2744,7 @@ mod tests {
             arrival.object,
             &ability,
             &decl_3,
+            None,
         )
         .expect("pay X = 3 life");
         assert_eq!(events_3.len(), 1);
@@ -2711,6 +2792,7 @@ mod tests {
                 arrival.object,
                 &ability,
                 &decl_too_high,
+                None,
             )
             .is_err()
         );
@@ -2726,6 +2808,7 @@ mod tests {
                 arrival.object,
                 &ability,
                 &CostDeclaration::default(),
+                None,
             )
             .is_err()
         );
@@ -2744,6 +2827,7 @@ mod tests {
             arrival.object,
             &ability,
             &decl_0,
+            None,
         )
         .expect("pay X = 0 life");
         assert!(events_0.is_empty());

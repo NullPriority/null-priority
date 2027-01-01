@@ -2,6 +2,7 @@
 
 pub(crate) mod bounded_hand_cast;
 pub(crate) mod cast_targeted_graveyard;
+pub(crate) mod cipher;
 pub(crate) mod connive;
 pub(crate) mod counter_placement;
 pub(crate) mod earthbend;
@@ -31,7 +32,7 @@ use super::artifacts::instruction::{
 use super::combat;
 use super::layers;
 use super::events::{
-    self, DamageContinuation, DamageProgress, ZoneContinuation, ZoneProgress, ZoneProposal,
+    self, DamageContinuation, DamageProgress, EventKind, ZoneContinuation, ZoneProgress, ZoneProposal,
 };
 use super::scheduler::{self, StackEntry, StackKind, TriggerReceiptId};
 use super::state::{
@@ -51,6 +52,7 @@ mod choose_option;
 mod choose_untap_lands;
 mod conditional_counter;
 mod conditional_zone_moves;
+mod conditional_destruction;
 mod controlled_attachment_set;
 mod creature_type;
 /// CR 205.3m vocabulary shared by creature-type choices and the native lowerer.
@@ -60,10 +62,12 @@ mod cumulative_upkeep;
 pub(crate) mod delayed;
 mod delayed_schedule;
 pub mod designations;
+pub(crate) mod cases;
 mod discard_draw_up_to;
 mod discard_hands;
 mod return_random_gy;
 mod draws;
+pub(crate) mod venture_wizard;
 mod echo;
 mod choose_graveyard_return;
 pub(crate) mod exile_top_choose;
@@ -80,7 +84,9 @@ pub(crate) use gain_control::{
 };
 pub mod intrinsic;
 mod library;
+mod parley;
 pub(crate) use library::AuthorizedLibraryPrompt;
+pub(crate) mod champion;
 pub(crate) mod linked_exile;
 mod mana_op;
 mod mode_body;
@@ -92,6 +98,8 @@ mod optional_payment;
 mod path;
 mod prevention;
 mod committed_sacrifice;
+pub(crate) mod tomb;
+pub(crate) mod throne;
 pub mod private_selection;
 mod proliferate;
 mod put_graveyard_targets_in_library;
@@ -101,20 +109,23 @@ mod reveal_until;
 mod search_named;
 mod soulbond;
 pub(crate) mod spell_names;
+pub(crate) mod spell_grants;
 mod tap_state;
 mod target_reveal;
 pub(crate) mod dungeon;
+pub(crate) mod venture_limits;
 pub(crate) mod tempt;
 pub(crate) use private_selection::{AuthorizedPrivatePrompt, PrivateOperand};
 pub use target_reveal::EffectResultReceipt;
 pub(crate) use target_reveal::validate_previous_result;
 pub(crate) mod tokens;
 mod turn_result;
+mod airbend;
 pub(crate) mod attached_permanent;
 pub mod siege_defeat;
 pub mod cast_permissions;
 mod copy_retarget;
-pub(crate) use copy_retarget::legal_single_change;
+pub(crate) use copy_retarget::{legal_single_change, legal_stack_single_change};
 pub mod copy_transform;
 pub mod static_permissions;
 pub mod action_permission_rules;
@@ -137,6 +148,8 @@ mod tests;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstructionOutcome {
     /// The scheduler must retire the paid-or-declined trigger before eliminating its controller.
+    /// Retire the resolving ability before the named player leaves the game.
+    TargetLoses(SeatId),
     ControllerLoses,
     Applied,
     Skipped,
@@ -228,6 +241,8 @@ enum PendingInstruction {
     ApnapMove {
         request: private_selection::ApnapMove,
     },
+    Tomb { request: tomb::TombRequest },
+    Throne { request: throne::ThroneRequest },
     CommittedSacrifice {
         request: committed_sacrifice::CommittedSacrificePending,
     },
@@ -256,6 +271,11 @@ enum PendingInstruction {
     Soulbond {
         request: soulbond::SoulbondRequest,
     },
+    Champion { request: champion::ChampionRequest },
+    CipherEncode { request: cipher::EncodeRequest },
+    CipherMove { request: cipher::EncodeMove },
+    CipherCopy { request: cipher::CopyRequest },
+    ChampionMove { selected: Option<ObjectRef>, continuation: events::ZoneContinuation },
     ChooseAttackingTokenDestinations {
         request: tokens::attacking::AttackingTokenRequest,
     },
@@ -271,6 +291,9 @@ enum PendingInstruction {
     },
     Discover {
         request: discover::DiscoverRequest,
+    },
+    DiscoverMove {
+        request: discover::DiscoverMove,
     },
     DamageThenReanimate {
         continuation: DamageContinuation,
@@ -354,6 +377,12 @@ enum PendingInstruction {
     SearchNamed {
         request: search_named::SearchNamedRequest,
     },
+    CumulativeUpkeepLife {
+        request: cumulative_upkeep::LifeRequest,
+    },
+    CumulativeUpkeepObjects {
+        request: cumulative_upkeep::ObjectRequest,
+    },
     CumulativeUpkeep {
         request: actions::ResolutionManaRequest,
     },
@@ -394,6 +423,11 @@ enum PendingInstruction {
         path: InstructionPath,
         domain: PrivateDomain,
     },
+    AmassArmy {
+        actor: SeatId,
+        candidates: Vec<ObjectRef>,
+        path: InstructionPath,
+    },
     BolsterTie {
         actor: SeatId,
         candidates: Vec<ObjectRef>,
@@ -409,6 +443,9 @@ enum PendingInstruction {
     DestroyAllReplacement {
         continuation: events::DestructionContinuation,
         path: InstructionPath,
+    },
+    WizardCast {
+        request: venture_wizard::WizardOffer,
     },
     BoundedHandCast {
         request: bounded_hand_cast::BoundedHandCastRequest,
@@ -445,6 +482,8 @@ impl PendingInstruction {
             Self::PrivateMove { request } => Some(request.path()),
             Self::Apnap { request } => Some(request.path()),
             Self::ApnapMove { request } => Some(request.path()),
+            Self::Tomb { request } => Some(request.path()),
+            Self::Throne { request } => Some(request.path()),
             Self::CommittedSacrifice { request } => Some(request.path()),
             Self::OptionalMana { request } => Some(request.path()),
             Self::ChooseOption { request } => Some(request.path()),
@@ -455,16 +494,18 @@ impl PendingInstruction {
             Self::TargetLibraryInspection { request } => Some(request.path()),
             Self::TargetLibraryInspectionMove { request } => Some(request.path()),
             Self::OptionalPayment { request } => Some(request.path()),
+            Self::CumulativeUpkeepObjects { request } => Some(request.path()),
             Self::SearchNamed { request } => Some(request.path()),
             Self::Connive { path, .. } => Some(path),
             Self::FaceDownChoice { path, .. } | Self::ManifestDread { path, .. } => Some(path),
-            Self::BolsterTie { path, .. } => Some(path),
+            Self::AmassArmy { path, .. } | Self::BolsterTie { path, .. } => Some(path),
             Self::ChooseDamageSource { request } => Some(request.path()),
             Self::ChooseExiledForPlay { request } => Some(request.path()),
             Self::DestroyAllReplacement { path, .. } => Some(path),
             Self::MadnessCast { path, .. } => Some(path),
             Self::BoundedHandCast { request } => Some(request.path()),
             Self::CastTargetedGraveyard { request } => Some(request.path()),
+            Self::DiscoverMove { request } => Some(&request.path),
             Self::Discover { request } => Some(request.path()),
             Self::DamageThenReanimate { path, .. } => Some(path),
             _ => None,
@@ -512,6 +553,13 @@ impl InstructionFrame {
 }
 
 impl EffectContinuation {
+    pub(crate) fn bounded_hand_cast_request(&self) -> Option<&bounded_hand_cast::BoundedHandCastRequest> {
+        match &self.pending {
+            PendingInstruction::BoundedHandCast { request } => Some(request),
+            _ => None,
+        }
+    }
+
     pub fn optional_effect_body<'a>(
         &self,
         catalog: &'a Catalog,
@@ -536,6 +584,33 @@ impl EffectContinuation {
         request.validate(entry, parent).ok()?;
         Some(&parent.body)
     }
+    pub(crate) fn pending_child_cast_offers(
+        &self, state: &State, catalog: &Catalog, entry: &StackEntry,
+    ) -> Result<Vec<crate::game::wire::Offer>, Error> {
+        match &self.pending {
+            PendingInstruction::Discover { request } => request.declared_offers(state, catalog, entry),
+            PendingInstruction::CipherCopy { request } => Ok(request.offer(state, catalog, entry)?.into_iter().collect()),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    pub(crate) fn quote_pending_child_cast(
+        &self, state: &State, catalog: &Catalog, entry: &StackEntry,
+        offer: &crate::game::wire::Offer, prefix: &Selection,
+    ) -> Result<crate::game::actions::PaymentQuote, Error> {
+        validate_continuation_binding(state, catalog, entry, self)?;
+        match &self.pending {
+            PendingInstruction::Discover { request } => request.quote_declared(state, catalog, entry, offer, prefix),
+            PendingInstruction::CipherCopy { request } => request.quote(state, catalog, entry, prefix),
+            _ => Err(invalid_state("Expected a pending copy or Discover cast")),
+        }
+    }
+
+    pub(crate) fn miracle_reveal_source(&self) -> Option<ObjectRef> {
+        let PendingInstruction::Draw { request } = &self.pending else { return None };
+        request.miracle_reveal_source()
+    }
+
     pub fn choice_slots(
         &self,
         state: &State,
@@ -548,6 +623,7 @@ impl EffectContinuation {
                 scheduler::damage_replacement_slot(continuation.choice())
             }
             PendingInstruction::Zone { continuation }
+            | PendingInstruction::ChampionMove { continuation, .. }
             | PendingInstruction::RevealedEntry { continuation, .. } => {
                 scheduler::zone_choice_slot(continuation.choice())?
             }
@@ -560,13 +636,27 @@ impl EffectContinuation {
             PendingInstruction::ApnapMove { request } => {
                 scheduler::zone_choice_slot(request.choice())?
             }
-            PendingInstruction::Draw { request } => scheduler::zone_choice_slot(request.choice())?,
+            PendingInstruction::Draw { request } => request.slot(state, catalog)?,
             PendingInstruction::Private { request } => request.slot(state, catalog, entry)?,
             PendingInstruction::Apnap { request } => return request.slots(state, catalog, entry),
+            PendingInstruction::Tomb { request } => request.slot(state, catalog, entry)?,
+            PendingInstruction::Throne { request } => request.slot(state, catalog, entry)?,
             PendingInstruction::CommittedSacrifice { request } => request.slot(state, catalog, entry)?,
             PendingInstruction::RevealedAura { choice, .. } => target_reveal::aura_slot(choice),
             PendingInstruction::Soulbond { request } => {
                 request.validate(state, catalog, entry)?;
+                request.slot()
+            }
+            PendingInstruction::CipherEncode { request } => request.slot(),
+            PendingInstruction::CipherCopy { .. } => cipher::decline_slot(),
+            PendingInstruction::CipherMove { request } => scheduler::zone_choice_slot(request.continuation.choice())?,
+            PendingInstruction::Champion { request } => {
+                let Operation::ChooseChampionExile { predicate, .. } = continuation_operation(
+                    catalog, entry, self.instruction_path.as_ref(), self.branch,
+                )? else {
+                    return Err(invalid_state("champion offer lost its authored effect"));
+                };
+                request.validate(state, catalog, entry, predicate)?;
                 request.slot()
             }
             PendingInstruction::ChooseAttackingTokenDestinations { request } => {
@@ -584,6 +674,10 @@ impl EffectContinuation {
             | PendingInstruction::CumulativeUpkeep { request }
             | PendingInstruction::Extort { request } => {
                 return actions::resolution_mana_slots(state, catalog, request);
+            }
+            PendingInstruction::CumulativeUpkeepLife { request } => request.slot(state, catalog, entry)?,
+            PendingInstruction::CumulativeUpkeepObjects { request } => {
+                return request.slots(state, catalog, entry);
             }
             PendingInstruction::OptionalMana { request } => {
                 request.validate_operation(state, catalog, entry)?;
@@ -662,7 +756,7 @@ impl EffectContinuation {
             }
             PendingInstruction::VentureRoomChoice { request } => {
                 let dungeon_state = state.dungeon_state.as_ref().cloned().unwrap_or_default();
-                request.validate(state, &dungeon_state, entry.object.controller)?;
+                request.validate(state, &dungeon_state, request.actor())?;
                 request.slot()
             }
             PendingInstruction::ControlledAttachmentSet { request } => request.slot(state, catalog, entry)?,
@@ -737,7 +831,8 @@ impl EffectContinuation {
                         .collect(),
                 }
             }
-            PendingInstruction::BolsterTie { candidates, .. } => ChoiceSlot {
+            PendingInstruction::AmassArmy { candidates, .. }
+            | PendingInstruction::BolsterTie { candidates, .. } => ChoiceSlot {
                 id: scheduler::replies::SELECTION_CARDS.into(),
                 min: 1, max: 1,
                 options: candidates.iter().map(|&object| ChoiceValue::Target {
@@ -755,9 +850,11 @@ impl EffectContinuation {
                 scheduler::destruction_replacement_slot(continuation.choice())
             }
             PendingInstruction::MadnessCast { .. } => madness_cast_slot(),
-            PendingInstruction::BoundedHandCast { request } => request.choice_slot(),
+            PendingInstruction::WizardCast { request } => request.slot(state, catalog, entry)?,
+            PendingInstruction::BoundedHandCast { request } => request.decline_slot(),
             PendingInstruction::CastTargetedGraveyard { request } => request.choice_slot(),
-            PendingInstruction::Discover { .. } => discover::choice_slot(),
+            PendingInstruction::Discover { request } => request.slot(state, catalog, entry)?,
+            PendingInstruction::DiscoverMove { request } => scheduler::zone_choice_slot(request.zone.choice())?,
             PendingInstruction::ReturnOwnCommanderToHand { request } => request.choice_slot(),
             PendingInstruction::OwnedCommanderManaValue { request } => request.choice_slot(),
             PendingInstruction::EffectMana => effect_mana_slot(),
@@ -839,21 +936,32 @@ impl EffectContinuation {
         }
     }
 
+    pub(crate) fn tomb_prompt(&self) -> Option<tomb::TombPrompt> {
+        match &self.pending {
+            PendingInstruction::Tomb { request } => request.prompt(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn held_zone_choice(&self) -> Option<&events::ZoneChoice> {
         match &self.pending {
             PendingInstruction::Zone { continuation }
             | PendingInstruction::RevealedEntry { continuation, .. }
             | PendingInstruction::ExploitZone { continuation, .. }
             | PendingInstruction::GraveyardReturnZone { continuation }
-            | PendingInstruction::GraveyardReturnDrawZone { continuation, .. } => Some(continuation.choice()),
+            | PendingInstruction::GraveyardReturnDrawZone { continuation, .. }
+            | PendingInstruction::ChampionMove { continuation, .. } => Some(continuation.choice()),
+            PendingInstruction::DiscoverMove { request } => Some(request.zone.choice()),
             PendingInstruction::RecycleGraveyards { request } => Some(request.continuation.choice()),
             PendingInstruction::PrivateMove { request } => Some(request.choice()),
             PendingInstruction::ApnapMove { request } => Some(request.choice()),
+            PendingInstruction::Tomb { request } => request.held_zone_choice(),
+            PendingInstruction::Throne { request } => request.held_zone_choice(),
             PendingInstruction::CommittedSacrifice { request } => request.held_zone_choice(),
             PendingInstruction::DiscardHandsMove { request } => Some(request.choice()),
             PendingInstruction::HandInspectionMove { request } => Some(request.choice()),
             PendingInstruction::TargetLibraryInspectionMove { request } => Some(request.choice()),
-            PendingInstruction::Draw { request } => Some(request.choice()),
+            PendingInstruction::Draw { request } => request.choice(),
             _ => None,
         }
     }
@@ -880,12 +988,15 @@ impl EffectContinuation {
             | PendingInstruction::RevealedEntry { continuation, .. }
             | PendingInstruction::ExploitZone { continuation, .. }
             | PendingInstruction::GraveyardReturnZone { continuation }
-            | PendingInstruction::GraveyardReturnDrawZone { continuation, .. } => continuation.choice().actor,
+            | PendingInstruction::GraveyardReturnDrawZone { continuation, .. }
+            | PendingInstruction::ChampionMove { continuation, .. } => continuation.choice().actor,
             PendingInstruction::RecycleGraveyards { request } => request.continuation.choice().actor,
             PendingInstruction::Private { request } => request.actor(),
             PendingInstruction::PrivateMove { request } => request.choice().actor,
             PendingInstruction::Apnap { request } => request.actor(),
             PendingInstruction::ApnapMove { request } => request.actor(),
+            PendingInstruction::Tomb { request } => request.actor(),
+            PendingInstruction::Throne { request } => request.actor(),
             PendingInstruction::CommittedSacrifice { request } => request.actor(),
             PendingInstruction::DiscardHandsMove { request } => request.actor(),
             PendingInstruction::DiscardDrawUpTo { request } => request.actor(),
@@ -893,13 +1004,15 @@ impl EffectContinuation {
             PendingInstruction::HandInspectionMove { request } => request.actor(),
             PendingInstruction::TargetLibraryInspection { request } => request.actor(),
             PendingInstruction::TargetLibraryInspectionMove { request } => request.actor(),
-            PendingInstruction::Draw { request } => request.choice().actor,
+            PendingInstruction::Draw { request } => request.actor(),
             PendingInstruction::Echo { request }
             | PendingInstruction::CounterPayment { request }
             | PendingInstruction::CumulativeUpkeep { request }
             | PendingInstruction::Extort { request } => request.payer,
             PendingInstruction::ModularTransfer { actor, .. }
             | PendingInstruction::GraftTransfer { actor, .. } => *actor,
+            PendingInstruction::CumulativeUpkeepLife { request } => request.actor(),
+            PendingInstruction::CumulativeUpkeepObjects { request } => request.actor(),
             PendingInstruction::OptionalMana { request } => request.actor(),
             PendingInstruction::OptionalPayment { request } => request.actor(),
             PendingInstruction::ChooseMana { request } => request.actor(),
@@ -919,20 +1032,27 @@ impl EffectContinuation {
             PendingInstruction::VentureRoomChoice { request } => request.actor(),
             PendingInstruction::Connive { actor, .. } => *actor,
             PendingInstruction::FaceDownChoice { actor, .. } | PendingInstruction::ManifestDread { actor, .. } => *actor,
-            PendingInstruction::BolsterTie { actor, .. } => *actor,
+            PendingInstruction::AmassArmy { actor, .. }
+            | PendingInstruction::BolsterTie { actor, .. } => *actor,
             PendingInstruction::ChooseDamageSource { request } => request.actor(),
             PendingInstruction::ChooseExiledForPlay { request } => request.actor(),
             PendingInstruction::DestroyAllReplacement { continuation, .. } => {
                 continuation.choice().actor
             }
             PendingInstruction::MadnessCast { .. } => self.frame.controller,
+            PendingInstruction::WizardCast { .. } => self.frame.controller,
             PendingInstruction::BoundedHandCast { request } => request.actor(),
             PendingInstruction::CastTargetedGraveyard { request } => request.actor(),
+            PendingInstruction::DiscoverMove { request } => request.zone.choice().actor,
             PendingInstruction::Discover { request } => request.actor(),
             PendingInstruction::ReturnOwnCommanderToHand { request } => request.actor(),
             PendingInstruction::OwnedCommanderManaValue { request } => request.actor(),
             PendingInstruction::EffectMana => self.frame.controller,
             PendingInstruction::Soulbond { request } => request.actor(),
+            PendingInstruction::Champion { request } => request.actor(),
+            PendingInstruction::CipherEncode { request } => request.actor,
+            PendingInstruction::CipherCopy { request } => request.actor,
+            PendingInstruction::CipherMove { request } => request.continuation.choice().actor,
             PendingInstruction::ChooseAttackingTokenDestinations { request } => request.actor(),
             PendingInstruction::ControlledAttachmentSet { request } => request.actor(),
             PendingInstruction::PutGraveyardTargetsInLibrary { request } => request.actor(),
@@ -979,6 +1099,7 @@ pub fn uses_trigger_context(ability: &AbilityDefinition) -> bool {
         matches!(
             instruction,
             Operation::DamageTo { .. } | Operation::DamageToAmount { .. }
+                | Operation::ModifyBoundPowerCostPermanent { .. }
         ) || matches!(ability.kind, AbilityKind::Triggered { .. })
             && instruction.uses_damage_source()
     })
@@ -998,7 +1119,7 @@ pub(crate) fn public_group_destruction(
     let parts = checked_mode_parts(ability, entry)?;
     for part in parts {
         for operation in part.instructions {
-            if matches!(operation, Operation::DestroyAttachedSet { .. } | Operation::DestroyByManaValue { .. } | Operation::SpareBeforeDestruction { .. }) {
+            if matches!(operation, Operation::DestroyAttachedSet { .. } | Operation::DestroyByManaValue { .. } | Operation::DestroyCreatureIf { .. } | Operation::SpareBeforeDestruction { .. } | Operation::DestroyEventObject { .. }) {
                 affected.extend(sweep_proposals(state, catalog, entry, operation)?
                     .into_iter().map(|proposal| proposal.subject));
             }
@@ -1024,6 +1145,9 @@ fn resolution_ability<'a>(
     entry: &StackEntry,
 ) -> Result<Option<&'a AbilityDefinition>, Error> {
     let program = &entry.object.program;
+    if program.ability.as_deref() == Some(crate::game::actions::disguise::PROGRAM) {
+        return Ok(Some(crate::game::actions::disguise::spell_program()));
+    }
     let card = catalog.card(&program.card).ok_or_else(|| {
         invalid_state(format!(
             "resolving card {} is absent from the catalog",
@@ -1031,14 +1155,15 @@ fn resolution_ability<'a>(
         ))
     })?;
     let Some(ability_id) = &program.ability else {
-        if !matches!(entry.object.kind, StackKind::Spell) || card.spell_ability().is_some() {
+        if !matches!(entry.object.kind, StackKind::Spell)
+            || card.all_face_abilities().any(|ability| matches!(ability.kind, AbilityKind::Spell))
+        {
             return Err(invalid_state("resolving entry has no required ability ID"));
         }
         return Ok(None);
     };
     let ability = card
-        .abilities
-        .iter()
+        .all_face_abilities()
         .find(|ability| &ability.id == ability_id)
         .ok_or_else(|| {
             invalid_state(format!(
@@ -1334,6 +1459,27 @@ fn target_bindings<'a>(
     Ok(requirements)
 }
 
+fn bestow_resolution_target(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Option<TargetRequirement>, Error> {
+    if entry.object.kind != StackKind::Spell {
+        return Ok(None);
+    }
+    let Some(source) = entry.object.source else { return Ok(None) };
+    let source = state.object(source)?;
+    if !source.is_bestowed() {
+        return Ok(None);
+    }
+    let enchant = crate::game::attachments::bestowed_enchant(catalog, source)
+        .ok_or_else(|| invalid_state("Bestow lost its admitted Enchant creature"))?;
+    if !matches!(entry.object.targets.as_slice(), [Target::Object { .. }]) {
+        return Err(invalid_state("Bestow does not bind exactly one object target"));
+    }
+    Ok(Some(enchant.target_requirement()))
+}
+
 /// Trusted replay diagnostics can count the legal domain of the actual top
 /// frame without exposing targets or choosing an action.
 pub fn resolution_target_count(
@@ -1346,6 +1492,14 @@ pub fn resolution_target_count(
         return Err(invalid_state(
             "target count does not name the current stack frame",
         ));
+    }
+    if let Some(requirement) = bestow_resolution_target(state, catalog, entry)? {
+        if index != 0 {
+            return Err(invalid_state("target count names an undeclared Bestow occurrence"));
+        }
+        return actions::count_legal_targets(
+            state, catalog, bindings::target_context(entry), &requirement,
+        );
     }
     let ability = resolution_ability(catalog, entry)?;
     let requirements = target_bindings(catalog, ability, entry)?;
@@ -1361,6 +1515,18 @@ pub fn validate_resolution_targets(
     catalog: &Catalog,
     entry: &StackEntry,
 ) -> Result<bool, Error> {
+    if bestow_resolution_target(state, catalog, entry)?.is_some() {
+        use crate::game::attachments::{AuraEntry, AuraEntryProgress, prepare_aura_entry};
+        let [Target::Object { object }] = entry.object.targets.as_slice() else {
+            return Err(invalid_state("Bestow lost its exact enchanted creature target"));
+        };
+        let source = entry.object.source.ok_or_else(|| invalid_state("Bestow lost its source"))?;
+        let enchant = crate::game::attachments::bestowed_enchant(catalog, state.object(source)?)
+            .ok_or_else(|| invalid_state("Bestow lost its admitted Enchant creature"))?;
+        return Ok(matches!(prepare_aura_entry(
+            state, catalog, &enchant, source, entry.object.controller, AuraEntry::SpellTarget(*object),
+        )?, AuraEntryProgress::Attach(_)));
+    }
     let ability = resolution_ability(catalog, entry)?;
     let requirements = target_bindings(catalog, ability, entry)?;
     if requirements.is_empty() {
@@ -1413,6 +1579,22 @@ fn current_instruction<'a>(
         }
         return Err(invalid_state("entry has no authored instruction"));
     };
+    if entry.paid_cost.as_ref().is_some_and(|paid|
+        paid.declaration.cast_method == super::artifacts::CastMethod::Bestow)
+    {
+        // The Enchant target is supplied by Bestow, not the permanent spell's
+        // empty instruction body. Resolution checks attachment legality separately.
+        let valid_shell = catalog.card(&entry.object.program.card).is_some_and(|definition|
+            super::artifacts::attachment::bestow_enchant(definition).is_some()
+                && definition.spell_ability().is_some_and(|spell| spell.id == ability.id));
+        if entry.object.kind != StackKind::Spell
+            || !valid_shell || entry.instruction != 0
+            || !matches!(entry.object.targets.as_slice(), [Target::Object { .. }])
+        {
+            return Err(invalid_state("Bestow lost its exact permanent spell shell"));
+        }
+        return Ok(None);
+    }
     if ability.has_mode_shape()
         && entry.triggered_modes.is_empty()
         && entry.paid_cost.is_none()
@@ -1502,6 +1684,7 @@ fn context_card_lki_ref(state: &State, entry: &StackEntry) -> Option<ObjectRef> 
         | events::TriggerContext::CounterRemoved { subject, .. } => Some(*subject),
         events::TriggerContext::AttachmentChanged { attachment, .. } => Some(*attachment),
         events::TriggerContext::Mutated { permanent, .. }
+        | events::TriggerContext::TurnedFaceUp { permanent, .. }
         | events::TriggerContext::ClassLevelChanged { permanent, .. } => Some(*permanent),
         events::TriggerContext::Damage { event } => {
             match events::event_at(state, *event).map(|row| &row.kind) {
@@ -1678,6 +1861,7 @@ fn bolster_options(
     state: &State, catalog: &Catalog, entry: &StackEntry, operation: &Operation,
 ) -> Result<(u32, Vec<ObjectRef>), Error> {
     let mut names = std::collections::BTreeSet::new();
+    let mut tapped_creatures = 0u32;
     let mut minimum = i32::MAX;
     let mut candidates = Vec::new();
     let read = layers::CharacteristicRead::new(state, catalog);
@@ -1691,6 +1875,14 @@ fn bolster_options(
         {
             names.insert(facts.name.clone());
         }
+        if matches!(operation, Operation::BolsterTappedCreatures)
+            && card.tapped
+            && facts.has_type(CardType::Creature)
+        {
+            tapped_creatures = tapped_creatures
+                .checked_add(1)
+                .ok_or_else(|| invalid_state("tapped creature count exceeds the counter range"))?;
+        }
         if facts.has_type(CardType::Creature) && let Some(toughness) = facts.toughness {
             if toughness < minimum {
                 minimum = toughness;
@@ -1701,6 +1893,7 @@ fn bolster_options(
     }
     let amount = match operation {
         Operation::Bolster { amount } => *amount,
+        Operation::BolsterTappedCreatures => tapped_creatures,
         Operation::BolsterArtifactTokenNames => u32::try_from(names.len())
             .map_err(|_| invalid_state("artifact name count exceeds the counter range"))?,
         _ => return Err(invalid_state("bolster choice lost its authored operation")),
@@ -1903,6 +2096,15 @@ fn apply_public_zone_followup(
         return Ok(completed(!arrivals.is_empty()));
     }
     match &followup.action {
+        PublicZoneFollowupAction::GrantHasteToArrivals => {
+            let subjects: Vec<ObjectRef> = arrivals.iter()
+                .filter(|arrival| arrival.destination == Zone::Battlefield)
+                .map(|arrival| arrival.object).collect();
+            layers::add_until_end_of_turn_set(state, catalog, &subjects, layers::Modifier {
+                keywords: vec![Keyword::Haste], ..Default::default()
+            })?;
+            Ok(completed(!subjects.is_empty()))
+        }
         PublicZoneFollowupAction::GainLifePerCard { amount_per_card } => {
             let amount = matched
                 .checked_mul(*amount_per_card)
@@ -1977,6 +2179,7 @@ fn ensure_supported_destroy_all_followup(
 ) -> Result<(), Error> {
     match followup {
         DestroyAllFollowup::GainLifePerDestroyed { .. }
+        | DestroyAllFollowup::LoseLifePerDestroyed { .. }
         | DestroyAllFollowup::DrawPerDestroyed { .. }
         | DestroyAllFollowup::AddSourceCountersPerDestroyed { .. }
         | DestroyAllFollowup::DeadlyTempestLifeLoss => Ok(()),
@@ -2089,6 +2292,17 @@ fn sweep_proposals(
     use super::artifacts::object_predicate::ManaValueFilter;
     use super::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
     let (predicate, bound) = match operation {
+        Operation::DestroyCreatureIf { target, condition } => {
+            return conditional_destruction::proposals(state, catalog, entry, *target, *condition);
+        }
+        Operation::DestroyEventObject { ref_kind, regeneration } => {
+            let subject = resolve_live_event_object(state, entry, *ref_kind, "destroy_event_object")?;
+            return Ok(subject.into_iter().map(|subject| events::DestructionProposal {
+                subject,
+                cause: events::DestructionCause::Effect { event: cause(entry) },
+                regeneration: *regeneration,
+            }).collect());
+        }
         Operation::DestroyForControllerTokens { .. } => {
             return sweep_proposals(state, catalog, entry, &Operation::DestroyTargets {
                 targets: vec![], regeneration: RegenerationPolicy::Allowed, announced_target_count: true,
@@ -2146,7 +2360,21 @@ fn sweep_proposals(
         Operation::DestroyByManaValue { predicate, bound } => (predicate, *bound),
         _ => return Err(invalid_state("destruction lost its authored set")),
     };
-    let value = if bound == SweepManaValue::CastSpell {
+    let value = if let SweepManaValue::SourceCounter { counter, .. } = bound {
+        let source = entry.object.source.ok_or_else(|| invalid_state("counter sweep lacks its source"))?;
+        if let Ok(card) = state.object(source)
+            && card.zone == Zone::Battlefield
+        {
+            card.counters.get(events::counter_name(counter)).copied().unwrap_or(0)
+        } else {
+            let receipt = events::departure(state, source)
+                .filter(|receipt| receipt.before.origin == Zone::Battlefield)
+                .ok_or_else(|| invalid_state("counter sweep lacks its source departure"))?;
+            receipt.counters_before()
+                .ok_or_else(|| invalid_state("counter sweep lacks the pre-departure counters"))?
+                .get(events::counter_name(counter)).copied().unwrap_or(0)
+        }
+    } else if bound == SweepManaValue::CastSpell {
         amounts::committed_cast_mana_value(state, entry)?
     } else if bound == SweepManaValue::AtMostPaidX
         && entry.object.kind == super::scheduler::StackKind::Spell
@@ -2180,7 +2408,8 @@ fn sweep_proposals(
             }
             SweepManaValue::EqualPaidX | SweepManaValue::AtMostPaidX =>
                 bindings::paid_announced_x(catalog, entry)?,
-            SweepManaValue::CastSpell => return Err(invalid_state("cast sweep has no payment")),
+            SweepManaValue::CastSpell | SweepManaValue::SourceCounter { .. } =>
+                return Err(invalid_state("unpaid sweep has no payment")),
         }
     };
     let mut predicate = predicate.clone();
@@ -2191,7 +2420,10 @@ fn sweep_proposals(
     });
     let batch = DestructionBatch {
         recipients: RecipientRef::Battlefield { predicate },
-        regeneration: RegenerationPolicy::Allowed,
+        regeneration: match bound {
+            SweepManaValue::SourceCounter { regeneration, .. } => regeneration,
+            _ => RegenerationPolicy::Allowed,
+        },
     };
     batch::destruction_event_proposals(state, catalog, entry, &batch, cause(entry))
 }
@@ -2385,6 +2617,17 @@ fn finish_destroy_all_with_followup(
             .map_err(|error| effect_error(entry, error))?;
             Ok(completed(true))
         }
+        DestroyAllFollowup::LoseLifePerDestroyed { multiplier } => {
+            let count = u32::try_from(counted.len())
+                .map_err(|_| invalid_state("destroy-all count exceeds u32"))?;
+            let amount = count.checked_mul(*multiplier)
+                .ok_or_else(|| invalid_state("destroy-all life loss overflow"))?;
+            let source = bindings::source_facts(state, catalog, entry)?;
+            events::lose_life_batch(
+                state, catalog, &[(entry.object.controller, amount)], source, cause(entry),
+            ).map_err(|error| effect_error(entry, error))?;
+            Ok(completed(true))
+        }
         DestroyAllFollowup::DrawPerDestroyed { amount } => {
             let count = u32::try_from(counted.len())
                 .map_err(|_| invalid_state("destroy-all count exceeds u32"))?;
@@ -2516,6 +2759,37 @@ fn movement_proposals(
     operation: &Operation,
     target: Option<Target>,
 ) -> Result<Vec<ZoneProposal>, Error> {
+    if matches!(operation, Operation::ReanimateSmallGraveyardCreaturesThenCounter) {
+        let count = single_declared_target_group_len(entry)?
+            .filter(|count| *count <= 2)
+            .ok_or_else(|| invalid_state("upkeep return lost its single up-to-two graveyard group"))?;
+        let mut proposals = Vec::new();
+        for slot in 0..count {
+            let Some(object) = bindings::legal_bound_object(state, catalog, entry, slot)? else {
+                continue;
+            };
+            state.validate_reanimate_target(catalog, object)
+                .map_err(|error| effect_error(entry, error))?;
+            if state.object(object).map_err(invalid_state)?.owner != entry.object.controller {
+                return Err(invalid_state("upkeep return changed its owned graveyard target"));
+            }
+            proposals.push(ZoneProposal::for_object(
+                state, object, Zone::Battlefield, Some(entry.object.controller),
+            ).map_err(|error| effect_error(entry, error))?);
+        }
+        return Ok(proposals);
+    }
+    if let Operation::ReanimateTargetToOwner { target } = operation {
+        let Some(object) = bindings::legal_bound_object(state, catalog, entry, usize::from(*target))?
+        else {
+            return Ok(Vec::new());
+        };
+        state.validate_reanimate_target(catalog, object)
+            .map_err(|error| effect_error(entry, error))?;
+        let owner = state.object(object).map_err(invalid_state)?.owner;
+        return Ok(vec![ZoneProposal::for_object(state, object, Zone::Battlefield, Some(owner))
+            .map_err(|error| effect_error(entry, error))?]);
+    }
     if matches!(operation, Operation::ReanimateAfterMill | Operation::BounceForPowerCounters) {
         return choose_option::chosen_movement(state, catalog, entry, matches!(operation, Operation::BounceForPowerCounters));
     }
@@ -2527,9 +2801,19 @@ fn movement_proposals(
     }
     if let Operation::ApplyDelayedReferredObject { action } = operation {
         use crate::game::artifacts::instruction::DelayedFixedObjectAction as Action;
+        if *action == Action::SacrificeCreatedTokenGroup {
+            let referred = events::created_token_group_firing(state, entry)
+                .ok_or_else(|| invalid_state("created token sacrifice lacks its exact fired group"))?;
+            return referred.iter().copied().filter(|object| state.object(*object).is_ok_and(|card|
+                card.zone == Zone::Battlefield && !card.phased_out && card.kind == crate::game::state::ObjectKind::Token
+                    && card.controller == entry.object.controller))
+                .map(|object| ZoneProposal::for_object(state, object, Zone::Graveyard, None))
+                .collect::<Result<Vec<_>, _>>().map_err(|error| effect_error(entry, error));
+        }
         let destination = match action {
             Action::ReturnDeathArrivalToOwnerHand => Zone::Hand,
-            Action::ReturnSacrificeArrivalToOwnerBattlefield => Zone::Battlefield,
+            Action::ReturnSacrificeArrivalToOwnerBattlefield
+            | Action::ReturnDeathArrivalToOwnerBattlefield => Zone::Battlefield,
             Action::ReturnWhileSourcePresent => {
                 if bindings::live_battlefield_source(state, entry).is_none() {
                     return Ok(vec![]);
@@ -2567,9 +2851,37 @@ fn movement_proposals(
         return Ok(vec![ZoneProposal::for_object(state, *object, destination, owner)
             .map_err(|error| effect_error(entry, error))?]);
     }
-    if matches!(operation, Operation::ReturnCounterlessDeathTapped) {
+    if matches!(operation, Operation::ReanimateDeathArrivalAndAttachEquipment
+        | Operation::ReturnControlledDeathWithFlyingCounter)
+    {
         let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
-            return Err(invalid_state("counterless return lacks a death occurrence"));
+            return Err(invalid_state("death return lacks a death occurrence"));
+        };
+        if catalog.schema_version() < 6 || entry.object.kind != StackKind::TriggeredAbility
+            || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+        {
+            return Err(invalid_state("death equipment return changed its triggering event"));
+        }
+        let receipt = events::departure(state, subject)
+            .filter(|receipt| receipt.event == event && receipt.left_battlefield_to_graveyard())
+            .ok_or_else(|| invalid_state("death equipment return lost its exact arrival"))?;
+        let controlled_counter = matches!(operation, Operation::ReturnControlledDeathWithFlyingCounter);
+        if !receipt.effective().is_some_and(|facts| facts.has_type(CardType::Creature)
+            && (!controlled_counter || (facts.controller == entry.object.controller && !facts.has_keyword(Keyword::Flying))))
+            || (!controlled_counter && (receipt.before.owner != entry.object.controller || !receipt.before.is_physical_card()))
+        {
+            return Err(invalid_state("death return changed its required creature or participant"));
+        }
+        if state.validate_reanimate_target(catalog, receipt.arrival).is_err() {
+            return Ok(Vec::new());
+        }
+        return Ok(vec![ZoneProposal::for_object(
+            state, receipt.arrival, Zone::Battlefield, Some(receipt.before.owner),
+        ).map_err(|error| effect_error(entry, error))?]);
+    }
+    if matches!(operation, Operation::ReturnCounterlessDeathTapped | Operation::ReturnDeathArrivalTappedToOwner) {
+        let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+            return Err(invalid_state("tapped return lacks a death occurrence"));
         };
         if catalog.schema_version() < 6 || entry.object.kind != StackKind::TriggeredAbility
             || entry.object.source != Some(subject)
@@ -2577,17 +2889,35 @@ fn movement_proposals(
         {
             return Err(invalid_state("counterless return changed its source or death event"));
         }
-        let receipt = events::departure(state, subject)
-            .filter(|receipt| receipt.event == event && receipt.left_battlefield_to_graveyard())
-            .ok_or_else(|| invalid_state("counterless return lost its source departure"))?;
-        if !receipt.counters_before().ok_or_else(|| invalid_state("counterless return lacks counters"))?
-            .values().all(|&count| count == 0)
-            || state.validate_reanimate_target(catalog, receipt.arrival).is_err()
-        {
+        let (arrival, owner) = if matches!(operation, Operation::ReturnCounterlessDeathTapped) {
+            let receipt = events::departure(state, subject)
+                .filter(|receipt| receipt.event == event && receipt.left_battlefield_to_graveyard())
+                .ok_or_else(|| invalid_state("counterless return lost its source departure"))?;
+            if !receipt.counters_before().ok_or_else(|| invalid_state("counterless return lacks counters"))?
+                .values().all(|&count| count == 0)
+            {
+                return Ok(Vec::new());
+            }
+            (receipt.arrival, receipt.before.owner)
+        } else {
+            let Some(events::EventKind::ZoneChanged {
+                from: Some(prior), to: Some(arrival), origin: Zone::Battlefield,
+                destination: Zone::Graveyard, ..
+            }) = events::event_at(state, event).map(|row| &row.kind)
+            else { return Err(invalid_state("tapped return lacks its committed death move")) };
+            if *prior != subject || arrival.id != subject.id
+                || subject.incarnation.checked_add(1) != Some(arrival.incarnation)
+            {
+                return Err(invalid_state("tapped return changed its death incarnation"));
+            }
+            let Ok(card) = state.object(*arrival) else { return Ok(Vec::new()) };
+            (*arrival, card.owner)
+        };
+        if state.validate_reanimate_target(catalog, arrival).is_err() {
             return Ok(Vec::new());
         }
         return Ok(vec![ZoneProposal::for_object(
-            state, receipt.arrival, Zone::Battlefield, Some(receipt.before.owner),
+            state, arrival, Zone::Battlefield, Some(owner),
         ).map_err(|error| effect_error(entry, error))?]);
     }
     if let Operation::ReanimateControllerGraveyardTop { .. } = operation {
@@ -2653,14 +2983,36 @@ fn movement_proposals(
                 ));
             }
         }
-        let Some((arrival, expected_origin)) = resolve_event_card_arrival(state, entry)? else {
+        let blocked_event = entry.trigger_occurrence.and_then(|receipt|
+            events::event_at(state, receipt.cause)).is_some_and(|row| matches!(row.kind,
+                events::EventKind::Combat(combat::CombatEvent::BlockingPairs { .. })
+                | events::EventKind::AttackerBecameBlocked { .. }));
+        let arrival = if blocked_event {
+            if (*destination, *position, *require_zone_change_counter) != (Zone::Hand, None, true) {
+                return Err(invalid_state("blocked-attacker zone result requires return to its owner's hand"));
+            }
+            let authorized = resolution_ability(catalog, entry)?.is_some_and(|ability| {
+                matches!(&ability.kind, AbilityKind::Triggered { event } if
+                    matches!(event.subscriptions(), [sub] if matches!(sub.timing,
+                        events::Timing::BecomesBlocked { subject: events::BecomesBlockedSubject::Controlled })))
+                    && matches!(ability.instructions.as_slice(), [Operation::OptionalControlled { optional }]
+                        if optional.actor == RecipientRef::Controller && optional.body.as_slice() == std::slice::from_ref(operation))
+            });
+            if !authorized {
+                return Err(invalid_state("blocked attacker return requires the authored optional result"));
+            }
+            Some((bindings::blocked_attacker(state, entry)?, Zone::Battlefield))
+        } else {
+            resolve_event_card_arrival(state, entry)?
+        };
+        let Some((arrival, expected_origin)) = arrival else {
             return Ok(Vec::new());
         };
         let Ok(card) = state.object(arrival) else {
             // CR 400.7: object ceased to exist or changed incarnation.
             return Ok(Vec::new());
         };
-        if card.zone != expected_origin {
+        if card.zone != expected_origin || (blocked_event && card.phased_out) {
             return Ok(Vec::new());
         }
         if *require_zone_change_counter && card.incarnation != arrival.incarnation {
@@ -2705,7 +3057,12 @@ fn movement_proposals(
             .map_err(|error| effect_error(entry, error))?;
         return Ok(vec![proposal]);
     }
-    if matches!(operation, Operation::ExileDeathForReflexive { .. }) {
+    if let Operation::Haunt { target } = operation
+        && bindings::legal_target_object(state, catalog, entry, usize::from(*target))?.is_none()
+    {
+        return Ok(Vec::new());
+    }
+    if matches!(operation, Operation::ExileDeathForReflexive { .. } | Operation::Haunt { .. }) {
         let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context
             else { return Err(invalid_state("self-death exile requires one subscribed event")); };
         if entry.object.source != Some(subject)
@@ -2733,31 +3090,18 @@ fn movement_proposals(
         if entry.reflexive_body.as_slice() != std::slice::from_ref(&expected) {
             return Err(invalid_state("per-opponent exile lost its reflexive program"));
         }
-        let [declared] = entry.triggered_target_groups.as_slice() else {
-            return Err(invalid_state("per-opponent exile lost its group"));
-        };
         let (_, _, groups) = reflexive_trigger_parts(&entry.reflexive_body);
         let [group] = groups else { return Err(invalid_state("expected one opponent group")); };
-        let targets = actions::bound_group(&entry.triggered_target_groups, &entry.object.targets, group.id)?;
-        if targets.len() != declared.controllers.len()
-            || !group.validates_controllers(&declared.controllers)
-            || declared.controllers.contains(&entry.object.controller)
-        {
-            return Err(invalid_state("per-opponent exile requires distinct opponent controller roles"));
-        }
-        let mut proposals = Vec::new();
-        for (bound, controller) in targets.iter().zip(&declared.controllers) {
-            if !actions::target_is_legal(state, catalog, bindings::target_context(entry), &group.requirement, bound)? {
-                continue;
-            }
-            let object = object_operand(Some(*bound))?;
-            if !state.object(object).is_ok_and(|card| card.controller == *controller) {
-                continue;
-            }
-            proposals.push(ZoneProposal::for_object(state, object, Zone::Exile, None)
-                .map_err(|error| effect_error(entry, error))?);
-        }
-        return Ok(proposals);
+        return zone_results::retained_controller_moves(state, catalog, entry, group, Zone::Exile);
+    }
+    if matches!(operation, Operation::ReturnDistinctOpponentPermanentsToHand) {
+        let Some(ability) = resolution_ability(catalog, entry)? else {
+            return Err(invalid_state("per-opponent return lost its activation"));
+        };
+        let [group] = ability.target_groups.as_slice() else {
+            return Err(invalid_state("per-opponent return lost its group"));
+        };
+        return zone_results::retained_controller_moves(state, catalog, entry, group, Zone::Hand);
     }
     if matches!(operation, Operation::ExileDeathArrivals) {
         if catalog.schema_version() < 6 {
@@ -2837,6 +3181,18 @@ fn movement_proposals(
         }
         return Ok(proposals);
     }
+    if let Operation::PutExiledCardInOwnerGraveyard { target } = operation {
+        let Some(card) = bindings::legal_target_object(state, catalog, entry, usize::from(*target))? else {
+            return Ok(Vec::new());
+        };
+        return Ok(vec![ZoneProposal::for_object(state, card, Zone::Graveyard, None)
+            .map_err(|error| effect_error(entry, error))?]);
+    }
+    if matches!(operation, Operation::PutGraveyardTargetsInLibrary {
+        scope: crate::game::artifacts::instruction::GraveyardTargetScope::AnnouncedPlayer, ..
+    }) {
+        return put_graveyard_targets_in_library::announced_player_proposals(state, catalog, entry);
+    }
     if let Operation::MovePublicZoneSet { selection } = operation {
         return zone_results::public_moves(state, catalog, entry, selection);
     }
@@ -2853,8 +3209,33 @@ fn movement_proposals(
             state, catalog, entry, *lifetime, subject,
         );
     }
-    if let Operation::ExileTargets { targets } = operation {
+    if let Operation::AirbendTargets { subjects } = operation {
+        return airbend::proposals(state, catalog, entry, *subjects);
+    }
+    if matches!(operation, Operation::ExileSourceWithAttacker) {
+        let Some(attacker) = bindings::legal_target_object(state, catalog, entry, 0)? else {
+            return Ok(Vec::new());
+        };
+        let source = bindings::live_battlefield_source(state, entry);
+        return [source.filter(|&object| object != attacker), Some(attacker)]
+            .into_iter()
+            .flatten()
+            .map(|object| ZoneProposal::for_object(state, object, Zone::Exile, None)
+                .map_err(|error| effect_error(entry, error)))
+            .collect();
+    }
+    let exile_slots: Option<&[u8]> = match operation {
+        Operation::ExileTargets { targets } => Some(targets),
+        Operation::ExileSameGraveyardThenDrain => Some(&[0, 1]),
+        _ => None,
+    };
+    if let Some(targets) = exile_slots {
         let declared = single_declared_target_group_len(entry)?;
+        if matches!(operation, Operation::ExileSameGraveyardThenDrain)
+            && declared != Some(entry.object.targets.len())
+        {
+            return Err(invalid_state("exile drain lost its announced same-graveyard group"));
+        }
         let mut seen = std::collections::BTreeSet::new();
         let mut proposals = Vec::with_capacity(targets.len());
         for &slot in targets {
@@ -2862,11 +3243,18 @@ fn movement_proposals(
             if declared.is_some_and(|count| usize::from(slot) >= count) {
                 continue;
             }
-            let Some(bound) = bindings::current_bound_target(state, entry, usize::from(slot))?
-            else {
-                continue;
+            let slot = usize::from(slot);
+            let subject = if declared.is_some() {
+                let Some(subject) = bindings::legal_target_object(state, catalog, entry, slot)? else {
+                    continue;
+                };
+                subject
+            } else {
+                let Some(bound) = bindings::current_bound_target(state, entry, slot)? else {
+                    continue;
+                };
+                object_operand(Some(bound))?
             };
-            let subject = object_operand(Some(bound))?;
             if !seen.insert(subject) {
                 return Err(invalid_state(
                     "multi-target exile repeats an object incarnation",
@@ -2874,6 +3262,33 @@ fn movement_proposals(
             }
             let proposal = ZoneProposal::for_object(state, subject, Zone::Exile, None)
                 .map_err(|error| effect_error(entry, error))?;
+            proposals.push(proposal);
+        }
+        return Ok(proposals);
+    }
+    if let Operation::MoveAnnouncedTargets { movement } = operation {
+        use crate::game::artifacts::instruction::AnnouncedTargetMove;
+        let (origin, destination, controller) = match movement {
+            AnnouncedTargetMove::BattlefieldToOwnerHand => (Zone::Battlefield, Zone::Hand, None),
+            AnnouncedTargetMove::BattlefieldToExile => (Zone::Battlefield, Zone::Exile, None),
+            AnnouncedTargetMove::GraveyardToExile => (Zone::Graveyard, Zone::Exile, None),
+            AnnouncedTargetMove::OwnGraveyardToBattlefield =>
+                (Zone::Graveyard, Zone::Battlefield, Some(entry.object.controller)),
+        };
+        let count = single_declared_target_group_len(entry)?
+            .filter(|&count| count == entry.object.targets.len())
+            .ok_or_else(|| invalid_state("Announced move lost its exact target group"))?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut proposals = Vec::with_capacity(count);
+        for slot in 0..count {
+            let Some(subject) = bindings::legal_target_object(state, catalog, entry, slot)? else {
+                continue;
+            };
+            let proposal = ZoneProposal::for_object(state, subject, destination, controller)
+                .map_err(|error| effect_error(entry, error))?;
+            if proposal.origin != origin || !seen.insert(subject) {
+                return Err(invalid_state("Announced move lost a distinct target or its origin"));
+            }
             proposals.push(proposal);
         }
         return Ok(proposals);
@@ -2907,6 +3322,16 @@ fn movement_proposals(
             ));
         }
         let single_group_len = single_declared_target_group_len(entry)?;
+        // This pair has an obligatory first player and a separate optional object.
+        // An absent second group is a legal empty result, never a missing flat slot.
+        if targets.as_slice()==[1]
+            && let Some(ability)=resolution_ability(catalog,entry)?
+            && crate::game::artifacts::action_targets::TargetGroup::extra_turn_and_nonland_return(&ability.target_groups)
+                .is_some_and(|body| ability.instructions.as_slice()==body.as_slice())
+            && bindings::bound_target_group(entry,1)?.is_empty()
+        {
+            return Ok(Vec::new());
+        }
         let mut seen = std::collections::BTreeSet::new();
         let mut proposals = Vec::with_capacity(targets.len());
         for &slot in targets {
@@ -2914,17 +3339,10 @@ fn movement_proposals(
             if single_group_len.is_some_and(|len| slot_index >= len) {
                 continue;
             }
-            let Some(bound) = bindings::current_bound_target(state, entry, slot_index)?
+            let Some(subject) = bindings::legal_target_object(state, catalog, entry, slot_index)?
             else {
                 continue;
             };
-            if entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
-                .is_some_and(|ability| ability.target_groups.len() == 2)
-                && bindings::legal_target_object(state, catalog, entry, slot_index)?.is_none()
-            {
-                continue;
-            }
-            let subject = object_operand(Some(bound))?;
             if !seen.insert(subject) {
                 return Err(invalid_state(
                     "multi-target return to hand repeats an object incarnation",
@@ -2932,10 +3350,17 @@ fn movement_proposals(
             }
             let proposal = ZoneProposal::for_object(state, subject, Zone::Hand, None)
                 .map_err(|error| effect_error(entry, error))?;
-            if !matches!(proposal.origin, Zone::Battlefield | Zone::Graveyard) {
-                return Err(invalid_state(
-                    "multi-target return to hand lost its battlefield or graveyard binding",
-                ));
+            let suspended = if proposal.origin == Zone::Exile && targets == &[0] {
+                let ability = resolution_ability(catalog, entry)?;
+                matches!(target_bindings(catalog, ability, entry)?.as_slice(),
+                    [crate::game::artifacts::TargetRequirement::PermanentOrSuspended {
+                        battlefield: crate::game::artifacts::action_targets::SuspendedBattlefieldBranch::NonlandPermanent,
+                    }])
+            } else {
+                false
+            };
+            if !matches!(proposal.origin, Zone::Battlefield | Zone::Graveyard) && !suspended {
+                return Err(invalid_state("return to hand lost its declared source zone"));
             }
             proposals.push(proposal);
         }
@@ -2987,6 +3412,12 @@ fn movement_proposals(
         }
         return Ok(proposals);
     }
+    if matches!(operation, Operation::SacrificeAllBattlefieldCreatures) {
+        return linked_exile::cohorts::battlefield_creature_sacrifice_proposals(state, catalog, entry);
+    }
+    if matches!(operation, Operation::ReturnLinkedExiledWithSubtypeCounter { .. }) {
+        return linked_exile::owner_return_proposals(state, entry);
+    }
     if let Operation::ReturnLinkedExiled {
         lifetime,
         destination,
@@ -3004,10 +3435,11 @@ fn movement_proposals(
                 "linked exile returned to hand cannot enter tapped",
             ));
         }
-        let source = entry
-            .object
-            .source
-            .ok_or_else(|| invalid_state("linked exile return lost its source incarnation"))?;
+        let source = if matches!(lifetime, crate::game::state::ExileLinkLifetime::Champion { .. }) {
+            champion::source(state, entry, false)?
+        } else {
+            entry.object.source.ok_or_else(|| invalid_state("linked exile return lost its source incarnation"))?
+        };
         let targets = state
             .linked_exile_return_targets_checked(source, *lifetime)
             .map_err(|error| effect_error(entry, error))?;
@@ -3063,8 +3495,11 @@ fn movement_proposals(
         }) = events::event_at(state, event).map(|row| &row.kind) else {
             return Err(invalid_state("linked return did not observe a battlefield departure"));
         };
-        if *prior != subject || !matches!(destination, Zone::Graveyard | Zone::Exile) {
+        if *prior != subject {
             return Err(invalid_state("linked return refers to the wrong departure"));
+        }
+        if !matches!(destination, Zone::Graveyard | Zone::Exile | Zone::Command) {
+            return Ok(Vec::new());
         }
         let Some(arrival) = *to else { return Ok(Vec::new()) };
         if prior.id != arrival.id || prior.incarnation.checked_add(1) != Some(arrival.incarnation) {
@@ -3130,7 +3565,9 @@ fn movement_proposals(
     }
     let destination = match operation {
         Operation::ReturnSpellToHand { or_creature: true }
-        | Operation::ReturnToHand { .. } | Operation::ReturnSourceToHand => Zone::Hand,
+        | Operation::ReturnOpponentSpellOrNonlandToHand
+        | Operation::ReturnToHand { .. } | Operation::ReturnSourceToHand
+        | Operation::ReturnElfCardAndGainPowerLife { .. } => Zone::Hand,
         Operation::SacrificeSourceUnlessCastWith { color } => {
             let occurrence = entry.trigger_occurrence.ok_or_else(||
                 invalid_state("entry sacrifice lost its trigger occurrence"))?;
@@ -3150,11 +3587,21 @@ fn movement_proposals(
             }
             Zone::Graveyard
         }
-        Operation::SacrificeSource => Zone::Graveyard,
-        Operation::Exile { .. } => Zone::Exile,
+        Operation::CumulativeUpkeepLife { .. } | Operation::CumulativeUpkeepObjects { .. } => {
+            if !cumulative_upkeep::can_sacrifice(state, entry)? {
+                return Ok(Vec::new());
+            }
+            Zone::Graveyard
+        }
+        Operation::SacrificeSource | Operation::SacrificeSourceByCurrentController
+        | Operation::SacrificeSourceForLandSearch { .. }
+                    | Operation::SacrificeSourceForTokens { .. } => Zone::Graveyard,
+        Operation::Exile { .. } | Operation::ExileCreatureAndLoseToughnessLifeWithoutHuman { .. } => Zone::Exile,
         Operation::ReanimateAttacking | Operation::Reanimate { .. }
+        | Operation::ReanimateThenGainToughness
         | Operation::ReanimateSourceTapped
         | Operation::ReanimateSourceUntapped
+        | Operation::ReanimateSourceWithCounter { .. }
         | Operation::UnearthSource => Zone::Battlefield,
         Operation::ShuffleTargetIntoOwnerLibrary { .. }
         | Operation::MoveToOwnerLibrary { .. } => Zone::Library,
@@ -3170,9 +3617,15 @@ fn movement_proposals(
         operation,
         Operation::ReanimateSourceTapped
             | Operation::ReanimateSourceUntapped
+            | Operation::ReanimateSourceWithCounter { .. }
             | Operation::UnearthSource
+            | Operation::CumulativeUpkeepLife { .. }
+            | Operation::CumulativeUpkeepObjects { .. }
             | Operation::SacrificeSource
+            | Operation::SacrificeSourceByCurrentController
             | Operation::SacrificeSourceUnlessCastWith { .. }
+            | Operation::SacrificeSourceForLandSearch { .. }
+            | Operation::SacrificeSourceForTokens { .. }
             | Operation::ReturnSourceToHand
             | Operation::MoveSourceToOwnerZone { .. }
     ) {
@@ -3188,8 +3641,10 @@ fn movement_proposals(
     if matches!(
         operation,
         Operation::ReanimateAttacking | Operation::Reanimate { .. }
+        | Operation::ReanimateThenGainToughness
         | Operation::ReanimateSourceTapped
         | Operation::ReanimateSourceUntapped
+        | Operation::ReanimateSourceWithCounter { .. }
         | Operation::UnearthSource
     ) && (proposal.origin != Zone::Graveyard || proposal.owner != entry.object.controller)
     {
@@ -3208,6 +3663,13 @@ fn ordinary_zone_options(
     proposals: &[ZoneProposal],
 ) -> Result<events::ZoneOptions, Error> {
     let entry_counters = match operation {
+        Operation::ReturnControlledDeathWithFlyingCounter => proposals.iter().map(|proposal|
+            events::ConditionalEntryCounter {
+                object: proposal.object,
+                kind: CounterKind::Keyword(super::artifacts::instruction::CounterKeyword::Flying),
+                count: 1,
+                required_type: None,
+            }).collect(),
         Operation::Reanimate {
             target,
             entry_counter: Some(counter),
@@ -3222,7 +3684,7 @@ fn ordinary_zone_options(
                 object: *object,
                 kind: counter.kind,
                 count: counter.count,
-                required_type: counter.required_type,
+                required_type: Some(counter.required_type),
             }]
         }
         Operation::ReanimateTargets {
@@ -3234,7 +3696,7 @@ fn ordinary_zone_options(
                 object: proposal.object,
                 kind: counter.kind,
                 count: counter.count,
-                required_type: counter.required_type,
+                required_type: Some(counter.required_type),
             })
             .collect(),
         Operation::DeathReturnWithCounter { entry_counter } => {
@@ -3251,20 +3713,22 @@ fn ordinary_zone_options(
                     object: proposal.object,
                     kind: *entry_counter,
                     count: 1,
-                    required_type,
+                    required_type: Some(required_type),
                 })
                 .collect()
         }
         _ => Vec::new(),
     };
     let enters_tapped = match operation {
-        Operation::ReturnCounterlessDeathTapped => proposals.iter().map(|proposal| proposal.object).collect(),
+        Operation::ReturnCounterlessDeathTapped | Operation::ReturnDeathArrivalTappedToOwner =>
+            proposals.iter().map(|proposal| proposal.object).collect(),
         Operation::ReanimateAttacking => {
             let [proposal] = proposals else { return Err(invalid_state("Missing reanimation proposal")); };
             choose_option::chosen_attack(state, catalog, entry, proposal.object)?;
             vec![proposal.object]
         }
-        Operation::ReanimateSourceTapped => entry.object.source.into_iter().collect(),
+        Operation::ReanimateSourceTapped | Operation::ReanimateSourceWithCounter { tapped: true, .. } =>
+            entry.object.source.into_iter().collect(),
         Operation::ReanimateTargets { tapped: true, .. }
         | Operation::ReturnLinkedExiled { tapped: true, .. } => {
             proposals.iter().map(|proposal| proposal.object).collect()
@@ -3286,7 +3750,11 @@ fn ordinary_zone_options(
         _ => Vec::new(),
     };
     let library_positions = match operation {
-        Operation::MoveToOwnerLibrary { position, .. } => proposals
+        Operation::MoveToOwnerLibrary { position, .. }
+        | Operation::PutGraveyardTargetsInLibrary {
+            position,
+            scope: crate::game::artifacts::instruction::GraveyardTargetScope::AnnouncedPlayer,
+        } => proposals
             .iter()
             .map(|proposal| events::LibraryPlacement {
                 object: proposal.object,
@@ -3321,6 +3789,16 @@ fn ordinary_zone_options(
             None
         },
         distinct_land_entry: None,
+        throne_entry: None,
+        fixed_entry_counter: match operation {
+            Operation::ReanimateSourceWithCounter { counter, .. } => {
+                let [proposal] = proposals else { return Err(invalid_state(
+                    "fixed self-return counter requires its exact graveyard proposal"
+                )); };
+                Some((proposal.object, *counter))
+            }
+            _ => None,
+        },
         entry_counters,
         library_positions,
         cause: if catalog.schema_version() >= 5 {
@@ -3344,10 +3822,25 @@ fn start_zone_change(
 ) -> Result<EffectProgress, Error> {
     let proposals = movement_proposals(state, catalog, entry, operation, target)?;
     if proposals.is_empty() {
-        if let Operation::ReturnLinkedExiled { lifetime, .. } = operation
-            && let Some(source) = entry.object.source
+        if matches!(operation, Operation::PutGraveyardTargetsInLibrary {
+            scope: crate::game::artifacts::instruction::GraveyardTargetScope::AnnouncedPlayer, ..
+        }) && let Some(player) = put_graveyard_targets_in_library::valid_announced_player(state, catalog, entry)?
         {
-            let _ = state.drain_exile_links_for_source(source, *lifetime);
+            events::shuffle_library_for_effect(state, player, cause(entry))
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(true));
+        }
+        if let Some(source) = entry.object.source {
+            let lifetime = match operation {
+                Operation::ReturnLinkedExiled { lifetime, .. } => Some(*lifetime),
+                Operation::ReturnLinkedExiledWithSubtypeCounter { .. } => {
+                    Some(crate::game::state::ExileLinkLifetime::LinkedSourceEffect)
+                }
+                _ => None,
+            };
+            if let Some(lifetime) = lifetime {
+                state.drain_exile_links_for_source(source, lifetime);
+            }
         }
         return Ok(EffectProgress::Complete(InstructionOutcome::Skipped));
     }
@@ -3372,13 +3865,27 @@ fn finish_zone_change(
                 } else {
                     path::operation_at(catalog,entry,path)?
                 };
-                if matches!(current,Operation::SacrificeSource) {
+                if matches!(current, Operation::SacrificeAllBattlefieldCreatures
+                    | Operation::ApplyDelayedReferredObject {
+                        action: crate::game::artifacts::instruction::DelayedFixedObjectAction::SacrificeCreatedTokenGroup,
+                    }) {
+                    draft = draft.as_effect_sacrifice().map_err(|error| effect_error(entry, error))?;
+                }
+                if matches!(current, Operation::SacrificeSource | Operation::SacrificeSourceByCurrentController
+                    | Operation::SacrificeSourceForLandSearch { .. }
+                    | Operation::SacrificeSourceForTokens { .. } | Operation::CumulativeUpkeepLife { .. }
+                    | Operation::CumulativeUpkeepObjects { .. }) {
                     let source = entry.object.source.ok_or_else(|| invalid_state("missing sacrifice source"))?;
-                    draft.mark_source_sacrifice(source, entry.object.controller)
+                    let controller = if matches!(current, Operation::SacrificeSourceByCurrentController) {
+                        state.object(source).map_err(|error| effect_error(entry, error))?.controller
+                    } else {
+                        entry.object.controller
+                    };
+                    draft.mark_source_sacrifice(source, controller)
                         .map_err(|error| effect_error(entry,error))?;
                 }
             }
-            let demands = if !entry.reflexive_body.is_empty()
+            let mut demands = if !entry.reflexive_body.is_empty()
                 && matches!(entry.reflexive_body.as_slice(), [Operation::ReflexiveTrigger { body, .. }]
                     if matches!(body.as_slice(), [Operation::ExileDistinctControllerTargets]
                         | [Operation::ReturnToHand { target: 0 }]))
@@ -3394,6 +3901,11 @@ fn finish_zone_change(
                 } else {
                     reflexive_operation_at(entry, path)?
                 };
+                if matches!(authored, Operation::AirbendTargets { .. }) {
+                    for object in draft.physical_battlefield_exile_departures() {
+                        demands.entry(object).or_default();
+                    }
+                }
                 if matches!(authored, Operation::SacrificeSourceUnlessCastWith { .. }) {
                     let source = entry.object.source.ok_or_else(|| invalid_state("missing sacrificed source"))?;
                     draft.mark_source_sacrifice(source, entry.object.controller)
@@ -3408,7 +3920,54 @@ fn finish_zone_change(
                 } else {
                     path::operation_at(catalog, entry, path)?
                 };
+                if let Some(reflexive) = resolved_operation.source_sacrifice_search() {
+                    let [arrival] = arrivals.as_slice() else {
+                        return Err(invalid_state("land-search reflexive trigger lost its single sacrifice"));
+                    };
+                    if Some(arrival.previous) != entry.object.source
+                        || !events::occurrences::is_source_sacrifice_event(
+                            state, arrival.event, arrival.previous, entry.object.controller,
+                        )
+                    {
+                        return Err(invalid_state("land-search reflexive trigger changed its sacrifice receipt"));
+                    }
+                    return Ok(completed(enqueue_reflexive_after(
+                        state, catalog, entry, &reflexive, Some(arrival.event),
+                    )?));
+                }
                 match resolved_operation {
+                    Operation::AirbendTargets { .. } => {
+                        airbend::publish_permissions(state, entry, &arrivals)?;
+                        return Ok(completed(!arrivals.is_empty()));
+                    }
+                    Operation::SacrificeSourceForTokens { token, count } => {
+                        let [arrival] = arrivals.as_slice() else {
+                            return Err(invalid_state("token result lost its single source sacrifice"));
+                        };
+                        if Some(arrival.previous) != entry.object.source
+                            || !events::occurrences::is_source_sacrifice_event(
+                                state, arrival.event, arrival.previous, entry.object.controller,
+                            )
+                        {
+                            return Err(invalid_state("token result changed its source sacrifice receipt"));
+                        }
+                        return create_token_for(
+                            state, catalog, entry, token, *count, None, false, false, None,
+                        );
+                    }
+                    Operation::Haunt { target } => {
+                        let [arrival] = arrivals.as_slice() else {
+                            return Err(invalid_state("haunt lost its exact movement"));
+                        };
+                        let Some(Target::Object { object }) = entry.object.targets.get(usize::from(*target)) else {
+                            return Err(invalid_state("haunt lost its original creature target"));
+                        };
+                        let events::TriggerContext::SubscribedZone { event, .. } = entry.trigger_context else {
+                            return Err(invalid_state("haunt lost its original death receipt"));
+                        };
+                        return Ok(completed(events::haunt::record_link(state, event, arrival, *object)
+                            .map_err(|error| effect_error(entry, error))?));
+                    }
                     Operation::ExileDeathForReflexive { result } => {
                         let [arrival] = arrivals.as_slice() else {
                             return Err(invalid_state("self-death exile lost its exact movement"));
@@ -3420,6 +3979,39 @@ fn finish_zone_change(
                         return Ok(completed(enqueue_reflexive_after(
                             state, catalog, entry, &trigger, Some(arrival.event),
                         )?));
+                    }
+                    Operation::ReturnElfCardAndGainPowerLife { .. }
+                    | Operation::ExileCreatureAndLoseToughnessLifeWithoutHuman { .. } => {
+                        return Ok(completed(zone_results::apply_movement_life_result(
+                            state, catalog, entry, resolved_operation, &arrivals,
+                        )?));
+                    }
+                    Operation::ReanimateSmallGraveyardCreaturesThenCounter => {
+                        let legs: Vec<_> = arrivals.iter()
+                            .filter(|arrival| arrival.destination == Zone::Battlefield)
+                            .map(|arrival| events::ResolvedCounterLeg {
+                                object: arrival.object, counter: CounterKind::PlusOnePlusOne,
+                                direction: events::CounterDirection::Place, amount: 1,
+                                cause: Some(arrival.event),
+                            }).collect();
+                        if !legs.is_empty() {
+                            commit_counter_legs(state, catalog, entry, legs)?;
+                        }
+                        return Ok(completed(!arrivals.is_empty()));
+                    }
+                    Operation::ReanimateDeathArrivalAndAttachEquipment => {
+                        let [arrival] = arrivals.as_slice() else {
+                            return Err(invalid_state("death equipment return lost its exact movement"));
+                        };
+                        if arrival.destination == Zone::Battlefield
+                            && let Some(equipment) = bindings::live_battlefield_source(state, entry)
+                        {
+                            modifiers::attach_equipment(
+                                state, catalog, entry, equipment, arrival.object,
+                                super::attachments::AttachmentPurpose::Effect,
+                            )?;
+                        }
+                        return Ok(completed(true));
                     }
                     Operation::BounceForPowerCounters => {
                         let (object, power) = choose_option::chosen_creature(state, entry)?;
@@ -3443,6 +4035,18 @@ fn finish_zone_change(
                                 combat, aim: super::combat::EntryAim::Chosen(aim),
                             }).map_err(|error| effect_error(entry, error))?;
                         }
+                        return Ok(completed(true));
+                    }
+                    Operation::ExileSameGraveyardThenDrain => {
+                        return zone_results::drain_after_creature_exile(state, catalog, entry, &arrivals);
+                    }
+                    Operation::PutGraveyardTargetsInLibrary {
+                        scope: crate::game::artifacts::instruction::GraveyardTargetScope::AnnouncedPlayer, ..
+                    } => {
+                        let player = put_graveyard_targets_in_library::announced_player(entry)?;
+                        let event = arrivals.first().map(|arrival| arrival.event).or_else(|| cause(entry));
+                        events::shuffle_library_for_effect(state, player, event)
+                            .map_err(|error| effect_error(entry, error))?;
                         return Ok(completed(true));
                     }
                     Operation::ShuffleTargetIntoOwnerLibrary { target } => {
@@ -3507,6 +4111,18 @@ fn finish_zone_change(
                             .map_err(|error| effect_error(entry, error))?;
                         return Ok(completed(true));
                     }
+                    Operation::MoveEnchantedCreature {
+                        destination: Zone::Library,
+                        position: Some(crate::game::state::LibraryPosition::Shuffle),
+                    } => {
+                        let [arrival] = arrivals.as_slice() else {
+                            return Err(invalid_state("enchanted shuffle lost its single movement"));
+                        };
+                        events::shuffle_library_for_effect(
+                            state, arrival.departure.owner, Some(arrival.event),
+                        ).map_err(|error| effect_error(entry, error))?;
+                        return Ok(completed(true));
+                    }
                     Operation::MoveEventCardToOwnerZone {
                         destination: Zone::Library,
                         position: Some(crate::game::state::LibraryPosition::Shuffle),
@@ -3522,6 +4138,12 @@ fn finish_zone_change(
                             )
                             .map_err(|error| effect_error(entry, error))?;
                         }
+                        return Ok(completed(!arrivals.is_empty()));
+                    }
+                    Operation::ReturnLinkedExiledWithSubtypeCounter { subtype, counter } => {
+                        linked_exile::finish_subtype_counter_return(
+                            state, catalog, entry, &arrivals, subtype, counter,
+                        )?;
                         return Ok(completed(!arrivals.is_empty()));
                     }
                     Operation::ReturnLinkedExiled {
@@ -3603,6 +4225,14 @@ fn finish_zone_change(
                             return Ok(completed(true));
                         }
                         return Ok(completed(false));
+                    }
+                    Operation::ReanimateThenGainToughness => {
+                        let [arrival] = arrivals.as_slice() else {
+                            return Err(invalid_state("reanimation requires one exact disposition"));
+                        };
+                        zone_results::gain_returned_toughness(
+                            state, catalog, entry.object.controller, arrival,
+                        ).map_err(|error| effect_error(entry, error))?;
                     }
                     Operation::MovePublicZoneSetWithFollowup {
                         selection,
@@ -4074,6 +4704,34 @@ fn is_live_battlefield_object(state: &State, object: ObjectRef) -> bool {
         .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
 }
 
+fn source_departure_counter_receipt<'a>(
+    state: &'a State,
+    entry: &StackEntry,
+    death_only: bool,
+) -> Result<&'a events::DepartureReceipt, Error> {
+    let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+        return Err(invalid_state("death counters require the triggering zone change"));
+    };
+    events::departure(state, subject)
+        .filter(|proof| entry.object.source == Some(subject)
+            && proof.event == event
+            && proof.before.object == subject
+            && proof.before.origin == Zone::Battlefield
+            && (!death_only || proof.destination == Zone::Graveyard))
+        .ok_or_else(|| invalid_state("death counters lost the original battlefield departure"))
+}
+
+fn source_death_counter_amount(state: &State, entry: &StackEntry, counter: CounterKind) -> Result<u32, Error> {
+    let receipt = source_departure_counter_receipt(state, entry, true)?;
+    if !entry.trigger_occurrence.is_some_and(|trigger| trigger.cause == receipt.event)
+        || receipt.before.controller != entry.object.controller
+    {
+        return Err(invalid_state("death counter draw lost its controller or committed death receipt"));
+    }
+    Ok(receipt.counters_before().and_then(|counters| counters.get(events::counter_name(counter)))
+        .copied().unwrap_or(0))
+}
+
 fn place_source_death_counters(
     state: &mut State,
     catalog: &Catalog,
@@ -4081,16 +4739,7 @@ fn place_source_death_counters(
     destination: ObjectRef,
     death_only: bool,
 ) -> Result<EffectProgress, Error> {
-    let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
-        return Err(invalid_state("death counters require the triggering zone change"));
-    };
-    let receipt = events::departure(state, subject)
-        .filter(|proof| entry.object.source == Some(subject)
-            && proof.event == event
-            && proof.before.object == subject
-            && proof.before.origin == Zone::Battlefield
-            && (!death_only || proof.destination == Zone::Graveyard))
-        .ok_or_else(|| invalid_state("death counters lost the original battlefield departure"))?;
+    let receipt = source_departure_counter_receipt(state, entry, death_only)?;
     if !is_live_battlefield_object(state, destination) {
         return Ok(completed(false));
     }
@@ -4157,6 +4806,26 @@ fn is_live_battlefield_artifact_creature(
         .is_some_and(|facts| {
             facts.has_type(CardType::Artifact) && facts.has_type(CardType::Creature)
         }))
+}
+
+fn committed_cast_has_all_colors(state: &State, entry: &StackEntry) -> Result<bool, Error> {
+    let events::TriggerContext::Cast { spell, caster } = entry.trigger_context else {
+        return Err(invalid_state("all-colors token lacks a committed cast occurrence"));
+    };
+    let occurrence = entry.trigger_occurrence.ok_or_else(||
+        invalid_state("all-colors token lacks a trigger receipt"))?;
+    let Some(EventKind::SpellCast { seat, source, facts: Some(facts), .. }) =
+        events::event_at(state, occurrence.cause).map(|event| &event.kind)
+    else {
+        return Err(invalid_state("all-colors token lacks its cast characteristics"));
+    };
+    if *seat != caster || caster != entry.object.controller || *source != spell
+        || facts.reference != spell || facts.controller != caster
+    {
+        return Err(invalid_state("all-colors token changed its triggering spell or caster"));
+    }
+    Ok([ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green]
+        .into_iter().all(|color| facts.colors.contains(&color)))
 }
 
 fn remove_all_counters(
@@ -4507,9 +5176,19 @@ fn create_token_for_with_base_pt(
 
 /// Execute an instruction with no outstanding decision. A suspended instruction
 /// remains on the same scheduler cursor until resumed through `resume_instruction`.
-/// Recover the exact movement committed by a final self-library instruction.
-/// An ordinary spell, copy, countered spell or fizzle cannot use this path.
-pub(crate) fn terminal_library_arrival(
+fn has_terminal_source_move(tail: &[Operation]) -> bool {
+    matches!(tail,
+        [Operation::MoveSourceToOwnerZone {
+            destination: Zone::Library,
+            position: Some(crate::game::state::LibraryPosition::Shuffle | crate::game::state::LibraryPosition::Bottom),
+        }] | [Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None }]
+            | [Operation::EncodeCipher]
+    )
+}
+
+/// Recover the committed departure for a spell's last self-move instruction.
+/// The scheduler calls this only after successful resolution.
+pub(crate) fn terminal_source_arrival(
     state: &State, catalog: &Catalog, entry: &StackEntry,
 ) -> Result<Option<events::ZoneArrival>, Error> {
     if catalog.schema_version() < 6 || entry.object.kind != StackKind::Spell
@@ -4522,18 +5201,20 @@ pub(crate) fn terminal_library_arrival(
     let mut before = entry.clone();
     before.instruction -= 1;
     let Some(current) = current_instruction(catalog, &before)? else { return Ok(None) };
-    if !matches!(current.body.get(current.path.root()..), Some([Operation::MoveSourceToOwnerZone {
-        destination: Zone::Library,
-        position: Some(crate::game::state::LibraryPosition::Shuffle | crate::game::state::LibraryPosition::Bottom),
-    }])) {
+    if !current.body.get(current.path.root()..).is_some_and(has_terminal_source_move) {
         return Ok(None);
     }
     let receipt = events::departure(state, source)
-        .ok_or_else(|| invalid_state("terminal library movement lost its departure"))?;
+        .ok_or_else(|| invalid_state("terminal spell movement lost its departure"))?;
     let event = events::event_at(state, receipt.event)
-        .ok_or_else(|| invalid_state("terminal library movement lost its event"))?;
+        .ok_or_else(|| invalid_state("terminal spell movement lost its event"))?;
+    let cause_matches = if matches!(current.body.get(current.path.root()), Some(Operation::EncodeCipher)) {
+        cipher::valid_encode_departure(state, catalog, entry, receipt)
+    } else {
+        event.cause == cause(entry)
+    };
     if receipt.before.object != source || receipt.before.origin != Zone::Stack
-        || receipt.before.definition != entry.object.program.card || event.cause != cause(entry)
+        || receipt.before.definition != entry.object.program.card || !cause_matches
         || !matches!(event.kind, events::EventKind::ZoneChanged {
             from: Some(previous), origin: Zone::Stack, destination, ..
         } if previous == source && destination == receipt.destination)
@@ -4544,6 +5225,33 @@ pub(crate) fn terminal_library_arrival(
         previous: source, object: receipt.arrival, destination: receipt.destination,
         event: receipt.event, departure: receipt.before.clone(),
     }))
+}
+
+pub(super) fn source_sacrifice_search_payload(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let Some(ability) = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+    else { return Ok(false) };
+    let [source_effect] = ability.instructions.as_slice() else { return Ok(false) };
+    let Some(Operation::ReflexiveTrigger { body, .. }) = source_effect.source_sacrifice_search()
+    else {
+        return Ok(false);
+    };
+    if resolution_ability(catalog, entry)? != Some(ability)
+        || entry.object.kind != StackKind::TriggeredAbility
+        || entry.reflexive_body != body
+        || entry.reflexive_paid_x.is_some() || !entry.trigger_context.is_none()
+        || !entry.object.targets.is_empty() || !entry.triggered_target_groups.is_empty()
+        || !entry.trigger_occurrence.is_some_and(|receipt|
+            entry.object.source.is_some_and(|source| events::occurrences::is_source_sacrifice_event(
+                state, receipt.cause, source, entry.object.controller,
+            )))
+    {
+        return Err(invalid_state("land-search reflexive resolution lost its exact source sacrifice"));
+    }
+    Ok(true)
 }
 
 pub fn resolve_next_instruction(
@@ -4563,6 +5271,34 @@ pub fn resolve_next_instruction(
         };
         let path = InstructionPath::flat(entry.instruction)
             .ok_or_else(|| invalid_state("reflexive instruction has no stable root path"))?;
+        if source_sacrifice_search_payload(state, catalog, entry)? {
+            return match operation {
+                Operation::Library { instruction: LibraryInstruction::Selection {
+                    selection: crate::game::artifacts::LibrarySelection::SearchLibrary { .. },
+                }} => {
+                    let request = private_selection::PrivateChoice::begin(state, catalog, entry, path)?;
+                    request.expose_look(state, entry)?;
+                    if request.needs_choice(state, catalog, entry)? {
+                        Ok(pending_effect(entry, PendingInstruction::Private { request }))
+                    } else {
+                        // The authored shuffle remains mandatory when a rule
+                        // prohibits the search itself.
+                        request.commit_prohibited_shuffle(state, catalog, entry)
+                    }
+                }
+                Operation::GainLife { amount } => {
+                    let source = bindings::source_facts(state, catalog, entry)?;
+                    events::apply_life_batch(state, catalog, events::LifeBatch {
+                        losses: Vec::new(),
+                        gain: events::LifeGainPlan::Fixed { seat: entry.object.controller, amount: *amount },
+                        source,
+                        cause: cause(entry),
+                    }).map_err(|error| effect_error(entry, error))?;
+                    Ok(completed(true))
+                }
+                _ => Err(invalid_state("land-search reflexive trigger changed its instruction")),
+            };
+        }
         return execute_instruction(state, catalog, entry, operation, &path);
     }
     if let Some(splice) = splice_step_frame(catalog, entry)? {
@@ -4599,6 +5335,7 @@ fn execute_v4_path(
     mut current: InstructionPath,
 ) -> Result<EffectProgress, Error> {
     loop {
+        designations::reconcile_static_ascend(catalog, state)?;
         let operation = path::operation_at(catalog, entry, &current)?;
         let progress = match operation {
             Operation::Sequence { .. } | Operation::Conditional { .. } => {
@@ -4617,6 +5354,17 @@ fn execute_v4_path(
                     | LibraryInstruction::SearchTargetControllerBasic { .. },
             }
             | Operation::SelectFromHand { .. } => {
+                let redraw = match operation {
+                    Operation::SelectFromHand { instruction: crate::game::artifacts::HandSelection::BottomThenDraw {
+                        event_player, draw_offset, ..
+                    }} => {
+                        let Some(player) = private_selection::hand_redraw_player(state, entry, *event_player)? else {
+                            return Ok(completed(false));
+                        };
+                        Some((player, u32::from(*draw_offset)))
+                    }
+                    _ => None,
+                };
                 let request = private_selection::PrivateChoice::begin(
                     state,
                     catalog,
@@ -4636,11 +5384,23 @@ fn execute_v4_path(
                 if request.has_nonempty_variable_window() {
                     return request.commit_empty_remainder(state, catalog, entry);
                 }
+                if let Some((player, draws)) = redraw {
+                    return draws::start(state, catalog, entry, player, draws);
+                }
                 completed(false)
+            }
+            Operation::Library { instruction: LibraryInstruction::RevealDefendingTopLandToHand } => {
+                if let Some(revealed) = target_reveal::begin_defending_reveal(state, catalog, entry)? {
+                    target_reveal::prepare_revealed_entry(state, catalog, entry, revealed)?
+                } else {
+                    completed(false)
+                }
             }
             Operation::Library {
                 instruction: instruction @ (LibraryInstruction::RevealLandOrHand
-                    | LibraryInstruction::RevealCreatureOrGraveyard),
+                    | LibraryInstruction::RevealCreatureOrGraveyard
+                    | LibraryInstruction::RevealTopToHandLoseManaValue
+                    | LibraryInstruction::RevealTopToHandLife { .. }),
             } => {
                 if let Some(revealed) =
                     target_reveal::begin_controller_reveal(state, catalog, entry, instruction)?
@@ -4663,6 +5423,9 @@ fn execute_v4_path(
                     completed(false)
                 }
             }
+            Operation::Library { instruction: LibraryInstruction::PlayOpponentsTopWhileExiled } => {
+                completed(zone_results::exile_opponents_top_while_exiled(state, catalog, entry)?)
+            }
             Operation::Library { instruction: LibraryInstruction::PlayAttackerTopWhileExiled } => {
                 let actor = entry.object.controller;
                 let cause = entry.trigger_occurrence.and_then(|receipt| receipt.discovery)
@@ -4671,6 +5434,17 @@ fn execute_v4_path(
                     .ok_or_else(|| invalid_state("attacker exile lost its attack declaration"))?;
                 if state.player(owner)?.in_game {
                     completed(zone_results::exile_attacking_opponent_top(state, catalog, entry, owner)?)
+                } else {
+                    completed(false)
+                }
+            }
+            Operation::Library {
+                instruction: LibraryInstruction::PlayOpponentTopThreeNextOwnTurn,
+            } => {
+                if let Some(owner) = batch::bound_player(
+                    state, catalog, entry, &RecipientRef::AnnouncedTarget { slot: 0 },
+                )? {
+                    completed(zone_results::exile_opponent_prefix_through_next_own_turn(state, catalog, entry, owner)?)
                 } else {
                     completed(false)
                 }
@@ -4693,6 +5467,11 @@ fn execute_v4_path(
                     .map_err(|error| effect_error(entry, error))?;
                 completed(true)
             }
+            Operation::Library {
+                instruction: LibraryInstruction::ExileTopForCombatImpulse { mode },
+            } => completed(zone_results::exile_top_for_combat_impulse(state, catalog, entry, *mode)?),
+            Operation::Library { instruction: LibraryInstruction::ExileTopForFreePlay } =>
+                completed(zone_results::exile_controller_top_for_free_play(state, catalog, entry)?),
             Operation::Library {
                 instruction: LibraryInstruction::ExileAmountAndPermit { amount },
             } => {
@@ -4739,6 +5518,8 @@ fn execute_v4_path(
             Operation::Library { instruction: LibraryInstruction::RevealThroughLand { damaged_player } } => {
                 reveal_until::resolve_prefix(state,catalog,entry,&current,*damaged_player,true)?
             }
+            Operation::Library { instruction: LibraryInstruction::Parley { reward } } =>
+                parley::resolve(state, catalog, entry, reward)?,
             Operation::Library { instruction } => {
                 match library::begin(state, catalog, entry, current.clone(), instruction.clone())? {
                     library::LibraryProgress::Complete => completed(true),
@@ -4909,6 +5690,24 @@ fn execute_instruction(
             _ => {}
         }
     }
+    if entry.reflexive_body.is_empty() && path.children().is_empty()
+        && matches!(operation, Operation::ReturnToHand { target: 1 } | Operation::UntapTarget { target: 1 })
+        && let Some(scope) = current_instruction(catalog, entry)?
+        && crate::game::artifacts::target_plan::counter_then_permanent_clause(scope.body)
+        && bindings::legal_bound_object(state, catalog, entry, 1)?.is_none()
+    {
+        return Ok(completed(false));
+    }
+    if let Operation::ReturnToHand { target } = operation
+        && let Some(ability) = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+        && let Some(body) = crate::game::artifacts::action_targets::TargetGroup::battlefield_then_own_graveyard_return(
+            &ability.target_groups,
+        )
+        && ability.instructions.as_slice() == body.as_slice()
+        && bindings::legal_bound_object(state, catalog, entry, usize::from(*target))?.is_none()
+    {
+        return Ok(completed(false));
+    }
     if entry.instruction == 1
         && matches!(operation, Operation::Destroy { .. } | Operation::Reanimate { .. })
         && let Some(ability) = entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
@@ -4926,10 +5725,16 @@ fn execute_instruction(
     {
         return Ok(progress);
     }
-    if matches!(operation, Operation::PlaceSourceDepartureCounters { death_only: true, .. })
+    if matches!(operation, Operation::PlaceSourceDepartureCounters { death_only: true, .. }
+        | Operation::ReanimateTargetToOwner { .. })
         && single_declared_target_group_len(entry)? == Some(0)
     {
         return Ok(completed(false));
+    }
+    if let Operation::CreateAttachedRoleToken { token, target: 0 } = operation
+        && resolution_ability(catalog, entry)?.is_some_and(AbilityDefinition::has_optional_wicked_role_host)
+    {
+        return Ok(completed(tokens::create_grouped_role(state, catalog, entry, token, 0)?));
     }
     let target = if let Some(slot) = operation.target_slot().filter(|_| {
         operation.target_controller_slot().is_none()
@@ -4940,16 +5745,19 @@ fn execute_instruction(
                 operation,
                 Operation::RevealLibraryTopFor { .. }
                     | Operation::ExtraTurn { .. }
+                    | Operation::ExtraTurnIfOpponentCastColor { .. }
                     | Operation::ScheduleTurnSkip { .. }
                     | Operation::ReanimateTargets { .. }
                     | Operation::ReturnToHandTargets { .. }
                     | Operation::ExileTargets { .. }
+                    | Operation::ExileSourceWithAttacker
                     | Operation::AcquireMonarch { .. }
                     | Operation::PlacePlayerCounters { .. }
                     | Operation::PlacePlayerCountersAmount { .. }
                     | Operation::OfferOptionalPayment { .. }
                     | Operation::LinkedExileSetup { .. }
                     | Operation::SetPublicTapState { .. }
+                    | Operation::TapPublicSetAndProhibitUntap { .. }
                     | Operation::ScheduleExtraCombat { .. }
                     | Operation::MoveToOwnerLibrary { .. }
                     | Operation::PutGraveyardTargetsInLibrary { .. }
@@ -4968,6 +5776,7 @@ fn execute_instruction(
                     | Operation::CreateDamagePreventionShield { .. }
                     | Operation::CreateDamageRedirection { .. }
                     | Operation::ChooseCardsApnap { .. }
+                    | Operation::CreateAttachedRoleToken { target: 1, .. }
                     | Operation::CommittedSacrifice { .. }
                     | Operation::PhaseOutPermanent { .. }
                     | Operation::CopyStackItem { .. }
@@ -4981,6 +5790,7 @@ fn execute_instruction(
                     | Operation::ManifestTopTwo | Operation::ManifestHand
                     | Operation::CloakTop | Operation::CloakTopFiveChooseTwo
                     | Operation::ManifestDread
+                    | Operation::ManifestDreadWithCounters { .. }
                     | Operation::ManifestTopAttachSourceAsAura
                     | Operation::KinshipReveal { .. }
                     | Operation::BoundedHandCast { .. }
@@ -5020,6 +5830,9 @@ fn execute_instruction(
                     | Operation::ChooseAttackingTokenDestinations { .. }
                     | Operation::DestroyAllWithFollowup { .. }
                     | Operation::AttachTargetEquipment { .. }
+                    | Operation::AttachTargetAuraOrEquipment
+                    | Operation::AttachSourceAura
+                    | Operation::TapTargetForManaValue
                     | Operation::AttachTargetToEntry { .. }
                     | Operation::AttachSourceToEntry
                     | Operation::AttachEntryToTarget { .. }
@@ -5030,6 +5843,7 @@ fn execute_instruction(
                     | Operation::RemoveCounters { .. }
                     | Operation::DoubleCountersOnTargets { .. }
                     | Operation::DestroyTargets { .. }
+                    | Operation::DestroyCreatureIf { .. }
                     | Operation::MoveCounters { .. }
                     | Operation::CopyUntilEndOfTurn { .. }
                     | Operation::GrantNextSpellCostReduction { .. }
@@ -5063,7 +5877,7 @@ fn execute_instruction(
             player.hexproof_until_end_of_turn = true;
             return Ok(completed(true));
         }
-        Operation::AdditionalLandPlay => {
+        Operation::AdditionalLandPlay | Operation::AdditionalLandPlays { .. } => {
             if catalog.schema_version() < 6 {
                 return Err(invalid_state(
                     "additional land play requires artifact schema 6",
@@ -5074,18 +5888,21 @@ fn execute_instruction(
             if current.active != actor || !state.player(actor).is_ok_and(|seat| seat.in_game) {
                 return Ok(completed(false));
             }
-            let kind = events::EventKind::AdditionalLandPlayGranted {
-                seat: actor,
-                turn: current.number,
+            let turn = current.number;
+            let count = match operation {
+                Operation::AdditionalLandPlays { count } => *count,
+                _ => 1,
             };
-            let grant = match cause(entry) {
-                Some(parent) => events::emit_caused(state, parent, kind),
-                None => events::emit(state, kind),
+            // Each native receipt authorizes one additional play and is consumed once.
+            for _ in 0..count {
+                let kind = events::EventKind::AdditionalLandPlayGranted { seat:actor, turn };
+                let grant = match cause(entry) {
+                    Some(parent) => events::emit_caused(state, parent, kind),
+                    None => events::emit(state, kind),
+                }.map_err(|error| effect_error(entry,error))?;
+                state.grant_additional_land_play(actor, grant)
+                    .map_err(|error| effect_error(entry,error))?;
             }
-            .map_err(|error| effect_error(entry, error))?;
-            state
-                .grant_additional_land_play(actor, grant)
-                .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(true));
         }
         Operation::DestroySource |
@@ -5095,16 +5912,25 @@ fn execute_instruction(
         | Operation::DamageOpponentsByArrivalCount
         | Operation::RepeatCombatDamageToOtherOpponents | Operation::AttackerDamageEachOpponent { .. }
             | Operation::DamageBlockCounterpart { .. }
+        | Operation::DamageEntryObject { .. }
+        | Operation::DamageCombatParticipant { .. }
+        | Operation::DamageSourceAttachment { .. }
+        | Operation::DamageToCommittedTarget { .. }
+        | Operation::DamageToDamagedCreatureController { .. }
         | Operation::DamageByPlayerCount { .. }
         | Operation::UnpreventableDamage { .. }
         | Operation::Damage { .. }
         | Operation::DamageTo { .. }
         | Operation::DamageToAmount { .. }
         | Operation::DamageAmount { .. }
+        | Operation::TargetedDamageWithLifeGain { .. }
+        | Operation::TargetedDamageWithExcessLifeGain { .. }
         | Operation::DamageBatch { .. }
+        | Operation::DamageBatchWithFollowup { .. }
         | Operation::CreaturePowerDamage { .. }
         | Operation::GainLife { .. }
         | Operation::GainLifeAmount { .. }
+        | Operation::LoseLifeByPlayerCount { .. }
         | Operation::LifeBatch { .. }
         | Operation::Destroy { .. }
         | Operation::DestructionBatch { .. } => {
@@ -5112,25 +5938,71 @@ fn execute_instruction(
                 "normalizable instruction has no validated canonical operand",
             ));
         }
-        Operation::Draw { .. } | Operation::DrawFor { .. } | Operation::DrawForAmount { .. } => {
+        Operation::GainLifeForSliverDamageDealer => {
+            let events::TriggerContext::Damage { event } = entry.trigger_context else {
+                return Err(invalid_state("Sliver life gain is missing its damage occurrence"));
+            };
+            if entry.object.kind != StackKind::TriggeredAbility
+                || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+            {
+                return Err(invalid_state("Sliver life gain changed its damage receipt"));
+            }
+            let Some(events::EventKind::Damage { source, dealt: amount @ 1.., .. }) =
+                events::event_at(state, event).map(|row| &row.kind)
+            else { return Err(invalid_state("Sliver life gain has no committed dealt damage")); };
+            let seat = source.object.and_then(|object| state.object(object).ok().map(|card| card.controller)
+                .or_else(|| events::departure(state, object).map(|receipt| receipt.before.controller)))
+                .unwrap_or(source.controller);
+            if !state.player(seat).is_ok_and(|player| player.in_game) {
+                return Ok(completed(false));
+            }
+            let observer = bindings::source_facts(state, catalog, entry)?;
+            events::apply_life_batch(state, catalog, events::LifeBatch {
+                losses: Vec::new(), gain: events::LifeGainPlan::Fixed { seat, amount: *amount },
+                source: observer, cause: Some(event),
+            }).map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(true));
+        }
+        Operation::Draw { .. } | Operation::DrawFor { .. } | Operation::DrawForAmount { .. }
+        | Operation::DrawForAttackAvoidingController => {
             return Err(invalid_state(
                 "draw instruction lost its canonical recipient",
             ));
         }
         Operation::ReturnToHand { .. }
+        | Operation::ReturnElfCardAndGainPowerLife { .. }
+        | Operation::ExileCreatureAndLoseToughnessLifeWithoutHuman { .. }
+        | Operation::PutExiledCardInOwnerGraveyard { .. }
         | Operation::ReturnAnnouncedGraveyardTargetsToHand
+        | Operation::MoveAnnouncedTargets { .. }
         | Operation::ReturnToHandTargets { .. }
         | Operation::Exile { .. }
         | Operation::ExileTargets { .. }
+        | Operation::ExileSameGraveyardThenDrain
+        | Operation::ExileSourceWithAttacker
+        | Operation::AirbendTargets { .. }
         | Operation::ShuffleTargetIntoOwnerLibrary { .. }
         | Operation::Reanimate { .. }
+        | Operation::ReanimateThenGainToughness
         | Operation::ReanimateTargets { .. }
+        | Operation::ReanimateTargetToOwner { .. }
+        | Operation::ReanimateSmallGraveyardCreaturesThenCounter
         | Operation::ReturnLinkedExiled { .. }
+        | Operation::ReturnLinkedExiledWithSubtypeCounter { .. }
+        | Operation::SacrificeAllBattlefieldCreatures
         | Operation::MovePublicZoneSet { .. }
         | Operation::MovePublicZoneSetWithFollowup { .. } => {
             return start_zone_change(state, catalog, entry, operation, target, path);
         }
-        Operation::SacrificeSource | Operation::SacrificeSourceUnlessCastWith { .. } => {
+        Operation::SacrificeSourceByCurrentController => {
+            if bindings::live_battlefield_source(state, entry).is_none() {
+                return Ok(completed(false));
+            }
+            return start_zone_change(state, catalog, entry, operation, None, path);
+        }
+        Operation::SacrificeSource | Operation::SacrificeSourceUnlessCastWith { .. }
+        | Operation::SacrificeSourceForLandSearch { .. }
+        | Operation::SacrificeSourceForTokens { .. } => {
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(false));
             };
@@ -5157,11 +6029,14 @@ fn execute_instruction(
             }
             return start_zone_change(state, catalog, entry, operation, None, path);
         }
-        Operation::ReturnCounterlessDeathTapped => {
+        Operation::ReturnCounterlessDeathTapped | Operation::ReturnDeathArrivalTappedToOwner
+        | Operation::ReanimateDeathArrivalAndAttachEquipment
+        | Operation::ReturnControlledDeathWithFlyingCounter => {
             return start_zone_change(state, catalog, entry, operation, None, path);
         }
         Operation::ReanimateSourceTapped
         | Operation::ReanimateSourceUntapped
+        | Operation::ReanimateSourceWithCounter { .. }
         | Operation::UnearthSource => {
             if !entry
                 .object
@@ -5186,12 +6061,15 @@ fn execute_instruction(
             };
             return target_reveal::prepare_revealed_entry(state, catalog, entry, revealed);
         }
+        Operation::TapAnnouncedPermanentsOfTargetPlayer => {
+            return Ok(completed(turn_result::tap_target_player_announced_permanents(state, catalog, entry)?));
+        }
         Operation::SkipNextTurn { .. } | Operation::ScheduleTurnSkip { .. } => {
             return Ok(completed(scheduler::schedule_turn_skip(
                 catalog, state, entry, path,
             )?));
         }
-        Operation::ExtraTurn { .. } => {
+        Operation::ExtraTurn { .. } | Operation::ExtraTurnIfOpponentCastColor { .. } => {
             return Ok(completed(scheduler::schedule_extra_turn(
                 catalog, state, entry, path,
             )?));
@@ -5210,6 +6088,105 @@ fn execute_instruction(
                 crate::game::combat::declaration_rules::DeclarationRestriction::BoundBlockPair {
                     attacker, required: *required,
                 },
+            )?;
+        }
+        Operation::SetSourceCreatureSubtypeAndLoseKeyword { subtype, keyword } => {
+            let Some(source) = bindings::live_battlefield_source(state, entry) else {
+                return Ok(completed(false));
+            };
+            layers::set_creature_type_until_end_of_turn(state,catalog,&[source],subtype.clone())?;
+            layers::add_until_end_of_turn(state,catalog,source,
+                layers::Modifier { remove_keywords:vec![*keyword], ..Default::default() })?;
+            return Ok(completed(true));
+        }
+        Operation::ModifyEquippedPowerByPaidX => {
+            let source = entry.object.source.ok_or_else(|| invalid_state("equipped modifier lost its source"))?;
+            if !catalog.card(&entry.object.program.card).is_some_and(|card| {
+                card.card_types.contains(&CardType::Artifact)
+                    && card.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case("equipment"))
+            }) {
+                return Err(invalid_state("paid attachment modifier requires its Equipment program"));
+            }
+            let power = i32::try_from(bindings::paid_announced_x(catalog,entry)?)
+                .map_err(|_| invalid_state("equipped power exceeds its signed range"))?;
+            let Some(host) = attached_permanent::live_or_departed_attached_creature(state,catalog,source)? else {
+                return Ok(completed(false));
+            };
+            if power == 0 {
+                return Ok(completed(false));
+            }
+            return Ok(completed(modifiers::modify_target(
+                state,catalog,entry,host,&layers::Modifier { power,..Default::default() },None,
+            )?));
+        }
+        Operation::SetControllerCreatureBasesToHandSize => {
+            return Ok(completed(layers::set_controller_creature_bases_to_hand_size(
+                state, catalog, entry.object.controller,
+            )?));
+        }
+        Operation::SetCreatureSubtypeSet { recipients, set, delta } => {
+            use crate::game::artifacts::instruction::SubtypeSetRecipients;
+            let subjects = match recipients {
+                SubtypeSetRecipients::OneCreature => vec![object_operand(target)?],
+                SubtypeSetRecipients::TargetPlayersCreatures => {
+                    let Some(Target::Player { seat }) = target else {
+                        return Err(invalid_state("subtype set lost its target player"));
+                    };
+                    layers::select_battlefield(state, catalog, &crate::game::artifacts::ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        controller: crate::game::artifacts::ControllerRelation::ContextController,
+                        ..Default::default()
+                    }, layers::MatchContext { controller: seat, source: None })?
+                }
+                SubtypeSetRecipients::UpToTwoCreatures => {
+                    if single_declared_target_group_len(entry)? != Some(entry.object.targets.len())
+                        || entry.object.targets.len() > 2
+                    {
+                        return Err(invalid_state("subtype set lost its up-to-two target group"));
+                    }
+                    let mut valid = Vec::new();
+                    for index in 0..entry.object.targets.len() {
+                        if let Some(object) = bindings::legal_bound_object(state, catalog, entry, index)? {
+                            valid.push(object);
+                        }
+                    }
+                    valid
+                }
+            };
+            return Ok(completed(layers::add_creature_subtype_set_until_end_of_turn(
+                state, catalog, &subjects, *set, *delta,
+            )?));
+        }
+        Operation::ModifyTargetThroughNextTurn { target: slot, modifier } => {
+            let subject = if slot.is_some() {
+                object_operand(target)?
+            } else {
+                match single_declared_target_group_len(entry)? {
+                    Some(0) if entry.object.targets.is_empty() => return Ok(completed(false)),
+                    Some(1) if entry.object.targets.len() == 1 => {}
+                    _ => return Err(invalid_state("next-turn modifier lost its up-to-one creature group")),
+                }
+                let Some(subject) = bindings::legal_bound_object(state, catalog, entry, 0)? else {
+                    return Ok(completed(false));
+                };
+                subject
+            };
+            return Ok(completed(layers::add_modifier_through_next_turn(
+                state, catalog, &[subject], entry.object.controller, modifier.clone(),
+            )?));
+        }
+        Operation::ModifySelectionThroughNextTurn { predicate, modifier } => {
+            let recipients = layers::select_battlefield(state, catalog, predicate, layers::MatchContext {
+                controller: entry.object.controller, source: entry.object.source,
+            })?;
+            return Ok(completed(layers::add_modifier_through_next_turn(
+                state, catalog, &recipients, entry.object.controller, modifier.clone(),
+            )?));
+        }
+        Operation::ModifyCreatureUntilControllerNextTurn { change, .. } => {
+            layers::add_until_controller_next_turn(
+                state, catalog, object_operand(target)?, entry.object.controller, *change,
             )?;
         }
         Operation::GrantDeclarationRestriction { restriction, .. } => {
@@ -5275,6 +6252,9 @@ fn execute_instruction(
             return conditional_counter::begin_dynamic(state, entry, usize::from(*target), generic);
         }
         Operation::AddOneMana => return Ok(pending_effect(entry, PendingInstruction::EffectMana)),
+        Operation::ChooseChampionExile { pair, predicate } => {
+            return champion::start(state, catalog, entry, *pair, predicate);
+        }
         Operation::SoulbondChoice => {
             return Ok(match soulbond::SoulbondRequest::prepare(state, catalog, entry)? {
                 Some(request) => pending_effect(entry, PendingInstruction::Soulbond { request }),
@@ -5353,6 +6333,9 @@ fn execute_instruction(
                 ).map_err(|error| effect_error(entry, error))?;
             }
             return Ok(completed(changed));
+        }
+        Operation::TapTargetForManaValue => {
+            return tap_state::tap_target_for_mana_value(state, catalog, entry);
         }
         Operation::TapTargetWhileSourceRemainsTapped { .. } => {
             let target_obj = object_operand(target)?;
@@ -5465,6 +6448,11 @@ fn execute_instruction(
             attacking,
             cleanup,
         } => {
+            if let Some(recipient @ RecipientRef::AllPlayersExceptTarget { .. }) = recipient {
+                operation.validate()?;
+                let controllers = bindings::bound_player_set(state, entry, recipient)?;
+                return tokens::create_for_controllers(state, catalog, entry, token, controllers);
+            }
             return create_token_for(
                 state,
                 catalog,
@@ -5477,11 +6465,18 @@ fn execute_instruction(
                 *cleanup,
             );
         }
+        Operation::CreateAttachedRoleToken { token, target: 1 } => {
+            return Ok(completed(tokens::create_grouped_role(state, catalog, entry, token, 1)?));
+        }
         Operation::CreateAttachedArmorToken { token, .. }
         | Operation::CreateAttachedRoleToken { token, .. } => {
             return Ok(completed(tokens::create_attached_role(
                 state, catalog, entry, token, object_operand(target)?,
             )?));
+        }
+        Operation::CreateRoleOnSource { token } => {
+            let Some(host) = entry.object.source else { return Ok(completed(false)); };
+            return Ok(completed(tokens::create_attached_role(state, catalog, entry, token, host)?));
         }
         Operation::CreateTokenThenAttachSource { token } => {
             tokens::create_then_attach(state, catalog, entry, token)?;
@@ -5500,6 +6495,14 @@ fn execute_instruction(
                 return Ok(completed(false));
             };
             return Ok(pending_effect(entry, PendingInstruction::RemoveCounters { request }));
+        }
+        Operation::RemoveAllSourceCounters { counter } => {
+            let Some(source) = bindings::live_battlefield_source(state, entry) else {
+                return Ok(completed(false));
+            };
+            return Ok(completed(remove_counters_from_objects(
+                state, catalog, entry, [source], Some(*counter),
+            )?));
         }
         Operation::RemoveAllTargetCounters { counter, .. } => {
             let subject = object_operand(target)?;
@@ -5574,6 +6577,9 @@ fn execute_instruction(
                 1,
                 true,
             )?;
+        }
+        Operation::EntryXTokenCohort { body } => {
+            return tokens::create_entry_x_cohort(state, catalog, entry, body);
         }
         Operation::CreateTokenAmount {
             token,
@@ -5665,6 +6671,23 @@ fn execute_instruction(
             };
             return counter_followup::counter_ability_and_destroy_source(state, catalog, entry, stack);
         }
+        Operation::ReturnOpponentSpellOrNonlandToHand => {
+            let Some(bound) = target else {
+                return Err(invalid_state("opponent owner-hand return lacks its announced role"));
+            };
+            if !actions::target_is_legal(state, catalog, bindings::target_context(entry),
+                &TargetRequirement::opponent_spell_or_nonland_permanent(), &bound)?
+            {
+                return Ok(completed(false));
+            }
+            match bound {
+                Target::Stack { stack } => return Ok(completed(
+                    scheduler::return_spell_to_hand(catalog, state, entry, stack)?
+                )),
+                Target::Object { .. } => return start_zone_change(state, catalog, entry, operation, target, path),
+                _ => return Err(invalid_state("opponent owner-hand return requires a spell or permanent")),
+            }
+        }
         Operation::ReturnSpellToHand { or_creature } => {
             match target {
                 Some(Target::Stack { stack }) => return Ok(completed(
@@ -5681,12 +6704,20 @@ fn execute_instruction(
                 _ => return Err(invalid_state("spell return has an invalid target binding")),
             }
         }
-        Operation::CounterStackTarget { .. } | Operation::CounterSpellIfColor { .. } => {
+        Operation::CounterStackTarget { .. }
+        | Operation::CounterSpellIfColor { .. }
+        | Operation::CounterSpellIf { .. } => {
             let Some(Target::Stack { stack }) = target else {
                 return Err(invalid_state("counter operation requires a stack target"));
             };
             let destination = match operation {
                 Operation::CounterStackTarget { destination, .. } => *destination,
+                Operation::CounterSpellIf { condition, .. } => {
+                    if !counter_followup::spell_condition_met(state, catalog, entry, stack, *condition)? {
+                        return Ok(completed(false));
+                    }
+                    crate::game::artifacts::instruction::CounterTargetDestination::Graveyard
+                }
                 Operation::CounterSpellIfColor { color, .. } => {
                     if !counter_followup::target_spell_has_color(state, catalog, entry, stack, *color)? {
                         return Ok(completed(false));
@@ -5784,6 +6815,13 @@ fn execute_instruction(
                 condition.as_ref(),
             )?));
         }
+        Operation::ModifyCreatureWhileSourceTapped { modifier, .. } => {
+            let source = bindings::paid_tapped_activation_source(entry)?;
+            let subject = object_operand(target)?;
+            return Ok(completed(layers::add_while_source_tapped(
+                state, catalog, source, subject, modifier.clone(),
+            )?));
+        }
         Operation::ModifyTargetSubtypes {
             subtypes, modifier, ..
         } => {
@@ -5800,6 +6838,15 @@ fn execute_instruction(
                 subject,
                 subtypes.clone(),
                 modifier.clone(),
+            )?;
+            return Ok(completed(true));
+        }
+        Operation::ModifySourceSubtypes { subtypes, modifier } => {
+            let Some(source) = bindings::live_battlefield_source(state, entry) else {
+                return Ok(completed(false));
+            };
+            layers::add_subtypes_and_modifier_until_end_of_turn(
+                state, catalog, source, subtypes.clone(), modifier.clone(),
             )?;
             return Ok(completed(true));
         }
@@ -6109,6 +7156,7 @@ fn execute_instruction(
             target: relation,
             kind,
             amount,
+            required_color,
         } => {
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 if matches!(relation, crate::game::artifacts::instruction::SourceAttachmentRelation::EnchantedObject)
@@ -6126,8 +7174,9 @@ fn execute_instruction(
                 }
                 return Ok(completed(false));
             };
+            let required_types = if required_color.is_some() { &[CardType::Creature][..] } else { &[] };
             let receipts = attached_permanent::add_counters_attached(
-                state, catalog, entry, source, &[], None, *kind, *amount,
+                state, catalog, entry, source, required_types, *required_color, *kind, *amount,
             )?;
             return Ok(completed(!receipts.is_empty()));
         }
@@ -6229,6 +7278,9 @@ fn execute_instruction(
                 state, catalog, entry, predicate, &modifier,
             )?));
         }
+        Operation::CreateTokenCopyBatch { subjects } => {
+            return tokens::create_controlled_token_copies(state, catalog, entry, *subjects);
+        }
         Operation::CreateTokenCopy {
             target,
             amount,
@@ -6286,6 +7338,21 @@ fn execute_instruction(
             ));
         }
         Operation::ChooseCardsApnap { selection } => {
+            if let Some(ability) = resolution_ability(catalog, entry)?
+                && matches!(ability.instructions.as_slice(),
+                    [first, Operation::CreateAttachedRoleToken { target: 1, .. }] if first == operation)
+                && crate::game::artifacts::action_targets::TargetGroup::wicked_role_leading_effect(&ability.target_groups)
+                    .as_ref() == Some(operation)
+            {
+                let [target @ Target::Player { .. }] = bindings::bound_target_group(entry, 0)? else {
+                    return Err(invalid_state("Wicked Role spell lost its mandatory opponent group"));
+                };
+                if !actions::target_is_legal(state, catalog, bindings::target_context(entry),
+                    &TargetRequirement::OpponentPlayer, target)?
+                {
+                    return Ok(completed(false));
+                }
+            }
             if catalog.schema_version() < 6 {
                 return Err(invalid_state(
                     "APNAP card selection requires artifact schema 6",
@@ -6306,6 +7373,9 @@ fn execute_instruction(
                 }
             }
         }
+        Operation::TombChoice { room } => {
+            return tomb::begin(state, catalog, entry, path.clone(), *room);
+        }
         Operation::CommittedSacrifice { spec } => {
             if catalog.schema_version() < 6 {
                 return Err(invalid_state(
@@ -6324,6 +7394,17 @@ fn execute_instruction(
                     ));
                 }
             }
+        }
+        Operation::SolveCase => {
+            return crate::game::effects::cases::resolve_solve(state, catalog, entry);
+        }
+        Operation::FlipSourcePermanent => {
+            let Some(source) = entry.object.source else {
+                return Ok(completed(false));
+            };
+            let applied = state.flip_permanent(catalog, source)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(applied));
         }
         Operation::Transform { target } => {
             if catalog.schema_version() < 6 {
@@ -6401,6 +7482,42 @@ fn execute_instruction(
                 keywords,
             )?));
         }
+        Operation::ModifyBlockedAttacker { modifier }
+        | Operation::ModifyBlockCounterpart { modifier } => {
+            let event = entry.trigger_occurrence
+                .ok_or_else(|| invalid_state("block occurrence modifier requires its committed receipt"))?
+                .cause;
+            let blocked_attacker = matches!(operation, Operation::ModifyBlockedAttacker { .. });
+            let target = match (entry.trigger_context, events::event_at(state, event).map(|row| &row.kind)) {
+                (events::TriggerContext::BlockPair { event: bound, pair },
+                    Some(events::EventKind::Combat(combat::CombatEvent::BlockingPairs { pairs, .. })))
+                    if bound == event =>
+                {
+                    let row = pairs.get(pair as usize)
+                        .ok_or_else(|| invalid_state("block occurrence modifier pair is out of bounds"))?;
+                    if blocked_attacker {
+                        row.attacker
+                    } else if entry.object.source == Some(row.attacker) {
+                        row.blocker
+                    } else if entry.object.source == Some(row.blocker) {
+                        row.attacker
+                    } else {
+                        return Err(invalid_state("block counterpart modifier source is outside the pair"));
+                    }
+                }
+                (events::TriggerContext::None,
+                    Some(events::EventKind::AttackerBecameBlocked { attacker, controller, .. }))
+                    if blocked_attacker && *controller == entry.object.controller => *attacker,
+                _ => return Err(invalid_state("block occurrence modifier lacks its exact blocking event")),
+            };
+            if !state.object(target).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+                return Ok(completed(false));
+            }
+            layers::add_until_end_of_turn(state, catalog, target, modifier.clone())?;
+        }
+        Operation::ModifyBoundPowerCostPermanent { modifier } => {
+            return Ok(completed(modifiers::modify_power_cost_permanent(state, catalog, entry, modifier)?));
+        }
         Operation::ModifyBoundEntryObject { modifier } => {
             return Ok(completed(modifiers::modify_bound_entry_object(
                 state,
@@ -6408,6 +7525,48 @@ fn execute_instruction(
                 entry,
                 modifier,
             )?));
+        }
+        Operation::GrantMenaceToAttackRecipientGroup => {
+            let events::TriggerContext::Attack { declaration, member, attacker, recipient } =
+                entry.trigger_context
+            else {
+                return Err(invalid_state("attack recipient group modifier requires a declaration"));
+            };
+            if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == declaration) {
+                return Err(invalid_state("attack recipient group modifier lacks its receipt"));
+            }
+            let Some(events::EventKind::Combat(combat::CombatEvent::AttackersDeclared {
+                declaration: Some(decl), ..
+            })) = events::event_at(state, declaration).map(|row| &row.kind)
+            else {
+                return Err(invalid_state("attack recipient group modifier has no saved declaration"));
+            };
+            let member = member as usize;
+            if !decl.members.get(member).is_some_and(|row| {
+                row.facts.reference == attacker && row.recipient == recipient
+                    && row.facts.has_type(CardType::Creature)
+            }) || decl.members[..member].iter().any(|prior| {
+                prior.recipient == recipient && prior.facts.has_type(CardType::Creature)
+            }) || recipient.defending_player() == entry.object.controller
+                || matches!(recipient, combat::AttackRecipient::Object(object)
+                    if object.permanent.kind != combat::AttackedPermanentKind::Planeswalker)
+            {
+                return Err(invalid_state("attack recipient group modifier has the wrong representative"));
+            }
+            let recipients = decl.members[member..].iter()
+                .filter(|row| row.recipient == recipient && row.facts.has_type(CardType::Creature)
+                    && state.object(row.facts.reference).is_ok_and(|card| {
+                        card.zone == Zone::Battlefield && !card.phased_out
+                    }))
+                .map(|row| row.facts.reference)
+                .collect::<Vec<_>>();
+            if recipients.is_empty() {
+                return Ok(completed(false));
+            }
+            layers::add_until_end_of_turn_set(state, catalog, &recipients, layers::Modifier {
+                keywords: vec![Keyword::Menace],
+                ..layers::Modifier::default()
+            })?;
         }
         Operation::ModifyOtherDeclaredAttackers { modifier } => {
             if !modifier.is_valid() {
@@ -6540,12 +7699,18 @@ fn execute_instruction(
                 },
             )?;
         }
+        Operation::ProhibitControllerLandsNextUntap => {
+            state.player_mut(entry.object.controller)?.lands_prohibited_next_untap = true;
+            return Ok(completed(true));
+        }
         Operation::ProhibitNextUntap { steps, .. } => {
             state
                 .prohibit_next_untap(object_operand(target)?, *steps)
                 .map_err(|error| effect_error(entry, error))?;
         }
-        Operation::Bolster { .. } | Operation::BolsterArtifactTokenNames => {
+        Operation::Bolster { .. }
+        | Operation::BolsterArtifactTokenNames
+        | Operation::BolsterTappedCreatures => {
             let (amount, candidates) = bolster_options(state, catalog, entry, operation)?;
             if amount == 0 || candidates.is_empty() { return Ok(completed(false)); }
             if candidates.len() > 1 {
@@ -6682,9 +7847,18 @@ fn execute_instruction(
                 PendingInstruction::OptionalPayment { request },
             ));
         }
+        Operation::EncodeCipher => return cipher::start_encode(state, catalog, entry),
+        Operation::CastEncodedCopy => return cipher::start_copy(state, catalog, entry),
         Operation::LinkedExileSetup { lifetime, subject } => {
             return linked_exile::start_linked_exile_setup(
                 state, catalog, entry, *lifetime, subject, path,
+            );
+        }
+        Operation::TapPublicSetAndProhibitUntap {
+            predicate, target_player, use_target_player_untap,
+        } => {
+            return tap_state::execute_untap_snapshot(
+                state, catalog, entry, predicate, *target_player, *use_target_player_untap,
             );
         }
         Operation::SetPublicTapState {
@@ -6717,6 +7891,9 @@ fn execute_instruction(
             );
         }
         Operation::PutGraveyardTargetsInLibrary { position, scope } => {
+            if *scope == crate::game::artifacts::instruction::GraveyardTargetScope::AnnouncedPlayer {
+                return start_zone_change(state, catalog, entry, operation, None, path);
+            }
             return put_graveyard_targets_in_library::execute(
                 state,
                 catalog,
@@ -6889,16 +8066,11 @@ fn execute_instruction(
             });
         }
         Operation::VentureIntoDungeon => {
-            let controller = entry.object.controller;
-            let mut dungeon_state = state.take_dungeon_state();
-            let result = dungeon::begin_venture(
-                &mut dungeon_state,
-                state,
-                controller,
-                dungeon::VentureMode::Ordinary,
-            );
-            state.set_dungeon_state(dungeon_state);
-            return Ok(match result? {
+            let actor = entry.object.controller;
+            if !venture_limits::can_venture(state, catalog, actor)? {
+                return Ok(completed(false));
+            }
+            return Ok(match dungeon::rooms::begin(catalog, state, actor)? {
                 dungeon::VentureProgress::Complete(_) => completed(true),
                 dungeon::VentureProgress::Pending(request) => {
                     pending_effect(entry, PendingInstruction::VentureRoomChoice { request })
@@ -6906,16 +8078,28 @@ fn execute_instruction(
             });
         }
         Operation::TakeInitiative => {
-            let controller = entry.object.controller;
-            let mut dungeon_state = state.take_dungeon_state();
-            let result = dungeon::take_initiative(&mut dungeon_state, state, controller);
-            state.set_dungeon_state(dungeon_state);
-            return Ok(match result? {
+            let applied = events::initiative::take_on_resolution(state, catalog, entry, path)?;
+            return Ok(completed(applied));
+        }
+        Operation::VentureIntoUndercity => {
+            let actor = events::initiative::beneficiary(state, catalog, entry)?;
+            if !state.player(actor)?.in_game || !venture_limits::can_venture(state, catalog, actor)? {
+                return Ok(completed(false));
+            }
+            let authority = events::initiative::venture_cause(state, catalog, entry)?;
+            return Ok(match dungeon::rooms::begin_with_mode(
+                catalog, state, actor, dungeon::VentureMode::Undercity, Some(authority),
+            )? {
                 dungeon::VentureProgress::Complete(_) => completed(true),
-                dungeon::VentureProgress::Pending(request) => {
-                    pending_effect(entry, PendingInstruction::VentureRoomChoice { request })
-                }
+                dungeon::VentureProgress::Pending(request) =>
+                    pending_effect(entry, PendingInstruction::VentureRoomChoice { request }),
             });
+        }
+        Operation::CumulativeUpkeepLife { life_per_counter } => {
+            return cumulative_upkeep::begin_life(state, catalog, entry, path, *life_per_counter);
+        }
+        Operation::CumulativeUpkeepObjects { cost_per_counter } => {
+            return cumulative_upkeep::begin_objects(state, catalog, entry, path, cost_per_counter);
         }
         Operation::CumulativeUpkeep { cost_per_counter } => {
             return cumulative_upkeep::begin(state, catalog, entry, cost_per_counter);
@@ -6967,8 +8151,10 @@ fn execute_instruction(
         }
         Operation::ApplyDelayedReferredObject {
             action: crate::game::artifacts::instruction::DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand
+                | crate::game::artifacts::instruction::DelayedFixedObjectAction::ReturnDeathArrivalToOwnerBattlefield
                 | crate::game::artifacts::instruction::DelayedFixedObjectAction::ReturnWhileSourcePresent
-                | crate::game::artifacts::instruction::DelayedFixedObjectAction::ReturnSacrificeArrivalToOwnerBattlefield,
+                | crate::game::artifacts::instruction::DelayedFixedObjectAction::ReturnSacrificeArrivalToOwnerBattlefield
+                | crate::game::artifacts::instruction::DelayedFixedObjectAction::SacrificeCreatedTokenGroup,
         } => return start_zone_change(state, catalog, entry, operation, None, path),
         Operation::ApplyDelayedReferredObject { action } => {
             return Ok(completed(
@@ -7066,7 +8252,10 @@ fn execute_instruction(
             return Ok(completed(result?));
         }
         Operation::RestoreCreatureControlToOwners => {
-            return gain_control_set::restore_creatures(state, catalog, entry);
+            return gain_control_set::restore_to_owners(state, catalog, entry, Some(CardType::Creature));
+        }
+        Operation::RestorePermanentControlToOwners => {
+            return gain_control_set::restore_to_owners(state, catalog, entry, None);
         }
         Operation::GainControlSet {
             predicate,
@@ -7209,6 +8398,13 @@ fn execute_instruction(
         } => {
             return choose_mana::begin(state, catalog, entry, *amount, *combination, *colors);
         }
+        Operation::DoubleControllerCounters => {
+            return proliferate::double_controller_counters(state, entry);
+        }
+        Operation::IncrementTargetCounterKinds { .. } => {
+            let target = target.ok_or_else(|| invalid_state("counter-kind increment lost its announced target"))?;
+            return proliferate::increment_target_counter_kinds(state, catalog, entry, target);
+        }
         Operation::Proliferate | Operation::ProliferateThenPhaseOut => {
             return Ok(match proliferate::ProliferateChoice::prepare(state, entry)? {
                 Some(request) => pending_effect(entry, PendingInstruction::Proliferate { request }),
@@ -7255,6 +8451,16 @@ fn execute_instruction(
                 ),
             };
         }
+        Operation::DrawForSourceDeathCounter { counter } => {
+            let count = source_death_counter_amount(state, entry, *counter)?;
+            return draws::start(state, catalog, entry, entry.object.controller, count);
+        }
+        Operation::LoseLifeForSourceDeathCounter { counter } => {
+            let amount = source_death_counter_amount(state, entry, *counter)?;
+            let lost = events::lose_life(state, catalog, entry.object.controller, amount, None, cause(entry))
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(lost.is_some()));
+        }
         Operation::DrawAmount { amount } => {
             let count = amounts::magnitude(state, catalog, entry, amount)?;
             if count == 0 {
@@ -7279,7 +8485,7 @@ fn execute_instruction(
             return start_zone_change(state, catalog, entry, operation, None, path);
         }
         Operation::Amass { amount, subtype } => {
-            return tokens::amass(state, catalog, entry, amount, subtype);
+            return tokens::amass(state, catalog, entry, amount, subtype, path);
         }
         Operation::Populate => {
             return tokens::populate(state, catalog, entry);
@@ -7300,6 +8506,14 @@ fn execute_instruction(
                 state, catalog, entry, token, owner, 1, false, false, None, false,
             )?;
             return Ok(completed(!created.is_empty()));
+        }
+        Operation::CreateTokenIfCastSpellAllColors { token } => {
+            if !committed_cast_has_all_colors(state, entry)? {
+                return Ok(completed(false));
+            }
+            return Ok(completed(!tokens::create_with_flags(
+                state, catalog, entry, token, entry.object.controller, 1, false, false, None, false,
+            )?.is_empty()));
         }
         Operation::CreateTokensForDepartureCounters { token } => {
             let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
@@ -7406,6 +8620,125 @@ fn execute_instruction(
                 .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(true));
         }
+        Operation::PhaseOutEquippedCreature => {
+            let (_, captured) = events::occurrences::equipped_phasing_activation(state, entry)
+                .ok_or_else(|| invalid_state("equipped phasing lacks its sealed attachment snapshot"))?;
+            let source = entry.object.source.ok_or_else(|| invalid_state("equipped phasing lost its source"))?;
+            let subject = if state.object(source).is_ok() {
+                if !layers::current_characteristics(state, catalog, source)?
+                    .is_some_and(|facts| facts.zone == Zone::Battlefield
+                        && facts.subtypes.iter().any(|kind| kind.eq_ignore_ascii_case("equipment")))
+                {
+                    return Ok(completed(false));
+                }
+                attached_permanent::resolve_attached_permanent(
+                    state, catalog, source, &[CardType::Creature], None,
+                )?
+            } else {
+                match captured {
+                    Some(object) if state.object(object)
+                        .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+                        && layers::current_characteristics(state, catalog, object)?
+                            .is_some_and(|facts| facts.has_type(CardType::Creature)) => Some(object),
+                    _ => None,
+                }
+            };
+            let Some(object) = subject else { return Ok(completed(false)); };
+            let event = events::commit_effect_phase_out(state, catalog, entry, &[object], layers::PhaseReturn::Untap)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(event.is_some()));
+        }
+        Operation::PhaseOutTargetWhileSourceControlled => {
+            let Some(object) = bindings::legal_target_object(state, catalog, entry, 0)? else {
+                return Ok(completed(false));
+            };
+            let source = entry.object.source.ok_or_else(|| invalid_state("Saga phasing lost its source"))?;
+            let phase_anchor = if let Some(occurrence) = entry.trigger_occurrence {
+                if !events::event_at(state, occurrence.cause).is_some_and(|event| matches!(
+                    &event.kind, events::EventKind::CounterPlaced { subject, counter, .. }
+                    if *subject == source && counter == "lore"
+                )) {
+                    return Err(invalid_state("Saga phasing lacks its verified source lore event"));
+                }
+                occurrence.cause
+            } else {
+                events::occurrences::copied_phase_trigger_event(state, entry)
+                    .ok_or_else(|| invalid_state("Saga phasing lacks its chapter occurrence or copy announcement"))?
+            };
+            let controller = entry.object.controller;
+            let source_control_continued = bindings::live_battlefield_source(state, entry) == Some(source)
+                && state.object(source).is_ok_and(|card| card.controller == controller)
+                && !events::journal(state).iter().rev().take_while(|event| event.id.0 > phase_anchor.0)
+                    .any(|event| match &event.kind {
+                        events::EventKind::ControlChanged { permanent, .. } => *permanent == source,
+                        events::EventKind::PermanentPhased { phased_out, .. } => phased_out.contains(&source),
+                        _ => false,
+                    });
+            let duration = if source_control_continued {
+                let continuity = state.start_source_continuity(source)
+                    .map_err(|error| effect_error(entry, error))?.snapshot();
+                layers::PhaseReturn::WhileSourceControlled { source, controller, continuity }
+            } else {
+                layers::PhaseReturn::Untap
+            };
+            let event = events::commit_effect_phase_out(state, catalog, entry, &[object], duration)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(event.is_some()));
+        }
+        Operation::UntapAndHoldCreaturesWithTimeCounters => {
+            let mut creatures = Vec::new();
+            for card in state.battlefield().filter(|card| !card.phased_out) {
+                let object = card.reference();
+                if layers::current_characteristics(state, catalog, object)?
+                    .is_some_and(|facts| facts.has_type(CardType::Creature))
+                {
+                    creatures.push(object);
+                }
+            }
+            let prior_events = events::journal(state).len();
+            events::commit_ordinary_taps(
+                state, catalog, &creatures, false, events::CommittedTapCause::Effect,
+            ).map_err(|error| effect_error(entry, error))?;
+            let Some(source) = entry.object.source.filter(|&object| {
+                state.object(object).is_ok_and(|card| card.zone == Zone::Battlefield)
+            }) else {
+                return Ok(completed(events::journal(state).len() != prior_events));
+            };
+            let Some(phase_event) = events::commit_effect_phase_out(
+                state, catalog, entry, &creatures,
+                layers::PhaseReturn::UntilSourceLeaves { source, tapped: false },
+            ).map_err(|error| effect_error(entry, error))? else {
+                return Ok(completed(events::journal(state).len() != prior_events));
+            };
+            let Some(events::EventKind::PermanentPhased { phased_out, .. }) =
+                events::event_at(state, phase_event).map(|event| &event.kind)
+            else {
+                return Err(invalid_state("counted creature phasing lost its committed event"));
+            };
+            let counted = creatures.iter().filter(|object| phased_out.contains(object)).count();
+            let count = u32::try_from(counted).map_err(|_| invalid_state("creature phase count exceeds counter bounds"))?;
+            if count != 0 && bindings::live_battlefield_source(state, entry) == Some(source) {
+                place_counters(state, catalog, entry, source, CounterKind::Time, count)?;
+            }
+            return Ok(completed(true));
+        }
+        Operation::PhaseOutControlledLands => {
+            let mut roots = Vec::new();
+            for card in state.battlefield().filter(|card| {
+                card.controller == entry.object.controller && !card.phased_out
+            }) {
+                let object = card.reference();
+                if layers::current_characteristics(state, catalog, object)?
+                    .is_some_and(|facts| facts.has_type(CardType::Land))
+                {
+                    roots.push(object);
+                }
+            }
+            let event = events::commit_effect_phase_out(
+                state, catalog, entry, &roots, layers::PhaseReturn::Untap,
+            ).map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(event.is_some()));
+        }
         Operation::PhaseOutTargets {} => {
             if single_declared_target_group_len(entry)? != Some(entry.object.targets.len()) {
                 return Err(invalid_state("phase-out lost its declared target group"));
@@ -7466,12 +8799,12 @@ fn execute_instruction(
                 .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(event.is_some()));
         }
-        Operation::ChangeSingleSpellTarget => {
+        Operation::ChangeSingleSpellTarget | Operation::ChangeSingleStackTarget => {
             let Some(Target::Stack { stack }) = target else {
                 return Ok(completed(false));
             };
             let Some(request) = copy_retarget::CopyRetargetRequest::mandatory(
-                state, catalog, entry, stack,
+                state, catalog, entry, stack, matches!(operation, Operation::ChangeSingleStackTarget),
             )? else {
                 return Ok(completed(false));
             };
@@ -7604,6 +8937,9 @@ fn execute_instruction(
                 permanent,
                 *rest_of_game,
             );
+        }
+        Operation::DetainOpponentsNonlands { maximum_mana_value } => {
+            return goad::detain_opposing_nonlands(state, catalog, entry, *maximum_mana_value);
         }
         Operation::Detain { target } => {
             let Some(bound) =
@@ -7745,7 +9081,8 @@ fn execute_instruction(
             )?;
             return Ok(completed(changed));
         }
-        Operation::ManifestDread | Operation::ManifestDreadAttachSource => {
+        Operation::ManifestDread | Operation::ManifestDreadAttachSource
+        | Operation::ManifestDreadWithCounters { .. } => {
             let actor = entry.object.controller;
             if !state.player(actor).is_ok_and(|seat| seat.in_game) {
                 return Ok(completed(false));
@@ -7760,18 +9097,17 @@ fn execute_instruction(
             match domain.subjects().len() {
                 0 => return Ok(completed(false)),
                 1 => {
-                    let res = crate::game::effects::manifest::execute_manifest_top(
-                        state,
-                        catalog,
-                        actor,
-                        actor,
-                        cause(entry),
-                    )?;
+                    let res = manifest::execute_manifest_dread(
+                        state, catalog, actor, &domain, domain.subjects().first().copied(), cause(entry),
+                    )?.manifested;
                     if matches!(operation, Operation::ManifestDreadAttachSource)
                         && let Some(result) = res
                         && bindings::live_battlefield_source(state, entry).is_some()
                     {
                         modifiers::attach_source(state, catalog, entry, result.arrival)?;
+                    }
+                    if let (Operation::ManifestDreadWithCounters { count }, Some(result)) = (operation, res) {
+                        manifest::place_manifest_result_counters(state, catalog, actor, result, *count)?;
                     }
                     return Ok(completed(res.is_some()));
                 }
@@ -7822,6 +9158,7 @@ fn execute_instruction(
                 let draft = match events::prepare_draw_one(state, catalog, actor, op_cause)
                     .map_err(|error| effect_error(entry, error))?
                 {
+                    events::DrawProgress::Prohibited => break,
                     events::DrawProgress::Empty => None,
                     events::DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
                     events::DrawProgress::Zone(ZoneProgress::Awaiting(_)) => {
@@ -7842,7 +9179,7 @@ fn execute_instruction(
                     events::DrawResult::Drawn { .. } => {
                         drew_any = true;
                     }
-                    events::DrawResult::Empty => break,
+                    events::DrawResult::Prohibited | events::DrawResult::Empty => break,
                     events::DrawResult::Replaced { .. } | events::DrawResult::ExiledForTurn => {}
                 }
             }
@@ -7985,11 +9322,9 @@ fn execute_instruction(
             {
                 return Ok(completed(false));
             }
-            state
-                .object_mut(source)
-                .map_err(|error| effect_error(entry, error))?
-                .prepared = true;
-            return Ok(completed(true));
+            let changed = state.commit_prepared(catalog, source)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(changed));
         }
         Operation::GainClassLevel { level } => {
             let Some(source) = entry.object.source else {
@@ -8185,6 +9520,9 @@ fn execute_instruction(
             }
             return Ok(completed(commit_counter_legs(state, catalog, entry, legs)?));
         }
+        Operation::PlaceCounterKindsOnAnnouncedGroups { kinds } => {
+            return counter_placement::place_kinds_on_announced_groups(state, catalog, entry, kinds);
+        }
         Operation::ApplyCreatureClause { group, action } => {
             let ability = resolution_ability(catalog, entry)?
                 .ok_or_else(|| invalid_state("missing creature clause ability"))?;
@@ -8367,9 +9705,38 @@ fn execute_instruction(
             }
             return Ok(completed(!survivors.is_empty()));
         }
+        Operation::ProhibitLifeGainUntilEndOfTurn { opponents_only } => {
+            events::prohibit_life_gain_this_turn(state, entry.object.controller, *opponents_only);
+            return Ok(completed(true));
+        }
         Operation::ProhibitPreventionUntilEndOfTurn => {
             events::prohibit_prevention_this_turn(state);
             return Ok(completed(true));
+        }
+        Operation::AddTargetColorUntilEndOfTurn { color, .. } => {
+            layers::add_permanent_color_until_end_of_turn(state,catalog,object_operand(target)?,*color)?;
+            return Ok(completed(true));
+        }
+        Operation::SetTargetZoneColor { colors, .. } => {
+            let colors = colors.clone();
+            let changed = match target {
+                Some(Target::Object { object }) => layers::set_source_characteristics_for_duration(
+                    state, catalog, object, None, None, None, Some(colors), None, Vec::new(),
+                    false, false, false, layers::Duration::ZoneObject,
+                )?,
+                Some(Target::Stack { stack }) => {
+                    let Some(source) = crate::game::scheduler::stack(state).iter().find(|item| {
+                        item.id == stack && item.object.kind == StackKind::Spell
+                    }).and_then(|item| item.object.source) else {
+                        return Ok(completed(false));
+                    };
+                    layers::set_stack_spell_color(state, catalog, source, colors)?;
+                    true
+                }
+                None => false,
+                _ => return Err(invalid_state("fixed color target is neither a spell nor a permanent")),
+            };
+            return Ok(completed(changed));
         }
         Operation::SetTargetGroupColorUntilEndOfTurn { color } => {
             let ability = resolution_ability(catalog, entry)?
@@ -8396,6 +9763,41 @@ fn execute_instruction(
             }
             return Ok(completed(changed));
         }
+        Operation::GrantTemporaryLandMana { grant } => {
+            return modifiers::grant_temporary_land_mana(state, catalog, entry, *grant);
+        }
+        Operation::ModifyAnnouncedCreatures { modifier } => {
+            let count = single_declared_target_group_len(entry)?
+                .filter(|&count| count == entry.object.targets.len())
+                .ok_or_else(|| invalid_state("Announced modifier lost its exact target group"))?;
+            let mut recipients = Vec::with_capacity(count);
+            for slot in 0..count {
+                if let Some(subject) = bindings::legal_target_object(state, catalog, entry, slot)? {
+                    recipients.push(subject);
+                }
+            }
+            if recipients.is_empty() {
+                return Ok(completed(false));
+            }
+            layers::add_until_end_of_turn_set(state, catalog, &recipients, modifier.clone())?;
+            return Ok(completed(true));
+        }
+        Operation::GrantFlyingToAnnouncedAttackers => {
+            let announced = bindings::bound_target_group(entry, 0)?;
+            if announced.len() > 7 || announced.len() != entry.object.targets.len() {
+                return Err(invalid_state("attacker flying lost its announced group"));
+            }
+            let mut recipients = Vec::new();
+            for slot in 0..announced.len() {
+                if let Some(object) = bindings::legal_bound_object(state, catalog, entry, slot)? {
+                    recipients.push(object);
+                }
+            }
+            layers::add_until_end_of_turn_set(state, catalog, &recipients,
+                layers::Modifier { keywords: vec![Keyword::Flying], ..Default::default() },
+            )?;
+            return Ok(completed(!recipients.is_empty()));
+        }
         Operation::ModifyTargets {
             targets,
             modifier,
@@ -8416,10 +9818,17 @@ fn execute_instruction(
                 {
                     continue;
                 }
-                let Some(bound) = bindings::current_bound_target(state, entry, slot_index)? else {
-                    continue;
+                let obj = if single_group_len.is_some() {
+                    let Some(object) = bindings::legal_bound_object(state, catalog, entry, slot_index)? else {
+                        continue;
+                    };
+                    object
+                } else {
+                    let Some(bound) = bindings::current_bound_target(state, entry, slot_index)? else {
+                        continue;
+                    };
+                    object_operand(Some(bound))?
                 };
-                let obj = object_operand(Some(bound))?;
                 if !state
                     .object(obj)
                     .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
@@ -8620,8 +10029,10 @@ fn execute_instruction(
         Operation::MoveEnchantedCreature { .. }
         | Operation::MoveEventCardToOwnerZone { .. }
         | Operation::ExileDeathArrivals
+        | Operation::Haunt { .. }
         | Operation::ExileDeathForReflexive { .. }
         | Operation::ExileDistinctControllerTargets
+        | Operation::ReturnDistinctOpponentPermanentsToHand
         | Operation::GrantCastPermission {
             grant: crate::game::artifacts::instruction::CastPermissionGrant::LinkedSubtypeDeathCast {
                 phase: crate::game::artifacts::instruction::LinkedDeathCastPhase::Exile,
@@ -8653,24 +10064,15 @@ fn execute_instruction(
                 state, catalog, entry, *count, *duration, path,
             );
         }
-        Operation::BoundedHandCast {
-            origin,
-            limit,
-            types_any,
-            exclude_land,
-            or_put_land_onto_battlefield,
-        } => {
-            return bounded_hand_cast::execute_bounded_hand_cast(
-                state,
-                catalog,
-                entry,
-                *origin,
-                limit,
-                types_any,
-                *exclude_land,
-                *or_put_land_onto_battlefield,
-                path,
-            );
+        Operation::DungeonRunestoneCaverns => {
+            return Err(invalid_state("Runestone Caverns requires resolving paid play, land quota and repeated child actions"));
+        }
+        Operation::DungeonThroneOfTheDeadThree => {
+            return throne::start(state, catalog, entry, path.clone());
+        }
+        Operation::DungeonMadWizardLair => return venture_wizard::start(state, catalog, entry),
+        Operation::BoundedHandCast { .. } => {
+            return bounded_hand_cast::execute_bounded_hand_cast(state, catalog, entry, path);
         }
         Operation::CastTargetedGraveyardSpell {
             source,
@@ -8793,7 +10195,7 @@ fn execute_instruction(
             }
             return Ok(completed(applied));
         }
-        Operation::DestroyForControllerTokens { .. } | Operation::DestroyTargets { .. } | Operation::DestroyAttachedSet { .. } | Operation::DestroyByManaValue { .. } => {
+        Operation::DestroyForControllerTokens { .. } | Operation::DestroyTargets { .. } | Operation::DestroyAttachedSet { .. } | Operation::DestroyByManaValue { .. } | Operation::DestroyCreatureIf { .. } | Operation::DestroyEventObject { .. } => {
             let proposals = sweep_proposals(state, catalog, entry, operation)?;
             if proposals.is_empty() {
                 if let Operation::DestroyForControllerTokens { token, destroyed_only: false } = operation
@@ -8817,6 +10219,12 @@ fn execute_instruction(
             return execute_destroy_all_with_followup(
                 state, catalog, entry, path, batch, scope, followup,
             );
+        }
+        Operation::AttachSourceAura => {
+            return controlled_attachment_set::attach_source_aura(state, catalog, entry);
+        }
+        Operation::AttachTargetAuraOrEquipment => {
+            return controlled_attachment_set::attach_announced_pair(state, catalog, entry);
         }
         Operation::AttachTargetEquipment { to_source } => {
             return Ok(completed(modifiers::attach_target_equipment(
@@ -8981,6 +10389,25 @@ fn execute_instruction(
                     ));
                 }
             }
+        }
+        Operation::FightWithEnchantedCreature { target } => {
+            let proposals = attached_permanent::prepare_enchanted_fight(state, catalog, entry, *target)?;
+            if proposals.is_empty() {
+                return Ok(completed(false));
+            }
+            let progress = events::prepare_damage_with_catalog(state, catalog, proposals)
+                .map_err(|error| effect_error(entry, error))?;
+            return finish_damage(state, catalog, entry, progress);
+        }
+        Operation::TargetPowerToOtherCreaturesAndOpponents { .. }
+        | Operation::CreatureCohortDamageToControllers { .. } => {
+            let proposals = batch::canonical::prepare_creature_cohort(state, catalog, entry, operation)?;
+            if proposals.is_empty() {
+                return Ok(completed(false));
+            }
+            let progress = events::prepare_damage_with_catalog(state, catalog, proposals)
+                .map_err(|error| effect_error(entry,error))?;
+            return finish_damage(state, catalog, entry, progress);
         }
         Operation::CreaturePowerDamageBy {
             source,
@@ -9215,9 +10642,10 @@ fn execute_instruction(
                     source
                 }
             };
-            if !state
-                .object(subject)
-                .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+            if !state.object(subject).is_ok_and(|card|
+                card.zone == Zone::Battlefield && !card.phased_out
+                    || (target == &Some(0) && *kind == CounterKind::Time
+                        && state.counter_subject_is_live(card, *kind)))
             {
                 return Ok(completed(false));
             }
@@ -9255,8 +10683,11 @@ fn execute_instruction(
             let mut legs = Vec::new();
             let op_cause = cause(entry);
             for slot_index in slots {
+                let priced_spell = entry.object.kind == StackKind::Spell
+                    && resolution_ability(catalog, entry)?.is_some_and(|ability|
+                        ability.costs.as_ref().is_some_and(|cost| cost.per_target_mana.is_some()));
                 let obj = if *announced_target_count && targets.is_empty()
-                    && entry.object.kind == StackKind::ActivatedAbility
+                    && (entry.object.kind == StackKind::ActivatedAbility || priced_spell)
                     && entry.reflexive_body.is_empty()
                     && single_declared_target_group_len(entry)? == Some(entry.object.targets.len())
                 {
@@ -9482,55 +10913,16 @@ fn execute_instruction(
                 .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(!receipts.is_empty()));
         }
-        Operation::DestroyEventObject {
-            ref_kind,
-            regeneration,
-        } => {
-            let Some(object) =
-                resolve_live_event_object(state, entry, *ref_kind, "destroy_event_object")?
-            else {
-                return Ok(completed(false));
-            };
-            let proposal = events::DestructionProposal {
-                subject: object,
-                cause: events::DestructionCause::Effect {
-                    event: cause(entry),
-                },
-                regeneration: *regeneration,
-            };
-            let draft = match events::prepare_destruction_progress(
-                state,
-                catalog,
-                vec![proposal],
-                Vec::new(),
-            )
-            .map_err(|error| effect_error(entry, error))?
-            {
-                events::DestructionProgress::Complete(draft) => draft,
-                events::DestructionProgress::Awaiting(_) => {
-                    return Err(Error::new(
-                        ErrorCode::UnsupportedCapability,
-                        "destroy_event_object replacement selection requires continuation support",
-                    ));
-                }
-            };
-            let demands = zone_results::departure_demands(catalog, entry, Some(path))?;
-            let outcome = draft
-                .commit_with_demands(state, catalog, demands)
-                .map_err(|error| effect_error(entry, error))?;
-            return Ok(completed(
-                outcome
-                    .arrivals
-                    .iter()
-                    .any(|arrival| arrival.previous == object),
-            ));
-        }
         Operation::CopyUntilEndOfTurn { scope, duration } => {
             return execute_copy_until_end_of_turn(state, catalog, entry, scope, *duration);
         }
         Operation::GrantNextUncounterable { scope } => {
             state.grant_next_uncounterable(entry.object.controller,*scope)
                 .map_err(|error| effect_error(entry,error))?;
+            return Ok(completed(true));
+        }
+        Operation::GrantCastBenefits { benefits } => {
+            spell_grants::publish(state, catalog, entry, path, benefits)?;
             return Ok(completed(true));
         }
         Operation::GrantNextSpellCostReduction { grants } => {
@@ -9569,29 +10961,24 @@ fn execute_instruction(
                         (Some(count), false)
                     }
                     NextSpellCostAmount::SourceCharacteristic { characteristic } => {
-                        let raw = match entry.object.source {
-                            Some(source) => {
-                                if let Some(facts) =
-                                    layers::current_characteristics(state, catalog, source)?
-                                {
-                                    match characteristic {
-                                        SourceCostCharacteristic::Power => facts.power,
-                                        SourceCostCharacteristic::Toughness => facts.toughness,
-                                    }
-                                } else {
-                                    state
-                                        .object_lki(source)
-                                        .ok()
-                                        .and_then(|lki| catalog.card(&lki.definition))
-                                        .and_then(|def| match characteristic {
-                                            SourceCostCharacteristic::Power => def.power,
-                                            SourceCostCharacteristic::Toughness => def.toughness,
-                                        })
-                                }
-                            }
-                            None => None,
+                        use crate::game::artifacts::EffectiveStat;
+                        let characteristic = match characteristic {
+                            SourceCostCharacteristic::Power => EffectiveStat::Power,
+                            SourceCostCharacteristic::Toughness => EffectiveStat::Toughness,
                         };
-                        (Some(raw.unwrap_or(0).max(0) as u32), false)
+                        let source = entry.object.source.ok_or_else(||
+                            invalid_state("spell cost reduction has no bound source"))?;
+                        let raw = if state.object(source).is_ok_and(|card| card.zone == Zone::Battlefield) {
+                            layers::read_source_stat(state, catalog, source, characteristic)?.unwrap_or(0)
+                        } else {
+                            events::departure(state, source)
+                                .and_then(|receipt| receipt.quantity(
+                                    &events::QuantityDemand::SourceStat(characteristic)))
+                                .ok_or_else(|| invalid_state(
+                                    "spell cost reduction requires its exact source departure receipt"
+                                ))?.value.unwrap_or(0)
+                        };
+                        (Some(raw.max(0) as u32), false)
                     }
                     NextSpellCostAmount::OpponentCount => (None, true),
                     NextSpellCostAmount::WithoutManaCost => (None, false),
@@ -9777,6 +11164,18 @@ fn execute_instruction(
         Operation::LoseOnUnpaidUpkeep => {
             return Err(invalid_state("upkeep loss requires an authenticated declined mana request"));
         }
+        Operation::LoseTargetPlayer => {
+            let Some(Target::Player { seat }) = target else {
+                return Err(invalid_state("loss effect requires its announced player"));
+            };
+            let read = layers::CharacteristicRead::new(state, catalog);
+            if state.result().is_some() || !state.player(seat)?.in_game
+                || layers::match_outcome_prohibited(&read, seat, false)?
+            {
+                return Ok(completed(false));
+            }
+            return Ok(EffectProgress::Complete(InstructionOutcome::TargetLoses(seat)));
+        }
         Operation::WinGame { recipient } => {
             if catalog.schema_version() < 6 {
                 return Err(invalid_state("win_game requires artifact schema 6"));
@@ -9800,6 +11199,9 @@ fn execute_instruction(
             }
             let result = GameResult::Winner(seat);
             state.set_result(result);
+            events::reveal_foretold_cards(state, None).map_err(|error| effect_error(entry, error))?;
+            crate::game::actions::disguise::reveal_current(state, None)
+                .map_err(|error| effect_error(entry, error))?;
             let kind = events::EventKind::Scheduler(scheduler::SchedulerEvent::GameEnded { result });
             match cause(entry) {
                 Some(parent) => events::emit_caused(state, parent, kind),
@@ -10322,12 +11724,14 @@ fn validate_continuation_binding(
                     | Operation::ReturnToHandTargets { .. }
                     | Operation::ReturnContextCardLkiToOwnerHand { .. }
                     | Operation::ExileTargets { .. }
+                    | Operation::ExileSourceWithAttacker
                     | Operation::OfferOptionalManaPayment { .. }
                     | Operation::OfferOptionalPayment { .. }
                     | Operation::ChooseCardsApnap { .. }
                     | Operation::CommittedSacrifice { .. }
                     | Operation::LinkedExileSetup { .. }
                     | Operation::SetPublicTapState { .. }
+                    | Operation::TapPublicSetAndProhibitUntap { .. }
                     | Operation::ScheduleExtraCombat { .. }
                     | Operation::DiscardHands { .. }
                     | Operation::DiscardHandsThenDraw { .. }
@@ -10377,13 +11781,21 @@ fn validate_continuation_binding(
             | Operation::DamageOpponentsByArrivalCount
             | Operation::RepeatCombatDamageToOtherOpponents | Operation::AttackerDamageEachOpponent { .. }
             | Operation::DamageBlockCounterpart { .. }
+            | Operation::DamageEntryObject { .. }
+        | Operation::DamageCombatParticipant { .. }
+            | Operation::DamageSourceAttachment { .. }
+        | Operation::DamageToCommittedTarget { .. }
+            | Operation::DamageToDamagedCreatureController { .. }
             | Operation::DamageByPlayerCount { .. }
             | Operation::UnpreventableDamage { .. }
             | Operation::Damage { .. }
             | Operation::DamageTo { .. }
             | Operation::DamageToAmount { .. }
             | Operation::DamageAmount { .. }
+            | Operation::TargetedDamageWithLifeGain { .. }
+        | Operation::TargetedDamageWithExcessLifeGain { .. }
             | Operation::DamageBatch { .. }
+            | Operation::DamageBatchWithFollowup { .. }
             | Operation::CreaturePowerDamage { .. },
         ) => {
             let Some(batch::canonical::PreparedCanonicalEffect::Damage(expected)) =
@@ -10398,6 +11810,29 @@ fn validate_continuation_binding(
                     "damage continuation changed the original proposal",
                 ));
             }
+        }
+        (
+            PendingInstruction::Damage { continuation },
+            Operation::FightWithEnchantedCreature { target },
+        ) => {
+            let proposals = attached_permanent::prepare_enchanted_fight(state, catalog, entry, *target)?;
+            if proposals.is_empty() || continuation.proposals() != proposals.as_slice() {
+                return Err(invalid_state("enchanted fight changed its suspended damage proposals"));
+            }
+            events::validate_damage_continuation_with_catalog(state, catalog, continuation)
+                .map_err(|error| effect_error(entry, error))?;
+        }
+        (
+            PendingInstruction::Damage { continuation },
+            Operation::TargetPowerToOtherCreaturesAndOpponents { .. }
+            | Operation::CreatureCohortDamageToControllers { .. },
+        ) => {
+            let proposals = batch::canonical::prepare_creature_cohort(state, catalog, entry, operation)?;
+            if proposals.is_empty() || continuation.proposals() != proposals.as_slice() {
+                return Err(invalid_state("creature cohort changed its suspended damage proposals"));
+            }
+            events::validate_damage_continuation_with_catalog(state, catalog, continuation)
+                .map_err(|error| effect_error(entry, error))?;
         }
         (
             PendingInstruction::Damage { continuation },
@@ -10498,6 +11933,12 @@ fn validate_continuation_binding(
                     | LibraryInstruction::SearchTargetControllerBasic { .. },
             },
         ) => request.validate(state, catalog, entry)?,
+        (PendingInstruction::Throne { request }, Operation::DungeonThroneOfTheDeadThree) => {
+            request.validate(state, catalog, entry)?;
+        }
+        (PendingInstruction::Tomb { request }, Operation::TombChoice { .. }) => {
+            request.validate(state, catalog, entry)?;
+        }
         (PendingInstruction::Apnap { request }, Operation::ChooseCardsApnap { .. }) => {
             request.validate(state, catalog, entry)?;
         }
@@ -10536,7 +11977,10 @@ fn validate_continuation_binding(
             Operation::RevealLibraryTopFor { .. }
             | Operation::Library {
                 instruction: LibraryInstruction::RevealLandOrHand
-                    | LibraryInstruction::RevealCreatureOrGraveyard,
+                    | LibraryInstruction::RevealCreatureOrGraveyard
+                    | LibraryInstruction::RevealTopToHandLoseManaValue
+                    | LibraryInstruction::RevealTopToHandLife { .. }
+                    | LibraryInstruction::RevealDefendingTopLandToHand,
             },
         ) => {
             target_reveal::validate_revealed_entry(
@@ -10558,6 +12002,11 @@ fn validate_continuation_binding(
                 )?;
             }
         }
+        (PendingInstruction::Draw { request }, Operation::DrawAmount { amount })
+            if amounts::uses_target_player_battlefield_count(amount) =>
+        {
+            request.validate(state, catalog, entry, &active_path)?;
+        }
         (PendingInstruction::Draw { request }, Operation::ChooseCardsApnap { selection })
             if selection.action == crate::game::artifacts::ApnapAction::DiscardDrawCount =>
         {
@@ -10565,9 +12014,13 @@ fn validate_continuation_binding(
         }
         (
             PendingInstruction::Draw { request },
-            Operation::DiscardHandsDrawGreatest
+            Operation::DungeonMadWizardLair
+            | Operation::Library { instruction: LibraryInstruction::Parley { .. } }
+            | Operation::DiscardHandsDrawGreatest
             | Operation::DrawOpponentHandSurplus | Operation::Draw { .. }
             | Operation::DrawFor { .. }
+            | Operation::DrawForSourceDeathCounter { .. }
+            | Operation::DrawForAttackAvoidingController
             | Operation::DrawAmount {
                 amount: AmountExpr::Captured(super::artifacts::quantity::BoundAmountRef::PaidObject { .. }
                     | crate::game::artifacts::quantity::BoundAmountRef::CastManaColorCount
@@ -10576,7 +12029,10 @@ fn validate_continuation_binding(
                     | crate::game::artifacts::quantity::BoundAmountRef::TargetPlayerHandCount { slot: 0 }),
             }
             | Operation::DrawForAmount { .. }
-            | Operation::DrawControllerAndOpponents { .. },
+            | Operation::DrawControllerAndOpponents { .. }
+            | Operation::SelectFromHand {
+                instruction: crate::game::artifacts::HandSelection::BottomThenDraw { .. }
+            },
         ) => {
             request.validate(state, catalog, entry, &active_path)?;
         }
@@ -10642,7 +12098,14 @@ fn validate_continuation_binding(
             Operation::Discover { .. }
             | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. },
         ) => {
-            request.validate(state, entry)?;
+            request.validate(state, catalog, entry)?;
+        }
+        (
+            PendingInstruction::DiscoverMove { request },
+            Operation::Discover { .. }
+            | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. },
+        ) => {
+            request.validate(state, catalog, entry)?;
         }
         (
             PendingInstruction::DamageThenReanimate { continuation, .. },
@@ -10664,6 +12127,9 @@ fn validate_continuation_binding(
             request.validate(state, entry)?;
         }
         (PendingInstruction::EffectMana, Operation::AddOneMana) => {}
+        (PendingInstruction::WizardCast { request }, Operation::DungeonMadWizardLair) => {
+            request.validate(state, catalog, entry)?;
+        }
         (
             PendingInstruction::BoundedHandCast { request },
             Operation::BoundedHandCast { .. },
@@ -10678,6 +12144,21 @@ fn validate_continuation_binding(
         }
         (PendingInstruction::Soulbond { request }, Operation::SoulbondChoice) => {
             request.validate(state, catalog, entry)?;
+        }
+        (PendingInstruction::CipherEncode { request }, Operation::EncodeCipher) => {
+            request.validate(state, catalog, entry)?;
+        }
+        (PendingInstruction::CipherMove { request }, Operation::EncodeCipher) => {
+            request.validate(state, catalog, entry)?;
+        }
+        (PendingInstruction::CipherCopy { request }, Operation::CastEncodedCopy) => {
+            request.validate_copy(state, catalog, entry)?;
+        }
+        (PendingInstruction::Champion { request }, Operation::ChooseChampionExile { predicate, .. }) => {
+            request.validate(state, catalog, entry, predicate)?;
+        }
+        (PendingInstruction::ChampionMove { selected, continuation }, Operation::ChooseChampionExile { predicate, .. }) => {
+            champion::validate_move(state, catalog, entry, predicate, *selected, continuation)?;
         }
         (
             PendingInstruction::ChooseAttackingTokenDestinations { request },
@@ -10722,13 +12203,13 @@ fn validate_continuation_binding(
         }
         (
             PendingInstruction::CopyRetarget { request },
-            Operation::ChangeSingleSpellTarget |
+            Operation::ChangeSingleSpellTarget | Operation::ChangeSingleStackTarget |
             Operation::CopyStackItem {
                 target_mode: StackCopyTargetMode::Retarget,
                 ..
             },
         ) => {
-            if request.is_mandatory() != matches!(operation, Operation::ChangeSingleSpellTarget) {
+            if !request.matches_operation(operation) {
                 return Err(invalid_state("Retarget request changed its operation"));
             }
             request.validate(state, catalog, entry)?;
@@ -10796,14 +12277,16 @@ fn validate_continuation_binding(
         }
         (
             PendingInstruction::ChooseGraveyardReturn { request },
-            Operation::ChooseGraveyardCardToZone { .. },
+            Operation::ChooseGraveyardCardToZone { spec },
         ) => {
+            request.validate_spec(state, entry, spec)?;
             request.validate(state, catalog, entry)?;
         }
         (
             PendingInstruction::GraveyardReturnZone { continuation },
-            Operation::ChooseGraveyardCardToZone { .. },
+            Operation::ChooseGraveyardCardToZone { spec },
         ) => {
+            choose_graveyard_return::validate_exile_choice_zone(state, entry, spec, continuation)?;
             events::validate_zone_continuation(state, catalog, continuation)
                 .map_err(|error| effect_error(entry, error))?;
         }
@@ -10922,6 +12405,14 @@ fn validate_continuation_binding(
         ) => {
             cumulative_upkeep::validate(state, catalog, entry, request, cost_per_counter)?;
         }
+        (
+            PendingInstruction::CumulativeUpkeepLife { request },
+            Operation::CumulativeUpkeepLife { life_per_counter },
+        ) => request.validate(state, entry, *life_per_counter)?,
+        (
+            PendingInstruction::CumulativeUpkeepObjects { request },
+            Operation::CumulativeUpkeepObjects { .. },
+        ) => request.validate(state, catalog, entry)?,
         (PendingInstruction::Extort { request }, Operation::Extort) => {
             optional::validate_optional_hybrid_wb_mana(
                 entry,
@@ -10985,10 +12476,17 @@ fn validate_continuation_binding(
         }
         (
             PendingInstruction::VentureRoomChoice { request },
-            Operation::VentureIntoDungeon | Operation::TakeInitiative,
+            Operation::VentureIntoDungeon | Operation::VentureIntoUndercity,
         ) => {
-            let dungeon_state = state.dungeon_state.as_ref().cloned().unwrap_or_default();
-            request.validate(state, &dungeon_state, entry.object.controller)?;
+            let (mode, actor) = if matches!(operation, Operation::VentureIntoUndercity) {
+                (dungeon::VentureMode::Undercity, events::initiative::beneficiary(state, catalog, entry)?)
+            } else {
+                (dungeon::VentureMode::Ordinary, entry.object.controller)
+            };
+            if request.mode() != mode {
+                return Err(invalid_state("dungeon continuation changed its venture mode"));
+            }
+            dungeon::rooms::validate_choice(catalog, state, request, actor)?;
         }
         (
             PendingInstruction::Connive {
@@ -11083,7 +12581,8 @@ fn validate_continuation_binding(
                 path: _,
                 domain,
             },
-            Operation::ManifestDread | Operation::ManifestDreadAttachSource,
+            Operation::ManifestDread | Operation::ManifestDreadAttachSource
+                | Operation::ManifestDreadWithCounters { .. },
         ) => {
             if *actor != entry.object.controller
                 || !state.player(*actor).is_ok_and(|seat| seat.in_game)
@@ -11109,9 +12608,18 @@ fn validate_continuation_binding(
                 .validate_private_selection(domain, &[])
                 .map_err(|error| effect_error(entry, error))?;
         }
+        (PendingInstruction::AmassArmy { actor, candidates, .. }, Operation::Amass { amount, .. }) => {
+            let expected = tokens::amass_options(state, catalog, entry.object.controller)?;
+            if *actor != entry.object.controller || expected.len() < 2 || *candidates != expected {
+                return Err(invalid_state("amass lost its exact controlled Army cohort"));
+            }
+            amounts::magnitude(state, catalog, entry, amount)?;
+        }
         (
             PendingInstruction::BolsterTie { actor, candidates, amount, .. },
-            op @ (Operation::Bolster { .. } | Operation::BolsterArtifactTokenNames),
+            op @ (Operation::Bolster { .. }
+            | Operation::BolsterArtifactTokenNames
+            | Operation::BolsterTappedCreatures),
         ) => {
             let (count, expected) = bolster_options(state, catalog, entry, op)?;
             if *actor != entry.object.controller || count == 0 || *amount != count
@@ -11164,7 +12672,7 @@ fn validate_continuation_binding(
         }
         (
             PendingInstruction::DestroyAllReplacement { continuation, .. },
-            op @ (Operation::DestroyForControllerTokens { .. } | Operation::DestroyTargets { .. } | Operation::DestroyAttachedSet { .. } | Operation::DestroyByManaValue { .. } | Operation::SpareBeforeDestruction { .. }),
+            op @ (Operation::DestroyForControllerTokens { .. } | Operation::DestroyTargets { .. } | Operation::DestroyAttachedSet { .. } | Operation::DestroyByManaValue { .. } | Operation::DestroyCreatureIf { .. } | Operation::SpareBeforeDestruction { .. } | Operation::DestroyEventObject { .. }),
         ) => {
             let expected = sweep_proposals(state, catalog, entry, op)?;
             if expected.is_empty() || continuation.proposals() != expected.as_slice()
@@ -11346,8 +12854,14 @@ fn resume_instruction_inner(
             {
                 return choose_option::finish_collective(state, catalog, entry, path, progress);
             }
-            finish_damage(state, catalog, entry, progress)
+            if let Some(path) = ordered.as_ref() && entry.reflexive_body.is_empty() {
+                let operation = path::operation_at(catalog, entry, path)?;
+                normalized::finish_damage_for_operation(state, catalog, entry, progress, operation)
+            } else {
+                finish_damage(state, catalog, entry, progress)
+            }
         }
+        PendingInstruction::Throne { request } => request.resume(state, catalog, entry, selection),
         PendingInstruction::Zone { continuation } => {
             let selected = scheduler::decode_zone_choice(continuation.choice(), selection)?;
             let progress = events::resume_zone_change(state, catalog, continuation, selected)
@@ -11411,6 +12925,7 @@ fn resume_instruction_inner(
                 }
             }
         }
+        PendingInstruction::Tomb { request } => request.resume(state, catalog, entry, selection, grant),
         PendingInstruction::CommittedSacrifice { request } => {
             match request.resume(state, catalog, entry, selection, grant)? {
                 committed_sacrifice::SacrificeStep::Complete(applied) => Ok(completed(applied)),
@@ -11421,8 +12936,7 @@ fn resume_instruction_inner(
             }
         }
         PendingInstruction::Draw { request } => {
-            let answer = scheduler::decode_zone_choice(request.choice(), selection)?;
-            request.resume(state, catalog, entry, answer)
+            request.resume(state, catalog, entry, selection, grant.actor())
         }
         PendingInstruction::RevealedAura { receipt, choice } => {
             let selected =
@@ -11472,6 +12986,24 @@ fn resume_instruction_inner(
             let paired = request.resume(state, catalog, entry, selection, grant.actor())?;
             Ok(completed(paired))
         }
+        PendingInstruction::CipherEncode { request } => {
+            request.resume(state, catalog, entry, selection, grant)
+        }
+        PendingInstruction::CipherMove { request } => request.resume(state, catalog, entry, selection),
+        PendingInstruction::CipherCopy { request } => request.resume_copy(state, catalog, entry, selection, &grant),
+        PendingInstruction::Champion { request } => {
+            let Operation::ChooseChampionExile { pair, .. } =
+                continuation_operation(catalog, entry, ordered.as_ref(), branch)?
+            else { return Err(invalid_state("champion choice lost its authored effect")); };
+            let selected = request.selected(selection, grant.actor())?;
+            champion::start_move(state, catalog, entry, *pair, &request, selected)
+        }
+        PendingInstruction::ChampionMove { selected, continuation } => {
+            let Operation::ChooseChampionExile { pair, .. } =
+                continuation_operation(catalog, entry, ordered.as_ref(), branch)?
+            else { return Err(invalid_state("champion movement lost its authored effect")); };
+            champion::resume_move(state, catalog, entry, *pair, selected, continuation, selection)
+        }
         PendingInstruction::ChooseAttackingTokenDestinations { request } => {
             let operation = continuation_operation(catalog, entry, ordered.as_ref(), branch)?;
             let applied = request.resume(state, catalog, entry, operation, selection, grant.actor())?;
@@ -11481,10 +13013,11 @@ fn resume_instruction_inner(
         PendingInstruction::PutGraveyardTargetsInLibrary { request } => {
             request.resolve(state, catalog, entry, selection, grant.actor(), ordered.as_ref())
         }
+        PendingInstruction::WizardCast { request } => {
+            request.resume(state, catalog, entry, grant.actor(), selection)
+        }
         PendingInstruction::BoundedHandCast { request } => {
-            bounded_hand_cast::resume_bounded_hand_cast(
-                state, catalog, entry, request, selection,
-            )
+            request.resume(state, catalog, entry, selection, &grant)
         }
         PendingInstruction::CastTargetedGraveyard { request } => {
             cast_targeted_graveyard::resume_cast_targeted_graveyard(
@@ -11544,8 +13077,17 @@ fn resume_instruction_inner(
                 Ok(completed(!arrivals.is_empty()))
             }
         }
+        PendingInstruction::DiscoverMove { request } => {
+            if request.zone.choice().actor != grant.actor() {
+                return Err(invalid_state("Discover replacement changed owner"));
+            }
+            request.resume(state, catalog, entry, selection)
+        }
         PendingInstruction::Discover { request } => {
-            discover::resume_discover(state, catalog, entry, request, selection)
+            if request.actor() != grant.actor() {
+                return Err(invalid_state("Discover changed chooser"));
+            }
+            request.resume_declared(state, catalog, entry, selection, &grant)
         }
         PendingInstruction::DamageThenReanimate {
             continuation,
@@ -11731,19 +13273,20 @@ fn resume_instruction_inner(
             }
         }
         PendingInstruction::GraveyardReturnZone { continuation } => {
+            let Operation::ChooseGraveyardCardToZone { spec } =
+                continuation_operation(catalog, entry, ordered.as_ref(), branch)?
+            else { return Err(invalid_state("graveyard zone continuation lost its instruction")) };
+            let exile_subject = choose_graveyard_return::validate_exile_choice_zone(
+                state, entry, spec, &continuation,
+            )?;
             let selected = scheduler::decode_zone_choice(continuation.choice(), selection)?;
             match events::resume_zone_change(state, catalog, continuation, selected)
                 .map_err(|error| effect_error(entry, error))?
             {
                 ZoneProgress::Complete(draft) => {
-                    let arrivals = events::commit_zone_change_with_demands(
-                        state,
-                        catalog,
-                        draft,
-                        std::collections::BTreeMap::new(),
-                    )
-                    .map_err(|error| effect_error(entry, error))?;
-                    Ok(completed(!arrivals.is_empty()))
+                    Ok(completed(choose_graveyard_return::commit_selected_zone(
+                        state, catalog, entry, spec, draft, exile_subject,
+                    )?))
                 }
                 ZoneProgress::Awaiting(continuation) => Ok(pending_effect(
                     entry,
@@ -11765,7 +13308,7 @@ fn resume_instruction_inner(
                         Some(draft),
                     )
                     .map_err(|error| effect_error(entry, error))?;
-                    Ok(completed(!matches!(result, events::DrawResult::Empty)))
+                    Ok(completed(!matches!(result, events::DrawResult::Empty | events::DrawResult::Prohibited)))
                 }
                 ZoneProgress::Awaiting(continuation) => Ok(pending_effect(
                     entry,
@@ -11853,6 +13396,13 @@ fn resume_instruction_inner(
         PendingInstruction::SearchNamed { request } => {
             let applied = request.resume(state, catalog, entry, selection)?;
             Ok(completed(applied))
+        }
+        PendingInstruction::CumulativeUpkeepLife { request } => {
+            let path = ordered.as_ref().ok_or_else(|| invalid_state("life upkeep lost its instruction path"))?;
+            request.resume(state, catalog, entry, path, selection)
+        }
+        PendingInstruction::CumulativeUpkeepObjects { request } => {
+            request.resume(state, catalog, entry, selection, grant.actor())
         }
         PendingInstruction::CumulativeUpkeep { request } => {
             cumulative_upkeep::resume(state, catalog, entry, request, selection)
@@ -12016,10 +13566,12 @@ fn resume_instruction_inner(
         }
         PendingInstruction::VentureRoomChoice { request } => {
             let actor = grant.actor();
-            let mut dungeon_state = state.take_dungeon_state();
-            let result = request.resume(&mut dungeon_state, state, selection, actor);
-            state.set_dungeon_state(dungeon_state);
-            let _outcome = result?;
+            let authority = if request.mode() == dungeon::VentureMode::Undercity {
+                Some(events::initiative::venture_cause(state, catalog, entry)?)
+            } else {
+                None
+            };
+            dungeon::rooms::resume_with_authority(catalog, state, request, selection, actor, authority)?;
             Ok(completed(true))
         }
         PendingInstruction::Connive {
@@ -12139,30 +13691,36 @@ fn resume_instruction_inner(
             }
             let selected =
                 scheduler::replies::decode_selection_cards(selection, offered, 1, 1)?;
-            state
-                .validate_private_selection(&domain, &selected)
-                .map_err(|error| effect_error(entry, error))?;
-            let choose_index = offered
-                .iter()
-                .position(|&candidate| candidate == selected[0])
-                .ok_or_else(|| {
-                    invalid_state("manifest dread choice left its authorized top-2 domain")
-                })?;
-            let res = crate::game::effects::manifest::execute_manifest_dread(
-                state,
-                catalog,
-                actor,
-                actor,
-                choose_index,
-                cause(entry),
+            let res = manifest::execute_manifest_dread(
+                state, catalog, actor, &domain, Some(selected[0]), cause(entry),
             )?;
-            if matches!(path::operation_at(catalog, entry, &path)?, Operation::ManifestDreadAttachSource)
+            let operation = path::operation_at(catalog, entry, &path)?;
+            if let (Operation::ManifestDreadWithCounters { count }, Some(result)) = (operation, res.manifested) {
+                manifest::place_manifest_result_counters(state, catalog, actor, result, *count)?;
+            }
+            if matches!(operation, Operation::ManifestDreadAttachSource)
                 && let Some(result) = res.manifested
                 && bindings::live_battlefield_source(state, entry).is_some()
             {
                 modifiers::attach_source(state, catalog, entry, result.arrival)?;
             }
             Ok(completed(res.manifested.is_some()))
+        }
+        PendingInstruction::AmassArmy { actor, candidates, path } => {
+            if grant.actor() != actor {
+                return Err(Error::new(ErrorCode::ForeignPilot, "only the controller chooses for amass"));
+            }
+            let selected = scheduler::replies::decode_selection_cards(selection, &candidates, 1, 1)?;
+            let operation = if !entry.reflexive_body.is_empty() {
+                reflexive_operation_at(entry, &path)?
+            } else {
+                path::operation_at(catalog, entry, &path)?
+            };
+            let Operation::Amass { amount, subtype } = operation else {
+                return Err(invalid_state("amass choice lost its authored operation"));
+            };
+            let count = amounts::magnitude(state, catalog, entry, amount)?;
+            tokens::apply_amass_to_army(state, catalog, entry, selected[0], count, subtype)
         }
         PendingInstruction::BolsterTie { actor, candidates, amount, .. } => {
             if grant.actor() != actor {
@@ -12241,7 +13799,7 @@ fn resume_instruction_inner(
             } else {
                 path::operation_at(catalog, entry, &path)?
             };
-            if matches!(operation, Operation::SpareBeforeDestruction { .. } | Operation::DestroyForControllerTokens { .. } | Operation::DestroyTargets { .. } | Operation::DestroyAttachedSet { .. } | Operation::DestroyByManaValue { .. }) {
+            if matches!(operation, Operation::SpareBeforeDestruction { .. } | Operation::DestroyForControllerTokens { .. } | Operation::DestroyTargets { .. } | Operation::DestroyAttachedSet { .. } | Operation::DestroyByManaValue { .. } | Operation::DestroyCreatureIf { .. } | Operation::DestroyEventObject { .. }) {
                 let progress = events::resume_destruction(state, catalog, continuation, selected)
                     .map_err(|error| effect_error(entry, error))?;
                 finish_sweep_destruction(state, catalog, entry, &path, progress)
@@ -12996,6 +14554,162 @@ mod p1_f_effect_tests {
     }
 
     #[test]
+    fn extra_turn_and_nonland_return_recheck_each_paid_group_separately() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup,TargetCount,TargetGroup,TargetGroupId};
+        use crate::game::artifacts::cost::{CostDeclaration,PaidCostReceipt};
+        let opponent=SeatId(1);
+        let groups=vec![
+            TargetGroup::new(TargetGroupId(0),TargetRequirement::Player,TargetCount::Fixed(1)),
+            TargetGroup::new(TargetGroupId(1),TargetRequirement::Object {
+                predicate:ObjectPredicate{zones:vec![Zone::Battlefield],types_none:vec![CardType::Land],..Default::default()},
+            },TargetCount::Range{minimum:0,maximum:1}),
+        ];
+        let body=TargetGroup::extra_turn_and_nonland_return(&groups).unwrap();
+        let mut spell=card_def(SPELL_ID,"Grouped Turn Fixture",CardType::Sorcery,vec![],body.into());
+        spell.abilities[0].target_groups=groups;
+        let creature=card_def(CREATURE_ID,"Return Fixture",CardType::Creature,vec![],vec![]);
+        let catalog=fixture_catalog_v6(vec![spell,creature]).unwrap();
+        let setup=|bounce:bool| {
+            let mut state=fixture_state(&catalog,"grouped-turn",vec![
+                FixtureCard{definition:SPELL_ID.into(),owner:CASTER,controller:CASTER,zone:Zone::Hand,tapped:false,commander:false},
+                FixtureCard{definition:CREATURE_ID.into(),owner:opponent,controller:opponent,zone:Zone::Battlefield,tapped:false,commander:false},
+            ]);
+            let number=state.turn_sequence().max(1);
+            state.scheduler.turn.number=number;
+            events::emit(&mut state,EventKind::Scheduler(scheduler::SchedulerEvent::TurnBegan{
+                active:CASTER,number,
+            })).unwrap();
+            let subject=state.card(state.objects_in(opponent,Zone::Battlefield)[0]).unwrap().reference();
+            let hand=state.card(state.objects_in(CASTER,Zone::Hand)[0]).unwrap().reference();
+            let source=state.move_object(hand,Zone::Stack,Some(CASTER)).unwrap();
+            let mut targets=vec![Target::Player { seat:opponent }];
+            if bounce { targets.push(Target::Object { object:subject }); }
+            let mut entry=stack_entry(source,targets);
+            entry.paid_cost=Some(PaidCostReceipt{
+                payer:CASTER,announced_source:hand,ability:format!("{SPELL_ID}:spell"),
+                declaration:CostDeclaration{target_groups:vec![
+                    DeclaredTargetGroup{group:TargetGroupId(0),count:1,controllers:vec![]},
+                    DeclaredTargetGroup{group:TargetGroupId(1),count:bounce as u16,controllers:vec![]},
+                ],..Default::default()},
+                mana_spent:[0;6],spent_sources:vec![],default_destination:Some(Zone::Exile),
+                intrinsic_counter_prohibition:false,objects:vec![],source_damage:None,source_payment:None,
+                counter:None,activation_price:None,granted_play:None,
+            });
+            state.scheduler.stack.push(entry.clone());
+            (state,entry)
+        };
+        for bounce in [false,true] {
+            let (mut state,mut entry)=setup(bounce);
+            if bounce { state.player_mut(opponent).unwrap().hexproof_until_end_of_turn=true; }
+            assert!(validate_resolution_targets(&state,&catalog,&entry).unwrap());
+            resolve_next_instruction(&mut state,&catalog,&entry).unwrap();
+            assert_eq!(scheduler::extra_turns(&state).count(),(!bounce) as usize);
+            entry.instruction=1;
+            *state.scheduler.stack.last_mut().unwrap()=entry.clone();
+            resolve_next_instruction(&mut state,&catalog,&entry).unwrap();
+            assert_eq!(state.objects_in(opponent,Zone::Hand).len(),bounce as usize);
+        }
+    }
+
+    #[test]
+    fn conditional_extra_turn_reads_committed_opponent_color_and_replays_order() {
+        let opponent=SeatId(1);
+        let spell = card_def(SPELL_ID, "Conditional Turn Fixture", CardType::Instant, vec![],
+            vec![Operation::ExtraTurnIfOpponentCastColor { color: ManaColor::Blue }]);
+        let mut blue_spell = card_def(CREATURE_ID, "Blue Spell Fixture", CardType::Instant, vec![],
+            vec![Operation::Draw { amount: 1 }]);
+        blue_spell.colors = vec![ManaColor::Blue];
+        blue_spell.color_identity = vec![ManaColor::Blue];
+        blue_spell.mana_cost = Some(ManaCost { generic: 0, colored: [0, 1, 0, 0, 0, 0] });
+        let catalog = fixture_catalog_v6(vec![spell, blue_spell]).unwrap();
+        let hand = |definition: &str, seat| FixtureCard {
+            definition: definition.into(), owner: seat, controller: seat, zone: Zone::Hand,
+            tapped: false, commander: false,
+        };
+        let mut state = fixture_state(&catalog, "opponent-cast-extra-turn", vec![
+            hand(SPELL_ID, CASTER), hand(CREATURE_ID, CASTER), hand(CREATURE_ID, opponent),
+        ]);
+        events::enable_event_time(&mut state).unwrap();
+        let start_turn = |state: &mut State, active| {
+            let number = state.turn_sequence() + 1;
+            state.scheduler.turn.active = active;
+            state.scheduler.turn.number = number;
+            state.begin_player_turn(active).unwrap();
+            events::emit(state, EventKind::Scheduler(scheduler::SchedulerEvent::TurnBegan {
+                active, number,
+            })).unwrap();
+            state.scheduler.turn.step = scheduler::Step::PrecombatMain;
+            events::publish_step(state, &catalog, number, active, scheduler::Step::PrecombatMain)
+                .unwrap();
+        };
+        start_turn(&mut state, CASTER);
+        let commit_cast = |state: &mut State, seat, id: &str, spent| {
+            let hand = state.objects_in(seat, Zone::Hand).iter()
+                .filter_map(|&object| state.card(object))
+                .find(|card| card.definition == id).unwrap().reference();
+            let source = state.move_object(hand, Zone::Stack, Some(seat)).unwrap();
+            let facts = layers::current_characteristics(state, &catalog, source).unwrap().unwrap();
+            events::emit(state, EventKind::SpellCast {
+                seat, source, origin: Zone::Hand, ability: format!("{id}:spell"), targets: vec![],
+                spent, spent_sources: vec![], kicker_paid: false, warped: false, evoked: false,
+                offering: None, announced_x: None, addons: vec![], default_destination: None, facts: Some(facts),
+            }).unwrap();
+            source
+        };
+        let own_blue = commit_cast(&mut state, CASTER, CREATURE_ID, [0, 1, 0, 0, 0, 0]);
+        state.move_object(own_blue, Zone::Graveyard, None).unwrap();
+        let source = commit_cast(&mut state, CASTER, SPELL_ID, [0, 0, 0, 0, 1, 1]);
+        let entry=stack_entry(source,vec![]);
+        state.scheduler.stack.push(entry.clone());
+        assert!(matches!(resolve_next_instruction(&mut state,&catalog,&entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)));
+        let opposed = commit_cast(&mut state, opponent, CREATURE_ID, [0, 1, 0, 0, 0, 0]);
+        state.move_object(opposed,Zone::Graveyard,None).unwrap();
+        let mut replay=state.clone();
+        let mut later=state.clone();
+        start_turn(&mut later, opponent);
+        assert!(matches!(resolve_next_instruction(&mut later,&catalog,&entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)));
+        for state in [&mut state,&mut replay] {
+            assert!(matches!(resolve_next_instruction(state,&catalog,&entry).unwrap(),
+                EffectProgress::Complete(InstructionOutcome::Applied)));
+            let granted:Vec<_>=scheduler::extra_turns(state).collect();
+            assert_eq!(granted.len(),1);
+            assert_eq!(granted[0].player,CASTER);
+        }
+        assert_eq!(serde_json::to_vec(&state).unwrap(),serde_json::to_vec(&replay).unwrap());
+    }
+
+    #[test]
+    fn three_extra_land_plays_commit_exact_distinct_current_turn_grants() {
+        let spell=card_def(SPELL_ID,"Land Fixture",CardType::Sorcery,vec![],
+            vec![Operation::AdditionalLandPlays { count:3 }]);
+        let catalog=fixture_catalog_v6(vec![spell]).unwrap();
+        let mut state=fixture_state(&catalog,"three-land-grants",vec![FixtureCard {
+            definition:SPELL_ID.into(), owner:CASTER, controller:CASTER, zone:Zone::Hand,
+            tapped:false, commander:false,
+        }]);
+        let card=state.card(state.objects_in(CASTER,Zone::Hand)[0]).unwrap().reference();
+        let source=state.move_object(card,Zone::Stack,Some(CASTER)).unwrap();
+        let entry=stack_entry(source,vec![]);
+        let mut replay=state.clone();
+        let apply=|state:&mut State| {
+            let turn=state.turn_sequence();
+            assert!(matches!(resolve_next_instruction(state,&catalog,&entry).unwrap(),
+                EffectProgress::Complete(InstructionOutcome::Applied)));
+            assert_eq!(state.player(CASTER).unwrap().land_plays_remaining,4);
+            let grants:Vec<_>=events::journal(state).iter().filter(|row| matches!(row.kind,
+                EventKind::AdditionalLandPlayGranted { seat,turn:t } if seat==CASTER && t==turn
+            )).map(|row|row.id).collect();
+            assert_eq!(grants.len(),3);
+            assert!(state.grant_additional_land_play(CASTER,grants[2]).is_err());
+        };
+        apply(&mut state);
+        apply(&mut replay);
+        assert_eq!(serde_json::to_vec(&state).unwrap(),serde_json::to_vec(&replay).unwrap());
+    }
+
+    #[test]
     fn reveal_creature_or_graveyard_moves_only_the_revealed_top() {
         let spell = card_def(
             SPELL_ID,
@@ -13282,6 +14996,110 @@ mod p1_f_effect_tests {
     }
 
     #[test]
+    fn greatest_toughness_draw_uses_current_toughness_and_accepts_a_tie() {
+        use crate::game::artifacts::instruction_path::EffectCondition;
+        use crate::game::artifacts::quantity::{EffectiveStat, PublicCondition};
+        use crate::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
+        use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+        use crate::game::scheduler::Step;
+
+        let body = vec![Operation::Conditional {
+                condition: EffectCondition::PublicCondition(
+                    PublicCondition::ControllerControlsGreatestCreatureStat {
+                        stat: EffectiveStat::Toughness,
+                    },
+                ),
+                then_body: vec![Operation::Draw { amount: 1 }],
+                else_body: vec![],
+            }];
+        let mut source = card_def(SPELL_ID, "Upkeep Beast", CardType::Creature, vec![], vec![]);
+        source.power = Some(5);
+        source.abilities.push(crate::game::artifacts::fixture_ability(
+            format!("{SPELL_ID}:upkeep"), AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Step {
+                    step: Step::Upkeep,
+                    player: StepPlayer::Controller(PlayerRelation::Controller),
+                    only_first_postcombat_main: false,
+                },
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            }),
+        }, vec![], body));
+        let mut creature = card_def(CREATURE_ID, "Creature", CardType::Creature, vec![], vec![]);
+        creature.toughness = Some(3);
+        let land = crate::game::artifacts::fixture_forest(LAND_ID);
+        let catalog = fixture_catalog_v6(vec![source, creature, land]).unwrap();
+        let row = |id: &str, owner, zone| FixtureCard {
+            definition: id.into(), owner, controller: owner, zone,
+            tapped: false, commander: false,
+        };
+        let mut state = fixture_state(&catalog, "greatest-toughness-upkeep", vec![
+            row(SPELL_ID, CASTER, Zone::Battlefield),
+            row(CREATURE_ID, SeatId(1), Zone::Battlefield),
+            row(LAND_ID, CASTER, Zone::Library),
+        ]);
+        let source = state.cards().find(|card| card.definition == SPELL_ID).unwrap().reference();
+        let mut entry = stack_entry(source, vec![]);
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.program.ability = Some(format!("{SPELL_ID}:upkeep"));
+        resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        assert!(state.objects_in(CASTER, Zone::Hand).is_empty());
+        state.add_counters(source, "+1/+1", 1).unwrap();
+        resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 1);
+    }
+
+    #[test]
+    fn tapped_creature_bolster_binds_live_amount_and_minimum_toughness_choices() {
+        use crate::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
+        use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
+        use crate::game::scheduler::Step;
+
+        let mut source = card_def(SPELL_ID, "General", CardType::Creature, vec![], vec![]);
+        source.abilities.push(crate::game::artifacts::fixture_ability(
+            format!("{SPELL_ID}:end"), AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Step {
+                    step: Step::End,
+                    player: StepPlayer::Controller(PlayerRelation::Controller),
+                    only_first_postcombat_main: false,
+                },
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            }),
+        }, vec![], vec![Operation::BolsterTappedCreatures]));
+        let creature = card_def(CREATURE_ID, "Creature", CardType::Creature, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![source, creature]).unwrap();
+        let row = |id: &str, owner, tapped| FixtureCard {
+            definition: id.into(), owner, controller: owner, zone: Zone::Battlefield,
+            tapped, commander: false,
+        };
+        let mut state = fixture_state(&catalog, "tapped-bolster", vec![
+            row(SPELL_ID, CASTER, true),
+            row(CREATURE_ID, CASTER, false),
+            row(CREATURE_ID, CASTER, true),
+            row(CREATURE_ID, SeatId(1), true),
+        ]);
+        let source = state.cards().find(|card| card.definition == SPELL_ID).unwrap().reference();
+        state.add_counters(source, "+1/+1", 1).unwrap();
+        let mut entry = stack_entry(source, vec![]);
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.program.ability = Some(format!("{SPELL_ID}:end"));
+        let EffectProgress::Pending(decision) =
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap()
+        else { panic!("the two least-tough creatures must require a choice") };
+        let PendingInstruction::BolsterTie { amount, candidates, .. } = &decision.continuation.pending
+        else { panic!("expected the bolster tie continuation") };
+        assert_eq!(*amount, 2);
+        assert_eq!(candidates.len(), 2);
+        assert!(!candidates.contains(&source));
+        validate_continuation_binding(&state, &catalog, &entry, &decision.continuation).unwrap();
+        state.set_tapped(source, false).unwrap();
+        assert!(validate_continuation_binding(&state, &catalog, &entry, &decision.continuation).is_err());
+    }
+
+    #[test]
     fn bounded_destroy_skips_protected_targets_and_accepts_an_empty_group() {
         use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetCount, TargetGroup, TargetGroupId};
         use crate::game::artifacts::recipient::RegenerationPolicy;
@@ -13486,9 +15304,9 @@ mod p1_f_effect_tests {
             "Graveyard Exile Fixture",
             CardType::Sorcery,
             Vec::new(),
-            vec![Operation::ExileTargets { targets: vec![0, 1, 2] }],
+            vec![Operation::ExileTargets { targets: vec![0, 1, 2, 3] }],
         );
-        spell.abilities[0].target_groups = vec![TargetGroup::same_owner_graveyard_cards(3)];
+        spell.abilities[0].target_groups = vec![TargetGroup::same_owner_graveyard_cards(4)];
         let creature = card_def(CREATURE_ID, "Bear", CardType::Creature, Vec::new(), Vec::new());
         let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
         let fixture = |definition: &str, zone| FixtureCard {
@@ -13539,6 +15357,409 @@ mod p1_f_effect_tests {
         assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 1);
         assert_eq!(state.objects_in(CASTER, Zone::Exile).len(), 1);
         assert!(state.objects_in(CASTER, Zone::Graveyard).is_empty());
+    }
+
+    #[test]
+    fn per_opponent_return_skips_a_target_that_changed_to_another_opponents_control() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroup, TargetGroupId};
+        use crate::game::artifacts::activation::{ActivationCost, ActivationSpec, ActivationTiming};
+
+        let group = TargetGroup::opposing_artifacts_and_creatures_per_controller();
+        let mut walker = card_def(SPELL_ID, "Return source", CardType::Planeswalker, vec![], vec![]);
+        let mut activation = walker.abilities[0].clone();
+        activation.id = format!("{SPELL_ID}:return");
+        activation.target_groups = vec![group.clone()];
+        activation.kind = AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: Default::default(),
+                timing: ActivationTiming::Sorcery,
+                cost: ActivationCost {
+                    mana: ManaCost { generic: 0, colored: [0; 6] },
+                    tap_source: false, untap_source: false, sacrifice_source: false,
+                    exile_source: false, discard_source: false, life_payment: 0,
+                    energy_payment: 0, loyalty_delta: Some(-2), crew_power: None,
+                    selected_cost: None, station: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: Default::default(),
+            },
+        };
+        activation.instructions = vec![Operation::ReturnDistinctOpponentPermanentsToHand];
+        walker.abilities.push(activation);
+        let artifact = card_def(CREATURE_ID, "Artifact", CardType::Artifact, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![walker, artifact]).unwrap();
+        let fixture = |definition: &str, owner| FixtureCard {
+            definition: definition.into(), owner, controller: owner, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        };
+        let first = SeatId(1);
+        let second = SeatId(2);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "retained-opponent-controllers".into(), seed: 11, first_player: CASTER,
+            config: GameConfig::default(),
+            players: (0..3).map(|index| FixturePlayer { label: format!("P{index}"), life: 40 }).collect(),
+            cards: vec![fixture(SPELL_ID, CASTER), fixture(CREATURE_ID, first), fixture(CREATURE_ID, second)],
+        }).unwrap();
+        let object = |state: &State, seat| {
+            state.card(state.objects_in(seat, Zone::Battlefield)[0]).unwrap().reference()
+        };
+        let source = object(&state, CASTER);
+        let changed = object(&state, first);
+        let unchanged = object(&state, second);
+        let mut entry = stack_entry(source, vec![
+            Target::Object { object: changed }, Target::Object { object: unchanged },
+        ]);
+        entry.object.kind = StackKind::ActivatedAbility;
+        entry.object.program.ability = Some(format!("{SPELL_ID}:return"));
+        entry.triggered_target_groups = vec![
+            DeclaredTargetGroup { group: TargetGroupId(0), count: 2, controllers: vec![first, second] },
+        ];
+        state.change_control(changed, second).unwrap();
+        assert!(actions::target_is_legal(&state, &catalog, bindings::target_context(&entry),
+            &group.requirement, &Target::Object { object: changed }).unwrap());
+        assert!(matches!(resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)));
+        assert_eq!(state.object(changed).unwrap().controller, second);
+        assert!(state.objects_in(second, Zone::Hand).contains(&unchanged.id));
+        assert!(state.objects_in(first, Zone::Hand).is_empty());
+    }
+
+    #[test]
+    fn same_graveyard_drain_counts_committed_creature_exiles_once() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroup, TargetGroupId};
+        use crate::game::artifacts::TriggerEvent;
+
+        let mut source = card_def(SPELL_ID, "Entry exile", CardType::Creature, vec![], vec![]);
+        let mut trigger = source.abilities[0].clone();
+        trigger.id = format!("{SPELL_ID}:drain");
+        trigger.kind = AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield };
+        trigger.target_groups = vec![TargetGroup::same_owner_graveyard_cards(2)];
+        trigger.instructions = vec![Operation::ExileSameGraveyardThenDrain];
+        source.abilities.push(trigger);
+        let card = card_def(CREATURE_ID, "Creature card", CardType::Creature, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![source, card]).unwrap();
+        let owner = SeatId(1);
+        let fixture = |definition: &str, zone, owner| FixtureCard {
+            definition: definition.into(), owner, controller: owner, zone, tapped: false, commander: false,
+        };
+        for stale in [false, true] {
+            let mut state = fixture_state(&catalog, "exile-creature-drain", vec![
+                fixture(SPELL_ID, Zone::Battlefield, CASTER),
+                fixture(CREATURE_ID, Zone::Graveyard, owner),
+                fixture(CREATURE_ID, Zone::Graveyard, owner),
+            ]);
+            let source = state.battlefield().next().unwrap().reference();
+            let subjects: Vec<_> = state.objects_in(owner, Zone::Graveyard).iter()
+                .map(|id| state.card(*id).unwrap().reference()).collect();
+            let mut entry = stack_entry(source, subjects.iter().copied()
+                .map(|object| Target::Object { object }).collect());
+            entry.object.kind = StackKind::TriggeredAbility;
+            entry.object.program.ability = Some(format!("{SPELL_ID}:drain"));
+            entry.triggered_target_groups = vec![
+                DeclaredTargetGroup { group: TargetGroupId(0), count: 2, controllers: vec![] },
+            ];
+            if stale {
+                for subject in &subjects {
+                    state.move_object(*subject, Zone::Hand, None).unwrap();
+                }
+            }
+            let actor_before = state.player(CASTER).unwrap().life;
+            let opponent_before = state.player(owner).unwrap().life;
+            let result = resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+            assert!(matches!((stale, result),
+                (true, EffectProgress::Complete(InstructionOutcome::Skipped))
+                    | (false, EffectProgress::Complete(InstructionOutcome::Applied))));
+            let shift = if stale { 0 } else { 2 };
+            assert_eq!(state.player(CASTER).unwrap().life, actor_before + shift);
+            assert_eq!(state.player(owner).unwrap().life, opponent_before - shift);
+        }
+    }
+
+    #[test]
+    fn opponent_nonland_return_uses_its_owner_and_skips_changed_controller() {
+        let spell = card_def(
+            SPELL_ID, "Return opposing spell or permanent", CardType::Instant,
+            vec![TargetRequirement::opponent_spell_or_nonland_permanent()],
+            vec![Operation::ReturnOpponentSpellOrNonlandToHand],
+        );
+        let artifact = card_def(CREATURE_ID, "Artifact", CardType::Artifact, vec![], vec![]);
+        let mut wrong = spell.clone();
+        wrong.abilities[0].targets[0] = TargetRequirement::Creature;
+        assert!(fixture_catalog_v6(vec![wrong]).is_err());
+        let catalog = fixture_catalog_v6(vec![spell, artifact]).unwrap();
+        let opponent = SeatId(1);
+        let fixture = |definition: &str, zone, controller| FixtureCard {
+            definition: definition.into(), owner: CASTER, controller, zone,
+            tapped: false, commander: false,
+        };
+        for changed in [false, true] {
+            let mut state = fixture_state(&catalog, "return-opponent-nonland", vec![
+                fixture(SPELL_ID, Zone::Hand, CASTER),
+                fixture(CREATURE_ID, Zone::Battlefield, opponent),
+            ]);
+            let source = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+            let source = state.move_object(source, Zone::Stack, Some(CASTER)).unwrap();
+            let target = state.battlefield().next().unwrap().reference();
+            let entry = stack_entry(source, vec![Target::Object { object: target }]);
+            if changed {
+                state.change_control(target, CASTER).unwrap();
+            }
+            let progress = resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+            assert!(matches!((changed, progress),
+                (true, EffectProgress::Complete(InstructionOutcome::Skipped))
+                    | (false, EffectProgress::Complete(InstructionOutcome::Applied))));
+            assert_eq!(state.objects_in(CASTER, Zone::Hand).contains(&target.id), !changed);
+            assert!(state.objects_in(opponent, Zone::Hand).is_empty());
+        }
+    }
+
+    #[test]
+    fn targeted_player_shuffles_once_with_zero_or_some_surviving_graveyard_targets() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroup, TargetGroupId};
+        use crate::game::artifacts::instruction::GraveyardTargetScope;
+        use crate::game::state::LibraryPosition;
+
+        let mut spell = card_def(
+            SPELL_ID, "Player graveyard shuffle", CardType::Instant, vec![],
+            vec![Operation::PutGraveyardTargetsInLibrary {
+                position: LibraryPosition::Shuffle,
+                scope: GraveyardTargetScope::AnnouncedPlayer,
+            }],
+        );
+        spell.abilities[0].target_groups = TargetGroup::player_and_graveyard_cards(3).to_vec();
+        let card = card_def(CREATURE_ID, "Card", CardType::Creature, vec![], vec![]);
+        let mut wrong = spell.clone();
+        wrong.abilities[0].target_groups[1].same_player_group = None;
+        assert!(fixture_catalog_v6(vec![wrong, card.clone()]).is_err());
+        let catalog = fixture_catalog_v6(vec![spell, card]).unwrap();
+        let owner = SeatId(1);
+        let fixture = |definition: &str, zone, owner| FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        for select_cards in [false, true] {
+            let mut state = fixture_state(&catalog, "selected-target-player-shuffle", vec![
+                fixture(SPELL_ID, Zone::Hand, CASTER),
+                fixture(CREATURE_ID, Zone::Graveyard, owner),
+                fixture(CREATURE_ID, Zone::Graveyard, owner),
+                fixture(CREATURE_ID, Zone::Graveyard, CASTER),
+                fixture(CREATURE_ID, Zone::Library, owner),
+            ]);
+            let spell = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+            let source = state.move_object(spell, Zone::Stack, Some(CASTER)).unwrap();
+            let cards = state.objects_in(owner, Zone::Graveyard);
+            let departing = state.card(cards[0]).unwrap().reference();
+            let surviving = state.card(cards[1]).unwrap().reference();
+            let other_owner = state.card(state.objects_in(CASTER, Zone::Graveyard)[0]).unwrap().reference();
+            let mut entry = stack_entry(source, vec![Target::Player { seat: owner }]);
+            entry.triggered_target_groups = vec![
+                DeclaredTargetGroup { group: TargetGroupId(0), count: 1, controllers: vec![] },
+                DeclaredTargetGroup { group: TargetGroupId(1), count: 0, controllers: vec![] },
+            ];
+            if select_cards {
+                entry.triggered_target_groups[1].count = 2;
+                entry.object.targets.extend([
+                    Target::Object { object: departing },
+                    Target::Object { object: surviving },
+                ]);
+                let mut foreign = entry.clone();
+                foreign.object.targets[2] = Target::Object { object: other_owner };
+                assert!(resolve_next_instruction(&mut state, &catalog, &foreign).is_err());
+                state.move_object(departing, Zone::Hand, None).unwrap();
+            }
+            let shuffled = |state: &State| events::journal(state).iter()
+                .filter(|event| matches!(event.kind, events::EventKind::LibraryShuffled { .. }))
+                .count();
+            let before = shuffled(&state);
+            assert!(matches!(
+                resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+                EffectProgress::Complete(InstructionOutcome::Applied),
+            ));
+            assert_eq!(shuffled(&state), before + 1);
+            assert!(matches!(events::journal(&state).last().unwrap().kind,
+                events::EventKind::LibraryShuffled { owner: seat } if seat == owner));
+            assert_eq!(state.objects_in(owner, Zone::Library).contains(&surviving.id), select_cards);
+            assert!(state.object(other_owner).is_ok());
+        }
+    }
+
+    #[test]
+    fn exile_to_graveyard_uses_the_existing_face_up_incarnation_and_its_owner() {
+        let spell = card_def(
+            SPELL_ID, "Exiled card return", CardType::Instant,
+            vec![TargetRequirement::face_up_exiled_card()],
+            vec![Operation::PutExiledCardInOwnerGraveyard { target: 0 }],
+        );
+        let creature = card_def(CREATURE_ID, "Exiled card", CardType::Creature, vec![], vec![]);
+        let mut wrong = spell.clone();
+        wrong.abilities[0].targets[0] = TargetRequirement::Creature;
+        assert!(fixture_catalog_v6(vec![wrong, creature.clone()]).is_err());
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+        let owner = SeatId(1);
+        let fixture = |definition: &str, zone, owner| FixtureCard {
+            definition: definition.into(), owner, controller: owner, zone,
+            tapped: false, commander: false,
+        };
+        for stale in [false, true] {
+            let mut state = fixture_state(&catalog, "exile-to-owner-graveyard", vec![
+                fixture(SPELL_ID, Zone::Hand, CASTER),
+                fixture(CREATURE_ID, Zone::Exile, owner),
+            ]);
+            let spell = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+            let source = state.move_object(spell, Zone::Stack, Some(CASTER)).unwrap();
+            let target = state.card(state.objects_in(owner, Zone::Exile)[0]).unwrap().reference();
+            let entry = stack_entry(source, vec![Target::Object { object: target }]);
+            if stale {
+                let previous = state.move_object(target, Zone::Hand, None).unwrap();
+                state.move_object(previous, Zone::Exile, None).unwrap();
+            }
+            let progress = resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+            assert!(matches!(
+                (stale, progress),
+                (false, EffectProgress::Complete(InstructionOutcome::Applied))
+                    | (true, EffectProgress::Complete(InstructionOutcome::Skipped)),
+            ));
+            assert_eq!(state.objects_in(owner, Zone::Graveyard).contains(&target.id), !stale);
+            assert!(state.objects_in(CASTER, Zone::Graveyard).is_empty());
+        }
+    }
+
+    #[test]
+    fn entry_shuffle_moves_only_the_announced_exiled_card_to_its_owners_library() {
+        use crate::game::artifacts::TriggerEvent;
+
+        let mut entrant = card_def(
+            SPELL_ID,
+            "Exile shuffle entrant",
+            CardType::Creature,
+            vec![],
+            vec![],
+        );
+        let mut trigger = entrant.abilities[0].clone();
+        trigger.id = format!("{SPELL_ID}:entry-shuffle");
+        trigger.kind = AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield };
+        trigger.targets = vec![TargetRequirement::face_up_exiled_card()];
+        trigger.instructions = vec![Operation::ShuffleTargetIntoOwnerLibrary { target: 0 }];
+        trigger.costs = None;
+        entrant.abilities.push(trigger);
+        let card = card_def(CREATURE_ID, "Exiled card", CardType::Creature, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![entrant, card]).unwrap();
+        let other = SeatId(1);
+        let fixture = |definition: &str, zone, owner| FixtureCard {
+            definition: definition.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = fixture_state(
+            &catalog,
+            "face-up-exile-shuffle",
+            vec![
+                fixture(SPELL_ID, Zone::Battlefield, CASTER),
+                fixture(CREATURE_ID, Zone::Exile, other),
+                fixture(CREATURE_ID, Zone::Exile, other),
+                fixture(CREATURE_ID, Zone::Library, other),
+            ],
+        );
+        let source = state.battlefield().next().unwrap().reference();
+        let exiled = state.objects_in(other, Zone::Exile);
+        let subject = state.card(exiled[0]).unwrap().reference();
+        let untouched = state.card(exiled[1]).unwrap().reference();
+        let mut entry = stack_entry(source, vec![Target::Object { object: subject }]);
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.program.ability = Some(format!("{SPELL_ID}:entry-shuffle"));
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied),
+        ));
+        assert!(state.objects_in(other, Zone::Library).contains(&subject.id));
+        assert_eq!(state.object(untouched).unwrap().zone, Zone::Exile);
+        assert!(state.objects_in(CASTER, Zone::Library).is_empty());
+    }
+
+    #[test]
+    fn tap_and_stun_targets_include_already_tapped_and_skip_a_departed_target() {
+        use crate::game::artifacts::action_targets::{
+            DeclaredTargetGroup, TargetCount, TargetGroup, TargetGroupId,
+        };
+        use crate::game::artifacts::instruction::MultiTargetCounterAmount;
+
+        let mut spell = card_def(
+            SPELL_ID,
+            "Tap and stun",
+            CardType::Sorcery,
+            Vec::new(),
+            vec![
+                Operation::SetAnnouncedTargetsTapped { tapped: true },
+                Operation::AddCountersToTargets {
+                    targets: vec![0, 1],
+                    kind: CounterKind::Stun,
+                    count: MultiTargetCounterAmount::Fixed(2),
+                    up_to: Some(2),
+                    support_source_context: None,
+                    announced_target_count: false,
+                },
+            ],
+        );
+        spell.abilities[0].target_groups = vec![TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::Creature,
+            TargetCount::up_to(2),
+        )];
+        let creature = card_def(CREATURE_ID, "Creature", CardType::Creature, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+        let fixture = |definition: &str, zone, tapped| FixtureCard {
+            definition: definition.into(),
+            owner: CASTER,
+            controller: CASTER,
+            zone,
+            tapped,
+            commander: false,
+        };
+        let mut state = fixture_state(
+            &catalog,
+            "tap-and-stun-targets",
+            vec![
+                fixture(SPELL_ID, Zone::Hand, false),
+                fixture(CREATURE_ID, Zone::Battlefield, true),
+                fixture(CREATURE_ID, Zone::Battlefield, false),
+            ],
+        );
+        let spell = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let source = state.move_object(spell, Zone::Stack, Some(CASTER)).unwrap();
+        let target_by_tap = |state: &State, tapped| {
+            state.battlefield().find(|card| card.tapped == tapped).unwrap().reference()
+        };
+        let already_tapped = target_by_tap(&state, true);
+        let departing = target_by_tap(&state, false);
+        let mut entry = stack_entry(source, vec![
+            Target::Object { object: already_tapped },
+            Target::Object { object: departing },
+        ]);
+        entry.triggered_target_groups = vec![DeclaredTargetGroup {
+            group: TargetGroupId(0),
+            count: 2,
+            controllers: Vec::new(),
+        }];
+        let returned = state.move_object(departing, Zone::Hand, None).unwrap();
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped),
+        ));
+        entry.instruction = 1;
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied),
+        ));
+        assert_eq!(state.object(already_tapped).unwrap().counters.get("stun"), Some(&2));
+        assert!(!state.object(returned).unwrap().counters.contains_key("stun"));
     }
 
     #[test]
@@ -14527,6 +16748,188 @@ mod p1_f_effect_tests {
     }
 
     #[test]
+    fn artifact_return_haste_changes_only_the_committed_arrival() {
+        use crate::game::artifacts::instruction::{PublicZoneRelationAxis, PublicZoneSeatScope};
+        let artifact = card_def(CREATURE_ID, "Returning Artifact", CardType::Artifact, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![artifact]).unwrap();
+        let mut state = fixture_state(&catalog, "artifact-haste-arrival", vec![
+            FixtureCard { definition: CREATURE_ID.into(), owner: CASTER, controller: CASTER,
+                zone: Zone::Battlefield, tapped: false, commander: false },
+            FixtureCard { definition: CREATURE_ID.into(), owner: CASTER, controller: CASTER,
+                zone: Zone::Graveyard, tapped: false, commander: false },
+        ]);
+        let old = state.battlefield().next().unwrap().reference();
+        let dead = state.card(state.objects_in(CASTER, Zone::Graveyard)[0]).unwrap().reference();
+        let proposal = ZoneProposal::for_object(&state, dead, Zone::Battlefield, Some(CASTER)).unwrap();
+        let arrival = commit_fixture_zone_moves(&mut state, &catalog, vec![proposal]).remove(0);
+        let entry = stack_entry(old, vec![]);
+        let selection = PublicZoneSelection::Filtered {
+            origin: Zone::Graveyard, destination: Zone::Battlefield,
+            axis: PublicZoneRelationAxis::Owner, scope: PublicZoneSeatScope::Actor, exclude_source: false,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard], types_all: vec![CardType::Artifact],
+                token: Some(false), ..Default::default()
+            },
+            battlefield_controller: Some(RecipientRef::Controller), battlefield_tapped: false,
+        };
+        let followup = PublicZoneFollowup {
+            predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+            action: PublicZoneFollowupAction::GrantHasteToArrivals,
+        };
+        apply_public_zone_followup(&mut state, &catalog, &entry, &selection, &followup,
+            std::slice::from_ref(&arrival)).unwrap();
+        assert!(layers::current_characteristics(&state, &catalog, arrival.object).unwrap().unwrap().has_keyword(Keyword::Haste));
+        assert!(!layers::current_characteristics(&state, &catalog, old).unwrap().unwrap().has_keyword(Keyword::Haste));
+    }
+
+    #[test]
+    fn bounded_detain_tracks_only_current_opposing_nonlands() {
+        let catalog = fixture_catalog_v6(vec![
+            card_def(CREATURE_ID, "Creature", CardType::Creature, vec![], vec![]),
+            crate::game::artifacts::fixture_forest(LAND_ID),
+        ]).unwrap();
+        let other = SeatId(1);
+        let mut state = fixture_state(&catalog, "bounded-detain", vec![
+            FixtureCard { definition:CREATURE_ID.into(), owner:CASTER, controller:CASTER,
+                zone:Zone::Battlefield, tapped:false, commander:false },
+            FixtureCard { definition:CREATURE_ID.into(), owner:other, controller:other,
+                zone:Zone::Battlefield, tapped:false, commander:false },
+            FixtureCard { definition:LAND_ID.into(), owner:other, controller:other,
+                zone:Zone::Battlefield, tapped:false, commander:false },
+        ]);
+        let source = state.battlefield().find(|card| card.controller == CASTER).unwrap().reference();
+        let opposite = state.battlefield().find(|card| card.controller == other
+            && card.definition == CREATURE_ID).unwrap().reference();
+        let mv = layers::current_characteristics(&state, &catalog, opposite).unwrap().unwrap()
+            .mana_value.unwrap();
+        let entry = stack_entry(source, vec![]);
+        goad::detain_opposing_nonlands(&mut state,&catalog,&entry,u16::try_from(mv - 1).unwrap()).unwrap();
+        assert!(state.detain_designations.is_empty());
+        goad::detain_opposing_nonlands(&mut state,&catalog,&entry,u16::try_from(mv).unwrap()).unwrap();
+        assert_eq!(state.detain_designations.len(), 1);
+        assert_eq!(state.detain_designations[0].permanent, opposite);
+        goad::detain_opposing_nonlands(&mut state,&catalog,&entry,u16::try_from(mv).unwrap()).unwrap();
+        assert_eq!(state.detain_designations.len(), 1);
+    }
+
+    #[test]
+    fn source_counter_sweep_keeps_departure_count_and_regeneration_policy() {
+        use crate::game::artifacts::instruction::SweepManaValue;
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+        let catalog = fixture_catalog_v6(vec![
+            card_def(SPELL_ID, "Sweep Source", CardType::Enchantment, vec![], vec![]),
+            card_def(CREATURE_ID, "Creature to Sweep", CardType::Creature, vec![], vec![]),
+        ]).unwrap();
+        let fixture = |definition: &str, owner| FixtureCard {
+            definition: definition.into(), owner, controller: owner,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        };
+        let mut state = fixture_state(&catalog, "counter-sweep", vec![
+            fixture(SPELL_ID, CASTER), fixture(CREATURE_ID, SeatId(1)),
+        ]);
+        let source = state.battlefield().find(|card| card.definition == SPELL_ID).unwrap().reference();
+        let creature = state.battlefield().find(|card| card.definition == CREATURE_ID).unwrap().reference();
+        state.add_counters(source, "age", 2).unwrap();
+        let entry = stack_entry(source, vec![]);
+        let operation = Operation::DestroyByManaValue {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+            },
+            bound: SweepManaValue::SourceCounter {
+                counter: CounterKind::Age, regeneration: RegenerationPolicy::Prohibited,
+            },
+        };
+        let expected = sweep_proposals(&state, &catalog, &entry, &operation).unwrap();
+        assert_eq!(expected.len(), 1);
+        assert_eq!(expected[0].subject, creature);
+        assert_eq!(expected[0].regeneration, RegenerationPolicy::Prohibited);
+        let proposal = ZoneProposal::for_object(&state, source, Zone::Exile, None).unwrap();
+        let ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+            &state, &catalog, vec![proposal], events::ZoneOptions::default(),
+        ).unwrap() else {
+            panic!("ordinary source departure should commit immediately");
+        };
+        events::commit_zone_change_with_demands(
+            &mut state, &catalog, draft, std::collections::BTreeMap::from([(
+                source, events::DepartureDemand { counters: true, ..Default::default() },
+            )]),
+        ).unwrap();
+        assert_eq!(sweep_proposals(&state, &catalog, &entry, &operation).unwrap(), expected);
+    }
+
+    #[test]
+    fn reanimation_life_uses_committed_battlefield_toughness_and_skips_replacement_destination() {
+        let creature = card_def(CREATURE_ID, "Returned Creature", CardType::Creature, vec![], vec![]);
+        let printed_toughness = creature.toughness.unwrap();
+        let catalog = fixture_catalog_v6(vec![creature]).unwrap();
+        let mut state = fixture_state(&catalog, "reanimation-toughness", vec![
+            FixtureCard {
+                definition: CREATURE_ID.into(), owner: CASTER, controller: CASTER,
+                zone: Zone::Graveyard, tapped: false, commander: false,
+            },
+            FixtureCard {
+                definition: CREATURE_ID.into(), owner: CASTER, controller: CASTER,
+                zone: Zone::Graveyard, tapped: false, commander: false,
+            },
+        ]);
+        let subjects = state.objects_in(CASTER, Zone::Graveyard).iter()
+            .map(|&id| state.card(id).unwrap().reference()).collect::<Vec<_>>();
+        let initial_life = state.player(CASTER).unwrap().life;
+        let commit = |state: &mut State, source, destination| {
+            let proposal = ZoneProposal::for_object(state, source, destination,
+                (destination == Zone::Battlefield).then_some(CASTER)).unwrap();
+            let ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+                state, &catalog, vec![proposal], events::ZoneOptions::default(),
+            ).unwrap() else { panic!("fixture needs fixed zone proposals"); };
+            events::commit_zone_change(state, &catalog, draft).unwrap().remove(0)
+        };
+        let entered = commit(&mut state, subjects[0], Zone::Battlefield);
+        state.add_counters(entered.object, "+1/+1", 2).unwrap();
+        zone_results::gain_returned_toughness(&mut state, &catalog, CASTER, &entered).unwrap();
+        assert_eq!(state.player(CASTER).unwrap().life, initial_life + printed_toughness + 2);
+        let exiled = commit(&mut state, subjects[1], Zone::Exile);
+        zone_results::gain_returned_toughness(&mut state, &catalog, CASTER, &exiled).unwrap();
+        assert_eq!(state.player(CASTER).unwrap().life, initial_life + printed_toughness + 2);
+        assert!(events::journal(&state).iter().any(|event|
+            event.cause == Some(entered.event) && matches!(event.kind,
+                EventKind::LifeGained { seat: CASTER, .. })));
+    }
+
+    #[test]
+    fn death_return_moves_the_exact_arrival_to_its_owner_tapped() {
+        let creature = card_def(CREATURE_ID, "Death Return", CardType::Creature, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![creature]).unwrap();
+        let owner = SeatId(1);
+        let mut state = fixture_state(&catalog, "death-owner-return", vec![FixtureCard {
+            definition: CREATURE_ID.into(), owner, controller: CASTER,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }]);
+        let subject = state.battlefield().next().unwrap().reference();
+        state.add_counters(subject, "+1/+1", 1).unwrap();
+        let death = ZoneProposal::for_object(&state, subject, Zone::Graveyard, None).unwrap();
+        let arrival = commit_fixture_zone_moves(&mut state, &catalog, vec![death]).remove(0);
+        let mut entry = stack_entry(subject, vec![]);
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.trigger_context = events::TriggerContext::SubscribedZone { subject, event: arrival.event };
+        let operation = Operation::ReturnDeathArrivalTappedToOwner;
+        assert!(movement_proposals(&state, &catalog, &entry, &operation, None).is_err());
+        entry.trigger_occurrence = Some(events::TriggerReceiptId {
+            id: events::TriggerId(1), cause: arrival.event, discovery: None,
+        });
+        let proposals = movement_proposals(&state, &catalog, &entry, &operation, None).unwrap();
+        assert_eq!(proposals.len(), 1);
+        assert_eq!(proposals[0].object, arrival.object);
+        assert_eq!(proposals[0].controller, Some(owner));
+        let options = ordinary_zone_options(&state, &catalog, &entry, &operation, &proposals).unwrap();
+        assert_eq!(options.enters_tapped, vec![arrival.object]);
+        let moved = ZoneProposal::for_object(&state, arrival.object, Zone::Exile, None).unwrap();
+        let exiled = commit_fixture_zone_moves(&mut state, &catalog, vec![moved]).remove(0);
+        let back = ZoneProposal::for_object(&state, exiled.object, Zone::Graveyard, None).unwrap();
+        commit_fixture_zone_moves(&mut state, &catalog, vec![back]);
+        assert!(movement_proposals(&state, &catalog, &entry, &operation, None).unwrap().is_empty());
+    }
+
+    #[test]
     fn linked_return_respects_incarnation_destination_and_trigger_controller() {
         let creature = card_def(CREATURE_ID, "Linked permanent", CardType::Creature, vec![], vec![]);
         let catalog = fixture_catalog_v6(vec![creature]).unwrap();
@@ -14556,6 +16959,48 @@ mod p1_f_effect_tests {
             commit_fixture_zone_moves(&mut state, &catalog, vec![again]);
             assert!(movement_proposals(&state, &catalog, &entry, &op, None).unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn move_event_card_from_private_origin_exiles_only_the_original_arrival() {
+        let opponent = SeatId(1);
+        let spell = card_def(SPELL_ID, "Event Exile Fixture", CardType::Sorcery, vec![],
+            vec![Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Exile, position: None, require_zone_change_counter: true,
+            }]);
+        let creature = card_def(CREATURE_ID, "Creature Fixture", CardType::Creature, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+        let fixture = |definition: &str, seat| FixtureCard {
+            definition: definition.into(), owner: seat, controller: seat, zone: Zone::Hand,
+            tapped: false, commander: false,
+        };
+        let mut state = fixture_state(&catalog, "exact-event-exile", vec![
+            fixture(SPELL_ID, CASTER), fixture(CREATURE_ID, opponent),
+        ]);
+        let held = state.card(state.objects_in(opponent, Zone::Hand)[0]).unwrap().reference();
+        let source = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let source = state.move_object(source, Zone::Stack, Some(CASTER)).unwrap();
+        let proposal = events::ZoneProposal::for_object(&state, held, Zone::Graveyard, None).unwrap();
+        let [arrival] = commit_fixture_zone_moves(&mut state, &catalog, vec![proposal])
+            .try_into().unwrap();
+        assert!(matches!(events::event_at(&state, arrival.event).map(|row| &row.kind),
+            Some(EventKind::ZoneChanged { from: None, origin: Zone::Hand, .. })));
+        let mut entry = stack_entry(source, vec![]);
+        entry.trigger_context = events::TriggerContext::SubscribedZone {
+            subject: arrival.object, event: arrival.event,
+        };
+
+        let mut changed = state.clone();
+        let hand = changed.move_object(arrival.object, Zone::Hand, None).unwrap();
+        let returned = changed.move_object(hand, Zone::Graveyard, None).unwrap();
+        assert_ne!(returned, arrival.object);
+        assert!(matches!(resolve_next_instruction(&mut changed, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)));
+        assert_eq!(changed.object(returned).unwrap().zone, Zone::Graveyard);
+
+        assert!(matches!(resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)));
+        assert_eq!(state.objects_in(opponent, Zone::Exile), &[arrival.object.id]);
     }
 
     #[test]
@@ -14876,17 +17321,28 @@ mod p1_f_effect_tests {
             },
         }];
         trigger.instructions = vec![Operation::PlaceSourceDepartureCounters { target: 0, death_only: true }];
+        let mut draw_and_lose = trigger.clone();
+        draw_and_lose.id = format!("{CREATURE_ID}:death-draw-loss");
+        draw_and_lose.targets.clear();
+        draw_and_lose.instructions = vec![
+            Operation::DrawForSourceDeathCounter { counter: CounterKind::PlusOnePlusOne },
+            Operation::LoseLifeForSourceDeathCounter { counter: CounterKind::PlusOnePlusOne },
+        ];
         creature.abilities.push(trigger);
+        creature.abilities.push(draw_and_lose);
         let catalog = fixture_catalog_v6(vec![creature]).unwrap();
-        let mut state = fixture_state(&catalog, "death-counter-transfer", (0..2).map(|_| FixtureCard {
-            definition: CREATURE_ID.into(), owner: CASTER, controller: CASTER,
-            zone: Zone::Battlefield, tapped: false, commander: false,
-        }).collect());
+        let mut state = fixture_state(&catalog, "death-counter-transfer",
+            [Zone::Battlefield, Zone::Battlefield, Zone::Library, Zone::Library].into_iter()
+                .map(|zone| FixtureCard {
+                    definition: CREATURE_ID.into(), owner: CASTER, controller: CASTER,
+                    zone, tapped: false, commander: false,
+                }).collect());
         let objects: Vec<_> = state.battlefield().map(|card| card.reference()).collect();
         let (source, recipient) = (objects[0], objects[1]);
         let mut entry = stack_entry(source, vec![Target::Object { object: recipient }]);
         place_counters(&mut state, &catalog, &entry, source, CounterKind::PlusOnePlusOne, 2).unwrap();
         place_counters(&mut state, &catalog, &entry, source, CounterKind::Stun, 1).unwrap();
+        place_counters(&mut state, &catalog, &entry, source, CounterKind::Age, 3).unwrap();
         let proposal = events::ZoneProposal::for_object(&state, source, Zone::Graveyard, None).unwrap();
         let arrival = commit_fixture_zone_moves(&mut state, &catalog, vec![proposal]).remove(0);
         entry.trigger_context = events::TriggerContext::SubscribedZone {
@@ -14897,9 +17353,43 @@ mod p1_f_effect_tests {
         entry.object.source = Some(returned);
         assert!(place_source_death_counters(&mut state, &catalog, &entry, recipient, true).is_err());
         entry.object.source = Some(source);
+        assert!(source_death_counter_amount(&state, &entry, CounterKind::Age).is_err());
+        entry.trigger_occurrence = Some(events::TriggerReceiptId {
+            id: events::TriggerId(1), cause: arrival.event, discovery: None,
+        });
+        assert_eq!(source_death_counter_amount(&state, &entry, CounterKind::Age).unwrap(), 3);
+        let restored: StackEntry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+        assert_eq!(source_death_counter_amount(&state, &restored, CounterKind::Age).unwrap(), 3);
+        let mut forged = restored;
+        forged.object.controller = SeatId(1);
+        assert!(source_death_counter_amount(&state, &forged, CounterKind::Age).is_err());
         place_source_death_counters(&mut state, &catalog, &entry, recipient, true).unwrap();
         assert_eq!(state.counter_count(recipient, CounterKind::PlusOnePlusOne.name()).unwrap(), 2);
         assert_eq!(state.counter_count(recipient, CounterKind::Stun.name()).unwrap(), 1);
+
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.program = ProgramRef {
+            card: CREATURE_ID.into(), ability: Some(format!("{CREATURE_ID}:death-draw-loss")),
+        };
+        entry.object.targets.clear();
+        entry.instruction = 0;
+        state.scheduler.stack.push(entry.clone());
+        let mut replay = state.clone();
+        let run = |state: &mut State, mut frame: StackEntry| {
+            assert!(matches!(resolve_next_instruction(state, &catalog, &frame).unwrap(),
+                EffectProgress::Complete(_) | EffectProgress::CompleteWithReceipt { .. }));
+            assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 2);
+            assert_eq!(state.player(CASTER).unwrap().life, 40);
+            frame.instruction = 1;
+            *state.scheduler.stack.last_mut().unwrap() = frame.clone();
+            assert!(matches!(resolve_next_instruction(state, &catalog, &frame).unwrap(),
+                EffectProgress::Complete(InstructionOutcome::Applied)));
+            assert_eq!(state.player(CASTER).unwrap().life, 38);
+        };
+        let restored: StackEntry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+        run(&mut state, entry);
+        run(&mut replay, restored);
+        assert_eq!(serde_json::to_vec(&state).unwrap(), serde_json::to_vec(&replay).unwrap());
     }
 
     #[test]
@@ -15094,6 +17584,58 @@ mod p1_f_effect_tests {
                 .code,
             ErrorCode::InvalidState
         );
+    }
+
+    #[test]
+    fn fixed_counter_graveyard_return_enters_with_counter_and_rejects_reentered_source() {
+        use crate::game::artifacts::instruction::LinkedEntryCounter;
+        use crate::game::artifacts::{ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming, fixture_ability};
+        let operation = Operation::ReanimateSourceWithCounter { tapped: true,
+            counter: LinkedEntryCounter { kind: CounterKind::Finality, count: 1 } };
+        let mut definition = card_def(CREATURE_ID, "Returning creature",
+            CardType::Creature, vec![], vec![]);
+        let ability = format!("{CREATURE_ID}:return");
+        definition.abilities.push(fixture_ability(
+            ability.clone(), AbilityKind::Activated { activation: ActivationSpec {
+                access: ActivationAccess::OwnGraveyard, timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost { generic: 1, colored: [0; 6] },
+                    tap_source: false, untap_source: false, sacrifice_source: false,
+                    exile_source: false, discard_source: false, life_payment: 0, energy_payment: 0,
+                    loyalty_delta: None, crew_power: None, selected_cost: None, station: None,
+                },
+                result: ActivationResult::Stack, spend_restriction: None, requirements: Default::default(),
+            } },
+            vec![], vec![operation.clone()],
+        ));
+        let catalog = fixture_catalog_v6(vec![definition]).unwrap();
+        let mut state = fixture_state(&catalog, "fixed-counter-return", vec![FixtureCard {
+            definition: CREATURE_ID.into(), owner: CASTER, controller: CASTER,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }]);
+        let before = state.battlefield().next().unwrap().reference();
+        let departure = ZoneProposal::for_object(&state, before, Zone::Graveyard, None).unwrap();
+        let grave = commit_fixture_zone_moves(&mut state, &catalog, vec![departure]).remove(0);
+        let mut entry = stack_entry(grave.object, vec![]);
+        entry.action_announcement = Some(grave.event);
+        entry.object.kind = StackKind::ActivatedAbility;
+        entry.object.program = ProgramRef { card: CREATURE_ID.into(), ability: Some(ability) };
+        let path = InstructionPath::flat(0).unwrap();
+        assert!(matches!(
+            start_zone_change(&mut state, &catalog, &entry, &operation, None, &path).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        let arrived = state.battlefield().next().unwrap();
+        assert!(!state.object(grave.object).is_ok());
+        assert!(arrived.tapped);
+        assert_eq!(arrived.counters.get("finality"), Some(&1));
+        let proposed = ZoneProposal::for_object(&state, arrived.reference(), Zone::Graveyard, None).unwrap();
+        let exile = commit_fixture_zone_moves(&mut state, &catalog, vec![proposed]).remove(0);
+        assert_eq!(exile.destination, Zone::Exile);
+        assert!(movement_proposals(&state, &catalog, &entry, &operation, None).is_err());
+        assert!(Operation::ReanimateSourceWithCounter { tapped: false, counter: LinkedEntryCounter {
+            kind: CounterKind::Finality, count: 2,
+        }}.validate().is_err());
     }
 
     #[test]

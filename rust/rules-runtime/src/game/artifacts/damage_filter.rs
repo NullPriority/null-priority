@@ -86,6 +86,8 @@ pub enum DamageRecipientFilter {
     SourceController,
     /// Any permanent matching `predicate` on the battlefield.
     Permanent { predicate: ObjectPredicate },
+    /// A creature to which the trigger source was attached when damage was committed.
+    SourceAttachedCreature,
     /// Either a player or a creature.
     PlayerOrCreature,
     /// Disjunction: matches if any nested recipient filter matches (e.g. *Psychic Frog*
@@ -114,8 +116,7 @@ pub struct DamageDealtContext {
     pub target_is_player: bool,
     pub target_seat: Option<SeatId>,
     pub target_is_creature: bool,
-    /// Caller-evaluated result of `DamageRecipientFilter::Permanent { predicate }`
-    /// against the damaged permanent. Ignored for other recipient variants.
+    /// Caller-evaluated match of a permanent predicate or an exact attached-creature receipt.
     pub target_matches_predicate: bool,
     pub is_combat: bool,
     pub amount: u32,
@@ -170,6 +171,14 @@ impl DamageSourceRelation {
 }
 
 impl DamageRecipientFilter {
+    pub(crate) fn includes_attached_creature(&self) -> bool {
+        match self {
+            Self::SourceAttachedCreature => true,
+            Self::AnyOf { filters } => filters.iter().any(Self::includes_attached_creature),
+            _ => false,
+        }
+    }
+
     pub fn matches(&self, ctx: &DamageDealtContext) -> bool {
         match self {
             Self::Any => true,
@@ -180,7 +189,9 @@ impl DamageRecipientFilter {
             Self::SourceController => {
                 ctx.target_is_player && ctx.target_seat == Some(ctx.trigger_controller)
             }
-            Self::Permanent { .. } => !ctx.target_is_player && ctx.target_matches_predicate,
+            Self::Permanent { .. } | Self::SourceAttachedCreature => {
+                !ctx.target_is_player && ctx.target_matches_predicate
+            }
             Self::PlayerOrCreature => ctx.target_is_player || ctx.target_is_creature,
             Self::AnyOf { filters } => filters.iter().any(|filter| filter.matches(ctx)),
         }
@@ -212,6 +223,7 @@ impl DamageRecipientFilter {
             | Self::Player
             | Self::OpponentOfSourceController
             | Self::SourceController
+            | Self::SourceAttachedCreature
             | Self::PlayerOrCreature => Ok(()),
         }
     }
@@ -221,6 +233,41 @@ impl DamageDealtFilter {
     /// All closed `DamageDealtFilter` descriptors require artifact schema v6.
     pub const fn requires_v6(&self) -> bool {
         true
+    }
+
+    /// Simple combat-dealer tests that can be evaluated from the sealed damage row.
+    pub fn combat_dealer_characteristics(&self) -> Option<(bool, Option<&str>)> {
+        use super::CardType;
+        if self.combat_only != Some(true)
+            || self.source_relation != DamageSourceRelation::Any
+            || !matches!(self.recipient, DamageRecipientFilter::Player | DamageRecipientFilter::OpponentOfSourceController)
+            || self.amount_min.is_some()
+            || self.amount_exact.is_some()
+            || self.source_power_above_base.is_some()
+        {
+            return None;
+        }
+        let predicate = self.source_predicate.as_ref()?;
+        let creature = match predicate.types_all.as_slice() {
+            [CardType::Creature] => true,
+            [] => false,
+            _ => return None,
+        };
+        let subtype = match predicate.subtypes_any.as_slice() {
+            [name] => Some(name.as_str()),
+            [] => None,
+            _ => return None,
+        };
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: predicate.types_all.clone(),
+            subtypes_any: predicate.subtypes_any.clone(),
+            ..ObjectPredicate::default()
+        };
+        if (!creature && subtype.is_none()) || *predicate != expected {
+            return None;
+        }
+        Some((creature, subtype))
     }
 
     /// Validate all embedded predicates, amount bounds, and zone constraints.

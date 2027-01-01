@@ -49,6 +49,7 @@ fn draw_one_card(
     let draft = match events::prepare_draw_one(state, catalog, controller, op_cause)
         .map_err(|error| effect_error(entry, error))?
     {
+        DrawProgress::Prohibited => return Ok(None),
         DrawProgress::Empty => None,
         DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
         DrawProgress::Zone(ZoneProgress::Awaiting(_)) => {
@@ -61,7 +62,8 @@ fn draw_one_card(
         .map_err(|error| effect_error(entry, error))?
     {
         DrawResult::Drawn { card, .. } => Ok(Some(card)),
-        DrawResult::Empty | DrawResult::Replaced { .. } | DrawResult::ExiledForTurn => Ok(None),
+        DrawResult::Prohibited | DrawResult::Empty | DrawResult::Replaced { .. }
+        | DrawResult::ExiledForTurn => Ok(None),
     }
 }
 

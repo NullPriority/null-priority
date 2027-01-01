@@ -277,24 +277,29 @@ pub(super) fn lower_fixed_setting(
 }
 
 
-pub(super) fn lower_unlimited_hand_size(ability: &AbilityIR, handler: &Value) -> LoweringResult<AbilityKind> {
+pub(super) fn lower_unlimited_hand_size(
+    schema_version: u16,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
     let map = has_exact_keys(
         handler,
         &["handler_id", "schema_version", "event", "spec"],
         "unlimited hand size requires its exact continuous source",
     )?;
-    let spec = has_exact_keys(
-        &map["spec"],
-        &["schema_version"],
-        "unlimited hand size requires its exact continuous source",
-    )?;
-    if !is_version_one(&spec["schema_version"]) {
-        return Err(LoweringError::native(
-            "unlimited hand size requires its exact continuous source",
-        ));
-    }
     require_capabilities(ability, &[CAP_UNLIMITED_HAND_SIZE])?;
-    Ok(AbilityKind::UnlimitedHandSize)
+    let spec = &map["spec"];
+    if spec == &serde_json::json!({"schema_version": 1}) {
+        return Ok(AbilityKind::UnlimitedHandSize);
+    }
+    if schema_version >= 6
+        && spec == &serde_json::json!({"schema_version": 2, "player_scope": "all_players"})
+    {
+        return Ok(AbilityKind::UnlimitedHandSizeAllPlayers);
+    }
+    Err(LoweringError::native(
+        "unlimited hand size requires its exact continuous source",
+    ))
 }
 
 
@@ -1464,6 +1469,27 @@ mod tests {
         let imp_err = lower_conditional_creature_type_removal(&ctx_v6, &ability, &impending_handler)
             .expect_err("awaits impending primitive");
         assert!(imp_err.to_string().contains("impending"));
+    }
+
+    #[test]
+    fn unlimited_hand_size_v2_binds_all_players_and_rejects_another_scope() {
+        let ability = AbilityIR {
+            capability_dependencies: vec![CAP_UNLIMITED_HAND_SIZE.into()],
+            ..AbilityIR::default()
+        };
+        let mut handler = json!({
+            "handler_id":"rule.cleanup.no-maximum-hand-size.v1",
+            "event":EVENT_EVALUATE, "schema_version":1,
+            "spec":{"schema_version":2,"player_scope":"all_players"}
+        });
+        assert_eq!(lower_unlimited_hand_size(6, &ability, &handler).unwrap(),
+            AbilityKind::UnlimitedHandSizeAllPlayers);
+        assert!(lower_unlimited_hand_size(5, &ability, &handler).is_err());
+        handler["spec"]["player_scope"] = json!("opponents");
+        assert!(lower_unlimited_hand_size(6, &ability, &handler).is_err());
+        handler["spec"] = json!({"schema_version":1});
+        assert_eq!(lower_unlimited_hand_size(5, &ability, &handler).unwrap(),
+            AbilityKind::UnlimitedHandSize);
     }
 
     #[test]

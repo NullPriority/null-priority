@@ -171,6 +171,68 @@ pub(super) fn target_spell_has_color(
         .is_some_and(|facts| facts.colors.contains(&color)))
 }
 
+/// Read the already revalidated stack and battlefield without changing target legality.
+pub(super) fn spell_condition_met(
+    state: &State,
+    catalog: &Catalog,
+    resolving: &StackEntry,
+    target: StackId,
+    condition: crate::game::artifacts::instruction::CounterSpellCondition,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::{CardType, instruction::CounterSpellCondition};
+    authorize_stack_counter_target(state, resolving, target)?;
+    let Some(spell) = stack(state).iter()
+        .find(|entry| entry.id == target && entry.object.kind == StackKind::Spell)
+    else {
+        return Ok(false);
+    };
+    let controller = resolving.object.controller;
+    match condition {
+        CounterSpellCondition::ControllerPoisoned => {
+            Ok(state.player_poison(spell.object.controller)
+                .map_err(invalid_state)? > 0)
+        }
+        CounterSpellCondition::NoManaSpent => {
+            // A spell copy placed on the stack was not paid for. For a cast
+            // spell, require the committed spend instead of inferring a zero
+            // price from a missing payment receipt.
+            Ok(spell.is_copy || actions::spell_mana_spent(spell)
+                .is_some_and(|(_, spent)| spent.iter().all(|pip| *pip == 0)))
+        }
+        CounterSpellCondition::ControlMoreCreatures => {
+            let mut controlled = 0usize;
+            let mut opposing = 0usize;
+            for card in state.battlefield().filter(|card| !card.phased_out) {
+                let Some(facts) = layers::current_characteristics(state, catalog, card.reference())?
+                else { continue };
+                if facts.types.contains(&CardType::Creature) {
+                    controlled += usize::from(facts.controller == controller);
+                    opposing += usize::from(facts.controller == spell.object.controller);
+                }
+            }
+            Ok(controlled > opposing)
+        }
+        CounterSpellCondition::SharesColorWithControlledCreature => {
+            let Some(source) = spell.object.source else { return Ok(false) };
+            let Some(spell_facts) = layers::current_characteristics(state, catalog, source)?
+            else { return Ok(false) };
+            for card in state.battlefield().filter(|card| !card.phased_out) {
+                let Some(facts) = layers::current_characteristics(state, catalog, card.reference())?
+                else { continue };
+                if facts.controller == controller && facts.types.contains(&CardType::Creature)
+                    && facts.colors.iter().any(|color| {
+                        *color != crate::game::artifacts::ManaColor::Colorless
+                            && spell_facts.colors.contains(color)
+                    })
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+    }
+}
+
 /// Validate the resolving stack context and capture the target's controller and
 /// mana value *before* it is removed from the stack.
 pub(super) fn snapshot_stack_target(
@@ -185,7 +247,7 @@ pub(super) fn snapshot_stack_target(
 
 /// Validate a non-targeted `CounterContextStack` resolution against the
 /// resolving entry's authenticated trigger provenance.
-fn authorize_context_stack_counter_target(
+pub(crate) fn authorize_context_stack_counter_target(
     state: &State,
     resolving: &StackEntry,
     target: StackId,
@@ -202,9 +264,19 @@ fn authorize_context_stack_counter_target(
         ));
     }
     match resolving.trigger_context {
-        crate::game::events::TriggerContext::Cast { spell, .. } => {
+        crate::game::events::TriggerContext::Cast { spell, caster } => {
+            let cast = resolving.trigger_occurrence
+                .map(|receipt| receipt.cause)
+                .filter(|&event| matches!(events::event_at(state, event).map(|row| &row.kind),
+                    Some(EventKind::SpellCast { source, seat, .. })
+                        if *source == spell && *seat == caster))
+                .ok_or_else(|| invalid_state("Counter context lost its committed cast occurrence"))?;
             if let Some(item) = stack(state).iter().find(|item| item.id == target) {
-                if item.object.kind != StackKind::Spell || item.object.source != Some(spell) {
+                if item.object.kind != StackKind::Spell
+                    || item.object.source != Some(spell)
+                    || item.object.controller != caster
+                    || item.action_announcement != Some(cast)
+                {
                     return Err(Error::new(
                         ErrorCode::IllegalAction,
                         "Counter context target does not match its Cast provenance",
@@ -319,6 +391,7 @@ pub(super) fn counter_target_with_destination(
         target,
         destination,
         snapshot,
+        CounterBinding::AnnouncedTarget,
     )
 }
 
@@ -343,7 +416,13 @@ pub(super) fn counter_context_target_with_destination(
         target,
         destination,
         snapshot,
+        CounterBinding::CastOccurrence,
     )
+}
+
+enum CounterBinding {
+    AnnouncedTarget,
+    CastOccurrence,
 }
 
 fn counter_authorized_target_with_destination(
@@ -353,6 +432,7 @@ fn counter_authorized_target_with_destination(
     target: StackId,
     destination: CounterDestination,
     mut snapshot: CounterTargetSnapshot,
+    binding: CounterBinding,
 ) -> Result<CounterOutcome, Error> {
     let Some((index, target_entry)) = stack(state)
         .iter()
@@ -365,6 +445,7 @@ fn counter_authorized_target_with_destination(
 
     if (target_entry.object.kind == StackKind::Spell
         && actions::sealed_counter_prohibition(&target_entry))
+        || actions::paid_mana_counter_prohibition(state, &target_entry)
         || state.next_cast_is_uncounterable(&target_entry)
         || static_uncounterable(state, catalog, &target_entry)?
     {
@@ -378,9 +459,11 @@ fn counter_authorized_target_with_destination(
         _ => None,
     };
 
-    // Reuse `scheduler::counter_stack` verbatim for standard graveyard counters.
     if destination == CounterDestination::Graveyard {
-        let countered = scheduler::counter_stack(catalog, state, resolving, target)?;
+        let countered = match binding {
+            CounterBinding::AnnouncedTarget => scheduler::counter_stack(catalog, state, resolving, target)?,
+            CounterBinding::CastOccurrence => scheduler::counter_context_stack(catalog, state, resolving, target)?,
+        };
         if !countered {
             return Ok(CounterOutcome::Uncounterable { snapshot });
         }
@@ -400,11 +483,14 @@ fn counter_authorized_target_with_destination(
                 .object
                 .source
                 .ok_or_else(|| invalid_state("Spell has no source card"))?;
-            let proposal = ZoneProposal::for_object(state, source, destination.zone(), None)?;
+            let exiles = target_entry.paid_cost.as_ref().is_some_and(|paid|
+                paid.declaration.cast_method.exiles_on_stack_departure());
+            let zone = if exiles { Zone::Exile } else { destination.zone() };
+            let proposal = ZoneProposal::for_object(state, source, zone, None)?;
             if proposal.origin != Zone::Stack {
                 return Err(invalid_state("Spell source is no longer on the stack"));
             }
-            let library_positions = match destination.library_position() {
+            let library_positions = match destination.library_position().filter(|_| !exiles) {
                 Some(position) => vec![LibraryPlacement {
                     object: source,
                     position,
@@ -575,8 +661,8 @@ pub(super) fn execute_with_options(
             return super::execute_v4_path(state, catalog, &updated_entry, child_path);
         }
         match super::execute_instruction(state, catalog, &updated_entry, operation, &child_path)? {
-            EffectProgress::Complete(InstructionOutcome::ControllerLoses) => {
-                return Err(invalid_state("upkeep loss cannot be a counter followup"));
+            EffectProgress::Complete(InstructionOutcome::ControllerLoses | InstructionOutcome::TargetLoses(_)) => {
+                return Err(invalid_state("player loss cannot be a counter followup"));
             }
             EffectProgress::Complete(InstructionOutcome::Applied) => {
                 applied = true;
@@ -770,22 +856,32 @@ mod tests {
         uncounterable: bool,
         target_type: CardType,
     ) -> (Catalog, State, StackEntry, StackId) {
+        let operation = Operation::CounterStackFollowup {
+            guard: None,
+            follow_if_uncounterable: matches!(followup_body.as_slice(), [
+                Operation::DamageTo { recipient: crate::game::artifacts::RecipientRef::TargetController { slot: 0 }, .. }
+            ]),
+            target: 0,
+            body: followup_body,
+            destination: crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+        };
+        setup_stack_with_operation(operation, target_owner, target_controller, uncounterable, target_type)
+    }
+
+    fn setup_stack_with_operation(
+        operation: Operation,
+        target_owner: SeatId,
+        target_controller: SeatId,
+        uncounterable: bool,
+        target_type: CardType,
+    ) -> (Catalog, State, StackEntry, StackId) {
         let mut counter_def = spell_def(
             COUNTER_CARD,
             vec![TargetRequirement::StackSpell {
                 exclude_self: true,
                 predicate: None,
             }],
-            vec![Operation::CounterStackFollowup {
-                guard: None,
-                follow_if_uncounterable: matches!(followup_body.as_slice(), [
-                    Operation::DamageTo { recipient: crate::game::artifacts::RecipientRef::TargetController { slot: 0 }, .. }
-                ]),
-                target: 0,
-                body: followup_body,
-                destination:
-                    crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
-            }],
+            vec![operation],
         );
         let mut target_def = spell_def(TARGET_SPELL, vec![], vec![Operation::Draw { amount: 1 }]);
         let (initial_zone, target_kind, counter_kind) = if target_type == CardType::Artifact {
@@ -1017,6 +1113,92 @@ mod tests {
     }
 
     #[test]
+    fn poisoned_counter_reads_actual_controller_and_respects_prohibition() {
+        use crate::game::artifacts::instruction::CounterSpellCondition;
+        use crate::game::state::PlayerCounterName;
+        for (poisoned, prohibited, countered) in [
+            (CASTER, false, true),
+            (OPPONENT, false, false),
+            (CASTER, true, false),
+        ] {
+            let operation = Operation::CounterSpellIf {
+                target: 0, condition: CounterSpellCondition::ControllerPoisoned,
+            };
+            let (catalog, mut state, entry, target) =
+                setup_stack_with_operation(operation, OPPONENT, CASTER, prohibited, CardType::Instant);
+            state.add_player_counters(poisoned, &PlayerCounterName::poison(), 1).unwrap();
+            let path = InstructionPath::flat(0).unwrap();
+            super::super::execute_v4_path(&mut state, &catalog, &entry, path).unwrap();
+            assert_eq!(stack(&state).iter().any(|item| item.id == target), !countered);
+            assert_eq!(state.objects_in(OPPONENT, Zone::Graveyard).len(), usize::from(countered));
+            assert_eq!(crate::game::events::journal(&state).iter().any(|event| matches!(
+                &event.kind, EventKind::Scheduler(SchedulerEvent::StackCountered { stack, by })
+                    if *stack == target && *by == entry.id
+            )), countered);
+        }
+    }
+
+    #[test]
+    fn no_mana_counter_distinguishes_paid_casts_copies_and_missing_receipts() {
+        use crate::game::artifacts::instruction::CounterSpellCondition;
+        for (copy, has_payment, spent, expected) in [
+            (false, false, 0, false),
+            (false, true, 0, true),
+            (false, true, 1, false),
+            (true, false, 0, true),
+        ] {
+            let (catalog, mut state, entry, target) = setup_stack(
+                vec![Operation::Draw { amount: 1 }], OPPONENT, OPPONENT, has_payment,
+            );
+            let spell = &mut state.scheduler.stack[0];
+            spell.is_copy = copy;
+            if let Some(payment) = &mut spell.paid_cost {
+                payment.announced_source.incarnation = spell.object.source.unwrap().incarnation - 1;
+                payment.mana_spent[5] = spent;
+            }
+            assert_eq!(spell_condition_met(
+                &state, &catalog, &entry, target, CounterSpellCondition::NoManaSpent,
+            ).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn targeted_spell_controller_choice_revalidates_actor_and_executes_only_one_branch() {
+        use crate::game::artifacts::{RecipientRef, instruction::CounterTargetDestination};
+        use crate::game::wire::{ChoiceInput, ChoiceValue, Selection};
+        use super::super::choose_option::ChooseOptionRequest;
+        for answer in ["0", "1"] {
+            let operation = Operation::ChooseOption {
+                player: RecipientRef::TargetController { slot: 0 },
+                target: Some(0),
+                options: vec![
+                    vec![Operation::DamageTo { amount: 4, recipient: RecipientRef::TargetController { slot: 0 } }],
+                    vec![Operation::CounterStackTarget { target: 0, destination: CounterTargetDestination::Graveyard }],
+                ],
+            };
+            let (catalog, mut state, entry, target) =
+                setup_stack_with_operation(operation, OPPONENT, CASTER, false, CardType::Instant);
+            let req = ChooseOptionRequest::prepare(&state, &catalog, &entry, InstructionPath::flat(0).unwrap())
+                .unwrap().unwrap();
+            assert_eq!(req.actor(), CASTER);
+            let saved = serde_json::to_string(&req).unwrap();
+            let req: ChooseOptionRequest = serde_json::from_str(&saved).unwrap();
+            let selection = |id: &str| Selection { choices: vec![ChoiceInput {
+                slot: "choose_option".into(), values: vec![ChoiceValue::Option { id: id.into() }],
+            }] };
+            assert!(req.clone().resume(&mut state, &catalog, &entry, &selection(answer), OPPONENT).is_err());
+            assert!(req.clone().resume(&mut state, &catalog, &entry, &selection("2"), CASTER).is_err());
+            assert_eq!(state.player(CASTER).unwrap().life, 40);
+            assert!(stack(&state).iter().any(|item| item.id == target));
+            req.resume(&mut state, &catalog, &entry, &selection(answer), CASTER).unwrap();
+            assert_eq!(state.player(CASTER).unwrap().life, if answer == "0" { 36 } else { 40 });
+            assert_eq!(state.player(OPPONENT).unwrap().life, 40);
+            assert_eq!(stack(&state).iter().any(|item| item.id == target), answer == "0");
+            assert_eq!(state.objects_in(OPPONENT, Zone::Graveyard).len(), usize::from(answer == "1"));
+        }
+    }
+
+    #[test]
     fn spell_color_reads_live_stack_target_without_countering_a_mismatch() {
         let (catalog, state, entry, target) =
             setup_stack(lose_life_followup(1), OPPONENT, OPPONENT, false);
@@ -1103,7 +1285,7 @@ mod tests {
         assert!(!state.next_cast_is_uncounterable(&target));
         emit(&mut state, EventKind::SpellCast {
             seat: OPPONENT, source, origin: Zone::Hand, ability:format!("{TARGET_SPELL}:spell"),
-            targets:vec![], spent:[0;6], spent_sources:vec![], kicker_paid:false, warped:false,
+            targets:vec![], spent:[0;6], spent_sources:vec![], kicker_paid:false, warped:false, evoked:false, offering:None,
             announced_x:None, addons:vec![], default_destination:None, facts:Some(facts),
         }).unwrap();
         assert!(state.next_cast_is_uncounterable(&target));
@@ -1115,6 +1297,58 @@ mod tests {
         assert!(state.scheduler.stack.iter().any(|item| item.id==target_id));
         state.expire_play_permissions_at_cleanup(CASTER,1);
         assert!(!state.next_cast_is_uncounterable(&target));
+    }
+
+    #[test]
+    fn spend_protection_uses_the_authenticated_final_cast_and_keeps_the_spell_legal() {
+        use crate::game::artifacts::ManaSpendRestriction;
+        use crate::game::events::{self, EventKind};
+        use crate::game::state::SpentManaPortion;
+        let body = lose_life_followup(3);
+        let (catalog, mut state, entry, target_id) =
+            setup_stack(body.clone(), OPPONENT, OPPONENT, false);
+        if !events::has_event_time(&state) {
+            events::enable_event_time(&mut state).unwrap();
+        }
+        let pos = state.scheduler.stack.iter().position(|item| item.id == target_id).unwrap();
+        let mut target = state.scheduler.stack[pos].clone();
+        let source = target.object.source.unwrap();
+        let provider = entry.object.source.unwrap();
+        let ability = target.object.program.ability.clone().unwrap();
+        let facts = crate::game::layers::current_characteristics(&state, &catalog, source).unwrap().unwrap();
+        let mana = [0,0,0,0,0,1];
+        let produced = events::emit(&mut state, EventKind::ManaProduced {
+            seat: OPPONENT, source: provider, ability: "fixture:mana".into(), bundle: mana,
+            input_spent: None, restriction: Some(ManaSpendRestriction::InstantOrSorceryUncounterable),
+            snow: false, treasure: false,
+        }).unwrap();
+        let portion = SpentManaPortion { source: provider, production_event: Some(produced), amounts: mana };
+        let cast = events::emit(&mut state, EventKind::SpellCast {
+            seat: OPPONENT, source, origin: Zone::Hand, ability: ability.clone(),
+            targets: vec![], spent: mana, spent_sources: vec![portion.clone()],
+            facts: Some(facts), kicker_paid: false, warped: false, evoked: false, offering: None,
+            announced_x: None, addons: vec![], default_destination: None,
+        }).unwrap();
+        target.paid_cost = Some(PaidCostReceipt {
+            payer: OPPONENT, ability, announced_source: crate::game::state::ObjectRef { incarnation: source.incarnation - 1, ..source },
+            declaration: CostDeclaration::default(), mana_spent: mana, spent_sources: vec![portion],
+            default_destination: None, intrinsic_counter_prohibition: false, objects: vec![],
+            source_damage: None, source_payment: None, counter: None, activation_price: None, granted_play: None,
+        });
+        assert!(!actions::paid_mana_counter_prohibition(&state, &target));
+        target.action_announcement = Some(cast);
+        assert!(actions::paid_mana_counter_prohibition(&state, &target));
+        let mut copy = target.clone();
+        copy.is_copy = true;
+        assert!(!actions::paid_mana_counter_prohibition(&state, &copy));
+        let mut wrong = target.clone();
+        wrong.paid_cost.as_mut().unwrap().spent_sources[0].source = source;
+        assert!(!actions::paid_mana_counter_prohibition(&state, &wrong));
+        state.scheduler.stack[pos] = target;
+        let path = InstructionPath::flat(0).unwrap();
+        let result = execute(&mut state, &catalog, &entry, 0, &body, &path).unwrap();
+        assert!(matches!(result, EffectProgress::Complete(InstructionOutcome::Skipped)));
+        assert!(state.scheduler.stack.iter().any(|item| item.id == target_id));
     }
 
     #[test]
@@ -1236,10 +1470,11 @@ mod tests {
         for answer in ["pay", "decline"] {
             let (catalog, mut state, entry, target) =
                 setup_stack(vec![Operation::Draw { amount: 1 }], OPPONENT, OPPONENT, false);
-            let price = conditional_counter::generic_price(0).unwrap();
-            let request = super::super::optional::prepare_optional_mana(
-                &entry, OPPONENT, &price, Some(target),
-            ).unwrap();
+            let EffectProgress::Pending(pending) = conditional_counter::begin_dynamic(&state, &entry, 0, 0).unwrap()
+                else { panic!("zero mana still requires the player's acknowledgement"); };
+            let super::super::PendingInstruction::CounterPayment { request } = pending.continuation.pending
+                else { panic!("expected private counter payment"); };
+            conditional_counter::validate_dynamic(&state, &entry, &request, 0, 0).unwrap();
             let selection = Selection { choices: vec![ChoiceInput {
                 slot: "resolution_payment".into(),
                 values: vec![ChoiceValue::Option { id: answer.into() }],
@@ -1387,13 +1622,24 @@ mod tests {
     fn context_counter_requires_matching_provenance_and_handles_missing_item() {
         let (catalog, mut state, mut entry, target_id) =
             setup_stack(vec![Operation::Draw { amount: 1 }], OPPONENT, OPPONENT, false);
+        use crate::game::events::{TriggerContext, TriggerId, TriggerReceiptId};
+
         let spell = state.scheduler.stack[0].object.source.unwrap();
-        let counter_source = entry.object.source.unwrap();
+        let ability = state.scheduler.stack[0].object.program.ability.clone().unwrap();
+        let facts = crate::game::layers::current_characteristics(&state, &catalog, spell).unwrap();
+        let cast = events::emit(&mut state, EventKind::SpellCast {
+            seat: OPPONENT, source: spell, origin: Zone::Hand, ability,
+            targets: vec![], spent: [0; 6], spent_sources: vec![], facts,
+            kicker_paid: false, warped: false, evoked: false, offering: None,
+            announced_x: None, addons: vec![], default_destination: None,
+        }).unwrap();
         entry.object.targets.clear();
-        entry.trigger_context = crate::game::events::TriggerContext::Cast {
-            spell: counter_source,
-            caster: OPPONENT,
-        };
+        entry.trigger_context = TriggerContext::Cast { spell, caster: OPPONENT };
+        state.scheduler.stack[1] = entry.clone();
+        assert_eq!(authorize_context_stack_counter_target(&state, &entry, target_id).unwrap_err().code,
+            ErrorCode::InvalidState);
+
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause: cast, discovery: None });
         state.scheduler.stack[1] = entry.clone();
         let mismatch = counter_context_target_with_destination(
             &catalog,
@@ -1405,11 +1651,8 @@ mod tests {
         .unwrap_err();
         assert_eq!(mismatch.code, ErrorCode::IllegalAction);
 
-        entry.trigger_context = crate::game::events::TriggerContext::Cast {
-            spell,
-            caster: OPPONENT,
-        };
-        state.scheduler.stack[1] = entry.clone();
+        state.scheduler.stack[0].action_announcement = Some(cast);
+        authorize_context_stack_counter_target(&state, &entry, target_id).unwrap();
         state.scheduler.stack.retain(|item| item.id != target_id);
         let outcome = counter_context_target_with_destination(
             &catalog,

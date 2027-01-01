@@ -547,6 +547,32 @@ pub(crate) fn lower_reanimate(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("schema_version").and_then(Value::as_u64) == Some(9)
+        && map.contains_key("death_battlefield_arrivals")
+    {
+        let valid = ctx.current_ability.is_some_and(|ability| {
+            ability.active_zone == "battlefield" && ability.event == "creature.dies"
+                && ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map)
+                && ability.event_condition.as_ref() == Some(&serde_json::json!({"all":[
+                    {"field":"types","op":"contains_any","value":["creature"]},
+                    {"not":{"field":"keywords","op":"contains_any","value":["flying"]}},
+                    {"field":"controller","op":"eq","value":"$source.controller"},
+                ]}))
+                && ["counter.characteristic.keyword","counter.producer.effect_entry","trigger.effect.fixed_event",
+                    "trigger.event.normalized_zone_change","trigger.event.qualified_zone_change","trigger.placement.apnap",
+                    "zone.change.destination_replacement","zone.return.fixed_controlled_death_battlefield"]
+                    .iter().all(|cap| ability.has_capability(cap))
+        });
+        if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || !targets.is_empty() || !valid
+            || Some(map) != serde_json::json!({
+                "op":"reanimate","schema_version":9,"source":"$stack",
+                "death_battlefield_arrivals":"$context.death_battlefield_arrivals",
+            }).as_object()
+        {
+            return Err(err("death return with flying requires the exact controlled nonflying creature event"));
+        }
+        return Ok(Operation::ReturnControlledDeathWithFlyingCounter);
+    }
     if map.contains_key("enchanted_departure_arrivals") {
         let Some(ability) = ctx.current_ability else {
             return Err(err("departure return requires its trigger"));

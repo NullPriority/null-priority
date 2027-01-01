@@ -515,7 +515,32 @@ pub fn publish_face_up_exile_with_duration(
     if price == PermittedPlayPrice::PrintedAnyColor {
         return Err(EventError::Invalid("attacker-only permission lacks an opponent binding"));
     }
+    if price == PermittedPlayPrice::AirbendTwo {
+        return Err(EventError::Invalid("airbend permission needs its battlefield departure"));
+    }
     publish_exile_for_owner(state, actor, actor, arrivals, cause, price, duration)
+}
+
+/// Publish the owner-only rule for one actual face-up permanent departure.
+pub(crate) fn publish_airbend_arrival(
+    state: &mut State,
+    arrival: &ZoneArrival,
+) -> Result<(), EventError> {
+    let owner = arrival.departure.owner;
+    if arrival.departure.origin != Zone::Battlefield || arrival.destination != Zone::Exile {
+        return Err(EventError::Invalid("airbend needs a committed battlefield-to-exile movement"));
+    }
+    if !state.player(owner).is_ok_and(|player| player.in_game)
+        || arrival.departure.physical.is_none()
+    {
+        return Ok(());
+    }
+    let proof = publish_exile_for_owner(
+        state, owner, owner, std::slice::from_ref(arrival), Some(arrival.event),
+        PermittedPlayPrice::AirbendTwo, PlayPermissionDuration::WhileExiled,
+    )?;
+    state.bank_play_permissions(&proof)?;
+    Ok(())
 }
 
 /// Only the actual face-up arrival from the separately bound opponent's
@@ -547,6 +572,91 @@ pub(crate) fn publish_attacking_opponent_top(
     require_live_seat(state, owner, "attacking player departed")?;
     publish_exile_for_owner(state, actor, owner, arrivals, cause,
         PermittedPlayPrice::PrintedAnyColor, PlayPermissionDuration::WhileExiled)
+}
+
+pub(crate) fn publish_combat_impulse_exile(
+    state: &mut State,
+    actor: SeatId,
+    owner: SeatId,
+    arrivals: &[ZoneArrival],
+    cause: EventId,
+    mode: crate::game::artifacts::library::CombatImpulse,
+) -> Result<FaceUpExileProof, EventError> {
+    use crate::game::artifacts::library::CombatImpulse;
+    use crate::game::events::DamageTarget;
+    let Some(EventKind::Damage {
+        source, target: DamageTarget::Player(recipient), combat: true, dealt, ..
+    }) = event_at(state, cause).map(|row| &row.kind) else {
+        return Err(EventError::Invalid("combat impulse requires a committed player hit"));
+    };
+    let (expected_owner, cap, price) = match mode {
+        CombatImpulse::CastHitPlayerTop { count } =>
+            (*recipient, u32::from(count), PermittedPlayPrice::PrintedSpellOnly),
+        CombatImpulse::PlayHitPlayerTopWithoutBaseManaCost { count } =>
+            (*recipient, u32::from(count), PermittedPlayPrice::WithoutBaseManaCostOrLand),
+        CombatImpulse::CastOwnTopPerDamage => (actor, *dealt, PermittedPlayPrice::PrintedSpellOnly),
+    };
+    if source.controller != actor || source.object.is_none() || *dealt == 0
+        || owner != expected_owner || u32::try_from(arrivals.len()).ok().is_none_or(|amount| amount > cap)
+        || arrivals.iter().any(|arrival| arrival.departure.origin != Zone::Library)
+    {
+        return Err(EventError::Invalid("combat impulse differs from its library and occurrence"));
+    }
+    publish_exile_for_owner(state, actor, owner, arrivals, Some(cause), price,
+        PlayPermissionDuration::ThisTurn)
+}
+
+pub(crate) fn is_controller_end_step(state: &State, controller: SeatId, occurrence: EventId) -> bool {
+    super::turn_occurrences::is_step_begin(
+        state, occurrence, controller, crate::game::scheduler::Step::End,
+    )
+}
+
+fn end_step_opponent_library_departure(
+    state: &State, actor: SeatId, object: ObjectRef, end_step: EventId,
+) -> Option<(SeatId, EventId)> {
+    if !is_controller_end_step(state, actor, end_step) {
+        return None;
+    }
+    let prior = ObjectRef { incarnation: object.incarnation.checked_sub(1)?, ..object };
+    let receipt = departure(state, prior)?;
+    let owner = receipt.before.owner;
+    let movement = event_at(state, receipt.event)?;
+    (owner != actor && receipt.before.origin == Zone::Library
+        && receipt.arrival == object && receipt.destination == Zone::Exile
+        && end_step < receipt.event && movement.cause == Some(end_step))
+        .then_some((owner, receipt.event))
+}
+
+pub(crate) fn publish_end_step_opponent_top(
+    state: &mut State,
+    actor: SeatId,
+    owner: SeatId,
+    arrival: &ZoneArrival,
+    end_step: EventId,
+) -> Result<FaceUpExileProof, EventError> {
+    if end_step_opponent_library_departure(state, actor, arrival.object, end_step)
+        != Some((owner, arrival.event))
+    {
+        return Err(EventError::Invalid("foreign exile permission lacks its controller end step and library departure"));
+    }
+    require_live_seat(state, owner, "opponent library owner departed")?;
+    publish_exile_for_owner(state, actor, owner, std::slice::from_ref(arrival), Some(end_step),
+        PermittedPlayPrice::PrintedAnyColor, PlayPermissionDuration::WhileExiled)
+}
+
+pub(crate) fn publish_opponent_top_prefix_until_next_own_turn(
+    state: &mut State, actor: SeatId, owner: SeatId, arrivals: &[ZoneArrival], cause: Option<EventId>,
+) -> Result<FaceUpExileProof, EventError> {
+    if actor == owner || !(1..=3).contains(&arrivals.len())
+        || arrivals.iter().any(|arrival| arrival.departure.origin != Zone::Library
+            || arrival.departure.owner != owner)
+    {
+        return Err(EventError::Invalid("foreign prefix permission requires exact opponent library arrivals"));
+    }
+    require_live_seat(state, owner, "opponent library owner departed")?;
+    publish_exile_for_owner(state, actor, owner, arrivals, cause,
+        PermittedPlayPrice::PrintedAnyType, PlayPermissionDuration::ThroughNextOwnTurn)
 }
 
 fn publish_exile_for_owner(
@@ -588,6 +698,10 @@ fn publish_exile_for_owner(
         ) && is_discarded_graveyard_exile_arrival(state, actual, cause);
         let origin_allowed = match duration {
             PlayPermissionDuration::ReboundNextUpkeep => actual.before.origin == Zone::Stack,
+            PlayPermissionDuration::WhileExiled if price == PermittedPlayPrice::AirbendTwo => {
+                actual.before.origin == Zone::Battlefield && actual.destination == Zone::Exile
+                    && actual.before.owner == actor && cause == Some(arrival.event)
+            }
             PlayPermissionDuration::WhileExiled => {
                 actual.before.origin == Zone::Library
                     || (actual.before.origin == Zone::Hand && actual.before.owner == actor)
@@ -670,12 +784,51 @@ pub fn face_up_exile_proof_matches_timing(
     state:&State,event:EventId,actor:SeatId,object:ObjectRef,price:PermittedPlayPrice,
     issued_own_turn:u64,duration:PlayPermissionDuration,issued_turn:Option<u64>,
 ) -> bool {
-    if price == PermittedPlayPrice::PrintedAnyColor {
-        let owner = event_at(state, event).and_then(|row| row.cause)
-            .and_then(|cause| super::occurrences::attacking_opponent_for_exile(state, actor, cause));
-        if duration != PlayPermissionDuration::WhileExiled || owner.is_none()
-            || state.card(object.id).map(|card| card.owner) != owner
+    if price == PermittedPlayPrice::AirbendTwo {
+        let Some(grant) = event_at(state, event) else { return false; };
+        let Some(movement) = grant.cause.and_then(|id| event_at(state, id)) else { return false; };
+        let EventKind::ZoneChanged { origin: Zone::Battlefield, destination: Zone::Exile,
+            from: Some(previous), to: Some(arrival), .. } = &movement.kind
+        else { return false; };
+        let Some(receipt) = departure(state, *previous) else { return false; };
+        if duration != PlayPermissionDuration::WhileExiled
+            || state.retained_object_owner(object.id) != Some(actor)
+            || *arrival != object || receipt.before.physical.is_none()
+            || receipt.before.owner != actor || receipt.event != movement.id
+            || receipt.arrival != object || receipt.destination != Zone::Exile
+            || !matches!(&grant.kind, EventKind::FaceUpExiled { contents, .. }
+                if matches!(contents.as_slice(), [face] if face.object == object
+                    && face.definition == receipt.before.definition))
         {
+            return false;
+        }
+    }
+    if matches!(price, PermittedPlayPrice::PrintedSpellOnly | PermittedPlayPrice::WithoutBaseManaCostOrLand) {
+        let Some(owner) = state.card(object.id).map(|card| card.owner) else { return false; };
+        if duration != PlayPermissionDuration::ThisTurn {
+            return false;
+        }
+        if owner != actor || price == PermittedPlayPrice::PrintedSpellOnly {
+            let damage = event_at(state, event).and_then(|row| row.cause)
+                .and_then(|cause| event_at(state, cause));
+            if !matches!(damage.map(|row| &row.kind),
+                Some(EventKind::Damage { source, target: super::DamageTarget::Player(recipient),
+                    combat: true, dealt: 1.., .. })
+                if source.controller == actor && source.object.is_some()
+                    && (owner == *recipient || (owner == actor && price == PermittedPlayPrice::PrintedSpellOnly)))
+            {
+                return false;
+            }
+        }
+    }
+    if price == PermittedPlayPrice::PrintedAnyColor {
+        let Some(cause) = event_at(state, event).and_then(|row| row.cause) else { return false; };
+        let owner = state.retained_object_owner(object.id);
+        let attack = super::occurrences::attacking_opponent_for_exile(state, actor, cause)
+            .is_some_and(|attacker| owner == Some(attacker));
+        let end_step = end_step_opponent_library_departure(state, actor, object, cause)
+            .is_some_and(|(supplier, movement)| owner == Some(supplier) && movement < event);
+        if duration != PlayPermissionDuration::WhileExiled || !(attack || end_step) {
             return false;
         }
     }

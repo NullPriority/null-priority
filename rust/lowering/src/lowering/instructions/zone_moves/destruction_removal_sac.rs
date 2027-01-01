@@ -331,6 +331,39 @@ pub(crate) fn lower_destroy_targets(
     Ok(Operation::Sequence { body })
 }
 
+fn follows_target_creature_count_loss(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> bool {
+    if ctx.schema_version < 6 || !is_spell_source(ctx)
+        || ctx.current_instruction_index != Some(1) || ctx.instruction_child_depth != 0
+        || !matches!(targets, [TargetRequirement::OpponentPlayer])
+        || !ctx.has_capability("resolution.effect.target_creature_count_loss_then_destroy")
+        || !ctx.has_capability("permanent.destroy.fixed_set")
+    {
+        return false;
+    }
+    let Some(ability) = ctx.current_ability else { return false; };
+    let [first, second] = ability.effects.as_slice() else { return false; };
+    let Some(first) = first.as_object() else { return false; };
+    if second.as_object() != Some(map) || str_field(first, "op") != Some("lose_life")
+        || str_field(first, "player") != Some("$target.0")
+    {
+        return false;
+    }
+    use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![_np_rules_native::game::artifacts::CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    first.get("amount").is_some_and(|raw| crate::lowering::quantities::lower_amount(raw, ctx.schema_version)
+        .is_ok_and(|amount| amount == (AmountExpr::TargetPlayerBattlefieldCount { slot: 0, predicate })))
+}
+
 /// Closed lowerer for `destroy_all` accepting `source: "$source" | "$source.zone_object"`,
 /// optional `source_incarnation_exclusion_version: 1` (requiring `set.exclude_source: true`),
 /// and `selection_kind: "target_relative_power_destruction"` (sv >= 6 with declared targets).
@@ -476,7 +509,8 @@ pub(crate) fn lower_destroy_all_source_incarnation(
         )));
     }
 
-    if !targets.is_empty() {
+    let count_loss_sweep = !targets.is_empty() && follows_target_creature_count_loss(ctx, map, targets);
+    if !targets.is_empty() && !count_loss_sweep {
         return Err(err(
             "`destroy_all` requires no targets unless using `selection_kind: \"target_relative_power_destruction\"`",
         ));
@@ -561,6 +595,18 @@ pub(crate) fn lower_destroy_all_source_incarnation(
     )?;
     if has_mv {
         predicate.mana_value = Some(lower_mana_value_filter(&selector["mana_value_filter"])?);
+    }
+    if count_loss_sweep {
+        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+        if source_incarnation_exclusion || regeneration != RegenerationPolicy::Allowed
+            || predicate != (ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                ..ObjectPredicate::default()
+            })
+        {
+            return Err(err("target creature count loss requires an unmodified all-creature sweep"));
+        }
     }
 
     Ok(Operation::DestructionBatch {

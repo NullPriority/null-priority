@@ -1227,6 +1227,20 @@ pub(super) fn lower_attached_like(
             &remaining_frags,
             ctx.schema_version,
         )?;
+        if prot.iter().any(|quality| matches!(quality,
+            ProtectionQuality::AttachedSourceFixedColor(_) | ProtectionQuality::AttachedSourceEnchantment
+        )) {
+            require_capabilities(ability, &["protection.attachment.source_aura_exception"])?;
+            if prot.contains(&ProtectionQuality::AttachedSourceEnchantment) {
+                require_capabilities(ability, &["protection.attachment.source_aura_fixed_type"])?;
+            }
+            if ctx.schema_version < 6 || !is_attached_source(ctx)?
+                || !matches!(&recipients, RecipientBinding::AttachedObject { predicate }
+                    if *predicate == bare_creature_predicate())
+            {
+                return Err(LoweringError::native("protection exception requires an attached creature"));
+            }
+        }
         (kws, prot, granted, decl_rules)
     } else {
         if !is_empty_array(&modifier["add_ability_fragments"]) {

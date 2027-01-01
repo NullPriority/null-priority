@@ -888,6 +888,11 @@ fn match_simple_target(version: u16, map: &Map<String, Value>) -> Option<TargetR
     }
     if version >= 6 {
         use serde_json::json;
+        if json!({"categories":["card"],"count":1,"face_down":false,"zones":["exile"]})
+            .as_object() == Some(map)
+        {
+            return Some(TargetRequirement::face_up_exiled_card());
+        }
         if map.contains_key("player_history") {
             let kind = map.get("player_history")?.get("kind")?.as_str()?;
             if json!({"categories":["player"],"count":1,"player_history":{"kind":kind},
@@ -899,6 +904,12 @@ fn match_simple_target(version: u16, map: &Map<String, Value>) -> Option<TargetR
                 "damaged_by_source_this_turn" => Some(TargetRequirement::PlayerDamagedBySourceThisTurn),
                 _ => None,
             };
+        }
+        if json!({
+            "categories":["spell","permanent"],"controller":"opponent","count":1,
+            "source_exclusion":true,"types_none":["land"],"zones":["stack","battlefield"]
+        }).as_object() == Some(map) {
+            return Some(TargetRequirement::opponent_spell_or_nonland_permanent());
         }
         if json!({"categories":["player"],"controller_relation":"active_player",
                   "count":1,"player_relation":"opponent","zones":["player"]}).as_object() == Some(map) {
@@ -1928,6 +1939,9 @@ fn announced_mana_value_domain(
         (Some(3), Some("noncreature_artifact")) => json!({
             "categories":["permanent"],"zones":["battlefield"],"types_any":["artifact"],
             "types_none":["creature"],"count":1
+        }),
+        (Some(5), Some("nonland_permanent")) => json!({
+            "categories":["permanent"],"zones":["battlefield"],"types_none":["land"],"count":1
         }),
         (Some(5), Some("own_graveyard_saga")) => json!({
             "categories":["card"],"zones":["graveyard"],"owner_relation":"you",
@@ -3334,6 +3348,33 @@ fn lower_target_group_internal(
     Ok((group, raw_label))
 }
 
+/// The fixed exile-and-explore clause selects both cards from one opposing graveyard.
+pub(super) fn opponent_graveyard_exile_then_explore(
+    ctx: &LoweringContext<'_>,
+    ability: &crate::lowering::input::AbilityIR,
+) -> bool {
+    ctx.schema_version >= 6
+        && ability.event == "activate"
+        && ability.active_zone == "battlefield"
+        && ability.modes.is_empty()
+        && ctx.face.is_some_and(|face| face.oracle_text.lines().any(|line| {
+            line.split_once(": ").is_some_and(|(_, effect)|
+                effect.starts_with("Exile two target cards from an opponent's graveyard. This creature explores."))
+        }))
+        && ability.target_schema.as_ref() == Some(&serde_json::json!({
+            "categories":["card"],"count":2,"owner_relation":"opponent","zones":["graveyard"],
+        }))
+        && ability.effects == [
+            serde_json::json!({"op":"exile_public_graveyard_targets","cards":"$targets","maximum_targets":2}),
+            serde_json::json!({"op":"explore","card":"$source","player":"$source.controller"}),
+        ]
+        && [
+            "card.exile.public_graveyard", "keyword_action.explore.single",
+            "resolution.effect.fixed_homogeneous_target_set", "resolution.effect_sequence.fixed_clauses",
+            "target.revalidate_resolution",
+        ].iter().all(|cap| ability.has_capability(cap))
+}
+
 /// Keep the same-owner contract on the group. Slots index the announced prefix.
 pub(super) fn same_owner_graveyard_exile_slots(
     ctx: &LoweringContext<'_>,
@@ -3341,15 +3382,26 @@ pub(super) fn same_owner_graveyard_exile_slots(
     targets: &[TargetRequirement],
     groups: &[TargetGroup],
 ) -> LoweringResult<Vec<u8>> {
+    if targets.is_empty()
+        && groups == [TargetGroup::opposing_graveyard_pair()]
+        && ctx.current_instruction_index == Some(0)
+        && !ctx.has_instruction_children()
+        && ctx.current_ability.is_some_and(|ability| {
+            opponent_graveyard_exile_then_explore(ctx, ability) && &ability.effects[0] == effect
+        })
+    {
+        return Ok(vec![0, 1]);
+    }
     let maximum = match effect.get("maximum_targets").and_then(Value::as_u64) {
         Some(2) => 2u8,
         Some(3) => 3u8,
+        Some(4) => 4u8,
         _ => return Err(LoweringError::native("unsupported grouped graveyard exile maximum")),
     };
     let source_ok = ctx.current_ability.is_some_and(|ab| {
         matches!(
             (ab.event.as_str(), ab.active_zone.as_str(), maximum),
-            ("resolve", "stack", 3) | ("activate", "battlefield", 2 | 3)
+            ("resolve", "stack", 3 | 4) | ("activate", "battlefield", 2 | 3)
                 | ("permanent.enter.self", "battlefield", 2)
         )
     });
@@ -3721,6 +3773,57 @@ pub(super) fn exact_stack_x_target(schema: &Value) -> bool {
     })
 }
 
+/// Earlier finite-redirection captures used the mixed player/creature/planeswalker
+/// envelope for the printed words "any target". Recover the full target domain
+/// only when the activation catalog and pinned Oracle line prove this exact clause.
+fn source_attested_paid_damage_redirection_any_target(ctx: &LoweringContext<'_>, schema: &Value) -> bool {
+    let Some(ability) = ctx.current_ability else { return false; };
+    if ctx.schema_version < 6 || ability.event != "activate" || ability.active_zone != "battlefield"
+        || ability.target_schema.as_ref() != Some(schema)
+        || !ability.has_capability("damage.redirection.next_point_paid")
+        || *schema != serde_json::json!({
+            "zones":["player","battlefield"],"categories":["player","permanent"],
+            "predicate":"player_or_creature_or_planeswalker","count":1
+        })
+    {
+        return false;
+    }
+    let [effect] = ability.effects.as_slice() else { return false; };
+    let Some(subject) = effect.get("subject").and_then(Value::as_str) else { return false; };
+    let phrase = match subject {
+        "$source" => "this creature",
+        "$attached" => "enchanted creature",
+        _ => return false,
+    };
+    if *effect != serde_json::json!({
+        "op":"create_damage_redirection","source":"$source","subject":subject,
+        "destination":"$target.0","maximum_damage":1
+    }) {
+        return false;
+    }
+    let expected = format!("The next 1 damage that would be dealt to {phrase} this turn is dealt to any target instead.");
+    let oracle = ctx.face.map_or(ctx.record.oracle_text.as_str(), |face| face.oracle_text.as_str());
+    let mut catalogs = ability.handlers.iter().filter(|handler|
+        handler.get("handler_id").and_then(Value::as_str) == Some("activation.catalog.pinned.v1"));
+    let Some(handler) = catalogs.next() else { return false; };
+    if catalogs.next().is_some()
+        || handler.get("event").and_then(Value::as_str) != Some("activate")
+        || handler.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || handler.pointer("/ability/target_schema") != Some(schema)
+        || handler.pointer("/ability/effect_text").and_then(Value::as_str) != Some(expected.as_str())
+    {
+        return false;
+    }
+    let line = handler.pointer("/ability/line_index").and_then(Value::as_u64)
+        .and_then(|index| usize::try_from(index).ok()).and_then(|index| oracle.lines().nth(index))
+        .map(str::trim);
+    let Some(line) = line else { return false; };
+    let Some((cost, clause)) = line.split_once(": ") else { return false; };
+    clause == expected
+        && handler.pointer("/ability/oracle_line").and_then(Value::as_str) == Some(line)
+        && handler.pointer("/ability/cost_text").and_then(Value::as_str) == Some(cost)
+}
+
 pub fn lower_targets(
     ctx: &LoweringContext<'_>,
     schema: &Value,
@@ -3751,6 +3854,9 @@ pub fn lower_targets(
         LoweringError::native("targeted action requires one exact declared occurrence")
     })?;
     let version = ctx.schema_version;
+    if source_attested_paid_damage_redirection_any_target(ctx, schema) {
+        return Ok(vec![TargetRequirement::AnyTarget]);
+    }
     if version >= 6 && exact_stack_x_target(schema) {
         return Ok(vec![TargetRequirement::StackSpell {
             exclude_self: true,
@@ -3894,6 +4000,14 @@ fn lower_mode_entry(
     let (targets, target_groups) = if raw.as_object().is_some_and(Map::is_empty) || target_is_empty_groups {
         (vec![], vec![])
     } else if ctx.schema_version >= 6
+        && super::instructions::modifiers_keywords::stat_changes_modify_multi::requires_modal_creature_modifier_group(&raw, effects)
+    {
+        (Vec::new(), lower_target_groups(ctx, &raw)?)
+    } else if ctx.schema_version >= 6
+        && super::instructions::zone_moves::bounce_bounce_multi::requires_ranged_bounce_group(&raw, effects)
+    {
+        (Vec::new(), lower_target_groups(ctx, &raw)?)
+    } else if ctx.schema_version >= 6
         && super::exact_x_destruction_clause(&raw, effects)
     {
         let groups = lower_target_groups(ctx, &raw)?;
@@ -3904,6 +4018,14 @@ fn lower_mode_entry(
             return Err(LoweringError::native("modal destruction requires exactly X permanents"));
         }
         (Vec::new(), groups)
+    } else if ctx.schema_version >= 6
+        && raw.get("same_owner").and_then(Value::as_bool) == Some(true)
+        && matches!(effects.as_slice(), [node]
+            if node.get("op").and_then(Value::as_str) == Some("exile_public_graveyard_targets"))
+    {
+        let groups = lower_target_groups(ctx, &raw)?;
+        same_owner_graveyard_exile_slots(ctx, &effects[0], &[], &groups)?;
+        (vec![], groups)
     } else if ctx.schema_version >= 6 && matches!(effects.as_slice(), [node]
         if node.get("op").and_then(Value::as_str) == Some("place_counters_on_targets")
             && node.get("cards").and_then(Value::as_str) == Some("$targets")
@@ -4180,6 +4302,42 @@ mod tests {
         let (record, program) = test_ctx();
         let ctx = LoweringContext::new(&record, &program, version);
         f(&ctx)
+    }
+
+    #[test]
+    fn legacy_paid_redirection_uses_any_target_only_when_proven_by_the_printed_clause() {
+        use crate::lowering::input::AbilityIR;
+        let schema = json!({
+            "zones":["player","battlefield"],"categories":["player","permanent"],
+            "predicate":"player_or_creature_or_planeswalker","count":1
+        });
+        let clause = "The next 1 damage that would be dealt to this creature this turn is dealt to any target instead.";
+        let oracle = format!("{{1}}{{W}}: {clause}");
+        let (mut record, program) = test_ctx();
+        record.oracle_text = oracle.clone();
+        let mut ability = AbilityIR {
+            event: "activate".into(), active_zone: "battlefield".into(),
+            target_schema: Some(schema.clone()),
+            capability_dependencies: vec!["damage.redirection.next_point_paid".into()],
+            effects: vec![json!({"op":"create_damage_redirection","source":"$source","subject":"$source",
+                "destination":"$target.0","maximum_damage":1})],
+            handlers: vec![json!({"handler_id":"activation.catalog.pinned.v1","event":"activate","schema_version":1,
+                "ability":{"line_index":0,"oracle_line":oracle,"effect_text":clause,
+                "cost_text":"{1}{W}","target_schema":schema}})],
+            ..Default::default()
+        };
+        let check = |record: &CardRecord, ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(record, &program, 6);
+            ctx.current_ability = Some(ability);
+            lower_targets(&ctx, &schema).unwrap()
+        };
+        assert_eq!(check(&record, &ability), [TargetRequirement::AnyTarget]);
+        record.oracle_text = record.oracle_text.replace("any target", "target creature or player");
+        assert!(matches!(check(&record, &ability).as_slice(), [TargetRequirement::DamageableOrPlayer { predicate }]
+            if !predicate.types_any.contains(&CardType::Battle)));
+        record.oracle_text = oracle;
+        ability.handlers[0]["ability"]["line_index"] = json!(1);
+        assert_ne!(check(&record, &ability), [TargetRequirement::AnyTarget]);
     }
 
     #[test]
@@ -4519,6 +4677,34 @@ mod tests {
             assert!(lower_mode_schema(ctx, &wrong_fixed_amount).is_err());
             schema["modes"]["mode_2"]["min"] = json!(0);
             assert!(lower_mode_schema(ctx, &schema).is_err());
+        });
+    }
+
+    #[test]
+    fn modal_creature_modifier_keeps_zero_and_one_target_minima() {
+        with_ctx(6, |ctx| {
+            for (fields, minimum) in [
+                (json!({"up_to":2}),0),
+                (json!({"min":1,"max":2}),1),
+            ] {
+                let mut second=json!({
+                    "categories":["permanent"],"types_any":["creature"],"zones":["battlefield"],
+                    "mechanics":["cr-115-targets","cr-611-continuous-effects"],
+                    "effects":[{"op":"apply_source_characteristics_until_end_of_turn","cards":"$targets",
+                        "maximum_targets":2,"power":2,"toughness":0,"keywords":[],"schema_version":6}],
+                });
+                second.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+                let schema=json!({"mode_count":1,"modes":{
+                    "mode_1":{"groups":[],"effects":[{"op":"draw","count":1,"player":"$controller","private":true}],
+                        "mechanics":["draw"]},
+                    "mode_2":second,
+                }});
+                let modes=lower_mode_schema(ctx,&schema).unwrap();
+                let branch=&modes.branches[1];
+                assert!(branch.targets.is_empty());
+                assert!(matches!(branch.target_groups.as_slice(),[group]
+                    if group.count==(TargetCount::Range { minimum,maximum:2 })));
+            }
         });
     }
 
@@ -6055,6 +6241,29 @@ mod tests {
             assert_eq!(ms.branches[0].targets, vec![TargetRequirement::Player]);
             assert!(ms.branches[1].targets.is_empty());
 
+            // The selection is a spell with an announced creature target, excluding itself.
+            let mut targets_creature = json!({
+                "zones": ["stack"],
+                "categories": ["spell"],
+                "predicate": "spell_targets_creature_v1",
+                "source_exclusion": true,
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &targets_creature).unwrap(),
+                vec![TargetRequirement::StackSpell {
+                    exclude_self: true,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        target_predicate: Some(TargetPredicateFilter::StackItem(
+                            _np_rules_native::game::artifacts::object_predicate::StackItemFilter::TargetsCreature,
+                        )),
+                        ..ObjectPredicate::default()
+                    }),
+                }]
+            );
+            targets_creature["categories"] = json!(["spell", "ability"]);
+
             // Rejections (fail closed)
             let rejected = [
                 json!({
@@ -6175,13 +6384,7 @@ mod tests {
                     "predicate": "opponent_artifact_enchantment_or_tapped_creature",
                     "count": 1
                 }),
-                json!({
-                    "zones": ["stack"],
-                    "categories": ["spell"],
-                    "predicate": "spell_targets_creature_v1",
-                    "source_exclusion": true,
-                    "count": 1
-                }),
+                targets_creature,
                 json!({
                     "zones": ["battlefield"],
                     "categories": ["permanent"],
@@ -6780,15 +6983,21 @@ mod tests {
             );
             monocolored_creature["color_count_equal"] = json!(2);
 
-            // Fail-closed rejections across all 4 Wave 7O items.
+            let exiled_card = json!({
+                "categories": ["card"],
+                "count": 1,
+                "face_down": false,
+                "zones": ["exile"]
+            });
+            assert_eq!(
+                lower_targets(ctx, &exiled_card).unwrap(),
+                vec![TargetRequirement::face_up_exiled_card()],
+            );
+            let mut face_down_exile = exiled_card;
+            face_down_exile["face_down"] = json!(true);
+
             let rejected = [
-                // face_down in exile (Pull from Eternity / Riftsweeper / Runic Repetition)
-                json!({
-                    "categories": ["card"],
-                    "count": 1,
-                    "face_down": false,
-                    "zones": ["exile"]
-                }),
+                face_down_exile,
                 // contradictory face_down
                 json!({
                     "zones": ["battlefield"],
@@ -6855,9 +7064,25 @@ mod tests {
                 json!({ "categories": ["permanent"], "controller_relation": "you", "count": 1, "types_any": ["enchantment"], "unique_controlled_rules_name": true, "zones": ["battlefield"] }),
                 json!({ "categories": ["permanent"], "count": 1, "types_any": ["artifact", "enchantment"], "up_to": 1, "x_mana_value_max": true, "zones": ["battlefield"] }),
                 monocolored_creature,
-                // Item 4 outside admitted domains
-                json!({ "categories": ["player", "permanent"], "count": 1, "predicate": "player_or_creature_or_planeswalker", "zones": ["player", "battlefield"] }),
+                // A mixed player/creature/planeswalker target requires exactly one slot.
+                json!({ "categories": ["player", "permanent"], "count": 2, "predicate": "player_or_creature_or_planeswalker", "zones": ["player", "battlefield"] }),
             ];
+            let player_creature_or_planeswalker = json!({
+                "zones": ["player", "battlefield"],
+                "categories": ["player", "permanent"],
+                "predicate": "player_or_creature_or_planeswalker",
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &player_creature_or_planeswalker).unwrap(),
+                vec![TargetRequirement::DamageableOrPlayer {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_any: vec![CardType::Creature, CardType::Planeswalker],
+                        ..ObjectPredicate::default()
+                    },
+                }]
+            );
             for bad in rejected {
                 assert!(
                     lower_targets(ctx, &bad).is_err(),
@@ -7355,56 +7580,50 @@ mod tests {
             );
             single_announced_spell["categories"] = json!(["spell", "ability"]);
 
-            // Fail closed with exact missing-variant diagnostics for unrepresented domains.
-            for (schema, needle) in [
-                (single_announced_spell, "SingleAnnouncedStackTarget"),
-                (
-                    json!({
-                        "zones": ["stack"],
-                        "categories": ["spell", "ability"],
-                        "predicate": "triggered_ability_or_colorless_spell",
-                        "source_exclusion": true,
-                        "count": 1
-                    }),
-                    "TriggeredAbilityOrColorlessSpell",
-                ),
-                (
-                    json!({
-                        "zones": ["battlefield"],
-                        "categories": ["permanent"],
-                        "types_any": ["creature"],
-                        "predicate": "mana_value_at_most_target_controller_graveyard",
-                        "count": 1
-                    }),
-                    "mana_value_at_most_target_controller_graveyard",
-                ),
-                (
-                    json!({
-                        "zones": ["player", "battlefield"],
-                        "categories": ["player", "permanent"],
-                        "predicate": "player_or_creature_or_planeswalker",
-                        "count": 1
-                    }),
-                    "PlayerOrCreatureOrPlaneswalker",
-                ),
-                (
-                    json!({
-                        "zones": ["player", "battlefield"],
-                        "categories": ["player", "permanent"],
-                        "predicate": "damageable",
-                        "subtypes_none": ["dragon"],
-                        "count": 1
-                    }),
-                    "Damageable",
-                ),
-            ] {
-                let err = lower_targets(ctx, &schema).expect_err("must fail closed");
-                assert!(
-                    err.message.contains(needle),
-                    "expected `{needle}` in `{}`",
-                    err.message
-                );
-            }
+            use _np_rules_native::game::artifacts::object_predicate::StackItemFilter;
+            assert!(matches!(lower_targets(ctx, &single_announced_spell).unwrap().as_slice(),
+                [TargetRequirement::StackSpellOrAbility { predicate: Some(p), .. }]
+                    if p.target_predicate == Some(TargetPredicateFilter::StackItem(
+                        StackItemFilter::SingleTarget))));
+            let mut consign = json!({
+                "zones": ["stack"],
+                "categories": ["spell", "ability"],
+                "predicate": "triggered_ability_or_colorless_spell",
+                "source_exclusion": true,
+                "count": 1
+            });
+            assert!(matches!(lower_targets(ctx, &consign).unwrap().as_slice(),
+                [TargetRequirement::StackSpellOrAbility { exclude_self: true, predicate: Some(p) }]
+                    if p.target_predicate == Some(TargetPredicateFilter::StackItem(
+                        StackItemFilter::ColorlessOrTriggered))));
+            consign["categories"] = json!(["spell"]);
+            assert!(lower_targets(ctx, &consign).is_err());
+            let drown_destroy = json!({
+                "zones": ["battlefield"], "categories": ["permanent"],
+                "types_any": ["creature"], "count": 1,
+                "predicate": "mana_value_at_most_target_controller_graveyard",
+            });
+            assert!(matches!(lower_targets(ctx, &drown_destroy).unwrap().as_slice(),
+                [TargetRequirement::Object { predicate: p }]
+                    if p.types_any == [CardType::Creature]
+                        && p.target_predicate == Some(TargetPredicateFilter::ManaValueAtMostControllerGraveyard)));
+
+            let mut mixed = json!({
+                "zones": ["player", "battlefield"], "categories": ["player", "permanent"],
+                "predicate": "damageable", "subtypes_none": ["dragon"], "count": 1
+            });
+            assert!(matches!(lower_targets(ctx, &mixed).unwrap().as_slice(),
+                [TargetRequirement::DamageableOrPlayer { predicate }]
+                    if predicate.types_any == [CardType::Creature, CardType::Planeswalker, CardType::Battle]
+                        && predicate.subtypes_none == ["dragon"]));
+            mixed["predicate"] = json!("player_or_creature_or_planeswalker");
+            assert!(lower_targets(ctx, &mixed).is_err());
+            mixed.as_object_mut().unwrap().remove("subtypes_none");
+            mixed["controller_relation"] = json!("opponent");
+            assert!(matches!(lower_targets(ctx, &mixed).unwrap().as_slice(),
+                [TargetRequirement::DamageableOrPlayer { predicate }]
+                    if predicate.controller == ControllerRelation::Opponent
+                        && predicate.types_any == [CardType::Creature, CardType::Planeswalker]));
             // different_legendary_noncommander_ability_source now lowers to StackAbility
             let leg_noncmdr = json!({
                 "zones": ["stack"],
@@ -7648,6 +7867,28 @@ mod tests {
             let group = lower_target_group(ctx, &schema).unwrap();
             assert_eq!(group, TargetGroup::same_owner_graveyard_cards(3));
             assert!(lower_targets(ctx, &schema).is_err());
+        });
+    }
+
+    #[test]
+    fn modal_graveyard_exile_keeps_the_optional_same_owner_group() {
+        with_ctx(6, |base| {
+            let ability = crate::lowering::input::AbilityIR {
+                event: "resolve".into(),
+                active_zone: "stack".into(),
+                ..Default::default()
+            };
+            let ctx = LoweringContext { current_ability: Some(&ability), ..*base };
+            let mut branch = json!({
+                "categories":["card"],"owner_relation":"any","same_owner":true,"up_to":3,
+                "zones":["graveyard"],"mechanics":["exile"],
+                "effects":[{"op":"exile_public_graveyard_targets","cards":"$targets","maximum_targets":3}]
+            });
+            let lowered = lower_mode_entry(&ctx, 2, &branch).unwrap();
+            assert!(lowered.targets.is_empty());
+            assert_eq!(lowered.target_groups, [TargetGroup::same_owner_graveyard_cards(3)]);
+            branch["effects"][0]["maximum_targets"] = json!(2);
+            assert!(lower_mode_entry(&ctx, 2, &branch).is_err());
         });
     }
 

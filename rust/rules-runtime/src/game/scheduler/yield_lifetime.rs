@@ -265,6 +265,7 @@ fn battlefield_change(state: &State, kind: &EventKind) -> bool {
         | EventKind::PlayerAttachmentChanged { .. }
         | EventKind::RegenerationApplied { .. }
         | EventKind::UmbraArmorApplied { .. }
+        | EventKind::TurnedFaceUp { .. }
         | EventKind::ObjectManifested { .. }
         | EventKind::LandPlayed { .. }
         | EventKind::TokensCreated { .. }
@@ -272,11 +273,13 @@ fn battlefield_change(state: &State, kind: &EventKind) -> bool {
         | EventKind::RegenerationShieldCreated { .. }
         | EventKind::RegenerationSourceShieldCreated { .. }
         | EventKind::PermanentPhased { .. }
+        | EventKind::PermanentTransformed { .. }
         | EventKind::AttackerBecameBlocked { .. }
         | EventKind::CreatureKept { .. }
         | EventKind::PermanentGoaded { .. }
         | EventKind::Mutated { .. }
-        | EventKind::ClassLevelChanged { .. } => true,
+        | EventKind::ClassLevelChanged { .. }
+        | EventKind::RoomUnlocked { .. } => true,
         EventKind::CounterPlaced { subject, .. } | EventKind::CounterRemoved { subject, .. } => {
             state
                 .object(*subject)

@@ -648,9 +648,11 @@ fn matches_offer(
         Action::PlayLand { source } => ("play_land", Some(*source), None),
         Action::Activate { source, ability } => ("activate", Some(*source), Some(ability.as_str())),
         Action::UndoMana { source } => ("undo_mana", Some(*source), None),
+        Action::UnlockRoom { .. } | Action::TurnFaceUp { .. } => return false,
         Action::DeclareAttackers => ("attack", None, None),
         Action::DeclareBlockers => ("block", None, None),
         Action::AssignCombatDamage => ("damage", None, None),
+        Action::ExileForLater { .. } | Action::TurnFaceUp { .. } => return false,
         Action::Choose | Action::CommanderZone { .. } | Action::ChooseTriggerTargets { .. } => {
             ("choose", None, None)
         }

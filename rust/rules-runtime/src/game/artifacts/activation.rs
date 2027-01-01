@@ -113,14 +113,48 @@ pub enum ManaSpendRestriction {
     CreatureSpellOnly,
     NonartifactSpellProhibited,
     SpellTypesAny(Vec<CardType>),
+    SpellTypesNone(Vec<CardType>),
+    LegendarySpell,
+    ColorlessSpell,
+    MulticoloredSpell,
+    DevoidSpell,
+    SpellFromZone(Zone),
+    SpellNotFromHand,
+    SpellOwnedByAnother,
+    ProhibitSpellFromHand,
     AbilityAny,
     AbilityTypesAny(Vec<CardType>),
+    BattlefieldAbilityTypesAny(Vec<CardType>),
     KickedSpellOnly,
     SpellSubtypesAny(Vec<String>),
+    CreatureSpellSubtype(String),
     AbilitySubtypesAny(Vec<String>),
     ChosenMonocoloredSpell,
+    ChosenCreatureType(ChosenCreatureTypeSpend),
+    BoundCreatureType {
+        rule: ChosenCreatureTypeSpend,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtype: Option<String>,
+    },
+    LegendarySpellUncounterable,
+    InstantOrSorceryUncounterable,
+    FaceUpPermanent,
+    FaceDownCastOrCreatureFaceUp,
+    EquipmentSpellOrEquip,
+    ColorlessEldraziSpellOrAbility,
+    SpellManaValueAtLeastFiveOrPrintedX,
     MonocoloredSpellOfColor(ManaColor),
     AnyOf(Vec<ManaSpendRestriction>),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChosenCreatureTypeSpend {
+    CreatureSpell,
+    CreatureSpellUncounterable,
+    CreatureSpellOrAbility,
+    SpellOrAbility,
+    CreatureSpellOrLegendaryCreature,
 }
 
 impl ManaSpendRestriction {
@@ -129,12 +163,32 @@ impl ManaSpendRestriction {
             self,
             Self::NonartifactSpellProhibited
                 | Self::SpellTypesAny(_)
+                | Self::SpellTypesNone(_)
+                | Self::LegendarySpell
+                | Self::ColorlessSpell
+                | Self::MulticoloredSpell
+                | Self::DevoidSpell
+                | Self::SpellFromZone(_)
+                | Self::SpellNotFromHand
+                | Self::SpellOwnedByAnother
+                | Self::ProhibitSpellFromHand
                 | Self::AbilityAny
                 | Self::AbilityTypesAny(_)
+                | Self::BattlefieldAbilityTypesAny(_)
                 | Self::KickedSpellOnly
                 | Self::SpellSubtypesAny(_)
+                | Self::CreatureSpellSubtype(_)
                 | Self::AbilitySubtypesAny(_)
                 | Self::ChosenMonocoloredSpell
+                | Self::ChosenCreatureType(_)
+                | Self::BoundCreatureType { .. }
+                | Self::LegendarySpellUncounterable
+                | Self::InstantOrSorceryUncounterable
+                | Self::FaceUpPermanent
+                | Self::FaceDownCastOrCreatureFaceUp
+                | Self::EquipmentSpellOrEquip
+                | Self::ColorlessEldraziSpellOrAbility
+                | Self::SpellManaValueAtLeastFiveOrPrintedX
                 | Self::MonocoloredSpellOfColor(_)
                 | Self::AnyOf(_)
         )
@@ -146,14 +200,38 @@ impl ManaSpendRestriction {
             | Self::NonartifactSpellProhibited
             | Self::AbilityAny
             | Self::KickedSpellOnly
-            | Self::ChosenMonocoloredSpell => Ok(()),
+            | Self::LegendarySpell
+            | Self::ColorlessSpell
+            | Self::MulticoloredSpell
+            | Self::DevoidSpell
+            | Self::SpellNotFromHand
+            | Self::SpellOwnedByAnother
+            | Self::ProhibitSpellFromHand
+            | Self::SpellFromZone(Zone::Graveyard | Zone::Exile)
+            | Self::ChosenMonocoloredSpell
+            | Self::ChosenCreatureType(_)
+            | Self::LegendarySpellUncounterable
+            | Self::InstantOrSorceryUncounterable
+            | Self::FaceUpPermanent
+            | Self::FaceDownCastOrCreatureFaceUp
+            | Self::EquipmentSpellOrEquip
+            | Self::ColorlessEldraziSpellOrAbility
+            | Self::SpellManaValueAtLeastFiveOrPrintedX => Ok(()),
+            Self::BoundCreatureType { subtype, .. } => {
+                if subtype.as_ref().is_some_and(|name|
+                    crate::game::effects::CREATURE_SUBTYPES.binary_search(&name.as_str()).is_err()) {
+                    return Err("bound mana restriction requires a known creature type");
+                }
+                Ok(())
+            }
+            Self::SpellFromZone(_) => Err("mana restriction has unsupported cast origin"),
             Self::MonocoloredSpellOfColor(color) => {
                 if *color == ManaColor::Colorless {
                     return Err("MonocoloredSpellOfColor restriction requires a color, not colorless");
                 }
                 Ok(())
             }
-            Self::SpellTypesAny(types) => {
+            Self::SpellTypesAny(types) | Self::SpellTypesNone(types) => {
                 if types.is_empty() {
                     return Err("SpellTypesAny mana restriction requires at least one card type");
                 }
@@ -164,7 +242,7 @@ impl ManaSpendRestriction {
                 }
                 Ok(())
             }
-            Self::AbilityTypesAny(types) => {
+            Self::AbilityTypesAny(types) | Self::BattlefieldAbilityTypesAny(types) => {
                 if types.is_empty() {
                     return Err("AbilityTypesAny mana restriction requires at least one card type");
                 }
@@ -177,6 +255,9 @@ impl ManaSpendRestriction {
                 }
                 Ok(())
             }
+            Self::CreatureSpellSubtype(subtype) => crate::game::effects::CREATURE_SUBTYPES
+                .binary_search(&subtype.as_str()).map(|_| ())
+                .map_err(|_| "creature spell mana restriction requires a known creature subtype"),
             Self::SpellSubtypesAny(subtypes) | Self::AbilitySubtypesAny(subtypes) => {
                 if subtypes.is_empty() {
                     return Err("subtype mana restriction requires at least one subtype");
@@ -222,13 +303,14 @@ pub enum ActivationTiming {
     AnyUpkeep,
     ActivatorsDrawStep,
     OpponentsSorcery,
+    SourceOpponentsSorcery,
 }
 
 impl ActivationTiming {
     pub const fn requires_v6(self) -> bool {
         matches!(
             self,
-            Self::AnyUpkeep | Self::ActivatorsDrawStep | Self::OpponentsSorcery
+            Self::AnyUpkeep | Self::ActivatorsDrawStep | Self::OpponentsSorcery | Self::SourceOpponentsSorcery
         )
     }
 }
@@ -403,6 +485,43 @@ pub enum ScalarManaAmount {
     },
     BasicLandTypeCombination,
     PaidSacrificeManaValue,
+    PublicBoard(BoardManaAmount),
+}
+
+/// Visible board facts used when a mana ability resolves.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum BoardManaAmount {
+    LargestCreatureTypeGroup,
+    CompletedDungeon,
+    HoldsInitiative,
+    ControlsNamedCreatures([String; 2]),
+}
+
+impl BoardManaAmount {
+    fn validate(&self, domain: &ManaColorDomain, per_unit: u32) -> Result<(), &'static str> {
+        use ManaColorDomain::FixedColors;
+        if per_unit != 1 {
+            return Err("public board mana requires one unit per measured quantity");
+        }
+        let colors: &[ManaColor] = match self {
+            Self::LargestCreatureTypeGroup => &ManaColor::ALL[..5],
+            Self::CompletedDungeon => &[ManaColor::Green],
+            Self::HoldsInitiative | Self::ControlsNamedCreatures(_) => &[ManaColor::Colorless],
+        };
+        if !matches!(domain, FixedColors(actual) if actual == colors) {
+            return Err("public board mana has the wrong output colors");
+        }
+        if let Self::ControlsNamedCreatures([first, second]) = self
+            && (!super::quantity::is_valid_card_name(first)
+                || !super::quantity::is_valid_card_name(second)
+                || first.to_lowercase() != *first || second.to_lowercase() != *second
+                || first == second)
+        {
+            return Err("named creature mana requires two distinct normalized names");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -904,6 +1023,27 @@ impl ActivationSpec {
         self.requirements
             .validate()
             .map_err(|_| "invalid activation requirements")?;
+        if let Some(rider) = self.requirements.mana_aftermath
+            && (version < 6 || supplemental.is_some()
+                || self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Priority
+                || !self.cost.tap_source || self.cost.sacrifice_source || self.cost.untap_source
+                || self.cost.discard_source || self.cost.exile_source || self.cost.costs_mana()
+                || self.cost.has_non_mana_payment() || self.spend_restriction.is_some()
+                || !matches!(&self.result, ActivationResult::Mana(output) if rider.matches_output(output)))
+        {
+            return Err("mana aftermath requires its exact schema-v6 tap output and price");
+        }
+        if self.requirements.boast
+            && (version < 6 || self.access != ActivationAccess::BattlefieldController
+                || self.result != ActivationResult::Stack || self.timing != ActivationTiming::Priority
+                || self.requirements.condition
+                    != Some(super::quantity::PublicCondition::SourceAttackedThisTurn)
+                || self.requirements.limit != Some(super::activation_requirements::ActivationUseLimit::OncePerTurn)
+                || !self.requirements.extra_limits.is_empty())
+        {
+            return Err("Boast requires its once-per-turn attacked-source priority window");
+        }
         if let Some(rider) = self.requirements.mana_life_gain
             && (version < 6 || supplemental.is_some()
                 || self.access != ActivationAccess::BattlefieldController
@@ -962,6 +1102,17 @@ impl ActivationSpec {
                 return Err("unsupported fixed Waterbend activation price");
             }
         }
+        if self.requirements.pay_mana_of_source_chosen_color
+            && (version != 6 || self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Priority || self.result != ActivationResult::Stack
+                || !self.cost.tap_source || self.cost.untap_source || self.cost.sacrifice_source
+                || self.cost.exile_source || self.cost.discard_source || self.cost.has_non_mana_payment()
+                || self.cost.mana != (ManaCost { generic: 3, colored: [0; 6] })
+                || supplemental.is_some() || self.spend_restriction.is_some()
+                || self.requirements != (ActivationRequirements { pay_mana_of_source_chosen_color: true, ..Default::default() }))
+        {
+            return Err("chosen-color draw requires its exact tap and mana payment");
+        }
         if let Some(payment) = self.requirements.source_payment {
             use super::activation_requirements::ActivationSourcePayment;
             if version < 6
@@ -988,6 +1139,8 @@ impl ActivationSpec {
                     | ActivationSourcePayment::DiscardHand) && !self.cost.tap_source)
                 || (payment == ActivationSourcePayment::MillOne && self.cost.costs_mana())
                 || (payment == ActivationSourcePayment::HalfLifeUp && self.cost.tap_source)
+                || (payment == ActivationSourcePayment::CommanderIdentityLife
+                    && (!self.cost.tap_source || self.cost.mana != (ManaCost { generic: 3, colored: [0; 6] })))
                 || (payment == ActivationSourcePayment::PlaceMinusOneMinusOne
                     && (self.cost.tap_source || self.cost.costs_mana()))
             {
@@ -1112,15 +1265,24 @@ impl ActivationSpec {
             );
         }
         if self.access == ActivationAccess::BattlefieldAnyPlayer {
-            if version < 6 || self.timing != ActivationTiming::Priority
+            let valid_price = match self.timing {
+                ActivationTiming::Priority => !self.cost.costs_mana(),
+                ActivationTiming::AnyUpkeep | ActivationTiming::ActivatorsDrawStep
+                | ActivationTiming::SourceOpponentsSorcery => self.cost.mana.generic > 0
+                    && self.cost.mana.colored == [0; 6],
+                _ => false,
+            };
+            if version < 6 || !valid_price
                 || self.result != ActivationResult::Stack || supplemental.is_some()
-                || self.cost.reserves_source() || self.cost.costs_mana()
-                || self.cost.has_non_mana_payment() || self.spend_restriction.is_some()
-                || !self.requirements.is_empty()
+                || self.cost.reserves_source() || self.cost.has_non_mana_payment()
+                || self.spend_restriction.is_some() || !self.requirements.is_empty()
             {
-                return Err("public battlefield action requires a zero-price priority stack ability");
+                return Err("public battlefield action has an unsupported timing or payment");
             }
             return Ok(());
+        }
+        if self.timing == ActivationTiming::SourceOpponentsSorcery {
+            return Err("source-opponent sorcery timing requires public battlefield access");
         }
         if self.access != ActivationAccess::BattlefieldController {
             self.validate_zone_access(supplemental)?;
@@ -1141,6 +1303,7 @@ impl ActivationSpec {
             && ((supplemental.is_some() && !mana_supplemental_ok)
                 || (!self.requirements.is_empty()
                     && self.requirements.mana_life_gain.is_none()
+                    && self.requirements.mana_aftermath.is_none()
                     && !self.requirements.has_only_mana_self_damage()
                     && !self.requirements.has_only_skip_actor_untap()
                     && !self.is_conditional_mana()
@@ -1161,6 +1324,13 @@ impl ActivationSpec {
             );
         }
         if let Some(restriction) = &self.spend_restriction {
+            if matches!(restriction, ManaSpendRestriction::BoundCreatureType { .. })
+                || matches!(restriction, ManaSpendRestriction::AnyOf(branches)
+                    if branches.iter().any(|branch| matches!(branch,
+                        ManaSpendRestriction::BoundCreatureType { .. } | ManaSpendRestriction::ChosenCreatureType(_))))
+            {
+                return Err("chosen creature type is bound only by live mana production");
+            }
             restriction.validate()?;
             if !matches!(&self.result, ActivationResult::Mana(_)) {
                 return Err("Mana spend restriction requires a mana activation result");
@@ -1194,6 +1364,11 @@ impl ActivationSpec {
                     domain: ManaColorDomain::FixedColors(colors),
                     ..
                 }) => colors.as_slice() == &ManaColor::ALL[..5],
+                ActivationResult::Mana(output) =>
+                    self.cost.tap_source && !self.cost.costs_mana() && !self.cost.has_non_mana_payment()
+                        && !self.cost.untap_source && !self.cost.discard_source && !self.cost.exile_source
+                        && self.cost.selected_cost.is_none() && self.cost.station.is_none()
+                        && self.requirements.is_empty() && output.is_source_stash_sacrifice_output(),
                 _ => false,
             }
     }
@@ -1226,6 +1401,18 @@ impl ManaOutput {
 
     pub const fn requires_color_domain_binding(&self) -> bool {
         matches!(self, Self::Quantity { .. })
+    }
+
+    /// The stock is read before this source is sacrificed as a cost.
+    pub fn is_source_stash_sacrifice_output(&self) -> bool {
+        use super::quantity::{QueryDomain, QueryReduction};
+        matches!(self, Self::Scalar {
+            amount: ScalarManaAmount::Quantity { quantity },
+            domain: ManaColorDomain::FixedColors(colors), per_unit: 1,
+        } if quantity.domain == (QueryDomain::SourceCounter { counter: CounterKind::Stash })
+            && quantity.reduction == QueryReduction::Count
+            && quantity.predicate == ObjectPredicate::default()
+            && colors.as_slice() == &ManaColor::ALL[..5])
     }
 
     /// The pair has variable X with no bonus and no prescribed color ratio.
@@ -1261,7 +1448,8 @@ impl ManaOutput {
             | Self::LandPotential { .. }
             | Self::LandPlayThisTurn { .. }
             | Self::Scalar {
-                amount: ScalarManaAmount::PaidSacrificeManaValue | ScalarManaAmount::BasicLandTypeCombination,
+                amount: ScalarManaAmount::PaidSacrificeManaValue
+                    | ScalarManaAmount::BasicLandTypeCombination | ScalarManaAmount::PublicBoard(_),
                 ..
             } => None,
         }
@@ -1519,6 +1707,9 @@ impl ManaOutput {
                         if colors.as_slice() == &ManaColor::ALL[..5]))
                 {
                     return Err("domain combinations require one unit and all five colors");
+                }
+                if let ScalarManaAmount::PublicBoard(board) = amount {
+                    board.validate(domain, *per_unit)?;
                 }
                 if let ScalarManaAmount::Quantity { quantity } = amount {
                     quantity

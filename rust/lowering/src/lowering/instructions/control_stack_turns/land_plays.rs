@@ -36,7 +36,7 @@ pub(crate) fn lower_additional_land_play(
     if ctx.schema_version < 6
         || !is_spell_source(ctx)
         || !targets.is_empty()
-        || as_u16(&map["additional_land_plays"]) != Some(1)
+        || !matches!(as_u16(&map["additional_land_plays"]),Some(1..=3))
         || str_field(map, "player") != Some("$controller")
         || as_u16(&map["schema_version"]) != Some(1)
         || !ctx.has_capability("land.play.additional.turn_duration")
@@ -45,7 +45,17 @@ pub(crate) fn lower_additional_land_play(
             "additional_land_play lacks exact controller and turn-duration authority",
         ));
     }
-    Ok(Operation::AdditionalLandPlay)
+    match as_u16(&map["additional_land_plays"]) {
+        Some(1) => Ok(Operation::AdditionalLandPlay),
+        Some(count @ (2 | 3)) if ctx.current_instruction_index == Some(0)
+            && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+            && ctx.current_ability.is_some_and(|ability| ability.effects.len()==1
+                && ability.effects[0].as_object()==Some(map)) =>
+        {
+            Ok(Operation::AdditionalLandPlays { count:count as u8 })
+        }
+        _ => Err(err("multi-play allowance needs its exact single resolving instruction")),
+    }
 }
 
 #[cfg(test)]
@@ -98,6 +108,23 @@ mod tests {
 
     fn as_map(v: &Value) -> &Map<String, Value> {
         v.as_object().expect("test json must be object")
+    }
+
+    #[test]
+    fn three_land_plays_require_the_exact_untargeted_spell() {
+        let effect=json!({"op":"grant_cast_permission","additional_land_plays":3,"player":"$controller","schema_version":1});
+        let (record,mut program)=make_ctx_data("resolve","stack",&["land.play.additional.turn_duration"],vec![effect.clone()]);
+        let lower=|program:&CardProgram| {
+            let ability=&program.abilities[0];
+            let ctx=LoweringContext::new(&record,program,6).for_ability(ability).unwrap().for_instruction(0);
+            lower_additional_land_play(&ctx,as_map(&ability.effects[0]),&[],&mut Vec::new())
+        };
+        assert_eq!(lower(&program).unwrap(),Operation::AdditionalLandPlays { count:3 });
+        program.abilities[0].effects[0]["additional_land_plays"]=json!(4);
+        assert!(lower(&program).is_err());
+        program.abilities[0].effects[0]=effect;
+        program.abilities[0].effects.push(json!({"op":"draw","player":"$controller","count":1}));
+        assert!(lower(&program).is_err());
     }
 
     #[test]

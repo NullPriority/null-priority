@@ -76,6 +76,133 @@ fn pass(game: &mut Game, journal: &mut Vec<Command>, actor: SeatId) {
     apply(game, journal, next);
 }
 
+#[test]
+#[ignore = "requires the strict V6 temporary Improvise grant pack"]
+fn expanded_improvise_grant_survives_restore_and_pays_only_one_committed_spell() {
+    use _np_rules_native::game::artifacts::instruction::{CastBenefit, Operation};
+    let catalog = owner_choice_catalog();
+    let archway = owner_choice_card(&catalog,"Archway of Innovation",A,Zone::Battlefield);
+    let island = owner_choice_card(&catalog,"Island",A,Zone::Battlefield);
+    let helper = owner_choice_card(&catalog,"Ornithopter",A,Zone::Battlefield);
+    let first = owner_choice_card(&catalog,"Sol Ring",A,Zone::Hand);
+    let second = owner_choice_card(&catalog,"Mind Stone",A,Zone::Hand);
+    let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
+        game_id:"ordinary-improvise-grant".into(), seed:21, first_player:A,
+        config:GameConfig::default(),
+        players:["A","B"].into_iter().map(|label| FixturePlayer { label:label.into(), life:40 }).collect(),
+        cards:vec![
+            archway.clone(), island.clone(), helper.clone(), first.clone(), second.clone(),
+            owner_choice_card(&catalog, "Plains", A, Zone::Battlefield),
+            owner_choice_card(&catalog, "Swamp", A, Zone::Battlefield),
+        ],
+    }).unwrap();
+    let archway_ref = source(&game,&archway.definition);
+    let artifact = source(&game,&helper.definition);
+    let first_spell = source(&game,&first.definition);
+    let second_spell = source(&game,&second.definition);
+    let island_ref = source(&game, &island.definition);
+    let grant = |action: &Action| matches!(action, Action::Activate { source, ability }
+        if *source == archway_ref && catalog.ability(ability).is_some_and(|definition|
+            matches!(definition.instructions.as_slice(),
+                [Operation::GrantCastBenefits { benefits }] if benefits == &[CastBenefit::Improvise])));
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let window = decision.offers.iter().find(|offer| grant(&offer.action)).unwrap();
+    let sources = window.choices.iter().find(|slot| slot.id == "mana_sources").unwrap();
+    let blue = sources.options.iter().find(|value| matches!(value,
+        ChoiceValue::ManaSource { source, .. } | ChoiceValue::ManaSourceMode { source, .. }
+            if *source == island_ref)).unwrap().clone();
+    let activate = command(&game, A, grant, offered_manual_mana(window, vec![blue]));
+    let mut tape = Vec::new();
+    apply(&mut game,&mut tape,activate);
+    pass(&mut game,&mut tape,A);
+    pass(&mut game,&mut tape,B);
+    game = Game::restore(catalog,game.snapshot()).unwrap();
+    let cast = |action: &Action| matches!(action, Action::Cast { source, .. } if *source == first_spell);
+    let invalid = command(&game,A,cast,vec![choose("improvise_tap",
+        ChoiceValue::CostObject { object:archway_ref })]);
+    let before = game.snapshot();
+    assert!(game.submit(&invalid).is_err());
+    assert_eq!(game.snapshot(),before);
+    let legal = command(&game,A,cast,vec![choose("improvise_tap",
+        ChoiceValue::CostObject { object:artifact })]);
+    let events = apply(&mut game,&mut tape,legal);
+    assert!(events.iter().any(|event| matches!(event,EventKind::SpellCast { seat:A,.. })));
+    assert!(game.snapshot().state().object(artifact).unwrap().tapped);
+    pass(&mut game, &mut tape, A);
+    pass(&mut game, &mut tape, B);
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let next_cast = decision.offers.iter().find(|offer|
+        matches!(&offer.action, Action::Cast { source, .. } if *source == second_spell))
+        .expect("the next spell is affordable with the untapped lands");
+    assert!(!next_cast.choices.iter().any(|slot| slot.id == "improvise_tap"));
+}
+
+#[test]
+#[ignore = "requires the strict V6 temporary Cascade grant pack"]
+fn expanded_temporary_cascade_waits_for_matching_cast_after_restore() {
+    use _np_rules_native::game::events::TriggerContext;
+    let catalog = owner_choice_catalog();
+    let apostle = owner_choice_card(&catalog,"Dark Apostle",A,Zone::Battlefield);
+    let creature = owner_choice_card(&catalog,"Ornithopter",A,Zone::Hand);
+    let artifact = owner_choice_card(&catalog,"Mind Stone",A,Zone::Hand);
+    let mut cards = vec![apostle.clone(),creature.clone(),artifact.clone()];
+    cards.extend((0..6).map(|_| owner_choice_card(&catalog,"Swamp",A,Zone::Battlefield)));
+    let mut game = Game::from_checked_fixture(catalog.clone(),Fixture {
+        game_id:"temporary-cascade-next-noncreature".into(), seed:23, first_player:A,
+        config:GameConfig::default(),
+        players:["A","B"].into_iter().map(|label| FixturePlayer { label:label.into(),life:40 }).collect(),
+        cards,
+    }).unwrap();
+    let source_ref = source(&game,&apostle.definition);
+    let creature_ref = source(&game,&creature.definition);
+    let artifact_ref = source(&game,&artifact.definition);
+    let grant = |action: &Action| matches!(action,Action::Activate { source,.. } if *source == source_ref);
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = decision.offers.iter().find(|offer| grant(&offer.action)).unwrap();
+    let sources = offer.choices.iter().find(|slot| slot.id == "mana_sources").unwrap();
+    let with_funding = |count| vec![
+        choose("payment", ChoiceValue::Option { id: "manual".into() }),
+        ChoiceInput {
+            slot: sources.id.clone(), values: sources.options.iter().take(count).cloned().collect(),
+        },
+    ];
+    let underpaid = command(&game, A, grant, with_funding(2));
+    let activation = command(&game, A, grant, with_funding(3));
+    let before = game.snapshot();
+    assert!(game.submit(&underpaid).is_err());
+    assert_eq!(game.snapshot(), before);
+
+    let mut tape = Vec::new();
+    apply(&mut game,&mut tape,activation);
+    assert!(game.snapshot().state().object(source_ref).unwrap().tapped);
+    pass(&mut game,&mut tape,A);
+    let resolve = command(&game, B, |action| *action == Action::Pass, Vec::new());
+    let resolved = apply(&mut game, &mut tape, resolve);
+    assert!(resolved.iter().any(|event| matches!(event,
+        EventKind::SpellModifiersGranted { controller: A, benefits, .. }
+            if benefits.as_slice() == [_np_rules_native::game::artifacts::instruction::CastBenefit::NoncreatureCascade]
+    )));
+    let is_cascade = |event: &EventKind| matches!(event, EventKind::TriggerDiscovered { occurrence }
+        if matches!(occurrence.context, TriggerContext::Cascade { .. }));
+    let creature_cast = command(&game,A,
+        |action| matches!(action,Action::Cast { source,.. } if *source == creature_ref),vec![]);
+    assert!(!apply(&mut game,&mut tape,creature_cast).iter().any(is_cascade));
+    pass(&mut game,&mut tape,A);
+    pass(&mut game,&mut tape,B);
+    game = Game::restore(catalog,game.snapshot()).unwrap();
+    let is_artifact_cast = |action: &Action| matches!(action,Action::Cast { source,.. } if *source == artifact_ref);
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = decision.offers.iter().find(|offer| is_artifact_cast(&offer.action)).unwrap();
+    let sources = offer.choices.iter().find(|slot| slot.id == "mana_sources").unwrap();
+    let cast = command(&game, A, is_artifact_cast, vec![
+        choose("payment", ChoiceValue::Option { id: "manual".into() }),
+        ChoiceInput {
+            slot: sources.id.clone(), values: sources.options.iter().take(2).cloned().collect(),
+        },
+    ]);
+    assert_eq!(apply(&mut game,&mut tape,cast).iter().filter(|event| is_cascade(event)).count(),1);
+}
+
 fn capture_actions_field_case(name:&str, observed:&serde_json::Value) {
     let Some(directory)=std::env::var_os("NP_NATIVE_FIELD_EVIDENCE_DIR") else { return };
     let path=std::path::PathBuf::from(directory).join(name);
@@ -85,6 +212,586 @@ fn capture_actions_field_case(name:&str, observed:&serde_json::Value) {
     serde_json::to_writer_pretty(&mut output, observed)
         .unwrap_or_else(|error|panic!("write {}: {error}",path.display()));
     std::io::Write::flush(&mut output).unwrap_or_else(|error|panic!("flush {}: {error}",path.display()));
+}
+
+fn owner_choice_card(catalog: &Catalog, name: &str, owner: SeatId, zone: Zone) -> FixtureCard {
+    FixtureCard {
+        definition: catalog.cards().find(|card| card.name == name).unwrap().id.clone(),
+        owner,
+        controller: owner,
+        zone,
+        tapped: false,
+        commander: false,
+    }
+}
+
+fn owner_choice_catalog() -> Arc<Catalog> {
+    let path = std::env::var_os("NP_NATIVE_GAME_PACK_V6").expect("strict V6 selection catalog");
+    Arc::new(Catalog::from_json(&std::fs::read(path).unwrap()).unwrap())
+}
+
+fn owner_choice_fixture(catalog: Arc<Catalog>, cards: Vec<FixtureCard>) -> Game {
+    Game::from_checked_fixture(catalog, Fixture {
+        game_id: "public-resolution-owner-choices".into(),
+        seed: 29,
+        first_player: A,
+        config: GameConfig::default(),
+        players: ["Alice", "Bob", "Carol"].map(|label| FixturePlayer {
+            label: label.into(),
+            life: 40,
+        }).into(),
+        cards,
+    }).unwrap()
+}
+
+fn offered_manual_mana(
+    offer: &_np_rules_native::game::wire::Offer,
+    sources: Vec<ChoiceValue>,
+) -> Vec<ChoiceInput> {
+    let payment = offer.choices.iter().find(|slot| slot.id == "payment")
+        .expect("the mana payment method is offered");
+    let manual = ChoiceValue::Option { id: "manual".into() };
+    assert!(payment.options.contains(&manual));
+    let funding = offer.choices.iter().find(|slot| slot.id == "mana_sources")
+        .expect("manual mana sources are offered");
+    assert!(!sources.is_empty());
+    assert!(sources.iter().all(|source| funding.options.contains(source)));
+    vec![
+        choose(&payment.id, manual),
+        ChoiceInput { slot: funding.id.clone(), values: sources },
+    ]
+}
+
+fn expansion_cast_with_funding(game: &Game, spell: ObjectRef, mut choices: Vec<ChoiceInput>) -> Command {
+    let is_cast = |action: &Action| matches!(action, Action::Cast { source, .. } if *source == spell);
+    let view = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = view.offers.iter().find(|offer| is_cast(&offer.action)).unwrap();
+    let funding = offer.choices.iter().find(|slot| slot.id == "mana_sources")
+        .expect("the fixture funds the cast from offered sources");
+    choices.extend(offered_manual_mana(offer, funding.options.clone()));
+    command(game, A, is_cast, choices)
+}
+
+#[test]
+#[ignore = "requires the expanded strict V6 bounce pack in NP_NATIVE_GAME_PACK_V6"]
+fn modal_bounce_announces_two_distinct_creatures_and_replays_owner_returns() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    let c = SeatId(2);
+    let spell = card("Read the Tides", A, Zone::Hand);
+    let first = card("Grizzly Bears", B, Zone::Battlefield);
+    let second = card("Llanowar Elves", c, Zone::Battlefield);
+    let mut cards = vec![spell.clone(), first.clone(), second.clone()];
+    cards.extend((0..6).map(|_| card("Island", A, Zone::Battlefield)));
+    let mut game = owner_choice_fixture(catalog.clone(), cards);
+    let source_ref = source(&game, &spell.definition);
+    let first = source(&game, &first.definition);
+    let second = source(&game, &second.definition);
+    let value = |object| ChoiceValue::Target { target: Target::Object { object } };
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = decision.offers.iter().find(|offer|
+        matches!(&offer.action, Action::Cast { source, .. } if *source == source_ref)).unwrap();
+    let mode = offer.choices.iter().find(|slot| slot.id == "mode").unwrap();
+    let bounce = ChoiceValue::Option { id: "mode_1".into() };
+    assert!(mode.options.contains(&bounce));
+    let targets = offer.choices.iter().find(|slot| slot.id == "mode_1_target_group_0").unwrap();
+    assert_eq!((targets.min, targets.max), (0, 2));
+    assert!(targets.options.contains(&value(first)) && targets.options.contains(&value(second)));
+    let mut cast = expansion_cast_with_funding(&game, source_ref, vec![
+        choose(&mode.id, bounce),
+        ChoiceInput { slot: targets.id.clone(), values: vec![value(first), value(first)] },
+    ]);
+    let before = game.snapshot();
+    assert_eq!(game.submit(&cast).unwrap_err().code, ErrorCode::InvalidSelection);
+    assert_eq!(game.snapshot(), before);
+    cast.selection.choices[1].values[1] = value(second);
+    let mut tape = Vec::new();
+    apply(&mut game, &mut tape, cast);
+    let saved = game.snapshot();
+    let mut replay = Game::restore(catalog, saved).unwrap();
+    for seat in [A, B, c] {
+        let cmd = command(&game, seat, |action| *action == Action::Pass, vec![]);
+        assert_eq!(apply(&mut game, &mut tape, cmd.clone()), apply(&mut replay, &mut Vec::new(), cmd));
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert!(game.trusted_state().objects_in(B, Zone::Hand).contains(&first.id));
+    assert!(game.trusted_state().objects_in(c, Zone::Hand).contains(&second.id));
+}
+
+fn advance_turn_without_combat(game: &mut Game, tape: &mut Vec<Command>) {
+    let actor = game.decision_owner().expect("turn advancement has an actor");
+    let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+    if decision.offers.iter().any(|offer| offer.action == Action::Pass) {
+        pass(game, tape, actor);
+        return;
+    }
+    let offer = decision.offers.iter().find(|offer| {
+        matches!(offer.action, Action::DeclareAttackers | Action::DeclareBlockers)
+            && offer.choices.iter().all(|slot| slot.min == 0)
+    }).expect("the turn driver may declare an empty combat");
+    let next = command(game, actor, |action| *action == offer.action, vec![]);
+    apply(game, tape, next);
+}
+
+#[test]
+#[ignore = "requires the expanded strict V6 reveal pack in NP_NATIVE_GAME_PACK_V6"]
+fn blessed_upkeep_reveal_gains_once_and_drains_each_live_opponent() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    let c = SeatId(2);
+    let prophet = card("Twilight Prophet", A, Zone::Battlefield);
+    let revealed = card("Grizzly Bears", A, Zone::Library);
+    let tenth = card("Plains", A, Zone::Hand);
+    let mut cards = vec![prophet.clone(), revealed.clone(), tenth.clone(),
+        card("Island", B, Zone::Library), card("Forest", c, Zone::Library)];
+    cards.extend((0..8).map(|_| card("Island", A, Zone::Battlefield)));
+    let mut game = owner_choice_fixture(catalog.clone(), cards);
+    let bears = source(&game, &revealed.definition);
+    let land = source(&game, &tenth.definition);
+    let mut tape = Vec::new();
+    assert!(!game.trusted_state().has_citys_blessing(A));
+    let play = command(&game, A, |action|
+        matches!(action, Action::PlayLand { source } if *source == land), vec![]);
+    apply(&mut game, &mut tape, play);
+    assert!(game.trusted_state().has_citys_blessing(A));
+    assert!(!game.trusted_state().has_citys_blessing(B));
+    assert!(!game.trusted_state().has_citys_blessing(c));
+    for _ in 0..160 {
+        if stack(game.trusted_state()).last().is_some_and(|entry| entry.object.program.card == prophet.definition) {
+            break;
+        }
+        advance_turn_without_combat(&mut game, &mut tape);
+    }
+    assert!(game.trusted_state().has_citys_blessing(A));
+    assert!(stack(game.trusted_state()).last().is_some_and(|entry| entry.object.program.card == prophet.definition));
+    let mut replay = Game::restore(catalog, game.snapshot()).unwrap();
+    for _ in 0..3 {
+        let seat = game.decision_owner().unwrap();
+        let cmd = command(&game, seat, |action| *action == Action::Pass, vec![]);
+        assert_eq!(apply(&mut game, &mut tape, cmd.clone()), apply(&mut replay, &mut Vec::new(), cmd));
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert!(game.trusted_state().objects_in(A, Zone::Hand).contains(&bears.id));
+    for (seat, total) in [(A, 42), (B, 38), (c, 38)] {
+        assert_eq!(game.trusted_state().player(seat).unwrap().life, total);
+    }
+}
+
+#[test]
+#[ignore = "requires the strict V6 defending reveal pack in NP_NATIVE_GAME_PACK_V6"]
+fn attacking_reveal_uses_only_the_actual_defenders_library() {
+    use _np_rules_native::game::combat::declaration_slot_id;
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    let c = SeatId(2);
+    for (top_name, destination) in [("Forest", Zone::Hand), ("Grizzly Bears", Zone::Library)] {
+        let source_card = card("Goblin Guide", A, Zone::Battlefield);
+        let own_top = card("Mountain", A, Zone::Library);
+        let defender_top = card(top_name, B, Zone::Library);
+        let third_top = card("Swamp", c, Zone::Library);
+        let mut game = owner_choice_fixture(catalog.clone(), vec![
+            source_card.clone(), own_top.clone(), defender_top.clone(), third_top.clone(),
+        ]);
+        let guide = source(&game, &source_card.definition);
+        let target = source(&game, &defender_top.definition);
+        let mut tape = Vec::new();
+        advance_actions_case(&mut game, &mut tape, &Action::DeclareAttackers, None);
+        let attack = command(&game, A, |action| *action == Action::DeclareAttackers, vec![
+            choose(&declaration_slot_id(guide), ChoiceValue::Target {
+                target: Target::Player { seat: B },
+            }),
+        ]);
+        apply(&mut game, &mut tape, attack);
+        let mut replay = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let mut shown = false;
+        for _ in 0..12 {
+            let actor = game.decision_owner().unwrap();
+            let next = command(&game, actor, |action| *action == Action::Pass, vec![]);
+            let events = apply(&mut game, &mut tape, next.clone());
+            assert_eq!(events, apply(&mut replay, &mut Vec::new(), next));
+            if events.iter().any(|event| matches!(event, EventKind::LibraryTopRevealed {
+                owner: B, object, ..
+            } if *object == target)) {
+                shown = true;
+                break;
+            }
+        }
+        assert!(shown);
+        assert_eq!(game.snapshot(), replay.snapshot());
+        assert_eq!(game.trusted_state().card(target.id).unwrap().zone, destination);
+        for other in [&own_top.definition, &third_top.definition] {
+            assert_eq!(game.trusted_state().object(source(&game, other)).unwrap().zone, Zone::Library);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the strict V6 revealed creature pack in NP_NATIVE_GAME_PACK_V6"]
+fn revealed_noncreature_may_stay_but_revealed_creature_moves_without_a_prompt() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    for (top_name, creature) in [("Grizzly Bears", true), ("Mountain", false)] {
+        let nylea = card("Nylea, Keen-Eyed", A, Zone::Battlefield);
+        let top = card(top_name, A, Zone::Library);
+        let foreign = card("Island", B, Zone::Library);
+        let mut cards = vec![nylea.clone(), top.clone(), foreign.clone()];
+        cards.extend((0..3).map(|_| card("Forest", A, Zone::Battlefield)));
+        let mut game = owner_choice_fixture(catalog.clone(), cards);
+        let nylea_ref = source(&game, &nylea.definition);
+        let top_ref = source(&game, &top.definition);
+        let foreign_ref = source(&game, &foreign.definition);
+        let is_activation = |action: &Action| matches!(action, Action::Activate { source, .. } if *source == nylea_ref);
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let offer = decision.offers.iter().find(|offer| is_activation(&offer.action)).unwrap();
+        let funding = offer.choices.iter().find(|slot| slot.id == "mana_sources").unwrap();
+        let activate = command(&game, A, is_activation, offered_manual_mana(offer, funding.options.clone()));
+        let mut tape = Vec::new();
+        apply(&mut game, &mut tape, activate);
+        let mut shown = false;
+        for seat in [A, B, SeatId(2)] {
+            let cmd = command(&game, seat, |action| *action == Action::Pass, vec![]);
+            shown |= apply(&mut game, &mut tape, cmd).iter().any(|event| matches!(event,
+                EventKind::LibraryTopRevealed { owner: A, object, .. } if *object == top_ref));
+        }
+        assert!(shown);
+        if creature {
+            assert_eq!(game.trusted_state().card(top_ref.id).unwrap().zone, Zone::Hand);
+            continue;
+        }
+        let held = game.snapshot();
+        let wrong = choosing_objects(&game, A, &[foreign_ref]);
+        assert_eq!(game.submit(&wrong).unwrap_err().code, ErrorCode::InvalidSelection);
+        assert_eq!(game.snapshot(), held);
+        let mut replay = Game::restore(catalog.clone(), held).unwrap();
+        let keep = choosing_objects(&replay, A, &[]);
+        apply(&mut replay, &mut Vec::new(), keep);
+        assert_eq!(replay.trusted_state().object(top_ref).unwrap().zone, Zone::Library);
+        let send = choosing_objects(&game, A, &[top_ref]);
+        apply(&mut game, &mut tape, send);
+        assert_eq!(game.trusted_state().card(top_ref.id).unwrap().zone, Zone::Graveyard);
+    }
+}
+
+#[test]
+#[ignore = "requires the strict V6 graveyard life-or-draw pack in NP_NATIVE_GAME_PACK_V6"]
+fn graveyard_exile_uses_the_announced_cards_type_for_life_or_draw() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    for (target_name, creature) in [("Grizzly Bears", true), ("Mountain", false)] {
+        let spell = card("Cling to Dust", A, Zone::Hand);
+        let grave = card(target_name, B, Zone::Graveyard);
+        let library = card("Island", A, Zone::Library);
+        let mut game = owner_choice_fixture(catalog.clone(), vec![
+            spell.clone(), grave.clone(), library.clone(), card("Swamp", A, Zone::Battlefield),
+        ]);
+        let spell_ref = source(&game, &spell.definition);
+        let grave_ref = source(&game, &grave.definition);
+        let top = source(&game, &library.definition);
+        let cast = expansion_cast_with_funding(&game, spell_ref, vec![choose("target_0",
+            ChoiceValue::Target { target: Target::Object { object: grave_ref } },
+        )]);
+        let mut tape = Vec::new();
+        apply(&mut game, &mut tape, cast);
+        let mut replay = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        for seat in [A, B, SeatId(2)] {
+            let cmd = command(&game, seat, |action| *action == Action::Pass, vec![]);
+            assert_eq!(apply(&mut game, &mut tape, cmd.clone()), apply(&mut replay, &mut Vec::new(), cmd));
+        }
+        assert_eq!(game.snapshot(), replay.snapshot());
+        assert_eq!(game.trusted_state().card(grave_ref.id).unwrap().zone, Zone::Exile);
+        assert_eq!(game.trusted_state().player(A).unwrap().life, if creature { 43 } else { 40 });
+        assert_eq!(game.trusted_state().card(top.id).unwrap().zone, if creature { Zone::Library } else { Zone::Hand });
+    }
+}
+
+#[test]
+#[ignore = "requires the strict V6 independent counter-clause pack in NP_NATIVE_GAME_PACK_V6"]
+fn grouped_counter_clauses_allow_one_artifact_creature_in_both_roles() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    let vector = card("Filigree Vector", A, Zone::Hand);
+    let ability = catalog.card(&vector.definition).unwrap().abilities.iter()
+        .find(|ability| matches!(ability.instructions.as_slice(), [
+            _np_rules_native::game::artifacts::Operation::PlaceCounterKindsOnAnnouncedGroups { .. }
+        ])).expect("Filigree Vector has its authored grouped-counter trigger").id.clone();
+    let choose_targets = Action::ChooseTriggerTargets { ability };
+    let artifact_creature = card("Solemn Simulacrum", B, Zone::Battlefield);
+    let mut cards = vec![vector.clone(), artifact_creature.clone()];
+    cards.extend((0..4).map(|_| card("Plains", A, Zone::Battlefield)));
+    let mut game = owner_choice_fixture(catalog.clone(), cards);
+    let vector = source(&game, &vector.definition);
+    let recipient = source(&game, &artifact_creature.definition);
+    let mut tape = Vec::new();
+    let cast = expansion_cast_with_funding(&game, vector, vec![]);
+    apply(&mut game, &mut tape, cast);
+    advance_actions_case(&mut game, &mut tape, &choose_targets, Some("target_group_0"));
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = decision.offers.iter().find(|offer| offer.action == choose_targets).unwrap();
+    let value = ChoiceValue::Target { target: Target::Object { object: recipient } };
+    for id in ["target_group_0", "target_group_1"] {
+        let slot = offer.choices.iter().find(|slot| slot.id == id).unwrap();
+        assert!(slot.options.contains(&value));
+    }
+    let mut declaration = command(&game, A, |action| *action == choose_targets, vec![
+        ChoiceInput { slot: "target_group_0".into(), values: vec![value.clone(), value.clone()] },
+        choose("target_group_1", value),
+    ]);
+    let saved = game.snapshot();
+    assert_eq!(game.submit(&declaration).unwrap_err().code, ErrorCode::InvalidSelection);
+    assert_eq!(game.snapshot(), saved);
+    declaration.selection.choices[0].values.pop();
+    let mut replay = Game::restore(catalog, saved).unwrap();
+    assert_eq!(apply(&mut game, &mut tape, declaration.clone()), apply(&mut replay, &mut Vec::new(), declaration));
+    for seat in [A, B, SeatId(2)] {
+        let cmd = command(&game, seat, |action| *action == Action::Pass, vec![]);
+        assert_eq!(apply(&mut game, &mut tape, cmd.clone()), apply(&mut replay, &mut Vec::new(), cmd));
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert_eq!(game.trusted_state().counter_count(recipient, "+1/+1").unwrap(), 1);
+    assert_eq!(game.trusted_state().counter_count(recipient, "charge").unwrap(), 1);
+}
+
+#[test]
+#[ignore = "requires the strict V6 paid group bounce pack in NP_NATIVE_GAME_PACK_V6"]
+fn paid_any_number_bounce_revalidates_the_creature_sacrificed_at_cast() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    let scapegoat = card("Scapegoat", A, Zone::Hand);
+    let payment = card("Grizzly Bears", A, Zone::Battlefield);
+    let other = card("Llanowar Elves", A, Zone::Battlefield);
+    let foreign = card("Solemn Simulacrum", B, Zone::Battlefield);
+    let mut game = owner_choice_fixture(catalog.clone(), vec![
+        scapegoat.clone(), payment.clone(), other.clone(), foreign.clone(),
+        card("Plains", A, Zone::Battlefield),
+    ]);
+    let spell = source(&game, &scapegoat.definition);
+    let payment = source(&game, &payment.definition);
+    let other = source(&game, &other.definition);
+    let foreign = source(&game, &foreign.definition);
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let pay = ChoiceValue::CostObject { object: payment };
+    let cost = decision.offers.iter().find(|offer| matches!(offer.action,
+        Action::Cast { source, .. } if source == spell)).unwrap().choices.iter()
+        .find(|slot| slot.options.contains(&pay)).unwrap();
+    let target = |object| ChoiceValue::Target { target: Target::Object { object } };
+    let mut cast = expansion_cast_with_funding(&game, spell, vec![
+        choose(&cost.id, pay),
+        ChoiceInput { slot: "target_group_0".into(), values: vec![target(payment), target(foreign)] },
+    ]);
+    let initial = game.snapshot();
+    assert!(game.submit(&cast).is_err());
+    assert_eq!(game.snapshot(), initial);
+    cast.selection.choices[1].values[1] = target(other);
+    let mut tape = Vec::new();
+    apply(&mut game, &mut tape, cast);
+    assert_eq!(game.trusted_state().card(payment.id).unwrap().zone, Zone::Graveyard);
+    let mut replay = Game::restore(catalog, game.snapshot()).unwrap();
+    for seat in [A, B, SeatId(2)] {
+        let cmd = command(&game, seat, |action| *action == Action::Pass, vec![]);
+        assert_eq!(apply(&mut game, &mut tape, cmd.clone()), apply(&mut replay, &mut Vec::new(), cmd));
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert_eq!(game.trusted_state().card(other.id).unwrap().zone, Zone::Hand);
+    assert_eq!(game.trusted_state().card(payment.id).unwrap().zone, Zone::Graveyard);
+    assert_eq!(game.trusted_state().card(foreign.id).unwrap().zone, Zone::Battlefield);
+}
+
+fn choosing_objects(game: &Game, actor: SeatId, objects: &[ObjectRef]) -> Command {
+    command(game, actor, |action| *action == Action::Choose, vec![ChoiceInput {
+        slot: "selection_cards".into(),
+        values: objects.iter().map(|&object| ChoiceValue::Target {
+            target: Target::Object { object },
+        }).collect(),
+    }])
+}
+
+#[test]
+#[ignore = "requires the strict V6 six-target bounce pack in NP_NATIVE_GAME_PACK_V6"]
+fn six_target_bounce_keeps_distinct_slots_and_routes_to_owners() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    let c = SeatId(2);
+    let gale = card("Aether Gale", A, Zone::Hand);
+    let bear = card("Grizzly Bears", B, Zone::Battlefield);
+    let mut stolen = bear.clone();
+    stolen.controller = A;
+    let mut cards = vec![gale.clone(), stolen, bear.clone(), bear.clone()];
+    cards.extend((0..3).map(|_| card("Grizzly Bears", c, Zone::Battlefield)));
+    cards.extend((0..5).map(|_| card("Island", A, Zone::Battlefield)));
+    let mut game = owner_choice_fixture(catalog.clone(), cards);
+    let spell = source(&game, &gale.definition);
+    let targets: Vec<_> = game.trusted_state().battlefield()
+        .filter(|object| object.definition == bear.definition)
+        .map(|object| (object.reference(), object.owner))
+        .collect();
+    assert_eq!(targets.len(), 6);
+    let is_cast = |action: &Action| matches!(action, Action::Cast { source, .. } if *source == spell);
+    let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+    let offer = decision.offers.iter().find(|offer| is_cast(&offer.action)).unwrap();
+    let slot = offer.choices.iter().find(|slot| slot.id == "target_group_0").unwrap();
+    assert_eq!((slot.min, slot.max), (6, 6));
+    let choices = vec![ChoiceInput {
+        slot: slot.id.clone(),
+        values: targets.iter().map(|&(object, _)| ChoiceValue::Target {
+            target: Target::Object { object },
+        }).collect(),
+    }];
+    let valid = expansion_cast_with_funding(&game, spell, choices);
+    let before = game.snapshot();
+    let mut duplicate = valid.clone();
+    let repeated = duplicate.selection.choices[0].values[0].clone();
+    duplicate.selection.choices[0].values[5] = repeated;
+    assert_eq!(game.submit(&duplicate).unwrap_err().code, ErrorCode::InvalidSelection);
+    assert_eq!(game.snapshot(), before);
+    let mut tape = Vec::new();
+    apply(&mut game, &mut tape, valid);
+    let mut replay = Game::restore(catalog, game.snapshot()).unwrap();
+    for seat in [A, B, c] {
+        let next = command(&game, seat, |action| *action == Action::Pass, vec![]);
+        assert_eq!(apply(&mut replay, &mut Vec::new(), next.clone()), apply(&mut game, &mut tape, next));
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+    for (object, owner) in targets {
+        assert!(game.trusted_state().objects_in(owner, Zone::Hand).contains(&object.id));
+    }
+}
+
+#[test]
+#[ignore = "requires the strict V6 graveyard exile pack in NP_NATIVE_GAME_PACK_V6"]
+fn targeted_graveyard_exile_binds_the_target_and_replays_only_the_chosen_move() {
+    let catalog = owner_choice_catalog();
+    let card = |name, seat, zone| owner_choice_card(&catalog, name, seat, zone);
+    let source_card = card("Scrabbling Claws", A, Zone::Battlefield);
+    let mut game = owner_choice_fixture(catalog.clone(), vec![
+        source_card.clone(), card("Mountain", A, Zone::Graveyard),
+        card("Forest", B, Zone::Graveyard), card("Island", B, Zone::Graveyard),
+    ]);
+    let claws = source(&game, &source_card.definition);
+    let foreign = source(&game, &card("Mountain", A, Zone::Graveyard).definition);
+    let first = source(&game, &card("Forest", B, Zone::Graveyard).definition);
+    let second = source(&game, &card("Island", B, Zone::Graveyard).definition);
+    let activate = command(&game, A, |action| matches!(action,
+        Action::Activate { source, .. } if *source == claws
+    ), vec![choose("target_0", ChoiceValue::Target { target: Target::Player { seat: B } })]);
+    let mut tape = Vec::new();
+    apply(&mut game, &mut tape, activate);
+    advance_actions_case(&mut game, &mut tape, &Action::Choose, Some("selection_cards"));
+    assert_eq!(game.decision_owner(), Some(B));
+    assert!(game.observe(Viewer::Seat(A)).unwrap().decision.is_none());
+    assert!(game.observe(Viewer::Seat(SeatId(2))).unwrap().decision.is_none());
+    let decision = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+    let slot = decision.offers.iter().flat_map(|offer| &offer.choices)
+        .find(|choice| choice.id == "selection_cards").unwrap();
+    assert_eq!((slot.min, slot.max, slot.options.len()), (1, 1, 2));
+    let held = game.snapshot();
+    for bad in [choosing_objects(&game, B, &[foreign]), choosing_objects(&game, B, &[])] {
+        assert_eq!(game.submit(&bad).unwrap_err().code, ErrorCode::InvalidSelection);
+        assert_eq!(game.snapshot(), held);
+    }
+    let good = choosing_objects(&game, B, &[second]);
+    let bytes = serde_json::to_vec(&held).unwrap();
+    let mut replay = Game::restore(catalog, serde_json::from_slice(&bytes).unwrap()).unwrap();
+    let replay_events = apply(&mut replay, &mut Vec::new(), good.clone());
+    assert_eq!(apply(&mut game, &mut tape, good), replay_events);
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert_eq!(game.trusted_state().card(second.id).unwrap().zone, Zone::Exile);
+    for unchanged in [first, foreign] {
+        assert_eq!(game.trusted_state().object(unchanged).unwrap().zone, Zone::Graveyard);
+    }
+}
+
+#[test]
+#[ignore = "requires the strict V6 top-reveal pack in NP_NATIVE_GAME_PACK_V6"]
+fn upkeep_reveal_moves_top_card_before_its_mana_value_life_loss() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    let trigger = card("Dark Confidant", A, Zone::Battlefield);
+    let mut game = owner_choice_fixture(catalog.clone(), vec![
+        trigger.clone(), card("Dark Confidant", A, Zone::Library),
+        card("Island", B, Zone::Library), card("Forest", SeatId(2), Zone::Library),
+    ]);
+    let confidant = game.trusted_state().battlefield().find(|object|
+        object.definition == trigger.definition).expect("Dark Confidant is on the battlefield").reference();
+    let revealed = game.trusted_state().card(game.trusted_state().objects_in(A, Zone::Library)[0])
+        .unwrap().reference();
+    let mut tape = Vec::new();
+    for _ in 0..160 {
+        if stack(game.trusted_state()).last().is_some_and(|entry| entry.object.program.card == trigger.definition) {
+            break;
+        }
+        advance_turn_without_combat(&mut game, &mut tape);
+    }
+    let held = game.snapshot();
+    assert!(stack(held.state()).last().is_some_and(|entry| entry.object.program.card == trigger.definition));
+    let mut replay = Game::restore(catalog, held).unwrap();
+    let mut emitted = Vec::new();
+    for _ in 0..3 {
+        let actor = game.decision_owner().unwrap();
+        let next = command(&game, actor, |action| *action == Action::Pass, vec![]);
+        let replay_events = apply(&mut replay, &mut Vec::new(), next.clone());
+        let actual = apply(&mut game, &mut tape, next);
+        assert_eq!(actual, replay_events);
+        emitted.extend(actual);
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert_eq!(game.trusted_state().card(revealed.id).unwrap().zone, Zone::Hand);
+    assert_eq!(game.trusted_state().player(A).unwrap().life, 38);
+    let reveal = emitted.iter().position(|event| matches!(event, EventKind::LibraryTopRevealed {
+        owner: A, object, ..
+    } if *object == revealed)).unwrap();
+    let moved = emitted.iter().position(|event| matches!(event, EventKind::ZoneChanged {
+        origin: Zone::Library, destination: Zone::Hand, ..
+    })).unwrap();
+    let loss = emitted.iter().position(|event| matches!(event, EventKind::LifeLost {
+        seat: A, amount: 2, source,
+    } if source.object == Some(confidant))).unwrap();
+    assert!(reveal < moved && moved < loss);
+}
+
+#[test]
+#[ignore = "requires the strict V6 first-sacrifice pack in NP_NATIVE_GAME_PACK_V6"]
+fn first_land_sacrifice_uses_turn_order_stops_on_acceptance_and_replays() {
+    let catalog = owner_choice_catalog();
+    let card = |name, owner, zone| owner_choice_card(&catalog, name, owner, zone);
+    let c = SeatId(2);
+    let source_card = card("Shivan Wumpus", A, Zone::Hand);
+    let mut stolen = card("Forest", c, Zone::Battlefield);
+    stolen.controller = B;
+    let mut cards = vec![source_card.clone(), stolen.clone(), card("Island", c, Zone::Battlefield)];
+    cards.extend((0..4).map(|_| card("Mountain", A, Zone::Battlefield)));
+    let mut game = owner_choice_fixture(catalog.clone(), cards);
+    let wumpus = source(&game, &source_card.definition);
+    let land = source(&game, &stolen.definition);
+    let foreign = source(&game, &card("Island", c, Zone::Battlefield).definition);
+    let cast = expansion_cast_with_funding(&game, wumpus, vec![]);
+    let mut tape = Vec::new();
+    apply(&mut game, &mut tape, cast);
+    advance_actions_case(&mut game, &mut tape, &Action::Choose, Some("selection_cards"));
+    assert_eq!(game.decision_owner(), Some(A));
+    let decline = choosing_objects(&game, A, &[]);
+    apply(&mut game, &mut tape, decline);
+    assert_eq!(game.decision_owner(), Some(B));
+    assert!(game.observe(Viewer::Seat(c)).unwrap().decision.is_none());
+    let held = game.snapshot();
+    let wrong = choosing_objects(&game, B, &[foreign]);
+    assert_eq!(game.submit(&wrong).unwrap_err().code, ErrorCode::InvalidSelection);
+    assert_eq!(game.snapshot(), held);
+    let good = choosing_objects(&game, B, &[land]);
+    let mut foreign_pilot = good.clone();
+    foreign_pilot.pilot = c;
+    assert_eq!(game.submit(&foreign_pilot).unwrap_err().code, ErrorCode::ForeignPilot);
+    let mut replay = Game::restore(catalog, held).unwrap();
+    let replay_events = apply(&mut replay, &mut Vec::new(), good.clone());
+    let events = apply(&mut game, &mut tape, good);
+    assert_eq!(events, replay_events);
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert!(stack(game.trusted_state()).is_empty());
+    assert_eq!(game.trusted_state().card(land.id).unwrap().zone, Zone::Graveyard);
+    assert_eq!(game.trusted_state().object(foreign).unwrap().zone, Zone::Battlefield);
+    assert_eq!(game.trusted_state().objects_in(A, Zone::Library).last(), Some(&wumpus.id));
+    assert!(events.iter().any(|event| matches!(event, EventKind::ZoneChanged {
+        from: Some(object), details: Some(details), ..
+    } if *object == land && details.sacrificed)));
 }
 
 #[test]
@@ -3908,6 +4615,186 @@ mod v6_actions_tests {
         }
     }
 
+    #[test]
+    fn bounded_announced_x_quotes_exact_child_then_declares_legal_target() {
+        use _np_rules_native::game::artifacts::instruction::{BoundedHandCastLimit, BoundedHandCastOrigin};
+        use _np_rules_native::game::artifacts::quantity::BoundAmountRef;
+        let mut parent = base_card(uuid(874), "Announced bounded parent", vec![CardType::Sorcery]);
+        let mut spell = spell_ab(&format!("{}:spell:front", parent.id), vec![],
+            vec![Operation::BoundedHandCast {
+                origin: BoundedHandCastOrigin::ControllerHand,
+                limit: BoundedHandCastLimit::Amount(AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
+                types_any: vec![], exclude_land: true, or_put_land_onto_battlefield: false,
+            }]);
+        spell.costs = Some(_np_rules_native::game::artifacts::cost::CostSpec {
+            x_units: 1, ..Default::default()
+        });
+        parent.abilities.push(spell);
+        let mut child = base_card(uuid(875), "Zero-cost child", vec![CardType::Instant]);
+        child.abilities.push(spell_ab(&format!("{}:spell:front", child.id),
+            vec![TargetRequirement::OpponentPlayer],
+            vec![Operation::Damage { target: 0, amount: 2 }]));
+        let mut above = base_card(uuid(876), "Above the ceiling", vec![CardType::Instant]);
+        above.mana_cost = Some(mana(1, None));
+        above.abilities.push(spell_ab(&format!("{}:spell:front", above.id), vec![],
+            vec![Operation::GainLife { amount: 1 }]));
+        let catalog = build_v6_catalog(&[parent.clone(), child.clone(), above.clone()]);
+        let mut game = start_game(catalog.clone(), "bounded-x-targeted", vec![
+            fc(&parent, A, Zone::Hand), fc(&child, A, Zone::Hand), fc(&above, A, Zone::Hand),
+        ]);
+        let initial = game.snapshot();
+        let mut tape = Vec::new();
+        let parent_ref = source(&game, &parent.id);
+        let child_ref = source(&game, &child.id);
+        let above_ref = source(&game, &above.id);
+        let cast = command(&game, A, |act| matches!(act, Action::Cast { source, .. } if *source == parent_ref),
+            vec![choose("x", ChoiceValue::Number { value: 0 })]);
+        apply(&mut game, &mut tape, cast);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        let held = game.snapshot();
+        let parent_id = stack(held.state())[0].id;
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        assert!(decision.offers.iter().any(|offer| matches!(offer.action, Action::Cast { source, .. } if source == child_ref)));
+        assert!(!decision.offers.iter().any(|offer| matches!(offer.action, Action::Cast { source, .. } if source == above_ref)));
+        assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+        restore_eq(catalog.clone(), &game);
+        let select = |game: &Game, seat: SeatId| command(game, A,
+            |act| matches!(act, Action::Cast { source, .. } if *source == child_ref),
+            vec![choose("target_0", ChoiceValue::Target { target: Target::Player { seat } })]);
+        let forged = select(&game, A);
+        let before = snapshot_bytes(&game);
+        assert!(game.submit(&forged).is_err());
+        assert_eq!(snapshot_bytes(&game), before);
+        let legal = select(&game, B);
+        let events = apply(&mut game, &mut tape, legal);
+        let cast_index = events.iter().position(|event| matches!(event, EventKind::SpellCast {
+            source, origin: Zone::Hand, targets, ..
+        } if source.id == child_ref.id && targets.as_slice() == [Target::Player { seat: B }])).unwrap();
+        let parent_index = events.iter().position(|event| matches!(event,
+            EventKind::Scheduler(_np_rules_native::game::scheduler::SchedulerEvent::StackResolved { stack })
+                if *stack == parent_id)).unwrap();
+        assert!(cast_index < parent_index);
+        let after = game.snapshot();
+        assert_eq!(stack(after.state()).len(), 1);
+        assert_eq!(stack(after.state())[0].paid_cost.as_ref().unwrap().mana_spent, [0; 6]);
+        restore_eq(catalog.clone(), &game);
+        let mut replay = Game::restore(catalog, initial).unwrap();
+        for reply in tape { replay.submit(&reply).unwrap(); }
+        assert_eq!(snapshot_bytes(&replay), snapshot_bytes(&game));
+    }
+
+    fn bounded_op(command_zone: bool) -> Operation {
+        use _np_rules_native::game::artifacts::instruction::{
+            BoundedHandCastLimit, BoundedHandCastOrigin,
+        };
+        Operation::BoundedHandCast {
+            origin: if command_zone {
+                BoundedHandCastOrigin::ControllerCommandCommander
+            } else {
+                BoundedHandCastOrigin::ControllerHand
+            },
+            limit: if command_zone {
+                BoundedHandCastLimit::None
+            } else {
+                BoundedHandCastLimit::Amount(AmountExpr::Fixed(3))
+            },
+            types_any: vec![],
+            exclude_land: true,
+            or_put_land_onto_battlefield: false,
+        }
+    }
+
+    #[test]
+    fn bounded_combat_cast_offers_only_the_owned_commander() {
+        use _np_rules_native::game::artifacts::TriggerEvent;
+        use _np_rules_native::game::events::{
+            Cardinality, SelfCombatDamageRecipient, SourceRoster, Subscription, Timing,
+        };
+        use _np_rules_native::game::combat::declaration_slot_id;
+        use _np_rules_native::game::artifacts::Keyword;
+        let mut attacker = creature_def(541, "Combat source", 2, 2);
+        attacker.keywords = vec![Keyword::Haste];
+        let mut trigger = spell_ab(&format!("{}:trigger:front:1", attacker.id), vec![], vec![bounded_op(true)]);
+        trigger.kind = AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember,
+                timing: Timing::SelfCombatDamage {
+                    recipient: SelfCombatDamageRecipient::Player, opponents_only: false,
+                },
+                limit: None, intervening: None,
+            }),
+        };
+        attacker.abilities.push(trigger);
+        let mut commander = creature_def(542, "Commander", 5, 5);
+        commander.legendary = true;
+        commander.mana_cost = Some(mana(6, None));
+        let mut opposing = creature_def(543, "Other commander", 4, 4);
+        opposing.legendary = true;
+        let spare = creature_def(544, "Hand creature", 2, 2);
+        let catalog = build_v6_catalog(&[attacker.clone(), commander.clone(), opposing.clone(), spare.clone()]);
+        let mut own = fc(&commander, A, Zone::Command);
+        own.commander = true;
+        let mut foreign = fc(&opposing, B, Zone::Command);
+        foreign.commander = true;
+        let mut game = start_game(catalog.clone(), "bounded-command-resolution", vec![
+            fc(&attacker, A, Zone::Battlefield), own, foreign, fc(&spare, A, Zone::Hand),
+        ]);
+        let initial = game.snapshot();
+        let mut tape = Vec::new();
+        let att = source(&game, &attacker.id);
+        let chosen = source(&game, &commander.id);
+        let designation = initial.state().card(chosen.id).unwrap().commander.unwrap();
+        for _ in 0..32 {
+            let pilot = game.decision_owner().unwrap();
+            let decision = game.observe(Viewer::Seat(pilot)).unwrap().decision.unwrap();
+            if decision.offers.iter().any(|offer|
+                offer.choices.iter().any(|slot| slot.id == "bounded_hand_cast"))
+            {
+                break;
+            }
+            if decision.offers.iter().any(|offer| offer.action == Action::DeclareAttackers) {
+                let attack = command(&game, A, |a| *a == Action::DeclareAttackers, vec![
+                    choose(&declaration_slot_id(att), ChoiceValue::Target { target: Target::Player { seat: B } }),
+                ]);
+                apply(&mut game, &mut tape, attack);
+            } else if decision.offers.iter().any(|offer| offer.action == Action::DeclareBlockers) {
+                let block = command(&game, B, |a| *a == Action::DeclareBlockers, vec![]);
+                apply(&mut game, &mut tape, block);
+            } else {
+                pass(&mut game, &mut tape, pilot);
+            }
+        }
+        let held = game.snapshot();
+        let parent_id = stack(held.state()).last().unwrap().id;
+        let offered = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let cast_sources: Vec<_> = offered.offers.iter().filter_map(|offer| match offer.action {
+            Action::Cast { source, .. } => Some(source),
+            _ => None,
+        }).collect();
+        assert_eq!(cast_sources, vec![chosen]);
+        assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+        restore_eq(catalog.clone(), &game);
+        let cast = command(&game, A, |action| matches!(action, Action::Cast { source, .. } if *source == chosen), vec![]);
+        let events = apply(&mut game, &mut tape, cast);
+        let committed = events.iter().position(|event| matches!(event, EventKind::SpellCast {
+            source, origin: Zone::Command, ..
+        } if source.id == chosen.id)).unwrap();
+        let parent_resolution = events.iter().position(|event| matches!(event,
+            EventKind::Scheduler(_np_rules_native::game::scheduler::SchedulerEvent::StackResolved { stack })
+                if *stack == parent_id)).unwrap();
+        assert!(committed < parent_resolution);
+        let saved = game.snapshot();
+        let child = stack(saved.state()).last().unwrap();
+        assert_eq!(child.paid_cost.as_ref().unwrap().announced_source, chosen);
+        assert_eq!(saved.state().card(chosen.id).unwrap().commander, Some(designation));
+        assert_eq!(saved.state().card(chosen.id).unwrap().zone, Zone::Stack);
+        let mut replay = Game::restore(catalog.clone(), initial).unwrap();
+        for reply in tape { replay.submit(&reply).unwrap(); }
+        assert_eq!(snapshot_bytes(&replay), snapshot_bytes(&game));
+        restore_eq(catalog, &game);
+    }
+
     fn snapshot_bytes(game: &Game) -> Vec<u8> {
         serde_json::to_vec(&game.snapshot()).unwrap()
     }
@@ -4363,7 +5250,28 @@ mod v6_actions_tests {
 
     #[test]
     fn v6_loyalty_once_per_turn_and_crew_power_enforced() {
-        let bear = creature_def(50, "Bear", 2, 2);
+        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation,
+            Subscription, TapManaScope, Timing};
+        use _np_rules_native::game::artifacts::{ObjectPredicate, TriggerEvent};
+        let mut bear = creature_def(50, "Bear", 2, 2);
+        let mut contributor = spell_ab(&format!("{}:power-cost-contributor", bear.id), vec![],
+            vec![Operation::ModifyBoundPowerCostPermanent { modifier: Modifier {
+                granted_abilities: vec![], power: 0, toughness: 0,
+                keywords: vec![_np_rules_native::game::artifacts::Keyword::Trample],
+                remove_keywords: vec![], protection: vec![],
+            }}]);
+        contributor.kind = AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Tap {
+                subject: SubjectRelation::Source,
+                predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+                becomes_tapped: true,
+                mana_scope: TapManaScope::CrewPayment,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None, intervening: None,
+        }) };
+        bear.abilities.push(contributor);
         let elf = creature_def(51, "Elf", 1, 1);
         let mut pw = base_card(uuid(52), "Test Planeswalker", vec![CardType::Planeswalker]);
         pw.legendary = true;
@@ -4566,6 +5474,17 @@ mod v6_actions_tests {
         apply(&mut game, &mut tape, good_crew);
         assert!(game.snapshot().state().object(bear_ref).unwrap().tapped);
         assert!(game.snapshot().state().object(elf_ref).unwrap().tapped);
+        let before = game.observe(Viewer::Spectator).unwrap();
+        assert_eq!(before.stack.len(), 2);
+        assert_eq!(before.stack[1].source, Some(bear_ref));
+        restore_eq(catalog.clone(), &game);
+        pass(&mut game, &mut tape, A);
+        pass(&mut game, &mut tape, B);
+        let after = game.observe(Viewer::Spectator).unwrap();
+        assert_eq!(after.stack.len(), 1, "the crew activation is still waiting");
+        let trample = _np_rules_native::game::artifacts::Keyword::Trample;
+        assert!(after.visible_card(veh_ref).unwrap().keywords.contains(&trample));
+        assert!(!after.visible_card(bear_ref).unwrap().keywords.contains(&trample));
         pass(&mut game, &mut tape, A);
         pass(&mut game, &mut tape, B);
         restore_eq(catalog, &game);

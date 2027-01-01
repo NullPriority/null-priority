@@ -6,6 +6,7 @@
 //! Ported from `scripts/native_pack/cast_permissions.py` and the closed
 //! casting-keyword / lifecycle / face-down specifications in `quorune/`.
 
+pub(crate) mod cascade_grants;
 pub(crate) mod cipher;
 pub(crate) mod destination;
 pub(crate) mod graveyard_graveyard_hand_ext;
@@ -645,6 +646,7 @@ pub fn lower_cast_permission(
         }
         EVOKE_HAND_EXILE_HANDLER_ID => {
             let spec = parse_evoke_hand_exile_spec(ability)?;
+            verify_evoke_hand_exile_source(ctx, ability, &spec)?;
             wrap_permission(CastPermission::EvokeHandExile {
                 mana: ZERO_MANA,
                 exile_hand_color: spec.color,
@@ -663,6 +665,24 @@ pub fn lower_cast_permission(
         FIXED_PUBLIC_ALT_COST_HANDLER_ID => lower_alternative_fixed_mana(ctx, ability, raw),
         FIXED_BATTLEFIELD_GRANT_HANDLER_ID => {
             let spec = parse_fixed_battlefield_grant_spec(ctx, ability)?;
+            if ctx.record.layout == "split"
+                && matches!((spec.origin, spec.turn_limited_scope),
+                    (BattlefieldGrantOrigin::Exile, Some(BattlefieldGrantTurnLimitedScope::ExiledSpell))
+                    | (BattlefieldGrantOrigin::Hand, Some(BattlefieldGrantTurnLimitedScope::OwnTurnHandLife)))
+                && matches!(
+                    super::layouts_extra::validate_split_faces(ctx.record, ctx.program, ctx.schema_version),
+                    Ok(split) if split.subfamily == super::layouts_extra::SplitSubfamily::Room
+                )
+            {
+                let price = if spec.origin == BattlefieldGrantOrigin::Exile {
+                    "zero-mana exile casting"
+                } else {
+                    "own-turn hand casting for life equal to mana value"
+                };
+                return Err(LoweringError::native(format!(
+                    "Room {price} requires an unlocked-door quote and a committed per-source turn use"
+                )));
+            }
             wrap_permission(CastPermission::BattlefieldAltCostGrant {
                 mana: spec.mana,
                 origin: spec.origin,
@@ -673,12 +693,8 @@ pub fn lower_cast_permission(
         }
         SACRIFICE_FLASHBACK_HANDLER_ID => lower_sacrifice_flashback(ctx, ability),
         TAP_FLASHBACK_HANDLER_ID => lower_tap_flashback(ctx, ability),
-        COMMANDER_FLASHBACK_HANDLER_ID => Err(LoweringError::native(
-            "Owned-commander-reduced Flashback has no reduction field on CastPermission::Flashback yet",
-        )),
-        SELF_ZONE_CONTROLLED_SUBTYPE_HANDLER_ID => Err(LoweringError::native(
-            "Self-zone cast permission with controlled_subtypes_any requires CastPermission subtype-condition support",
-        )),
+        COMMANDER_FLASHBACK_HANDLER_ID => lower_commander_flashback(&ctx, ability),
+        SELF_ZONE_CONTROLLED_SUBTYPE_HANDLER_ID => lower_controlled_subtype_graveyard_cast(ctx, ability),
         SELF_ZONE_PUBLIC_STATE_HANDLER_ID => lower_public_graveyard_cast(ctx, ability),
         GRANTED_ESCAPE_HANDLER_ID => Err(LoweringError::native(
             "Source-granted Escape requires dynamic printed-cost Escape permission support",
@@ -730,9 +746,9 @@ pub fn lower_cast_permission(
         AFFINITY_V2_HANDLER_ID => lower_affinity_v2(ctx, ability),
         EMERGE_HANDLER_ID => lower_emerge_permission(ability),
         BEAM_ME_UP_HANDLER_ID => lower_beam_me_up_permission(ability),
-        HARMONIZE_FIXED_MANA_HANDLER_ID => lower_harmonize_permission(ability, false),
-        HARMONIZE_ANNOUNCED_X_HANDLER_ID => lower_harmonize_permission(ability, true),
-        OFFERING_HANDLER_ID => lower_offering_permission(ability),
+        HARMONIZE_FIXED_MANA_HANDLER_ID => lower_harmonize_permission(ctx, ability, false),
+        HARMONIZE_ANNOUNCED_X_HANDLER_ID => lower_harmonize_permission(ctx, ability, true),
+        OFFERING_HANDLER_ID => lower_offering_permission(ctx, ability),
         MORPH_HANDLER_ID | MEGAMORPH_HANDLER_ID | DISGUISE_HANDLER_ID | CLOAK_HANDLER_ID => {
             super::face_down::lower_any_face_down_permission(ability)
         }
@@ -1354,6 +1370,58 @@ fn verify_public_cast_threshold(
     agrees.then_some(()).ok_or_else(invalid)
 }
 
+fn lower_controlled_subtype_graveyard_cast(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
+    use _np_rules_native::game::artifacts::quantity::{
+        ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+    };
+    let invalid = || LoweringError::native("graveyard cast subtype differs from its source clause");
+    let Some(raw) = closed_carrier(
+        ability,
+        &[SELF_ZONE_CONTROLLED_SUBTYPE_HANDLER_ID],
+        Some(SELF_PUBLIC_ZONE_CAST_EVENT),
+        Some("graveyard"),
+        &["casting.zone.self_graveyard.controlled_subtype"],
+    )? else { return Ok(None); };
+    if !has_exact_keys(raw, &["handler_id", "schema_version", "event", "source_zone", "controlled_subtypes_any"])
+        || raw["source_zone"].as_str() != Some("graveyard")
+        || raw["event"].as_str() != Some(SELF_PUBLIC_ZONE_CAST_EVENT)
+        || !is_version_one(&raw["schema_version"])
+    {
+        return Err(invalid());
+    }
+    let raw_types = raw["controlled_subtypes_any"].as_array().ok_or_else(invalid)?;
+    let [subtype] = raw_types.as_slice() else { return Err(invalid()); };
+    let subtype = subtype.as_str().ok_or_else(invalid)?;
+    if subtype.is_empty() || !subtype.bytes().all(|c| c.is_ascii_lowercase()) {
+        return Err(invalid());
+    }
+    let printed = verified_cast_condition_line(ctx, ability, "self-graveyard-cast-controlled-subtype-v1")?;
+    let article = if subtype.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    if !printed.eq_ignore_ascii_case(&format!("You may cast this card from your graveyard as long as you control {article} {subtype}.")) {
+        return Err(invalid());
+    }
+    wrap_permission(CastPermission::GraveyardIf {
+        condition: Box::new(PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                reduction: QueryReduction::Count,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    subtypes_all: vec![subtype.into()],
+                    ..ObjectPredicate::default()
+                },
+            },
+            minimum: 1,
+        }),
+    })
+}
+
 fn lower_public_graveyard_cast(
     ctx: &LoweringContext<'_>, ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
@@ -1459,6 +1527,9 @@ fn lower_conditional_flash(
     let amount = cond.get("amount").and_then(Value::as_u64);
     let counter_null = cond.get("counter_name").is_some_and(Value::is_null);
 
+    if let Some(condition) = super::continuous::conditional_flash::lower_timing(ctx, ability)? {
+        return wrap_permission(CastPermission::FlashIf { condition: Box::new(condition) });
+    }
     if cond_ver == Some(2) && cond_kind == Some("query_count_at_least") {
         let line = verified_cast_condition_line(ctx, ability, "conditional-self-flash-v1")?;
         if ability.active_zone != "playable"
@@ -1501,6 +1572,32 @@ fn lower_conditional_flash(
 // ---------------------------------------------------------------------------
 // Flashback (fixed mana, sacrifice, tap)
 // ---------------------------------------------------------------------------
+
+fn lower_commander_flashback(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    let Some(raw) = closed_carrier(ability, &[COMMANDER_FLASHBACK_HANDLER_ID], Some("cast.cost"),
+        Some("all"), &["casting.flashback.owned_commander_reduction"])? else { return Ok(None); };
+    validate_complete_card_carrier(raw, &["event","handler_id","schema_version","flashback",REQUIRES_COMPLETE_CARD_PROGRAM_FIELD],
+        COMMANDER_FLASHBACK_HANDLER_ID, "cast.cost", "Commander Flashback")?;
+    let invalid = || LoweringError::native("Commander Flashback differs from its verified source");
+    let proof = raw["flashback"].as_object().ok_or_else(invalid)?;
+    if !has_exact_keys(proof, &["schema_version","ability_id","line_index","oracle_line",
+        "cost_text","mana_cost","life_payment","owned_commander_reduction"])
+        || !is_version_one(&proof["schema_version"]) || !proof["life_payment"].is_null()
+        || proof["owned_commander_reduction"].as_bool() != Some(true)
+        || ability.template_id() != Some("owned-commander-reduced-flashback-v1")
+        || !require_exact_capability_set(ability, &["casting.flashback.owned_commander_reduction"])
+    { return Err(invalid()); }
+    let (line, printed) = validate_ab_line(proof, "Commander Flashback")?;
+    verify_front_source_line(ctx, ability, line, printed, "Commander Flashback")?;
+    let cost = exact_str(&proof["cost_text"], "Commander Flashback cost_text")?;
+    let mana = checked_mana_vector(&proof["mana_cost"], true, "Commander Flashback")?;
+    require_matching_ordinary_cost_text(cost, mana, "Commander Flashback")?;
+    let verified = format!("Flashback {cost}. This spell costs {{X}} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone.");
+    if without_parenthetical_reminder(printed).trim() != verified { return Err(invalid()); }
+    wrap_permission(CastPermission::CommanderFlashback { mana })
+}
 
 fn lower_fixed_flashback(
     ctx: &LoweringContext<'_>,
@@ -3100,6 +3197,7 @@ fn lower_beam_me_up_permission(ability: &AbilityIR) -> LoweringResult<Option<Abi
 }
 
 fn lower_harmonize_permission(
+    ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
     announced_x: bool,
 ) -> LoweringResult<Option<AbilityKind>> {
@@ -3163,10 +3261,30 @@ fn lower_harmonize_permission(
         ));
     }
     let mana = checked_mana_vector(&spec["mana"], true, "Native Harmonize")?;
+    let invalid = || LoweringError::native("Harmonize price differs from its verified printed face");
+    let (start, end, line) = source_span(ability).ok_or_else(invalid)?;
+    let face = ctx.face.ok_or_else(invalid)?;
+    let printed = char_slice(&face.oracle_text, start, end).ok_or_else(invalid)?;
+    let template = if announced_x { "fixed-announced-x-harmonize-v1" } else { "fixed-mana-harmonize-v1" };
+    if ability.template_id() != Some(template) {
+        return Err(invalid());
+    }
+    verify_front_source_line(ctx, ability, line, printed, "Native Harmonize")?;
+    let clause = without_parenthetical_reminder(printed);
+    let cost = clause.trim().strip_prefix("Harmonize ").ok_or_else(invalid)?;
+    let ordinary = if announced_x { cost.strip_prefix("{X}").ok_or_else(invalid)? } else { cost };
+    require_matching_ordinary_cost_text(ordinary, mana, "Native Harmonize")?;
+    // The printed X and the Harmonize X are the same declared quantity.
+    let printed_x = face.mana_cost.as_deref().map_or(0, |cost| cost.matches("{X}").count());
+    if printed_x != usize::from(u8::from(announced_x)) {
+        return Err(invalid());
+    }
     wrap_permission(CastPermission::Harmonize { mana, announced_x })
 }
 
-fn lower_offering_permission(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+fn lower_offering_permission(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
     let Some(checked) = closed_carrier(
         ability,
         &[OFFERING_HANDLER_ID],
@@ -3205,6 +3323,21 @@ fn lower_offering_permission(ability: &AbilityIR) -> LoweringResult<Option<Abili
         return Err(LoweringError::native(
             "Native Offering subtype must be a non-empty trimmed lowercase string",
         ));
+    }
+    let bad_source = || LoweringError::native(
+        "Native Offering subtype must match its verified printed source line",
+    );
+    let line = ability.source_line().ok_or_else(bad_source)?;
+    let printed = ctx.face.and_then(|face| {
+        usize::try_from(line).ok().and_then(|index| index.checked_sub(1))
+            .and_then(|index| face.oracle_text.lines().nth(index))
+    }).ok_or_else(bad_source)?;
+    verify_front_source_line(ctx, ability, u64::from(line), printed, "Native Offering")?;
+    let material = without_parenthetical_reminder(printed);
+    if !material.strip_suffix('.').unwrap_or(&material)
+        .eq_ignore_ascii_case(&format!("{subtype} offering"))
+    {
+        return Err(bad_source());
     }
     wrap_permission(CastPermission::Offering {
         subtype: subtype.to_string(),
@@ -4027,7 +4160,7 @@ fn lower_bestow_permission(
     wrap_permission(CastPermission::Bestow { mana })
 }
 
-fn lower_alt_object_cost(
+pub(super) fn lower_alt_object_cost(
     ctx: &LoweringContext<'_>,
     raw_cost: &Value,
 ) -> LoweringResult<SelectedCost> {
@@ -4232,7 +4365,8 @@ fn validate_alternative_cast_condition(
                 ));
             }
         }
-        AlternativeCastCondition::OpponentGainedLife
+        AlternativeCastCondition::OpponentCastBlueSpell
+        | AlternativeCastCondition::OpponentGainedLife
         | AlternativeCastCondition::OpponentDrewThree
         | AlternativeCastCondition::OpponentCastThreeSpells
         | AlternativeCastCondition::OpponentCreatureArrivals
@@ -4409,6 +4543,8 @@ fn lower_alt_fixed_tap_cost(ability: &AbilityIR, raw_cost: &Value) -> LoweringRe
     Ok(term)
 }
 
+mod fixed_alternate;
+
 fn lower_alternative_with_object_cost(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -4418,6 +4554,9 @@ fn lower_alternative_with_object_cost(
     condition: AlternativeCastCondition,
     additional_costs: &[Value],
 ) -> LoweringResult<Option<AbilityKind>> {
+    if let Some(bound) = fixed_alternate::lower(ctx, ability, raw_alt, raw_cond, &condition, additional_costs)? {
+        return Ok(Some(bound));
+    }
     let alt_sv = raw_alt.get("schema_version").and_then(Value::as_u64);
     let cost_kind = additional_costs
         .first()
@@ -4650,6 +4789,7 @@ fn lower_alternative_fixed_mana(
         Some("opponent_gained_life") => AlternativeCastCondition::OpponentGainedLife,
         Some("opponent_drew_three") => AlternativeCastCondition::OpponentDrewThree,
         Some("opponent_cast_three_spells") => AlternativeCastCondition::OpponentCastThreeSpells,
+        Some("opponent_blue_cast") => AlternativeCastCondition::OpponentCastBlueSpell,
         Some("opponent_creature_arrivals") => AlternativeCastCondition::OpponentCreatureArrivals,
         Some("opponent_graveyard_arrivals") => AlternativeCastCondition::OpponentGraveyardArrivals,
         Some("damaged_by_two_creatures") => AlternativeCastCondition::DamagedByTwoCreatures,
@@ -4767,6 +4907,7 @@ fn lower_alternative_fixed_mana(
                 | AlternativeCastCondition::OpponentGainedLife
                 | AlternativeCastCondition::OpponentDrewThree
                 | AlternativeCastCondition::OpponentCastThreeSpells
+                | AlternativeCastCondition::OpponentCastBlueSpell
                 | AlternativeCastCondition::OpponentCreatureArrivals
                 | AlternativeCastCondition::OpponentGraveyardArrivals
                 | AlternativeCastCondition::DamagedByTwoCreatures
@@ -4793,11 +4934,15 @@ fn lower_alternative_fixed_mana(
                 return Err(LoweringError::native("Prowl requires an exact Rogue spell and cost"));
             }
         }
-        AlternativeCastCondition::DamagedByTwoCreatures | AlternativeCastCondition::OpponentGraveyardArrivals => {
-            let prefix = if matches!(condition, AlternativeCastCondition::DamagedByTwoCreatures) {
-                "If you've been dealt damage by two or more creatures this turn"
-            } else {
-                "If an opponent had three or more cards put into their graveyard from anywhere this turn"
+        AlternativeCastCondition::DamagedByTwoCreatures
+        | AlternativeCastCondition::OpponentGraveyardArrivals
+        | AlternativeCastCondition::OpponentCastBlueSpell => {
+            let prefix = match condition {
+                AlternativeCastCondition::DamagedByTwoCreatures =>
+                    "If you've been dealt damage by two or more creatures this turn",
+                AlternativeCastCondition::OpponentGraveyardArrivals =>
+                    "If an opponent had three or more cards put into their graveyard from anywhere this turn",
+                _ => "If an opponent cast a blue spell this turn",
             };
             if !has_capability(ability, "condition.history.fixed_public_query")
                 || oracle_line != format!("{prefix}, you may pay {cost_text} rather than pay this spell's mana cost.")
@@ -5303,6 +5448,41 @@ fn parse_impending_spec(ability: &AbilityIR) -> LoweringResult<ParsedImpendingSp
         mana,
         time_counters,
     })
+}
+
+fn verify_evoke_hand_exile_source(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, spec: &ParsedEvokeHandExileSpec,
+) -> LoweringResult<()> {
+    let wrong_source = || LoweringError::native(
+        "Native hand-exile Evoke price does not match its verified printed source line",
+    );
+    let line = spec.line_index.checked_add(1).ok_or_else(wrong_source)?;
+    let index = usize::try_from(spec.line_index).map_err(|_| wrong_source())?;
+    let printed = ctx.face.and_then(|face| face.oracle_text.lines().nth(index))
+        .ok_or_else(wrong_source)?;
+    verify_evoke_source_line(ctx, ability, line, printed)?;
+    let mut hash = String::with_capacity(64);
+    for byte in digest(&SHA256, printed.as_bytes()).as_ref() {
+        use std::fmt::Write;
+        write!(&mut hash, "{byte:02x}").expect("writing to String is infallible");
+    }
+    let material = without_parenthetical_reminder(printed);
+    let (keyword, price) = material.split_once(['—', '–', '-']).ok_or_else(wrong_source)?;
+    let color = match spec.color {
+        ManaColor::White => "white",
+        ManaColor::Blue => "blue",
+        ManaColor::Black => "black",
+        ManaColor::Red => "red",
+        ManaColor::Green => "green",
+        ManaColor::Colorless => return Err(wrong_source()),
+    };
+    let price = price.split_whitespace().collect::<Vec<_>>().join(" ");
+    if hash != spec.source_line_hash || !keyword.trim().eq_ignore_ascii_case("evoke")
+        || !price.trim_end_matches('.').eq_ignore_ascii_case(&format!("Exile a {color} card from your hand"))
+    {
+        return Err(wrong_source());
+    }
+    Ok(())
 }
 
 fn parse_evoke_hand_exile_spec(ability: &AbilityIR) -> LoweringResult<ParsedEvokeHandExileSpec> {
@@ -5878,6 +6058,31 @@ mod tests {
             assert!(lower_cast_permission(&ctx, &drift).is_err());
             ab.capability_dependencies.pop();
             assert!(lower_cast_permission(&ctx, &ab).is_err());
+        }
+    }
+
+    #[test]
+    fn controlled_subtype_graveyard_cast_binds_source_and_subtype() {
+        let printed = "You may cast this card from your graveyard as long as you control a Zombie.";
+        let record = base_record("00000000-0000-0000-0000-000000000001", printed);
+        let program = base_program(&record.oracle_id, printed, vec![]);
+        let mut ability = static_ability(
+            "static:front:n1", SELF_PUBLIC_ZONE_CAST_EVENT, "graveyard",
+            Some("self-graveyard-cast-controlled-subtype-v1"), 1, 0,
+            printed.chars().count() as u64, &["casting.zone.self_graveyard.controlled_subtype"],
+            json!({
+                "handler_id": SELF_ZONE_CONTROLLED_SUBTYPE_HANDLER_ID,
+                "schema_version":1, "event":SELF_PUBLIC_ZONE_CAST_EVENT,
+                "source_zone":"graveyard", "controlled_subtypes_any":["zombie"]
+            }),
+        );
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(matches!(lower_cast_permission(&ctx, &ability).unwrap(), Some(
+            AbilityKind::CastPermission { permission: CastPermission::GraveyardIf { .. } }
+        )));
+        for variant in [json!(["skeleton"]), json!(["zombie", "skeleton"]), json!([" Zombie "])] {
+            ability.handlers[0]["controlled_subtypes_any"] = variant;
+            assert!(lower_cast_permission(&ctx, &ability).is_err());
         }
     }
 
@@ -6509,7 +6714,7 @@ mod tests {
             1,
             0,
             10,
-            &[FLASHBACK_CAPABILITY],
+            &["casting.flashback.owned_commander_reduction"],
             json!({
                 "handler_id": COMMANDER_FLASHBACK_HANDLER_ID,
                 "schema_version": 1,
@@ -6522,6 +6727,56 @@ mod tests {
                 .message
                 .contains("Flashback")
         );
+    }
+
+    #[test]
+    fn commander_flashback_checks_exact_clause_cost_and_owner_scope() {
+        let text = "Flashback {8}{G}{G}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone.";
+        let record = base_record("oid", text);
+        let program = base_program("oid", text, vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = static_ability(
+            "static:front:n1","cast.cost","all",Some("owned-commander-reduced-flashback-v1"),
+            1,0,text.len() as u64,&["casting.flashback.owned_commander_reduction"],
+            json!({
+                "event":"cast.cost","handler_id":COMMANDER_FLASHBACK_HANDLER_ID,"schema_version":1,
+                "requires_complete_card_program":true,
+                "flashback":{"ability_id":"ab1","line_index":0,"oracle_line":text,
+                    "cost_text":"{8}{G}{G}","mana_cost":mana_json(8,0,0,0,0,2,0),
+                    "life_payment":null,"owned_commander_reduction":true,"schema_version":1},
+            }),
+        );
+        assert!(matches!(lower_cast_permission(&ctx,&ability).unwrap(),
+            Some(AbilityKind::CastPermission { permission: CastPermission::CommanderFlashback {
+                mana: ManaCost { generic: 8, colored:[0,0,0,0,2,0] },
+            }})));
+        ability.handlers[0]["flashback"]["owned_commander_reduction"] = json!(false);
+        assert!(lower_cast_permission(&ctx,&ability).is_err());
+    }
+
+    #[test]
+    fn cascade_grant_binds_first_exile_cast_to_its_exact_source() {
+        let text = "The first spell you cast from exile each turn has cascade.";
+        let record = base_record("oid",text);
+        let program = base_program("oid",text,vec![]);
+        let ctx = LoweringContext::new(&record,&program,6);
+        let mut ability = static_ability(
+            "static:front:n1","spell.cast.keyword.grant","battlefield",None,1,0,text.len() as u64,
+            &["continuous.ability.battlefield_cascade_grant","trigger.keyword.cascade"],
+            json!({
+                "event":"spell.cast.keyword.grant","handler_id":"rule.spell.cascade.battlefield-grant.v1",
+                "schema_version":1,"requires_complete_card_program":true,
+                "grant":{"first_exile_cast":true,"instances":1,"minimum_mana_value":null,"origin":"exile",
+                    "predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                        "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                        "owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,
+                        "types_all":[],"types_any":[],"zones":[]}},
+            }),
+        );
+        assert!(matches!(cascade_grants::lower(&ctx,&ability).unwrap(),
+            Some(AbilityKind::CascadeGrant { rule: _np_rules_native::game::artifacts::cast_permissions::CascadeGrant::FirstFromExile })));
+        ability.handlers[0]["grant"]["origin"] = json!("hand");
+        assert!(cascade_grants::lower(&ctx,&ability).is_err());
     }
 
     #[test]
@@ -9129,6 +9384,9 @@ mod tests {
             };
 
         for (line, condition, version, expected, kind, price, mana) in [
+            ("If an opponent cast a blue spell this turn, you may pay {R} rather than pay this spell's mana cost.",
+             "opponent_blue_cast", 4, AlternativeCastCondition::OpponentCastBlueSpell,
+             "plain", "{R}", mana_json(0,0,0,0,1,0,0)),
             ("If you've been dealt damage by two or more creatures this turn, you may pay {R} rather than pay this spell's mana cost.",
              "damaged_by_two_creatures", 6, AlternativeCastCondition::DamagedByTwoCreatures,
              "plain", "{R}", mana_json(0,0,0,0,1,0,0)),
@@ -9833,6 +10091,9 @@ mod tests {
         );
         assert!(lower_cast_permission(&ctx_v6, &bad_beam_fp).is_err());
 
+        let fixed_record = base_record("oid", "Harmonize {3}{G}");
+        let fixed_program = base_program("oid", "Harmonize {3}{G}", vec![]);
+        let fixed_ctx = LoweringContext::new(&fixed_record, &fixed_program, 6);
         let harmonize_fixed = static_ability(
             "static:front:n1",
             "cast.cost",
@@ -9862,7 +10123,7 @@ mod tests {
             None
         );
         assert_eq!(
-            lower_cast_permission(&ctx_v6, &harmonize_fixed).unwrap(),
+            lower_cast_permission(&fixed_ctx, &harmonize_fixed).unwrap(),
             Some(AbilityKind::CastPermission {
                 permission: CastPermission::Harmonize {
                     mana: ManaCost {
@@ -9874,6 +10135,10 @@ mod tests {
             })
         );
 
+        let x_record = base_record("oid", "Harmonize {X}{G}{G}");
+        let mut x_program = base_program("oid", "Harmonize {X}{G}{G}", vec![]);
+        x_program.faces[0].mana_cost = Some("{X}{G}".into());
+        let x_ctx = LoweringContext::new(&x_record, &x_program, 6);
         let harmonize_x = static_ability(
             "static:front:n1",
             "cast.cost",
@@ -9900,7 +10165,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            lower_cast_permission(&ctx_v6, &harmonize_x).unwrap(),
+            lower_cast_permission(&x_ctx, &harmonize_x).unwrap(),
             Some(AbilityKind::CastPermission {
                 permission: CastPermission::Harmonize {
                     mana: ManaCost {
@@ -9911,6 +10176,11 @@ mod tests {
                 }
             })
         );
+
+        let mut mismatched_x = harmonize_x.clone();
+        mismatched_x.handlers[0]["harmonize"]["mana"]["G"] = json!(1);
+        assert!(lower_cast_permission(&x_ctx, &mismatched_x).is_err());
+        assert!(lower_cast_permission(&fixed_ctx, &harmonize_x).is_err());
 
         let offering = static_ability(
             "static:front:n1",
@@ -9933,8 +10203,12 @@ mod tests {
             }),
         );
         assert_eq!(lower_cast_permission(&ctx_v5, &offering).unwrap(), None);
+        let offering_program = base_program(&record.oracle_id, "Goblin offering", vec![offering.clone()]);
+        let offering_context = LoweringContext::new(&record, &offering_program, 6)
+            .with_face(&offering_program.faces[0]);
+        assert!(lower_cast_permission(&ctx_v6, &offering).is_err());
         assert_eq!(
-            lower_cast_permission(&ctx_v6, &offering).unwrap(),
+            lower_cast_permission(&offering_context, &offering).unwrap(),
             Some(AbilityKind::CastPermission {
                 permission: CastPermission::Offering {
                     subtype: "goblin".to_string(),
@@ -10204,10 +10478,14 @@ mod tests {
         );
         assert!(parse_evoke_hand_exile_spec(&bad_color).is_err());
 
-        let record = base_record("22222222-2222-4222-8222-222222222222", "");
-        let program = base_program("22222222-2222-4222-8222-222222222222", "", vec![]);
-        let ctx_v5 = LoweringContext::new(&record, &program, 5);
-        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let id = "22222222-2222-4222-8222-222222222222";
+        let oracle = "Flying\nHaste\nEvoke—Exile a black card from your hand.";
+        let record = base_record(id, oracle);
+        let program = base_program(id, oracle, vec![ab.clone()]);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5).with_face(&program.faces[0]);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6).with_face(&program.faces[0]);
+        let forged = ParsedEvokeHandExileSpec { color: ManaColor::Red, ..parsed };
+        assert!(verify_evoke_hand_exile_source(&ctx_v6, &ab, &forged).is_err());
         assert!(lower_cast_permission(&ctx_v5, &ab).unwrap().is_none());
         assert_eq!(
             lower_cast_permission(&ctx_v6, &ab).unwrap(),

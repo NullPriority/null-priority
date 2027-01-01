@@ -91,7 +91,7 @@ fn has_all_creature_types_cda_for_card(
             }
             has_all_creature_types_cda(printed, battlefield)
         }
-        CardLayout::Adventure => {
+        CardLayout::Adventure | CardLayout::Prepare => {
             if card.face_state() == FaceState::Back
                 && card.zone == Zone::Stack
                 && let Some(secondary) = printed.secondary_face.as_ref()
@@ -127,9 +127,7 @@ fn has_all_creature_types_cda_for_card(
                     })
             }
         }
-        CardLayout::Single | CardLayout::Prepare => {
-            has_all_creature_types_cda(printed, battlefield)
-        }
+        CardLayout::Single => has_all_creature_types_cda(printed, battlefield),
     }
 }
 
@@ -167,7 +165,7 @@ pub(super) fn is_creature_subtype(subtype: &str) -> bool {
 }
 
 /// True for closed CR 205.3 non-creature subtypes that Changeling never grants.
-pub(super) fn is_non_creature_subtype(subtype: &str) -> bool {
+pub(crate) fn is_non_creature_subtype(subtype: &str) -> bool {
     if is_land_subtype(subtype) {
         return true;
     }
@@ -184,6 +182,7 @@ pub(super) fn is_non_creature_subtype(subtype: &str) -> bool {
             | "blood"
             | "map"
             | "powerstone"
+            | "vibranium"
             | "gold"
             | "junk"
             | "contraption"
@@ -245,7 +244,7 @@ impl<'a> EarlyFacts<'a> {
         }
     }
 
-    fn printed_secondary(
+    pub(super) fn printed_secondary(
         printed: &'a CardDefinition,
         secondary: &'a CardFaceDefinition,
         card: &Card,
@@ -253,6 +252,8 @@ impl<'a> EarlyFacts<'a> {
         // CR 702.114a: Devoid is a Layer 5 CDA making the object colorless in all zones.
         let colors = if secondary.keywords.contains(&Keyword::Devoid) {
             Cow::Borrowed(&[][..])
+        } else if printed.layout == CardLayout::Flip {
+            Cow::Borrowed(printed.colors.as_slice())
         } else {
             Cow::Borrowed(secondary.colors.as_slice())
         };
@@ -348,6 +349,46 @@ impl<'a> EarlyFacts<'a> {
     }
 
     pub(super) fn printed_for_card(printed: &'a CardDefinition, card: &Card) -> Self {
+        if card.zone == Zone::Stack && card.face_state() == FaceState::Front
+            && let Some([left, _]) = printed.printed_room_faces()
+        {
+            let mut facts = Self::printed(printed);
+            facts.face_name = Some(left);
+            return facts;
+        }
+        if card.zone == Zone::Battlefield && let Some([left, _]) = printed.printed_room_faces()
+            && let Some(secondary) = printed.secondary_face.as_ref()
+            && let Some(doors) = card.unlocked_doors.as_ref()
+        {
+            use crate::game::state::RoomDoor;
+            return match (doors.is_unlocked(RoomDoor::Left), doors.is_unlocked(RoomDoor::Right)) {
+                (true, true) => Self::printed_split_combined(printed, secondary, card),
+                (true, false) => {
+                    let mut facts = Self::printed(printed);
+                    facts.face_name = Some(left);
+                    facts
+                }
+                (false, true) => {
+                    let mut facts = Self::printed_secondary(printed, secondary, card);
+                    facts.printed_mana_value_override = Some(super::facts::printed_mana_value_for_face(
+                        printed, FaceState::Back, Zone::Stack,
+                    ));
+                    facts
+                }
+                (false, false) => {
+                    let mut facts = Self::printed(printed);
+                    facts.face_name = Some("");
+                    facts.colors = Cow::Borrowed(&[]);
+                    facts.legendary = false;
+                    facts.snow = false;
+                    facts.world = false;
+                    facts.basic = false;
+                    facts.all_creature_types = false;
+                    facts.printed_mana_value_override = Some(0);
+                    facts
+                }
+            };
+        }
         match printed.layout {
             CardLayout::Transform | CardLayout::ModalDfc | CardLayout::Flip => {
                 if card.face_state() == FaceState::Back
@@ -358,8 +399,8 @@ impl<'a> EarlyFacts<'a> {
                     Self::printed(printed)
                 }
             }
-            CardLayout::Adventure => {
-                // CR 715.4: Adventure characteristics apply only on the stack.
+            CardLayout::Adventure | CardLayout::Prepare => {
+                // Secondary spell characteristics apply only on the stack.
                 if card.face_state() == FaceState::Back
                     && card.zone == Zone::Stack
                     && let Some(secondary) = printed.secondary_face.as_ref()
@@ -385,7 +426,7 @@ impl<'a> EarlyFacts<'a> {
                     Self::printed(printed)
                 }
             }
-            CardLayout::Single | CardLayout::Prepare => Self::printed(printed),
+            CardLayout::Single => Self::printed(printed),
         }
     }
 
@@ -581,6 +622,7 @@ pub fn apply_color_remove(colors: &mut Vec<ManaColor>, removed: &[ManaColor]) {
 
 #[derive(Clone, Copy)]
 enum FormEdit<'a> {
+    ChosenSubtype,
     Timed(usize),
     Attached(&'a AttachedFormChange),
     ControllerLife(SeatId),
@@ -591,6 +633,7 @@ enum FormEdit<'a> {
         changes: &'a [AttachedFormChange],
     },
     RemoveCreature,
+    Bestow,
     AnimateEnchantment,
 }
 
@@ -651,7 +694,7 @@ pub(super) fn apply_nonbattlefield_types(
             if state.synthetic_token_form(source.reference()).is_some() { continue; }
             return Err(Error::new(ErrorCode::InvalidState, "cross-zone source lacks definition"));
         };
-        for ability in &owner.abilities {
+        for ability in owner.live_programs(source) {
             let modifiers = match &ability.kind {
                 AbilityKind::QualifiedContinuous { modifier } => std::slice::from_ref(modifier),
                 AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.as_slice(),
@@ -661,7 +704,7 @@ pub(super) fn apply_nonbattlefield_types(
                 let Some(addition) = modifier.cross_zone_addition() else { continue };
                 if !super::modifiers::leveler_ability_active(source, owner, &ability.id)
                     || !super::modifiers::station_ability_active(source, owner, &ability.id)
-                    || !super::modifiers::class_level_ability_active(source, owner, &ability.id)
+                    || !super::modifiers::component_ability_active(state, source, owner, &ability.id)
                     || (!source.attachments.is_empty()
                         && early_facts_inner(state, catalog, source, false)?.ability_loss_at.is_some())
                 {
@@ -1017,6 +1060,47 @@ fn copiable_facts<'a>(
     Ok(facts)
 }
 
+/// The current fixed mana cost, including face and copy exceptions.
+/// A value-only copy patch cannot supply exact color reductions.
+pub(crate) fn current_fixed_mana_cost(
+    state: &State, catalog: &Catalog, card: &Card,
+) -> Result<Option<crate::game::artifacts::ManaCost>, Error> {
+    use crate::game::artifacts::ManaCost;
+    let zero = ManaCost { generic: 0, colored: [0; 6] };
+    if state.continuous_effects.iter().any(|effect| {
+        effect.target == card.reference()
+            && effect.copy_values.as_ref().is_some_and(|copy| copy.mana_value.is_some())
+            && !copy_duration_survived_cleanup(effect.duration, effect.applied_turn, state.turn_sequence())
+    }) {
+        return Ok(None);
+    }
+    if card.face_down || state.synthetic_token_form(card.reference()).is_some()
+        || state.copied_token_form(card.reference()).and_then(|form| form.exception.as_ref())
+            .is_some_and(|exception| exception.remove_mana_cost)
+    {
+        return Ok(Some(zero));
+    }
+    let definition = definition(catalog, card)?;
+    let (mana, abilities) = match definition.layout {
+        CardLayout::Transform | CardLayout::ModalDfc if card.face_state() == FaceState::Back => {
+            let Some(face) = definition.secondary_face.as_ref() else { return Ok(None) };
+            (face.mana_cost, face.abilities.as_slice())
+        }
+        CardLayout::Prepare if card.zone == Zone::Stack && card.face_state() == FaceState::Back => {
+            let Some(face) = definition.secondary_face.as_ref() else { return Ok(None) };
+            (face.mana_cost, face.abilities.as_slice())
+        }
+        CardLayout::Split => return Ok(None),
+        _ => (definition.mana_cost, definition.abilities.as_slice()),
+    };
+    if abilities.iter().any(|ability| matches!(ability.kind, AbilityKind::Spell)
+        && ability.costs.as_ref().is_some_and(|cost| cost.has_extended_mana()))
+    {
+        return Ok(None);
+    }
+    Ok(Some(mana.unwrap_or(zero)))
+}
+
 fn copiable_keywords(
     state: &State,
     catalog: &Catalog,
@@ -1037,7 +1121,7 @@ fn copiable_keywords(
                     printed.keywords.clone()
                 }
             }
-            CardLayout::Adventure => {
+            CardLayout::Adventure | CardLayout::Prepare => {
                 if card.face_state() == FaceState::Back
                     && card.zone == Zone::Stack
                     && let Some(secondary) = printed.secondary_face.as_ref()
@@ -1068,7 +1152,7 @@ fn copiable_keywords(
                     combined
                 }
             }
-            CardLayout::Single | CardLayout::Prepare => printed.keywords.clone(),
+            CardLayout::Single => printed.keywords.clone(),
         }
     } else {
         Vec::new()
@@ -1096,6 +1180,15 @@ fn copy_duration_survived_cleanup(duration: Duration, applied_turn: u64, current
             && current_turn > applied_turn.saturating_add(1))
 }
 
+pub(super) fn apply_bestow(facts: &mut EarlyFacts<'_>) {
+    facts.types.to_mut().retain(|kind| *kind != CardType::Creature);
+    if !facts.types.contains(&CardType::Kindred) {
+        facts.subtypes.to_mut().retain(|subtype| is_non_creature_subtype(subtype));
+        facts.all_creature_types = false;
+    }
+    apply_subtype_add(facts.subtypes.to_mut(), &["Aura".to_owned()]);
+}
+
 fn early_facts_inner<'a>(
     state: &State,
     catalog: &'a Catalog,
@@ -1114,10 +1207,18 @@ fn early_facts_with_animation<'a>(
 ) -> Result<EarlyFacts<'a>, Error> {
     let reference = card.reference();
     let mut facts = copiable_facts(state, catalog, card)?;
+    if card.zone == Zone::Stack && card.is_bestowed() {
+        apply_bestow(&mut facts);
+    }
     if card.zone != Zone::Battlefield || catalog.schema_version() < 6 {
         if apply_global_forms && card.zone != Zone::Battlefield {
             apply_nonbattlefield_types(state, catalog, card,
                 (card.zone == Zone::Stack).then_some(card.controller), &mut facts)?;
+        }
+        if catalog.schema_version() >= 6 && card.zone == Zone::Stack
+            && let Some(colors) = super::stack_spell_color(state, reference)
+        {
+            apply_color_set(facts.colors.to_mut(), colors)?;
         }
         return Ok(facts);
     }
@@ -1239,6 +1340,15 @@ fn early_facts_with_animation<'a>(
         }
     }
     let mut edits = Vec::new();
+    if card.zone == Zone::Battlefield && !card.face_down && !card.phased_out
+        && facts.printed.is_some_and(|owner| owner.live_programs(card).iter().any(|ability|
+            matches!(ability.kind, AbilityKind::AddChosenCreatureTypeToSource)))
+    {
+        edits.push((card.timestamp, FormEdit::ChosenSubtype));
+    }
+    if card.is_bestowed() && !card.face_down {
+        edits.push((card.timestamp, FormEdit::Bestow));
+    }
     if card.attachment_effect == Some(AttachmentEffect::RemoveCreatureType)
         && let Some(link) = current_object_attachment(state, reference)?
     {
@@ -1314,7 +1424,7 @@ fn early_facts_with_animation<'a>(
             // A controlled Aura must still be attached to this exact host.
             let mut controlled_aura = false;
             if source_ref != reference && card.controller == controller
-                && owner.abilities.iter().any(|ab| matches!(&ab.kind,
+                && owner.live_programs(source).iter().any(|ab| matches!(&ab.kind,
                     AbilityKind::QualifiedContinuous { modifier } if matches!(
                         modifier.base.recipients, RecipientBinding::SourceControlledAuraRecipient { .. })))
             {
@@ -1372,10 +1482,10 @@ fn early_facts_with_animation<'a>(
                     },
                 ));
             };
-            for ability in &owner.abilities {
+            for ability in owner.live_programs(source) {
                 if !super::modifiers::leveler_ability_active(source, owner, &ability.id)
                     || !super::modifiers::station_ability_active(source, owner, &ability.id)
-                    || !super::modifiers::class_level_ability_active(source, owner, &ability.id)
+                    || !super::modifiers::component_ability_active(state, source, owner, &ability.id)
                 {
                     continue;
                 }
@@ -1411,9 +1521,14 @@ fn early_facts_with_animation<'a>(
             }
         }
     }
+    let order_timed_types = state.continuous_effects.iter().any(|effect| {
+        effect.target == reference && effect.creature_subtype_set.is_some()
+    });
     for (index, effect) in state.continuous_effects.iter().enumerate() {
-        if effect.target == reference && (effect.set_colors.is_some()
-            || effect.remove_all_abilities || effect.replaced_basic_land_type.is_some())
+        if effect.target == reference && (effect.set_colors.is_some() || effect.add_color.is_some()
+            || effect.remove_all_abilities || effect.replaced_basic_land_type.is_some()
+            || (order_timed_types && (!effect.added_card_types.is_empty() || !effect.added_subtypes.is_empty()
+                || effect.replaced_creature_type.is_some() || effect.creature_subtype_set.is_some())))
         {
             // Older color-only and land-type journals had no explicit timestamp.
             edits.push((effect.keyword_timestamp.unwrap_or(card.timestamp), FormEdit::Timed(index)));
@@ -1424,10 +1539,27 @@ fn early_facts_with_animation<'a>(
     // persisting matches across layers per CR 613.6 when an earlier layer modifies the object.
     let mut global_matched = vec![false; edits.len()];
     for layer in [3u8, 4u8, 5u8, 6u8, 7u8] {
+        // CR 701.52 and 613.1d: the current Ring-bearer is legendary.
+        // Its designation changes characteristics outside the copiable layer.
+        if layer == 4 && state.player(card.controller)?.ring_state.as_ref()
+            .and_then(|ring| ring.current_ring_bearer(state, card.controller)) == Some(reference)
+        {
+            facts.legendary = true;
+        }
         for (idx, &(timestamp, edit)) in edits.iter().enumerate() {
             match edit {
+                FormEdit::ChosenSubtype => {
+                    if layer == 4 && (facts.has_type(CardType::Creature) || facts.has_type(CardType::Kindred))
+                        && let Some(subtype) = state.chosen_creature_type(reference)
+                    {
+                        apply_subtype_add(facts.subtypes.to_mut(), &[subtype.to_owned()]);
+                    }
+                }
                 FormEdit::Timed(index) => {
                     let effect = &state.continuous_effects[index];
+                    if layer == 4 && order_timed_types {
+                        apply_timed_creature_type_edits(&mut facts, effect);
+                    }
                     if layer == 4 && facts.types.contains(&CardType::Land)
                         && let Some(basic) = effect.replaced_basic_land_type
                     {
@@ -1439,8 +1571,16 @@ fn early_facts_with_animation<'a>(
                         facts.ability_loss_at.get_or_insert(0);
                         facts.basic_land_type_override_at.get_or_insert(0);
                     }
-                    if layer == 5 && let Some(colors) = &effect.set_colors {
-                        apply_color_set(facts.colors.to_mut(), colors)?;
+                    if layer == 5 {
+                        if let Some(colors) = &effect.set_colors {
+                            apply_color_set(facts.colors.to_mut(), colors)?;
+                        }
+                        if let Some(color) = effect.add_color {
+                            let colors = facts.colors.to_mut();
+                            if !colors.contains(&color) {
+                                colors.push(color);
+                            }
+                        }
                     }
                     if layer == 6 && effect.remove_all_abilities {
                         facts.ability_loss_at = Some(facts.ability_loss_at
@@ -1503,6 +1643,11 @@ fn early_facts_with_animation<'a>(
                         facts.base_override = Some((value, value));
                     }
                 }
+                FormEdit::Bestow => {
+                    if layer == 4 {
+                        apply_bestow(&mut facts);
+                    }
+                }
                 FormEdit::RemoveCreature => {
                     if layer == 4 && facts.types.contains(&CardType::Creature) {
                         facts
@@ -1535,7 +1680,7 @@ fn early_facts_with_animation<'a>(
             .get(CounterKind::Charge.name())
             .copied()
             .unwrap_or(0);
-        let station_animates = printed.abilities.iter().any(|ability| {
+        let station_animates = printed.live_programs(card).iter().any(|ability| {
             let check = |modifier: &QualifiedContinuousModifier| -> bool {
                 modifier
                     .station_symbols
@@ -1558,48 +1703,68 @@ fn early_facts_with_animation<'a>(
             apply_type_add(facts.types.to_mut(), &[CardType::Creature]);
         }
     }
-    for effect in &state.continuous_effects {
-        if effect.target == reference && !effect.added_card_types.is_empty() {
-            if effect.retain_types {
-                apply_type_add(facts.types.to_mut(), &effect.added_card_types);
-            } else {
-                let types = facts.types.to_mut();
-                types.clear();
-                apply_type_add(types, &effect.added_card_types);
-                if !effect.retain_creature_subtypes {
-                    facts.subtypes.to_mut().clear();
-                    facts.all_creature_types = false;
-                }
+    if order_timed_types && !facts.has_type(CardType::Creature) && !facts.has_type(CardType::Kindred) {
+        facts.all_creature_types = false;
+    }
+    if !order_timed_types {
+        for effect in &state.continuous_effects {
+            if effect.target == reference {
+                apply_timed_creature_type_edits(&mut facts, effect);
             }
-        }
-        if effect.target == reference
-            && !effect.added_subtypes.is_empty()
-            && !effect.added_card_types.is_empty()
-            && !effect.retain_creature_subtypes
-            && effect.retain_types
-            && facts.types.contains(&CardType::Creature)
-        {
-            facts
-                .subtypes
-                .to_mut()
-                .retain(|subtype| is_non_creature_subtype(subtype));
-            facts.all_creature_types = false;
-        }
-        if effect.target == reference && !effect.added_subtypes.is_empty() {
-            apply_subtype_add(facts.subtypes.to_mut(), &effect.added_subtypes);
-        }
-        if effect.target == reference
-            && let Some(replacement) = effect.replaced_creature_type.as_ref()
-            && (facts.types.contains(&CardType::Creature)
-                || facts.types.contains(&CardType::Kindred))
-        {
-            let subtypes = facts.subtypes.to_mut();
-            subtypes.retain(|subtype| is_non_creature_subtype(subtype));
-            facts.all_creature_types = false;
-            apply_subtype_add(subtypes, std::slice::from_ref(replacement));
         }
     }
     Ok(facts)
+}
+
+fn apply_timed_creature_type_edits(facts: &mut EarlyFacts<'_>, effect: &super::TimedModifier) {
+    use crate::game::artifacts::instruction::CreatureSubtypeSet;
+    if !effect.added_card_types.is_empty() {
+        if effect.retain_types {
+            apply_type_add(facts.types.to_mut(), &effect.added_card_types);
+        } else {
+            let types = facts.types.to_mut();
+            types.clear();
+            apply_type_add(types, &effect.added_card_types);
+            if !effect.retain_creature_subtypes {
+                facts.subtypes.to_mut().clear();
+                facts.all_creature_types = false;
+            }
+        }
+    }
+    if !effect.added_subtypes.is_empty()
+        && !effect.added_card_types.is_empty()
+        && !effect.retain_creature_subtypes
+        && effect.retain_types
+        && facts.types.contains(&CardType::Creature)
+    {
+        facts
+            .subtypes
+            .to_mut()
+            .retain(|subtype| is_non_creature_subtype(subtype));
+        facts.all_creature_types = false;
+    }
+    if !effect.added_subtypes.is_empty() {
+        apply_subtype_add(facts.subtypes.to_mut(), &effect.added_subtypes);
+    }
+    if let Some(replacement) = effect.replaced_creature_type.as_ref()
+        && (facts.types.contains(&CardType::Creature)
+            || facts.types.contains(&CardType::Kindred))
+    {
+        let subtypes = facts.subtypes.to_mut();
+        subtypes.retain(|subtype| is_non_creature_subtype(subtype));
+        facts.all_creature_types = false;
+        apply_subtype_add(subtypes, std::slice::from_ref(replacement));
+    }
+    match effect.creature_subtype_set {
+        Some(CreatureSubtypeSet::All) => {
+            facts.all_creature_types = true;
+        }
+        Some(CreatureSubtypeSet::None) => {
+            facts.all_creature_types = false;
+            facts.subtypes.to_mut().retain(|subtype| is_non_creature_subtype(subtype));
+        }
+        _ => {}
+    }
 }
 
 /// Typed Layer 1a copiable-value assignment patch (CR 707.2).
@@ -3548,6 +3713,45 @@ mod tests {
         let elf2 = insert_bf_card(&mut l5_wash_first, "94000000-0000-0000-0000-000000000006", SeatId(0));
         let elf2_early = early_facts(&l5_wash_first, &catalog, l5_wash_first.object(elf2).unwrap()).unwrap();
         assert!(elf2_early.colors.is_empty());
+    }
+
+    #[test]
+    fn linked_chosen_type_adds_only_to_the_current_battlefield_incarnation() {
+        use crate::game::artifacts::{EntryRule, fixture_ability, fixture_catalog_v6};
+        use crate::game::rules_profile::RulesProfile;
+        use crate::game::state::{GameConfig, SeatId};
+        let seat = SeatId(0);
+        let id = "92000000-0000-0000-0000-000000000093";
+        let mut definition = copy_test_def(id, "Selector", vec![CardType::Creature],
+            false, vec!["golem"], vec![], Some(1), Some(1));
+        definition.abilities.push(fixture_ability(format!("{id}:static"),
+            AbilityKind::AddChosenCreatureTypeToSource, vec![], vec![]));
+        assert!(fixture_catalog_v6(vec![definition.clone()]).is_err());
+        definition.abilities.push(fixture_ability(format!("{id}:entry"),
+            AbilityKind::Entry { rule: EntryRule::ChooseCreatureType {
+                options: vec![], counter_per_controlled: None,
+            }}, vec![], vec![]));
+        let catalog = fixture_catalog_v6(vec![definition]).unwrap();
+        let mut state = State::empty("source-chosen-type".into(), 1, seat, GameConfig {
+            rules_profile: RulesProfile::for_catalog_schema(6),
+            ..GameConfig::default()
+        }, [("A".into(), 40), ("B".into(), 40)]).unwrap();
+        let other = insert_bf_card(&mut state, id, seat);
+        let original = insert_bf_card(&mut state, id, seat);
+        let hand = state.move_object(original, Zone::Hand, None).unwrap();
+        let first = state.move_object(hand, Zone::Battlefield, Some(seat)).unwrap();
+        state.install_entry_creature_type(first, "elf").unwrap();
+        let read = |state: &State, object| early_facts(state, &catalog, state.object(object).unwrap())
+            .unwrap().subtypes.into_owned();
+        assert_eq!(read(&state, first), ["golem", "elf"]);
+        assert_eq!(read(&state, other), ["golem"]);
+        state.change_control(first, SeatId(1)).unwrap();
+        assert_eq!(read(&state, first), ["golem", "elf"]);
+        let hand = state.move_object(first, Zone::Hand, None).unwrap();
+        assert_eq!(read(&state, hand), ["golem"]);
+        let second = state.move_object(hand, Zone::Battlefield, Some(seat)).unwrap();
+        state.install_entry_creature_type(second, "wizard").unwrap();
+        assert_eq!(read(&state, second), ["golem", "wizard"]);
     }
 
     #[test]

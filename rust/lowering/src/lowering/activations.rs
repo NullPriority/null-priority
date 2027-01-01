@@ -5,17 +5,19 @@
 //! `_np_rules_native::game::artifacts::*` with zero mirror structs.
 
 mod catalog;
+mod draw_prices;
 mod channel;
 mod equipment;
 pub(super) use equipment::validate_token_equip_child;
 mod granted;
+pub(super) mod temporary_mana;
 mod keywords;
 pub mod mana;
 mod mana_potential;
 mod pricing;
 mod requirements;
 pub(crate) mod selected_costs;
-mod zone_returns;
+pub(crate) mod zone_returns;
 
 use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_u32, is_version_one};
@@ -26,10 +28,49 @@ use _np_rules_native::game::artifacts::activation_requirements::{ActivationRequi
 use _np_rules_native::game::artifacts::cost::{CostSpec, validate_priced_mana_input};
 use _np_rules_native::game::artifacts::{AbilityKind, ManaColor, Operation, TargetRequirement};
 
+pub(super) fn lower_boast_permission(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    let id = "permission.activation.boast-twice.v1";
+    if !ability.handlers.iter().any(|handler| handler_id(handler) == Some(id)) {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 || ability.event != "activation.permission"
+        || ability.active_zone != "battlefield"
+        || !ability.has_capability("activation.boast.controlled_twice_on_your_turn")
+        || ability.handlers != [json!({"event":"activation.permission","handler_id":id,"schema_version":1})]
+        || !ability.effects.is_empty() || !ability.modes.is_empty() || ability.cost_schema.is_some()
+        || ability.target_schema.is_some() || ability.event_condition.is_some()
+        || ability.destination.is_some() || ability.trigger_limit.is_some()
+    {
+        return Err(LoweringError::native("Boast permission requires its exact controlled-creature envelope"));
+    }
+    Ok(Some(AbilityKind::AllowControlledCreatureBoastTwice))
+}
+
 pub(super) fn lower_fixed_activation_ban(
     spec: &ActivationBanSpec,
 ) -> LoweringResult<_np_rules_native::game::artifacts::AbilityKind> {
-    use _np_rules_native::game::artifacts::{AbilityKind, AttachedActivationScope};
+    use _np_rules_native::game::artifacts::{
+        AbilityKind, AttachedActivationScope, BattlefieldActivationBanScope, CardType,
+        PlayerActivationBanScope,
+    };
+    if spec.controller_relation == ActivationBanControllerRelation::Any
+        && !spec.prevents_untap && spec.predicate_types_any.is_empty()
+        && spec.predicate_zones.is_empty()
+    {
+        let scope = match (spec.subject_relation, spec.scope, spec.player_restriction) {
+            (ActivationBanSubjectRelation::Actor, ActivationBanScope::All,
+                Some(ActivationBanPlayerRestriction::ActorOtherTurn)) =>
+                Some(PlayerActivationBanScope::DuringOtherPlayersTurn),
+            (ActivationBanSubjectRelation::CyclingPlayers, ActivationBanScope::Cycling, None) =>
+                Some(PlayerActivationBanScope::Cycling),
+            _ => None,
+        };
+        if let Some(scope) = scope {
+            return Ok(AbilityKind::PlayerActivationBan { scope });
+        }
+    }
     if spec.scope == ActivationBanScope::All
         && spec.controller_relation == ActivationBanControllerRelation::Any
         && spec.player_restriction.is_none()
@@ -41,12 +82,37 @@ pub(super) fn lower_fixed_activation_ban(
             {
                 return Ok(AbilityKind::ProhibitArtifactActivations);
             }
-            ActivationBanSubjectRelation::EnchantedObject if spec.prevents_untap
-                && spec.predicate_types_any.is_empty() && spec.predicate_zones.is_empty() =>
+            ActivationBanSubjectRelation::EnchantedObject
+                if spec.predicate_types_any.is_empty() && spec.predicate_zones.is_empty() =>
             {
                 return Ok(AbilityKind::AttachedActivationRule { scope: AttachedActivationScope::All });
             }
             _ => {}
+        }
+    }
+    if spec.subject_relation == ActivationBanSubjectRelation::Query
+        && !spec.prevents_untap
+        && spec.player_restriction.is_none()
+        && spec.predicate_zones == ["battlefield"]
+    {
+        let mut types_any = spec.predicate_types_any.iter().map(|ty| match ty.as_str() {
+            "artifact" => Ok(CardType::Artifact),
+            "creature" => Ok(CardType::Creature),
+            "planeswalker" => Ok(CardType::Planeswalker),
+            _ => Err(LoweringError::native("unsupported battlefield activation ban source type")),
+        }).collect::<LoweringResult<Vec<_>>>()?;
+        types_any.sort_unstable();
+        let opponents_only = spec.controller_relation == ActivationBanControllerRelation::SourceOpponents;
+        let scope = match spec.scope {
+            ActivationBanScope::All => BattlefieldActivationBanScope::All,
+            ActivationBanScope::Nonmana => BattlefieldActivationBanScope::Nonmana,
+            ActivationBanScope::Loyalty
+                if types_any == [CardType::Planeswalker] && !opponents_only =>
+                    BattlefieldActivationBanScope::Loyalty,
+            _ => return Err(LoweringError::native("unsupported activation.permission query scope")),
+        };
+        if !types_any.is_empty() && types_any.windows(2).all(|pair| pair[0] < pair[1]) {
+            return Ok(AbilityKind::BattlefieldActivationBan { types_any, scope, opponents_only });
         }
     }
     Err(LoweringError::native("unsupported activation.permission subject or scope"))
@@ -66,6 +132,54 @@ use self::pricing::{compact_cost_schema_matches, is_verified_gain_life_builtin_k
 use self::requirements::{activation_limit_value, checked_boast_descriptor, checked_life_payment, checked_power_up_descriptor, lower_activation_conditions, lower_legendary_creature_reduction, lower_local_mana_adjustment, loyalty_activation, push_activation_limit, source_counter_cost};
 use self::selected_costs::{basic_land_subtype_pair, is_fixed_basic_land_search, is_mana_tap_or_sacrifice_supplemental, is_station_object_cost, selected_object_payment};
 use self::zone_returns::{is_aura_self_bounce_return, own_graveyard_return, parse_pending_announced_x_activation_cost, parse_pending_energy_activation_cost};
+
+fn verified_public_timing(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    marker: &Value,
+    flags: ActivationFlags,
+    meta: &SourceMeta,
+) -> Option<ActivationTiming> {
+    if ctx.schema_version < 6 || flags.mana_ability || ability.active_zone != "battlefield"
+        || !ability.has_capability("activation.permission.public_battlefield")
+    {
+        return None;
+    }
+    let map = marker.as_object()?;
+    if map.len() != 2 {
+        return None;
+    }
+    let (timing, clause) = match (
+        map.get("schema_version")?.as_u64()?,
+        map.get("timing")?.as_str()?,
+        flags.sorcery_speed,
+    ) {
+        (2, "any_upkeep", false) =>
+            (ActivationTiming::AnyUpkeep, "Any player may activate this ability but only during any upkeep step."),
+        (2, "activators_draw_step", false) =>
+            (ActivationTiming::ActivatorsDrawStep, "Any player may activate this ability but only during their draw step."),
+        (3, "opponents_sorcery", true) =>
+            (ActivationTiming::SourceOpponentsSorcery, "Only your opponents may activate this ability and only as a sorcery."),
+        _ => return None,
+    };
+    if timing != ActivationTiming::SourceOpponentsSorcery
+        && !ability.has_capability("activation.permission.public_step_window")
+    {
+        return None;
+    }
+    let oracle = ctx.face.map_or(ctx.record.oracle_text.as_str(), |face| face.oracle_text.as_str());
+    let line = oracle.lines().nth(usize::try_from(meta.line_index).ok()?)?;
+    let (prefix, actual_clause) = line.trim().rsplit_once(". ")?;
+    if actual_clause != clause {
+        return None;
+    }
+    let catalog_line = format!("{prefix}.");
+    let catalog_sorcery_line = format!("{catalog_line} Activate only as a sorcery.");
+    (meta.oracle_line == catalog_line
+        || (timing == ActivationTiming::SourceOpponentsSorcery
+            && meta.oracle_line == catalog_sorcery_line))
+        .then_some(timing)
+}
 
 fn parse_wave5a_public_activation_timing(
     value: &Value,
@@ -217,6 +331,65 @@ pub(super) fn is_variable_reinforce(ability: &AbilityIR) -> bool {
                 && cost["discard_source"].as_bool() == Some(true))
 }
 
+fn verified_variable_channel(ability: &AbilityIR, raw: &Map<String, Value>) -> bool {
+    if ability.active_zone != "hand"
+        || ![
+            "activation.mana_cost.announced_x",
+            "activation.mana_cost.announced_x_source_discard",
+            "activation.source_zone_change.fixed",
+            "quantity_expression.declared_effect_amount",
+        ].into_iter().all(|capability| ability.has_capability(capability))
+    {
+        return false;
+    }
+    let Some(cost_text) = raw.get("cost_text").and_then(Value::as_str) else {
+        return false;
+    };
+    let Some(mana_text) = cost_text.strip_suffix(", Discard this card") else {
+        return false;
+    };
+    let Some(cost_schema) = &ability.cost_schema else {
+        return false;
+    };
+    let Ok((printed_mana, symbols)) =
+        crate::lowering::costs::parse_printed_mana_cost(Some(mana_text))
+    else {
+        return false;
+    };
+    cost_schema.get("text").and_then(Value::as_str) == Some(cost_text)
+        && raw.get("mana") == Some(&mana_cost_to_json(printed_mana))
+        && cost_schema.get("mana") == raw.get("mana")
+        && symbols == ["X"]
+        && raw.get("announced_x_symbols") == Some(&json!(1))
+        && raw.get("oracle_line").and_then(Value::as_str)
+            .is_some_and(|line| line.starts_with(&format!("Channel — {cost_text}: ")))
+        && raw.get("sorcery_speed") == Some(&Value::Bool(false))
+        && raw.get("tap_source") == Some(&Value::Bool(false))
+        && raw.get("sacrifice_source") == Some(&Value::Bool(false))
+        && raw.get("mana_ability") == Some(&Value::Bool(false))
+}
+
+pub(crate) fn verified_hand_channel_x(ctx: &LoweringContext<'_>) -> LoweringResult<bool> {
+    let Some(ability) = ctx.current_ability else { return Ok(false); };
+    if ctx.schema_version < 6 || ability.event != "activate" || ability.active_zone != "hand"
+        || ability.handlers.len() != 1 || !ability.modes.is_empty()
+    {
+        return Ok(false);
+    }
+    let Some(raw) = ability.handlers[0].get("ability").and_then(Value::as_object) else {
+        return Ok(false);
+    };
+    if !verified_variable_channel(ability, raw) {
+        return Ok(false);
+    }
+    Ok(matches!(try_non_battlefield_access(ctx, ability)?,
+        Some(AbilityKind::Activated { activation })
+            if activation.access == ActivationAccess::HandOwner
+                && activation.cost.discard_source
+                && activation.result == ActivationResult::Stack)
+        && lower_object_costs(ctx, ability)?.is_some_and(|cost| cost.x_units == 1))
+}
+
 fn announced_x_payment(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -228,7 +401,7 @@ fn announced_x_payment(
         || x_spec.announced_x_symbols == 0
         || x_spec.untap_source
         || (x_spec.discard_source && !(ctx.schema_version >= 6
-            && is_variable_reinforce(ability)
+            && (is_variable_reinforce(ability) || verified_variable_channel(ability, raw))
             && raw.get("discard_source") == Some(&Value::Bool(true))
             && raw.get("zones") == Some(&json!(["hand"]))
             && x_spec.announced_x_minimum.is_none()
@@ -590,6 +763,7 @@ pub fn lower_activation(
     let mut is_boast = false;
     let mut chosen_output: Option<ManaOutput> = None;
     let mut w8_mana_activation: Option<ActivationSpec> = None;
+    let mut fixed_mana_aftermath = None;
     let mut requirements = ActivationRequirements::default();
 
     if ctx.schema_version >= 5 {
@@ -710,6 +884,24 @@ pub fn lower_activation(
             .filter(|v| !v.is_null())
         {
             if let Ok(adjustment) = lower_local_mana_adjustment(ctx, raw_reduction) {
+                if adjustment.scaling.is_target_creature_power() {
+                    use _np_rules_native::game::artifacts::activation_requirements::ActivationManaScaling;
+                    let clause = match &adjustment.scaling {
+                        ActivationManaScaling::TargetCreaturePower =>
+                            "This ability costs {X} less to activate, where X is the power of the creature it targets.".to_owned(),
+                        ActivationManaScaling::TargetCreaturePowerAtMost { maximum } => format!(
+                            "This ability costs {{1}} less to activate if it targets a creature with power {maximum} or less."
+                        ),
+                        _ => return Err(LoweringError::native("invalid target power price")),
+                    };
+                    let oracle = ctx.face.map_or(ctx.record.oracle_text.as_str(), |face| face.oracle_text.as_str());
+                    if !ability.has_capability("activation.mana_cost.ability_local_target_value")
+                        || !meta.oracle_line.ends_with(&format!(". {clause}"))
+                        || oracle.lines().nth(meta.line_index as usize).map(str::trim) != Some(meta.oracle_line.as_str())
+                    {
+                        return Err(LoweringError::native("activation target power price differs from its pinned source line"));
+                    }
+                }
                 requirements.local_mana_adjustment = Some(adjustment);
                 expected.insert("ability_local_mana_reduction".into(), raw_reduction.clone());
             }
@@ -807,11 +999,14 @@ pub fn lower_activation(
                     .get("ability")
                     .and_then(Value::as_object)
                     .and_then(|body| body.get("result"));
+                fixed_mana_aftermath = self::mana::lower_fixed_mana_aftermath(
+                    ctx, ability, authorities[0], raw, &meta, mana,
+                )?;
                 if handler_result == Some(raw_result)
-                    && matches!(
+                    && (fixed_mana_aftermath.is_some() || matches!(
                         raw_result.get("kind").and_then(Value::as_str),
                         Some("damage_controller" | "skip_actor_untap" | "gain_controller_life")
-                    )
+                    ))
                 {
                     expected.insert("fixed_mana_result".into(), raw_result.clone());
                 }
@@ -857,7 +1052,8 @@ pub fn lower_activation(
             && (graveyard_disallowed
                 || (flags.mana_ability
                     && !is_conditional_mana_candidate
-                    && !is_supplemental_mana_candidate))
+                    && !is_supplemental_mana_candidate
+                    && fixed_mana_aftermath.is_none()))
         {
             if !graveyard && flags.mana_ability {
                 match crate::lowering::activations::mana::conditions::try_lower_w8_mana_condition(ctx.schema_version, raw) {
@@ -966,6 +1162,11 @@ pub fn lower_activation(
         requirements.source_payment = Some(payment);
         expected.insert(field.into(), raw[field].clone());
     }
+    let draw_price = draw_prices::bind(
+        ctx, ability, raw, &meta, flags, mana, &mut requirements,
+        supplemental.is_some() || life_payment != 0 || energy_payment != 0
+            || exile_source || raw.get("discard_source") == Some(&json!(true)) || untap_source || loyalty_delta.is_some(),
+    )?;
     let expected_ability = Value::Object(expected);
     let expected_catalog = catalog_envelope(expected_ability.clone());
     if !catalog_matches(catalog, expected_ability) {
@@ -1037,12 +1238,33 @@ pub fn lower_activation(
             parse_mana_spend_restriction(ctx.schema_version, value, true, true)?;
             None
         }
-        Some(value) => Some(parse_mana_spend_restriction(
-            ctx.schema_version,
-            value,
-            flags.mana_ability,
-            has_mana_spend_restriction_proof(ctx.schema_version, ability, raw),
-        )?),
+        Some(value) if flags.mana_ability && authorities.len() == 1
+            && self::mana::is_fixed_typed_spend_handler(authorities[0]) =>
+        {
+            Some(self::mana::parse_fixed_typed_spend_restriction(
+                ctx.schema_version, ability, &meta, value,
+            )?)
+        }
+        Some(value) => {
+            let bound = if flags.mana_ability && authorities.len() == 1
+                && handler_id(authorities[0]) == Some(self::catalog::FIXED)
+            {
+                self::mana::parse_source_bound_spend_restriction(
+                    ctx.schema_version, ability, &meta, value,
+                )?
+            } else {
+                None
+            };
+            Some(match bound {
+                Some(restriction) => restriction,
+                None => parse_mana_spend_restriction(
+                    ctx.schema_version,
+                    value,
+                    flags.mana_ability,
+                    has_mana_spend_restriction_proof(ctx.schema_version, ability, raw),
+                )?,
+            })
+        }
     };
 
     // Canonical Equip (including restricted-Equip and equip-planeswalker verification).
@@ -1128,6 +1350,16 @@ pub fn lower_activation(
         }
     }
 
+    let scoped_max_speed = super::max_speed::bind_activation(
+        ctx, ability, &meta.oracle_line, meta.line_index, &meta.cost_text,
+    )?;
+    if scoped_max_speed {
+        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        if requirements.condition.is_some() {
+            return Err(LoweringError::native("Max Speed activation retains a second condition"));
+        }
+        requirements.condition = Some(PublicCondition::ControllerMaxSpeed);
+    }
     let has_price_options = !requirements.price_options.is_empty();
     let limit_wire = raw.get("activation_limit").and_then(Value::as_str);
     let mut expected_cost = expected_cost_schema(
@@ -1169,6 +1401,9 @@ pub fn lower_activation(
     }
     if let Some((field, _)) = source_payment {
         expected_cost.as_object_mut().expect("cost schema object").insert(field.into(), raw[field].clone());
+    }
+    if let Some(field) = draw_price {
+        expected_cost.as_object_mut().expect("cost schema object").insert(field.into(), json!(1));
     }
     if let Some(local_red) = raw
         .get("ability_local_mana_reduction")
@@ -1218,6 +1453,7 @@ pub fn lower_activation(
         }
     }
     let mut public_activation_timing: Option<ActivationTiming> = None;
+    let mut source_verified_public_timing = None;
     if let Some(public_activation) = ability
         .cost_schema
         .as_ref()
@@ -1241,8 +1477,12 @@ pub fn lower_activation(
                 obj.insert("public_activation".into(), public_activation.clone());
             }
         } else if let Some(timing) =
-            parse_wave5a_public_activation_timing(public_activation, ctx.schema_version, flags)
+            verified_public_timing(ctx, ability, public_activation, flags, &meta)
+                .or_else(|| parse_wave5a_public_activation_timing(public_activation, ctx.schema_version, flags))
         {
+            if public_activation.get("schema_version").and_then(Value::as_u64) != Some(1) {
+                source_verified_public_timing = Some(timing);
+            }
             public_activation_timing = Some(timing);
             if let Some(obj) = expected_cost.as_object_mut() {
                 obj.insert("public_activation".into(), public_activation.clone());
@@ -1259,9 +1499,10 @@ pub fn lower_activation(
     let builtin_key_ok = raw.get("builtin_semantic_key").and_then(Value::as_str)
         == Some(ability.key.as_str())
         || is_verified_gain_life_builtin_key(ctx, ability, raw, flags)
-        || verified_equip_key;
+        || verified_equip_key
+        || (scoped_max_speed && raw.get("builtin_semantic_key") == Some(&Value::Null));
     let cost_schema_ok = ability.cost_schema.as_ref() == Some(&expected_cost)
-        || (!loyalty_x && requirements.waterbend.is_none() && source_payment.is_none()
+        || (!loyalty_x && requirements.waterbend.is_none() && source_payment.is_none() && draw_price.is_none()
             && energy_payment == 0
             && !untap_source
             && !is_boast
@@ -1342,6 +1583,30 @@ pub fn lower_activation(
             && !storage_pair
             && !is_selected_cost_mana
         {
+            if spend_restriction == Some(ManaSpendRestriction::SpellFromZone(_np_rules_native::game::state::Zone::Graveyard))
+                && authorities.len() == 1 && chosen_output.is_none()
+                && requirements.is_empty() && supplemental.is_none()
+                && ability.effects.is_empty() && !graveyard
+                && self::mana::is_life_paid_graveyard_mana(&meta, &cost)
+            {
+                let (output, damage) = lower_mana_result(
+                    ctx, ability, authorities[0], raw, &meta, mana,
+                    false, false, life_payment,
+                )?;
+                if damage.is_some() || output != ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]) {
+                    return Err(LoweringError::native("life-paid graveyard mana requires one colorless unit"));
+                }
+                let activation = ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost,
+                    result: ActivationResult::Mana(output),
+                    spend_restriction,
+                    requirements,
+                };
+                activation.validate_for_version(None, ctx.schema_version).map_err(LoweringError::native)?;
+                return Ok(Some(AbilityKind::Activated { activation }));
+            }
             let activation = crate::lowering::activations::mana::non_tap::lower_tap_free_mana_activation(
                 ctx.schema_version,
                 raw,
@@ -1399,15 +1664,18 @@ pub fn lower_activation(
             ));
         }
         let mut mana_life_gain = None;
+        let mana_aftermath = fixed_mana_aftermath.as_ref().map(|(_, rider)| *rider);
         let (output, self_damage, skip_actor_untap) = match chosen_output {
             Some(output) => {
-                if flags.sacrifice_source {
+                if flags.sacrifice_source && !output.is_source_stash_sacrifice_output() {
                     return Err(LoweringError::native(
                         "dynamic mana output does not support sacrifice_source",
                     ));
                 }
                 (output, None, false)
             }
+            None if fixed_mana_aftermath.is_some() =>
+                (fixed_mana_aftermath.expect("verified fixed aftermath").0, None, false),
             None if raw.get("fixed_mana_result").and_then(|r| r.get("kind"))
                 .and_then(Value::as_str) == Some("gain_controller_life") => {
                 if !flags.tap_source || flags.sacrifice_source || life_payment != 0
@@ -1488,6 +1756,7 @@ pub fn lower_activation(
             extra_limits: requirements.extra_limits,
             price_options: requirements.price_options,
             mana_life_gain,
+            mana_aftermath,
             mana_self_damage: self_damage,
             skip_actor_untap,
             class_level_equals: None,
@@ -1659,8 +1928,11 @@ pub fn lower_activation(
         ];
     stack_activation_for_version(
         ctx.schema_version,
-        if public_destroy { ActivationAccess::BattlefieldAnyPlayer }
-        else { ActivationAccess::BattlefieldController },
+        if public_destroy || source_verified_public_timing.is_some() {
+            ActivationAccess::BattlefieldAnyPlayer
+        } else {
+            ActivationAccess::BattlefieldController
+        },
         timing,
         cost,
         requirements,
@@ -1947,6 +2219,59 @@ mod zero_mana_tests {
     }
 
     #[test]
+    fn opponent_sorcery_catalog_qualification_preserves_public_access() {
+        let mut ability = timed_stack_ability(true, json!({"schema_version":3,"timing":"opponents_sorcery"}));
+        ability.capability_dependencies = vec!["activation.permission.public_battlefield".into()];
+        ability.effects = vec![json!({"op":"destroy","card":"$source.zone_object"})];
+        let (mut record, mut program) = make_ctx(vec![ability]);
+        let source = "{1}: Destroy this Aura. Only your opponents may activate this ability and only as a sorcery.";
+        record.oracle_text = source.into();
+        program.faces[0].oracle_text = source.into();
+        let catalog = &mut program.abilities[0].handlers[0]["ability"];
+        catalog["oracle_line"] = json!("{1}: Destroy this Aura. Activate only as a sorcery.");
+        catalog["effect_text"] = json!("Destroy this Aura. Activate only as a sorcery.");
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6);
+            lower_activation(&ctx, &program.abilities[0])
+        };
+        assert!(matches!(lower(&program).unwrap(), Some(AbilityKind::Activated { activation })
+            if activation.access == ActivationAccess::BattlefieldAnyPlayer
+                && activation.timing == ActivationTiming::SourceOpponentsSorcery
+                && activation.cost.mana.generic == 1));
+        program.abilities[0].handlers[0]["ability"]["oracle_line"] =
+            json!("{1}: Draw a card. Activate only as a sorcery.");
+        assert!(lower(&program).is_err());
+    }
+
+    #[test]
+    fn public_step_price_requires_matching_pinned_source_clause() {
+        let marker = json!({"schema_version": 2, "timing": "activators_draw_step"});
+        let mut ability = timed_stack_ability(false, marker);
+        ability.capability_dependencies = vec![
+            "activation.permission.public_battlefield".into(),
+            "activation.permission.public_step_window".into(),
+        ];
+        ability.effects = vec![json!({"op": "draw", "player": "$controller", "count": 1, "private": true})];
+        let (mut record, mut program) = make_ctx(vec![ability]);
+        let printed = "{1}: Effect. Any player may activate this ability but only during their draw step.";
+        record.oracle_text = printed.into();
+        for face in &mut program.faces {
+            face.oracle_text = printed.into();
+        }
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(matches!(lower_activation(&ctx, &program.abilities[0]).unwrap(),
+            Some(AbilityKind::Activated { activation })
+                if activation.access == ActivationAccess::BattlefieldAnyPlayer
+                    && activation.timing == ActivationTiming::ActivatorsDrawStep
+                    && activation.cost.mana.generic == 1));
+
+        let marker = program.abilities[0].cost_schema.as_mut().unwrap().get_mut("public_activation").unwrap();
+        marker["timing"] = json!("any_upkeep");
+        let wrong_timing = LoweringContext::new(&record, &program, 6);
+        assert!(lower_activation(&wrong_timing, &program.abilities[0]).is_err());
+    }
+
+    #[test]
     fn public_stat_multiplier_cannot_become_controller_only() {
         let mut ability = timed_stack_ability(false, json!({"schema_version":1,"timing":"priority"}));
         ability.effects = vec![json!({
@@ -2126,9 +2451,10 @@ mod zero_mana_tests {
         assert!(a.prevents_untap);
         assert!(matches!(lower_fixed_activation_ban(&a).unwrap(),
             _np_rules_native::game::artifacts::AbilityKind::AttachedActivationRule { .. }));
-        let mut incomplete = a.clone();
-        incomplete.prevents_untap = false;
-        assert!(lower_fixed_activation_ban(&incomplete).is_err());
+        let mut activation_only = a.clone();
+        activation_only.prevents_untap = false;
+        assert_eq!(lower_fixed_activation_ban(&activation_only).unwrap(),
+            lower_fixed_activation_ban(&a).unwrap());
 
         let p = parse_activation_permission_rule(&v6, &prog.abilities[2])
             .expect("player restriction")
@@ -2157,6 +2483,108 @@ mod zero_mana_tests {
 
         // Schema v5 fails closed for activation.permission.
         assert!(parse_activation_permission_rule(&v5, &prog.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn battlefield_activation_bans_bind_exact_source_scope_and_filters() {
+        use _np_rules_native::game::artifacts::{BattlefieldActivationBanScope, CardType};
+        let (record, program) = make_ctx(vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let query = |scope: &str, controller: &str, predicate: Value| {
+            activation_permission_ability(
+                &["activation.restriction.fixed_public_query"],
+                json!({
+                    "ability_scope":scope, "controller_relation":controller,
+                    "event":"activation.permission",
+                    "handler_id":"restriction.activation.fixed-public.v1",
+                    "predicate":predicate, "prevents_untap":false, "schema_version":1,
+                    "subject_relation":"query",
+                }),
+            )
+        };
+        let lower = |ability: &AbilityIR| {
+            let spec = parse_activation_permission_rule(&ctx, ability)?.unwrap();
+            lower_fixed_activation_ban(&spec)
+        };
+        let nonmana = query("nonmana", "any", empty_predicate(&["artifact", "creature"], &["battlefield"]));
+        assert_eq!(lower(&nonmana).unwrap(), AbilityKind::BattlefieldActivationBan {
+            types_any:vec![CardType::Creature, CardType::Artifact],
+            scope:BattlefieldActivationBanScope::Nonmana, opponents_only:false,
+        });
+        let opponent = query("all", "source_opponents", empty_predicate(&["creature"], &["battlefield"]));
+        assert_eq!(lower(&opponent).unwrap(), AbilityKind::BattlefieldActivationBan {
+            types_any:vec![CardType::Creature],
+            scope:BattlefieldActivationBanScope::All, opponents_only:true,
+        });
+        let mut planeswalkers = empty_predicate(&[], &["battlefield"]);
+        planeswalkers["types_all"] = json!(["planeswalker"]);
+        let loyalty = query("loyalty", "any", planeswalkers);
+        assert_eq!(lower(&loyalty).unwrap(), AbilityKind::BattlefieldActivationBan {
+            types_any:vec![CardType::Planeswalker],
+            scope:BattlefieldActivationBanScope::Loyalty, opponents_only:false,
+        });
+
+        for types in [json!(["artifact","artifact"]),json!(["instant"])] {
+            let mut wrong = nonmana.clone();
+            wrong.handlers[0]["predicate"]["types_any"] = types;
+            assert!(lower(&wrong).is_err());
+        }
+        let mut wrong = nonmana;
+        wrong.handlers[0]["predicate"]["zones"] = json!(["hand"]);
+        assert!(lower(&wrong).is_err());
+        let mut wrong = loyalty;
+        wrong.handlers[0]["predicate"]["types_any"] = json!(["artifact"]);
+        assert!(lower(&wrong).is_err());
+    }
+
+    #[test]
+    fn boast_permission_requires_the_exact_static_capability() {
+        let (record, program) = make_ctx(vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = activation_permission_ability(
+            &["activation.boast.controlled_twice_on_your_turn"],
+            json!({"event":"activation.permission","handler_id":"permission.activation.boast-twice.v1","schema_version":1}),
+        );
+        assert_eq!(lower_boast_permission(&ctx, &ability).unwrap(),
+            Some(AbilityKind::AllowControlledCreatureBoastTwice));
+        ability.handlers[0]["extra_activations"] = json!(2);
+        assert!(lower_boast_permission(&ctx, &ability).is_err());
+        ability.handlers[0].as_object_mut().unwrap().remove("extra_activations");
+        ability.capability_dependencies.clear();
+        assert!(lower_boast_permission(&ctx, &ability).is_err());
+    }
+
+    #[test]
+    fn player_activation_bans_authenticate_the_actor_and_cycling_operands() {
+        use _np_rules_native::game::artifacts::PlayerActivationBanScope;
+        let (record, program) = make_ctx(vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut cycling = activation_permission_ability(
+            &["activation.restriction.fixed_public_query"],
+            json!({
+                "ability_scope":"cycling", "controller_relation":"any",
+                "event":"activation.permission", "handler_id":"restriction.activation.fixed-public.v1",
+                "predicate":empty_predicate(&[], &[]), "prevents_untap":false, "schema_version":1,
+                "subject_relation":"cycling_players",
+            }),
+        );
+        let lower = |ability: &AbilityIR| {
+            let spec = parse_activation_permission_rule(&ctx, ability)?.unwrap();
+            lower_fixed_activation_ban(&spec)
+        };
+        assert_eq!(lower(&cycling).unwrap(), AbilityKind::PlayerActivationBan {
+            scope: PlayerActivationBanScope::Cycling,
+        });
+        cycling.handlers[0]["ability_scope"] = json!("all");
+        assert!(lower(&cycling).is_err());
+        cycling.handlers[0]["subject_relation"] = json!("actor");
+        cycling.handlers[0]["player_restriction"] = json!({"kind":"actor_other_turn","schema_version":1});
+        cycling.capability_dependencies.push("actions.restriction.static_player".into());
+        assert_eq!(lower(&cycling).unwrap(), AbilityKind::PlayerActivationBan {
+            scope: PlayerActivationBanScope::DuringOtherPlayersTurn,
+        });
+        cycling.handlers[0]["predicate"]["zones"] = json!(["battlefield"]);
+        assert!(lower(&cycling).is_err());
     }
 
     #[test]

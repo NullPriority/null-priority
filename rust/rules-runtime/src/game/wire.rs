@@ -205,6 +205,10 @@ pub enum Target {
 #[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum Action {
     Pass,
+    ExileForLater {
+        source: ObjectRef,
+        designation: ExileForLaterKind,
+    },
     Keep,
     Mulligan,
     Concede,
@@ -219,8 +223,16 @@ pub enum Action {
         source: ObjectRef,
         ability: AbilityId,
     },
+    /// CR 116.2b, 701.34b. Only a currently authorized manifest occurrence.
+    TurnFaceUp {
+        source: ObjectRef,
+    },
     UndoMana {
         source: ObjectRef,
+    },
+    UnlockRoom {
+        source: ObjectRef,
+        door: super::state::RoomDoor,
     },
     DeclareAttackers,
     DeclareBlockers,
@@ -232,6 +244,15 @@ pub enum Action {
         ability: AbilityId,
     },
     Choose,
+}
+
+/// A hand special action that pays now to designate a card in exile.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExileForLaterKind {
+    Foretell,
+    Plot,
+    Suspend,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

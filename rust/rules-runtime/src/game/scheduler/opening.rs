@@ -187,6 +187,11 @@ pub(super) fn validate_round_history(state: &State) -> Result<(), Error> {
             SchedulerEvent::Kept { seat, .. } => {
                 !entered_turn && remaining.pop_front() == Some(seat) && kept.insert(seat)
             }
+            SchedulerEvent::OpeningHandExileRedraw { seat, round: declared, .. } => {
+                !entered_turn && declared == round && remaining.front() == Some(&seat)
+                    && usize::try_from(redraws.get(&seat).copied().unwrap_or(0).saturating_sub(free))
+                        .is_ok_and(|penalty| penalty < state.config().opening_hand_size)
+            }
             SchedulerEvent::MulliganDeclared {
                 seat,
                 round: declared,

@@ -14,8 +14,9 @@ mod common;
 mod intervening;
 mod predicates;
 pub(crate) mod spell_cast;
-mod tap_mana;
+pub(crate) mod tap_mana;
 pub(crate) mod entry_and_zone;
+pub(crate) use entry_and_zone::arrivals::arrival_is_library_self;
 pub(crate) mod combat;
 mod events;
 mod land_played;
@@ -62,11 +63,27 @@ pub fn lower_trigger(
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
     let schema_version = ctx.schema_version;
+    entry_and_zone::require_named_transform_producer(schema_version, ctx.program, ability)?;
 
     // Explicit fail-closed diagnostics for trigger events without a dedicated
     // Timing / TriggerEvent variant in the native runtime.
     if ability.event == "ability.nonmana.activated" {
         return lower_permanent_activation(schema_version, ability).map(Some);
+    }
+    if ability.event == "permanent.graveyard" && ability.active_zone == "exile"
+        && ability.has_coverage("identity_pinned_exiled_haunt_link")
+    {
+        if schema_version < 6
+            || condition_opt(ability) != Some(&serde_json::json!({
+                "field":"haunted_permanent_departure", "op":"eq", "value":true
+            }))
+            || non_null_opt(&ability.trigger_limit).is_some()
+            || !ability.has_capability("trigger.event.normalized_zone_change")
+            || crate::lowering::instructions::zone_moves::conditional::haunt_pair_count(ctx, ability) != 1
+        {
+            return Err(LoweringError::native("haunt requires the exact linked death occurrence"));
+        }
+        return Ok(Some(AbilityKind::Triggered { event: TriggerEvent::HauntedPermanentDied }));
     }
     if ability.event == "permanent.graveyard.self" {
         return lower_permanent_graveyard_self(schema_version, ability).map(Some);
@@ -103,11 +120,23 @@ pub fn lower_trigger(
     if ability.event == "permanent.mutated.self" {
         return entry_and_zone::mutate::lower_self_mutated(ctx, ability);
     }
+    if matches!(ability.event.as_str(),
+        crate::lowering::layouts_extra::EVENT_ROOM_DOOR_UNLOCKED
+        | crate::lowering::layouts_extra::EVENT_ROOM_FULLY_UNLOCKED)
+    {
+        return crate::lowering::layouts_extra::lower_room_unlock_trigger(ctx, ability);
+    }
     if ability.event == crate::lowering::layouts_extra::EVENT_CLASS_LEVEL_CHANGED_SELF {
         return crate::lowering::layouts_extra::lower_class_level_change_trigger(ctx, ability);
     }
+    if ability.event == "dungeon.completed" {
+        return events::lower_dungeon_completion(schema_version, ability);
+    }
     if ability.event == "permanent.designated_monstrous.self" {
         return lower_self_became_monstrous(schema_version, ability).map(Some);
+    }
+    if crate::lowering::enlist::is_event(&ability.event) {
+        return crate::lowering::enlist::lower_trigger(ctx, ability).map(Some);
     }
     if ability.event == "permanent.exerted" {
         return lower_permanent_exerted(schema_version, ability).map(Some);
@@ -143,6 +172,9 @@ pub fn lower_trigger(
     ) {
         return entry_and_zone::arrivals::lower_graveyard_transition_hook(schema_version, ability);
     }
+    if ability.event == "spell.mana_paid" {
+        return spell_cast::lower_expend_subscription(schema_version, ability).map(Some);
+    }
     if ability.event == "spell.cast.self" || is_self_spell_cast_envelope(ability) {
         return lower_self_spell_cast(schema_version, ability).map(Some);
     }
@@ -160,8 +192,36 @@ pub fn lower_trigger(
     }
     check_untap_on_spell_cast(schema_version, ability)?;
 
-    if ability.active_zone == "command" && ability.event == "spell.cast" {
-        return spell_cast::lower_command_cast(schema_version, ability);
+    if ability.active_zone == "command" {
+        if ability.event == "spell.cast" {
+            return spell_cast::lower_command_cast(schema_version, ability);
+        }
+        if ability.event == "creature.attacks" {
+            return combat::attack::lower_w8_attack_trigger_or_error(schema_version, ability);
+        }
+    }
+    if ability.active_zone == "command" && ability.event == "step.begin" {
+        if schema_version < 6
+            || !eligible_shell(ability, &["command"], true, false, false, false, true, true)
+            || !ability.modes.is_empty()
+            || ability.has_capability("object.emblem.compiled_abilities")
+            || !ability.has_capability("trigger.condition.command_source_upkeep_life")
+            || !ability.has_coverage(COVERAGE_INTERVENING)
+            || !ability.has_coverage(COVERAGE_PUBLIC_STATE_INTERVENING)
+        {
+            return Ok(None);
+        }
+        return match steps_and_draw::step_begin::classify_step_begin_w8(ctx, ability) {
+            steps_and_draw::step_begin::StepBeginClassification::Lowered(kind) if matches!(&kind, AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } if matches!(&sub.intervening, Some(
+                _np_rules_native::game::events::InterveningCondition::SourceInZone {
+                    zone: _np_rules_native::game::state::Zone::Command,
+                }
+            ))) => Ok(Some(kind)),
+            steps_and_draw::step_begin::StepBeginClassification::Rejected(error) => Err(error),
+            _ => Ok(None),
+        };
     }
 
     // triggers.py shell check (do not require current_ability_fragment_required
@@ -180,6 +240,17 @@ pub fn lower_trigger(
         false,
     ) {
         return Ok(None);
+    }
+
+    if schema_version >= 6
+        && ability.has_capability("resolution.event_player.damage_dealer_optional_draw")
+        && let Some(event @ TriggerEvent::DamageDealtFiltered {
+            batch: false, limit: None, intervening: None, ..
+        }) = combat::damage_dies_combat::lower_w8_trig_dies_combat(schema_version, ability)?
+        && matches!(&event, TriggerEvent::DamageDealtFiltered { filter, .. }
+            if filter.combat_dealer_characteristics().is_some())
+    {
+        return Ok(Some(AbilityKind::Triggered { event }));
     }
 
     // V6 entry / soulbond / widened event subscriptions.
@@ -405,6 +476,23 @@ pub fn lower_trigger(
         && let Some(kind) = lower_self_enter_tapped_subscription(schema_version, ability)?
     {
         return Ok(Some(kind));
+    }
+
+    if schema_version >= 6 && ability.event == "creature.dies"
+        && ability.has_capability("zone.return.fixed_controlled_death_battlefield")
+        && matches!(ability.effects.as_slice(), [effect] if *effect == serde_json::json!({
+            "op":"reanimate","schema_version":9,"source":"$stack",
+            "death_battlefield_arrivals":"$context.death_battlefield_arrivals",
+        }))
+        && let Some(lowered) = entry_and_zone::death::lower_zone_graveyard_observer(ability)?
+            .and_then(|observer| observer.to_dies_observer())
+    {
+        let event = TriggerEvent::DiesObserverFiltered {
+            source: lowered.source, filter: lowered.filter, intervening: lowered.intervening,
+        };
+        if event.is_closed() {
+            return Ok(Some(AbilityKind::Triggered { event }));
+        }
     }
 
     // V6 filtered creature.dies observer fallback after exact V3 / V5 / V6 matchers.

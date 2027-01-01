@@ -755,7 +755,7 @@ fn active_attached_control_modifiers<'a>(
             if card.face_state() == FaceState::Back =>
         {
             match owner.secondary_face.as_ref() {
-                Some(secondary) => secondary.abilities.as_slice(),
+                Some(secondary) => crate::game::artifacts::LiveAbilityPrograms::single(&secondary.abilities),
                 None => return Ok(Vec::new()),
             }
         }

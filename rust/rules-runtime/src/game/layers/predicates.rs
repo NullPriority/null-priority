@@ -736,12 +736,9 @@ fn combat_facts(state: &State, card: &Card, source: Option<ObjectRef>) -> Combat
     let attack = combat.attacks().find(|row| row.attacker == reference);
     let attacking = attack.is_some();
     let blocking = combat.is_blocking(reference);
-    let attacking_alone = if !attacking || !combat.attackers_declared() {
-        Some(false)
-    } else {
-        combat::last_declared_attacks(state)
-            .map(|declared| declared.len() == 1 && declared[0].attacker == reference)
-    };
+    // CR 506.5 distinguishes being the only current attacker from attacking
+    // alone at declaration. This is the continuously evaluated condition.
+    let attacking_alone = Some(attacking && combat.attacks().count() == 1);
     let live_blocks = combat.effective_blocks();
     let (blocking_source, blocked_by_source) = match source {
         Some(source_ref) => (
@@ -831,6 +828,17 @@ fn combat_facts(state: &State, card: &Card, source: Option<ObjectRef>) -> Combat
         attacked_player,
         attacked_planeswalker_controller,
     }
+}
+
+pub(in crate::game) fn matches_live_combat_state(
+    state: &State,
+    card: &Card,
+    filter: CombatStateFilter,
+    context: MatchContext,
+) -> bool {
+    card.zone == Zone::Battlefield && !card.phased_out
+        && matches_combat_state(filter, Some(combat_facts(state, card, context.source)),
+            Some(card.tapped), context)
 }
 
 fn matches_combat_state(

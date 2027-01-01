@@ -1,8 +1,12 @@
 //! One current and prospective characteristic evaluator for admitted object predicates.
 
 mod continuity;
+mod conditional_flash;
+mod enchanted_equipment;
 mod facts;
+pub(crate) use facts::casting_characteristics_for_method;
 mod forms;
+pub(crate) use forms::is_non_creature_subtype;
 mod hand_limit;
 mod influence;
 mod keyword_order;
@@ -37,6 +41,12 @@ pub(crate) fn share_creature_type(left: &CharacteristicFacts, right: &Characteri
         && right.subtypes.iter().any(|other| kind.eq_ignore_ascii_case(other)))
 }
 
+pub(crate) use forms::current_fixed_mana_cost;
+pub(crate) fn share_land_type(left: &CharacteristicFacts, right: &CharacteristicFacts) -> bool {
+    left.subtypes.iter().any(|kind| forms::is_land_subtype(kind)
+        && right.subtypes.iter().any(|other| kind.eq_ignore_ascii_case(other)))
+}
+
 pub use forms::{
     CopyValues, FaceDownPreset, FaceDownValues, NameStickerEdit, TextBoxSnapshot,
     TextTransferMode, add_oracle_names, apply_color_add, apply_color_remove, apply_color_set,
@@ -55,12 +65,14 @@ pub use phasing::{
     plan_departed_phasing_ready,
     plan_departure_phase_in, plan_phase_in, plan_phase_out, plan_untap_phasing,
 };
+pub(crate) use facts::{prospective_disguise_facts, retains_ability_granted_at};
+pub(crate) use quantities::controller_largest_creature_type_group;
 pub use facts::{
     CastingSubject, CharacteristicFacts, base_power, casting_characteristics,
     current_characteristics, effective_creature, printed_mana_value, printed_mana_value_for_face,
 };
 pub(crate) use facts::{
-    CharacteristicRead, activation_available, active_granted_abilities, active_granted_triggers, active_source_abilities,
+    casting_characteristics_for_face, CharacteristicRead, activation_available, active_granted_abilities, active_granted_triggers, active_source_abilities, active_ward_abilities,
     match_outcome_prohibited,
     granted_as_unblocked,
     owned_creature_flash,
@@ -68,9 +80,18 @@ pub(crate) use facts::{
 };
 pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub(crate) use modifiers::{
-    add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords,
-    class_level_ability_active, has_granted_enchant_creature, keywords_unique,
+    add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords, add_while_source_tapped,
+    expire_tapped_source_modifiers, set_stack_spell_color, stack_spell_color,
+    add_permanent_color_until_end_of_turn,
+    is_current_resolving_spell, carry_stack_spell_color,
+    component_ability_active, has_granted_enchant_creature, keywords_unique,
     station_ability_active,
+};
+pub(crate) use modifiers::{
+    add_until_controller_next_turn, add_modifier_through_next_turn, add_creature_subtype_set_until_end_of_turn,
+    set_controller_creature_bases_to_hand_size,
+    expire_dungeon_turn_changes, has_dungeon_turn_change,
+    grant_throne_hexproof,
 };
 pub use modifiers::{
     Duration, LayerOperation, LayerStep, LinkedExileModifierScope, Modifier,
@@ -99,7 +120,10 @@ pub use quantities::{
     object_exceeds_reference_stats, public_condition_holds, quantity_stat_deltas, read_quantity,
     read_quantity_wide, read_source_stat, read_target_stat,
 };
-pub(crate) use quantities::{current_turn_events, players_attacked_by_source, reduce_extended, unique_player_maximum};
+pub(crate) use quantities::{
+    current_creature_counts, current_turn_events, players_attacked_by_source, reduce_extended,
+    unique_player_maximum,
+};
 pub use state_marks::{PermanentStatusChange, PermanentStatuses};
 pub use soulbond::{PreparedSoulbond, SoulbondMember, SoulbondPair};
 pub(crate) use soulbond::{

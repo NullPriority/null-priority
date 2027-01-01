@@ -179,6 +179,11 @@ pub(super) fn options<'a>(
                             format!("Exert ability {}", index + 1)
                         }
                     }
+                    "W" if slot.id == "choose_option" => "White".into(),
+                    "U" if slot.id == "choose_option" => "Blue".into(),
+                    "B" if slot.id == "choose_option" => "Black".into(),
+                    "R" if slot.id == "choose_option" => "Red".into(),
+                    "G" if slot.id == "choose_option" => "Green".into(),
                     "library_top" if slot.id == "choose_option" => "Top of owner's library".into(),
                     "library_bottom" if slot.id == "choose_option" => "Bottom of owner's library".into(),
                     "command" => "Move to command zone".into(),

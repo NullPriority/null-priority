@@ -1866,6 +1866,13 @@ mod v6_event_witnesses {
     }
 
     fn fixture_catalog_v6(cards: Vec<CardDefinition>) -> Arc<Catalog> {
+        fixture_catalog_v6_with_tokens(cards, vec![])
+    }
+
+    fn fixture_catalog_v6_with_tokens(
+        cards: Vec<CardDefinition>,
+        tokens: Vec<_np_rules_native::game::artifacts::TokenDefinition>,
+    ) -> Arc<Catalog> {
         let hash = pin();
         let raw_cards = serde_json::to_value(&cards).unwrap();
         let raw_card_rows = raw_cards.as_array().unwrap();
@@ -1960,7 +1967,7 @@ mod v6_event_witnesses {
             },
             "cards": raw_cards,
             "decks": [],
-            "token_definitions": [],
+            "token_definitions": tokens,
             "source_slots": source_slots,
             "registered_decks": []
         });
@@ -2236,6 +2243,197 @@ mod v6_event_witnesses {
         panic!("stack did not settle");
     }
 
+
+    #[test]
+    fn qualified_recipient_attack_preserves_distinct_opponents() {
+        use _np_rules_native::game::artifacts::object_predicate::PowerBound;
+        use _np_rules_native::game::events::AttackSubject;
+
+        let watcher = creature_def(
+            WATCHER, "Recipient Watcher", &[], 2, 4, ManaColor::White, Vec::new(),
+            vec![triggered_ability(WATCHER, "watch_attacked_recipient",
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::QualifiedPlayerOrPlaneswalker {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                power: Some(PowerBound::AtMost(1)),
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                },
+                vec![Operation::Draw { amount: 1 }],
+            )],
+        );
+        let small = creature_def(
+            CREATURE_A, "Small Scout", &[], 1, 1, ManaColor::White, Vec::new(), Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher, small, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let third = SeatId(2);
+        let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
+            game_id: "qualified-attack-recipient".into(),
+            seed: 101,
+            first_player: A,
+            config: GameConfig::default(),
+            players: ["A", "B", "C"].into_iter().map(|label| FixturePlayer {
+                label: label.into(), life: 40,
+            }).collect(),
+            cards: vec![
+                fixture_card(WATCHER, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ],
+        }).unwrap();
+        let mut scouts = game.trusted_state().cards()
+            .filter(|card| card.definition == CREATURE_A)
+            .map(|card| card.reference())
+            .collect::<Vec<_>>();
+        scouts.sort_unstable();
+        let watcher = find_ref(&game, A, Zone::Battlefield, WATCHER);
+        for _ in 0..20 {
+            if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers {
+                break;
+            }
+            pass(&mut game);
+        }
+        let hand_before = game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count;
+        let receipt = submit_matching(&mut game, |action| *action == Action::DeclareAttackers,
+            [(watcher, B), (scouts[0], B), (scouts[1], B), (scouts[2], third)]
+                .into_iter().map(|(attacker, seat)| ChoiceInput {
+                    slot: declaration_slot_id(attacker),
+                    values: vec![ChoiceValue::Target { target: Target::Player { seat } }],
+                }).collect(),
+        );
+        let declaration = receipt.events.iter().find(|event|
+            matches!(event.kind, EventKind::Combat(_np_rules_native::game::combat::CombatEvent::AttackersDeclared { .. })))
+            .unwrap();
+        let mut seen = Vec::new();
+        for event in &receipt.events {
+            let EventKind::TriggerDiscovered { occurrence } = &event.kind else {
+                continue;
+            };
+            let TriggerContext::Attack { attacker, recipient, .. } = occurrence.context else {
+                panic!("attack trigger requires its first qualifying member");
+            };
+            assert_eq!(event.cause, Some(declaration.id));
+            assert_ne!(attacker, watcher);
+            _np_rules_native::game::events::validate_trigger_receipt(game.trusted_state(), &catalog, occurrence).unwrap();
+            seen.push(recipient.defending_player());
+        }
+        seen.sort_unstable();
+        assert_eq!(seen, [B, third]);
+        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        if let Some(slot) = decision.offers.iter().find(|offer| offer.action == Action::Choose)
+            .and_then(|offer| offer.choices.iter().find(|slot| slot.id == "trigger_order"))
+        {
+            assert_eq!(slot.options.len(), 2);
+            submit_matching(&mut game, |action| *action == Action::Choose, vec![ChoiceInput {
+                slot: slot.id.clone(),
+                values: slot.options.clone(),
+            }]);
+        }
+        assert_eq!(scheduler::stack(game.trusted_state()).len(), 2);
+        resolve_stack(&mut game);
+        assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, hand_before + 2);
+    }
+
+    #[test]
+    fn command_attack_observer_uses_exact_zone_and_declaration_receipt() {
+        use _np_rules_native::game::events::AttackSubject;
+
+        let watcher = creature_def(
+            WATCHER, "Command Attack Watcher", &[], 3, 3, ManaColor::White, Vec::new(),
+            vec![triggered_ability(WATCHER, "command_attack",
+                Subscription {
+                    source: SourceRoster::Command,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::QualifiedDeclaration {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                subtypes_all: vec!["knight".into()],
+                                ..ObjectPredicate::default()
+                            },
+                            minimum: 1,
+                        },
+                    },
+                    cardinality: Cardinality::OneOrMore,
+                    limit: None,
+                    intervening: Some(InterveningCondition::SourceInZone { zone: Zone::Command }),
+                },
+                vec![Operation::Draw { amount: 1 }],
+            )],
+        );
+        let knight = creature_def(
+            CREATURE_A, "Fixture Knight", &["knight"], 1, 1, ManaColor::White, Vec::new(), Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher, knight, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+
+        for zone in [Zone::Command, Zone::Battlefield, Zone::Graveyard] {
+            let mut game = game_with(catalog.clone(), vec![
+                fixture_card(WATCHER, A, zone),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ]);
+            let source = find_ref(&game, A, zone, WATCHER);
+            let attacks = game.trusted_state().cards()
+                .filter(|card| card.definition == CREATURE_A)
+                .map(|card| ChoiceInput {
+                    slot: declaration_slot_id(card.reference()),
+                    values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+                }).collect();
+            for _ in 0..10 {
+                if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers {
+                    break;
+                }
+                pass_round(&mut game, [A, B]);
+            }
+            let receipt = submit_matching(&mut game, |action| *action == Action::DeclareAttackers, attacks);
+            let occurrences = receipt.events.iter().filter_map(|event| {
+                if let EventKind::TriggerDiscovered { occurrence } = &event.kind {
+                    Some(occurrence)
+                } else {
+                    None
+                }
+            }).collect::<Vec<_>>();
+            assert_eq!(occurrences.len(), usize::from(zone == Zone::Command));
+            if let [occurrence] = occurrences.as_slice() {
+                assert_eq!(occurrence.source, Some(source));
+                assert_eq!(occurrence.controller, A);
+                _np_rules_native::game::events::validate_trigger_receipt(game.trusted_state(), &catalog, occurrence).unwrap();
+                let mut forged = (**occurrence).clone();
+                let TriggerContext::Attack { member, .. } = &mut forged.context else {
+                    panic!("expected attack context");
+                };
+                *member += 1;
+                assert!(_np_rules_native::game::events::validate_trigger_receipt(
+                    game.trusted_state(), &catalog, &forged,
+                ).is_err());
+                let hand_before = game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count;
+                let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+                resolve_stack(&mut game);
+                assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, hand_before + 1);
+            }
+        }
+    }
+
     #[test]
     fn spell_cast_subscription_triggers_only_for_matching_stack_predicate() {
         let watcher = creature_def(
@@ -2416,6 +2614,422 @@ mod v6_event_witnesses {
         assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, 1);
     }
 
+    fn red_untargeted_instant(generic: u16) -> CardDefinition {
+        let mut spell = creature_def(INSTANT_SPELL, "Red instant", &[], 1, 1, ManaColor::Red, vec![], vec![]);
+        spell.card_types = vec![CardType::Instant];
+        spell.power = None;
+        spell.toughness = None;
+        spell.abilities[0].instructions = vec![Operation::Library {
+            instruction: _np_rules_native::game::artifacts::LibraryInstruction::Scry { count: 1 },
+        }];
+        spell.mana_cost.as_mut().unwrap().generic = generic;
+        spell
+    }
+
+    fn fund_red_casts(game: &mut Game, count: usize) {
+        let lands = game.trusted_state().cards().filter_map(|card| {
+            (card.definition == MOUNTAIN && card.zone == Zone::Battlefield && card.controller == A)
+                .then(|| card.reference())
+        }).collect::<Vec<_>>();
+        assert_eq!(lands.len(), count);
+        for land in lands {
+            submit_matching(game, |action| {
+                matches!(action, Action::Activate { source, .. } if *source == land)
+            }, Vec::new());
+        }
+    }
+
+    fn cast_red_instant(game: &mut Game) -> Transition {
+        let spell = find_ref(game, A, Zone::Hand, INSTANT_SPELL);
+        submit_matching(game, |action| {
+            matches!(action, Action::Cast { source, .. } if *source == spell)
+        }, Vec::new())
+    }
+
+    #[test]
+    fn ordered_hand_redraw_keeps_the_private_order_and_draws_after_movement() {
+        use _np_rules_native::game::artifacts::HandSelection;
+        use _np_rules_native::game::wire::ErrorCode;
+
+        let mut spell = red_untargeted_instant(0);
+        spell.abilities[0].instructions = vec![Operation::SelectFromHand {
+            instruction: HandSelection::BottomThenDraw { all: false, event_player: false, draw_offset: 1 },
+        }];
+        let filler = creature_def(WATCHER, "Hand card", &[], 2, 2, ManaColor::Blue, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![spell, filler, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red)]);
+        for put_back in [false, true] {
+            let cards = vec![
+                fixture_card(INSTANT_SPELL, A, Zone::Hand), fixture_card(MOUNTAIN, A, Zone::Battlefield),
+                fixture_card(WATCHER, A, Zone::Hand), fixture_card(WATCHER, A, Zone::Hand),
+                fixture_card(MOUNTAIN, A, Zone::Library), fixture_card(MOUNTAIN, A, Zone::Library),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ];
+            let mut game = game_with(catalog.clone(), cards);
+            let mut selected: Vec<_> = game.trusted_state().cards().filter_map(|card| {
+                (card.definition == WATCHER && card.zone == Zone::Hand).then(|| card.reference())
+            }).collect();
+            selected.reverse();
+            fund_red_casts(&mut game, 1);
+            cast_red_instant(&mut game);
+            pass_round(&mut game, [A, B]);
+            let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+            let offer = decision.offers.iter().find(|offer| offer.action == Action::Choose).unwrap();
+            let value = |object| ChoiceValue::Target { target: Target::Object { object } };
+            let reply = |values| Command {
+                pilot: A, expected_revision: decision.revision, decision_id: decision.id,
+                offer_id: offer.id, selection: Selection {
+                    choices: vec![ChoiceInput { slot: "selection_cards".into(), values }],
+                },
+            };
+            let duplicate = reply(vec![value(selected[0]), value(selected[0])]);
+            assert_eq!(game.submit(&duplicate).unwrap_err().code, ErrorCode::InvalidSelection);
+            let values = if put_back { selected.iter().copied().map(value).collect() } else { vec![] };
+            let accepted = game.submit(&reply(values)).unwrap();
+            let draws = accepted.events.iter().filter(|row| {
+                matches!(row.kind, EventKind::CardDrawn { seat: A, .. })
+            }).count();
+            assert_eq!(draws, if put_back { 3 } else { 1 });
+            let remaining = game.trusted_state().objects_in(A, Zone::Library);
+            if put_back {
+                assert_eq!(remaining, selected.iter().map(|reference| reference.id).collect::<Vec<_>>());
+            } else {
+                assert_eq!(remaining.len(), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn cast_counter_awards_tokens_to_the_caster_from_the_committed_mana_value() {
+        use _np_rules_native::game::artifacts::instruction::CounterTargetDestination;
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use _np_rules_native::game::artifacts::recipient::RecipientRef;
+        use _np_rules_native::game::artifacts::TokenDefinition;
+        use _np_rules_native::game::state::ObjectKind;
+
+        let parent_ability = format!("{WATCHER}:caster-tokens");
+        let token_id = format!("token:{parent_ability}:1");
+        let mut token = TokenDefinition {
+            id: token_id.clone(), parent_card: WATCHER.into(), parent_ability,
+            instruction_path: None, definition_sha256: String::new(),
+            name: "Bird Token".into(), card_types: vec![CardType::Creature],
+            subtypes: vec!["bird".into()], colors: vec![ManaColor::White, ManaColor::Blue],
+            power: Some(1), toughness: Some(1), keywords: vec![Keyword::Flying],
+            abilities: vec![], legendary: false,
+        };
+        token.definition_sha256 = canonical_sha256(&serde_json::to_value(&token).unwrap(), "definition_sha256");
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Stack], types_none: vec![CardType::Creature], ..Default::default()
+        };
+        let mut trigger = triggered_ability(WATCHER, "caster-tokens", Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::colored_cast_by_controller(ManaColor::Red),
+            cardinality: Cardinality::EachMember, intervening: None, limit: None,
+        }, vec![
+            Operation::CounterContextStack { destination: CounterTargetDestination::Graveyard },
+            Operation::CreateTokenAmount {
+                token: token_id.clone(),
+                amount: AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue),
+                recipient: Some(RecipientRef::ContextPlayer), tapped: false, attacking: false, cleanup: None,
+            },
+        ]);
+        trigger.kind = AbilityKind::Triggered { event: TriggerEvent::SpellCast { predicate } };
+        let watcher = creature_def(WATCHER, "Bird watcher", &[], 1, 1, ManaColor::Blue, vec![], vec![trigger]);
+        let creature = creature_def(CREATURE_A, "Creature to ignore", &[], 1, 1, ManaColor::Red, vec![], vec![]);
+        let catalog = fixture_catalog_v6_with_tokens(vec![
+            watcher, creature, red_untargeted_instant(1), basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ], vec![token]);
+        let mut cards = vec![
+            fixture_card(WATCHER, B, Zone::Battlefield), fixture_card(INSTANT_SPELL, A, Zone::Hand),
+            fixture_card(CREATURE_A, A, Zone::Hand),
+        ];
+        cards.extend((0..3).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+        let mut game = game_with(catalog.clone(), cards);
+        fund_red_casts(&mut game, 3);
+        let creature = find_ref(&game, A, Zone::Hand, CREATURE_A);
+        let plain = submit_matching(&mut game, |action| {
+            matches!(action, Action::Cast { source, .. } if *source == creature)
+        }, Vec::new());
+        assert!(!plain.events.iter().any(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. })));
+        resolve_stack(&mut game);
+        cast_red_instant(&mut game);
+        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+        pass_round(&mut game, [A, B]);
+        assert!(scheduler::stack(game.trusted_state()).is_empty());
+        assert_eq!(find_ref(&game, A, Zone::Graveyard, INSTANT_SPELL).id,
+            game.trusted_state().cards().find(|card| card.definition == INSTANT_SPELL).unwrap().id);
+        let birds: Vec<_> = game.trusted_state().battlefield().filter(|card| {
+            card.kind == ObjectKind::Token && card.definition == token_id
+        }).collect();
+        assert_eq!(birds.len(), 2);
+        assert!(birds.iter().all(|bird| bird.controller == A));
+    }
+
+    #[test]
+    fn first_qualifying_opponent_cast_loses_its_own_captured_mana_value() {
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
+
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            controller: ControllerRelation::Opponent,
+            types_none: vec![CardType::Creature],
+            ..Default::default()
+        };
+        let timing = serde_json::from_value(json!({
+            "kind":"spell_cast","subject":"any","predicate":predicate,"qualified_spell_cast_number":1
+        })).unwrap();
+        let watcher = creature_def(
+            WATCHER, "First cast watcher", &[], 2, 2, ManaColor::Blue, vec![],
+            vec![triggered_ability(WATCHER, "caster-loss", Subscription {
+                source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
+                intervening: None, limit: None,
+            }, vec![Operation::LifeBatch { batch: LifeBatch {
+                amount: AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue),
+                losers: RecipientRef::ContextPlayer, gain: CompanionGain::None,
+            }}])],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher, red_untargeted_instant(1), basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let mut cards = vec![fixture_card(WATCHER, B, Zone::Battlefield)];
+        cards.extend((0..2).map(|_| fixture_card(INSTANT_SPELL, A, Zone::Hand)));
+        cards.extend((0..4).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+        let mut game = game_with(catalog.clone(), cards);
+        fund_red_casts(&mut game, 4);
+        let first = cast_red_instant(&mut game);
+        assert!(first.events.iter().any(|event| matches!(&event.kind,
+            EventKind::TriggerDiscovered { occurrence } if occurrence.controller == B
+            && matches!(occurrence.context, TriggerContext::Cast { caster: A, .. }))));
+        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().player(A).unwrap().life, 38);
+        assert_eq!(game.trusted_state().player(B).unwrap().life, 40);
+        let later = cast_red_instant(&mut game);
+        assert!(!later.events.iter().any(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. })));
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().player(A).unwrap().life, 38);
+    }
+
+    #[test]
+    fn cast_source_counter_threshold_rechecks_two_queued_triggers() {
+        use _np_rules_native::game::artifacts::instruction::CounterKind;
+        use _np_rules_native::game::artifacts::quantity::{
+            PublicCondition, QueryDomain, QueryQuantity, QueryReduction,
+        };
+        let watcher = creature_def(
+            WATCHER, "Counter watcher", &[], 1, 1, ManaColor::Red, vec![],
+            vec![triggered_ability(WATCHER, "growth", Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::colored_cast_by_controller(ManaColor::Red),
+                cardinality: Cardinality::EachMember,
+                intervening: Some(InterveningCondition::Public {
+                    condition: PublicCondition::QuantityAtMost {
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::SourceCounter {counter: CounterKind::PlusOnePlusOne},
+                            predicate: ObjectPredicate::default(),
+                            reduction: QueryReduction::Count,
+                        },
+                        maximum: 2,
+                    },
+                }),
+                limit: None,
+            }, vec![Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count: 1 }])],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            watcher, red_untargeted_instant(0), basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let mut cards = vec![fixture_card(WATCHER, A, Zone::Battlefield)];
+        cards.extend((0..5).map(|_| fixture_card(INSTANT_SPELL, A, Zone::Hand)));
+        cards.extend((0..5).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+        let mut game = game_with(catalog.clone(), cards);
+        let source = find_ref(&game, A, Zone::Battlefield, WATCHER);
+        fund_red_casts(&mut game, 5);
+        for expected in 1..=2 {
+            cast_red_instant(&mut game);
+            resolve_stack(&mut game);
+            assert_eq!(game.trusted_state().counter_count(source, "+1/+1").unwrap(), expected);
+        }
+        for _ in 0..2 {
+            assert!(cast_red_instant(&mut game).events.iter()
+                .any(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. })));
+        }
+        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().counter_count(source, "+1/+1").unwrap(), 3);
+        assert!(!cast_red_instant(&mut game).events.iter()
+            .any(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. })));
+    }
+
+    #[test]
+    fn creature_cast_power_threshold_binds_the_caster_and_updates_its_source() {
+        use _np_rules_native::game::artifacts::instruction::CounterKind;
+        let predicate = ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() };
+        let timing = serde_json::from_value(json!({
+            "kind": "spell_cast",
+            "subject": "any",
+            "predicate": predicate,
+            "controller_cast_creature_spell_power_min": 5
+        })).unwrap();
+        let watcher = creature_def(
+            WATCHER, "Creature Cast Watcher", &[], 2, 2, ManaColor::Red, vec![],
+            vec![triggered_ability(WATCHER, "growth", Subscription {
+                source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
+                intervening: None, limit: None,
+            }, vec![
+                Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count: 1 },
+                Operation::UntapSource,
+            ])],
+        );
+        let weak = creature_def(CREATURE_A, "Below Threshold", &[], 4, 5, ManaColor::Red, vec![], vec![]);
+        let fit = creature_def(CREATURE_B, "At Threshold", &[], 5, 2, ManaColor::Red, vec![], vec![]);
+        let catalog = fixture_catalog_v6(vec![watcher, weak, fit, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red)]);
+        let mut a_watcher = fixture_card(WATCHER, A, Zone::Battlefield);
+        a_watcher.tapped = true;
+        let mut b_watcher = fixture_card(WATCHER, B, Zone::Battlefield);
+        b_watcher.tapped = true;
+        let mut game = game_with(catalog, vec![
+            a_watcher, b_watcher, fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(CREATURE_A, A, Zone::Hand), fixture_card(CREATURE_B, A, Zone::Hand),
+        ]);
+        let own_source = find_ref(&game, A, Zone::Battlefield, WATCHER);
+        let other_source = find_ref(&game, B, Zone::Battlefield, WATCHER);
+        let lands = game.trusted_state().cards().filter_map(|card| {
+            (card.definition == MOUNTAIN).then(|| card.reference())
+        }).collect::<Vec<_>>();
+        for land in lands {
+            submit_matching(&mut game, |action| {
+                matches!(action, Action::Activate { source, .. } if *source == land)
+            }, Vec::new());
+        }
+        for (definition, expected) in [(CREATURE_A, 0), (CREATURE_B, 1)] {
+            let spell = find_ref(&game, A, Zone::Hand, definition);
+            let transition = submit_matching(&mut game, |action| {
+                matches!(action, Action::Cast { source, .. } if *source == spell)
+            }, Vec::new());
+            assert_eq!(transition.events.iter().filter(|row| {
+                matches!(row.kind, EventKind::TriggerDiscovered { .. })
+            }).count(), expected as usize);
+            resolve_stack(&mut game);
+            let state = game.trusted_state();
+            assert_eq!(state.counter_count(own_source, "+1/+1").unwrap(), expected);
+            assert_eq!(state.object(own_source).unwrap().tapped, expected == 0);
+            assert_eq!(state.counter_count(other_source, "+1/+1").unwrap(), 0);
+            assert!(state.object(other_source).unwrap().tapped);
+        }
+    }
+
+    #[test]
+    fn expend_queues_only_the_cast_crossing_and_restores_its_receipt() {
+        use _np_rules_native::game::artifacts::cost::{CostSpec, ObjectCost};
+        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
+
+        for sacrifice_watcher in [false, true] {
+            let watcher = creature_def(
+                WATCHER, "Expend Watcher", &[], 2, 2, ManaColor::Red, vec![],
+                vec![triggered_ability(
+                    WATCHER, "expend", Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Expend { threshold: 4 },
+                        cardinality: Cardinality::EachMember,
+                        intervening: None,
+                        limit: None,
+                    }, vec![Operation::DamageBatch { batch: DamageBatch {
+                        recipients: vec![RecipientRef::Opponents],
+                        amount: AmountExpr::Fixed(2),
+                    }}],
+                )],
+            );
+            let one = creature_def(CREATURE_A, "One Mana", &[], 1, 1, ManaColor::Red, vec![], vec![]);
+            let mut three = creature_def(CREATURE_B, "Three Mana", &[], 1, 1, ManaColor::Red, vec![], vec![]);
+            three.mana_cost.as_mut().unwrap().generic = 2;
+            if sacrifice_watcher {
+                three.abilities[0].costs = Some(CostSpec {
+                    objects: vec![ObjectCost::Sacrifice { predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                        types_any: vec![CardType::Creature], ..Default::default()
+                    }}],
+                    ..Default::default()
+                });
+            }
+            let catalog = fixture_catalog_v6(vec![
+                watcher, one, three, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+            ]);
+            let mut cards = vec![fixture_card(WATCHER, A, Zone::Battlefield), fixture_card(WATCHER, B, Zone::Battlefield)];
+            for definition in [CREATURE_A, CREATURE_B, CREATURE_A] {
+                cards.push(fixture_card(definition, A, Zone::Hand));
+            }
+            for _ in 0..5 {
+                cards.push(fixture_card(MOUNTAIN, A, Zone::Battlefield));
+            }
+            let mut game = game_with(catalog.clone(), cards);
+            let watcher_ref = find_ref(&game, A, Zone::Battlefield, WATCHER);
+            let lands = game.trusted_state().cards().filter_map(|card| {
+                (card.definition == MOUNTAIN && card.zone == Zone::Battlefield)
+                    .then(|| card.reference())
+            }).collect::<Vec<_>>();
+            for land in lands {
+                submit_matching(&mut game, |action| {
+                    matches!(action, Action::Activate { source, .. } if *source == land)
+                }, Vec::new());
+            }
+
+            for (definition, expect_trigger) in [(CREATURE_A, false), (CREATURE_B, true), (CREATURE_A, false)] {
+                let spell = find_ref(&game, A, Zone::Hand, definition);
+                let choices = if sacrifice_watcher && expect_trigger {
+                    vec![ChoiceInput {
+                        slot: "cost_0".into(),
+                        values: vec![ChoiceValue::CostObject { object: watcher_ref }],
+                    }]
+                } else {
+                    Vec::new()
+                };
+                let transition = submit_matching(&mut game, |action| {
+                    matches!(action, Action::Cast { source, .. } if *source == spell)
+                }, choices);
+                let discoveries = transition.events.iter().filter(|event| {
+                    matches!(event.kind, EventKind::TriggerDiscovered { .. })
+                }).collect::<Vec<_>>();
+                assert_eq!(discoveries.len(), usize::from(expect_trigger));
+                if expect_trigger {
+                    let cast = transition.events.iter().find(|row| {
+                        matches!(row.kind, EventKind::SpellCast { seat: A, .. })
+                    }).unwrap();
+                    let committed_payment = events::event_at(
+                        game.trusted_state(), discoveries[0].cause.expect("payment cause"),
+                    ).unwrap();
+                    assert!(matches!(committed_payment.kind, EventKind::SpellManaPaid { seat: A, .. }));
+                    assert!(committed_payment.id < cast.id);
+                    let EventKind::TriggerDiscovered { occurrence } = &discoveries[0].kind else {
+                        unreachable!();
+                    };
+                    assert_eq!(occurrence.controller, A);
+                    assert_eq!(occurrence.source, Some(watcher_ref));
+                    if sacrifice_watcher {
+                        assert!(game.trusted_state().object(watcher_ref).is_err());
+                        let departure = transition.events.iter().find(|row| {
+                            matches!(row.kind, EventKind::ZoneChanged { from: Some(source), .. }
+                                if source == watcher_ref)
+                        }).unwrap();
+                        assert!(committed_payment.id < departure.id && departure.id < cast.id);
+                    }
+                    let mut bad = occurrence.clone();
+                    let TriggerContext::Cast { spell, .. } = bad.context else { unreachable!(); };
+                    bad.context = TriggerContext::Cast { spell, caster: B };
+                    assert!(events::validate_trigger_receipt(game.trusted_state(), &catalog, &bad).is_err());
+                    game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+                }
+                resolve_stack(&mut game);
+                if expect_trigger {
+                    assert_eq!(game.trusted_state().player(B).unwrap().life, 38);
+                }
+            }
+            assert_eq!(game.trusted_state().player(B).unwrap().life, 38);
+        }
+    }
+
     #[test]
     fn step_begin_intervening_if_checks_at_trigger_and_rechecks_on_resolution() {
         let watcher = creature_def(
@@ -2528,6 +3142,530 @@ mod v6_event_witnesses {
             drained.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count,
             hand_before
         );
+    }
+
+
+
+    #[test]
+    fn opponent_attack_group_binds_only_creatures_aimed_at_that_opponent() {
+        use _np_rules_native::game::events::AttackSubject;
+        use _np_rules_native::game::layers::current_characteristics;
+
+        let watcher = creature_def(WATCHER, "Opponent Attack Observer", &[], 1, 4,
+            ManaColor::Red, Vec::new(), vec![triggered_ability(
+                WATCHER, "opponent_group", Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack { subject: AttackSubject::OpponentAttackRecipientGroup },
+                    cardinality: Cardinality::EachMember, limit: None, intervening: None,
+                },
+                vec![Operation::GrantMenaceToAttackRecipientGroup],
+            )]);
+        let attacker = creature_def(CREATURE_A, "Opponent Scout", &[], 2, 2,
+            ManaColor::White, Vec::new(), Vec::new());
+        let catalog = fixture_catalog_v6(vec![watcher, attacker, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red)]);
+        let c = SeatId(2);
+        let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
+            game_id: "opponent-group-modifier".into(), seed: 102, first_player: A, config: GameConfig::default(),
+            players: ["A", "B", "C"].into_iter().map(|label| FixturePlayer {
+                label: label.into(), life: 40,
+            }).collect(),
+            cards: vec![
+                fixture_card(WATCHER, B, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Library),
+            ],
+        }).unwrap();
+        let mut attackers = game.trusted_state().cards().filter(|card| card.definition == CREATURE_A)
+            .map(|card| card.reference()).collect::<Vec<_>>();
+        attackers.sort_unstable();
+        for _ in 0..20 {
+            if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers {
+                break;
+            }
+            pass(&mut game);
+        }
+        let declaration = submit_matching(&mut game, |action| *action == Action::DeclareAttackers,
+            attackers.iter().zip([B, c, c]).map(|(&object, seat)| ChoiceInput {
+                slot: declaration_slot_id(object),
+                values: vec![ChoiceValue::Target { target: Target::Player { seat } }],
+            }).collect());
+        let receipts = declaration.events.iter().filter_map(|event| match &event.kind {
+            EventKind::TriggerDiscovered { occurrence } => Some(occurrence), _ => None,
+        }).collect::<Vec<_>>();
+        let [receipt] = receipts.as_slice() else { panic!("expected one qualifying attack group"); };
+        assert_eq!(receipt.controller, B);
+        assert!(matches!(receipt.context, TriggerContext::Attack { recipient, .. }
+            if recipient.defending_player() == c));
+        events::validate_trigger_receipt(game.trusted_state(), &catalog, receipt).unwrap();
+        let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        resolve_stack(&mut game);
+        for (&attacker, expected) in attackers.iter().zip([false, true, true]) {
+            let facts = current_characteristics(game.trusted_state(), &catalog, attacker)
+                .unwrap().unwrap();
+            assert_eq!(facts.has_keyword(Keyword::Menace), expected);
+        }
+    }
+
+
+    #[test]
+    fn legendary_band_grant_issues_real_band_and_rejects_nonlegendary_member() {
+        use _np_rules_native::game::artifacts::continuous::RecipientBinding;
+        use _np_rules_native::game::combat::{BandQuality, CombatEvent};
+
+        let mut grant = basic_land_def(MOUNTAIN, "Band Grant Land", ManaColor::Red);
+        grant.basic = false;
+        grant.subtypes.clear();
+        grant.color_identity.clear();
+        grant.abilities.clear();
+        let mut static_program = spell_ability(MOUNTAIN, Vec::new(), Vec::new());
+        static_program.id = format!("{MOUNTAIN}:bands");
+        static_program.kind = AbilityKind::BandsWithOther {
+            recipients: RecipientBinding::Battlefield { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                controller: ControllerRelation::ContextController, colors_all: vec![ManaColor::Red],
+                legendary: Some(true), ..ObjectPredicate::default()
+            } },
+            quality: BandQuality::Legendary,
+        };
+        grant.abilities.push(static_program);
+        let make = |id, name, color, legendary| {
+            let mut creature = creature_def(id, name, &[], 2, 2, color, Vec::new(), Vec::new());
+            creature.legendary = legendary;
+            creature
+        };
+        let catalog = fixture_catalog_v6(vec![
+            grant,
+            make(CREATURE_A, "Matching Legendary Creature", ManaColor::Red, true),
+            make(CREATURE_B, "Uncolored for Grant Legendary Creature", ManaColor::Green, true),
+            make(WATCHER, "Nonlegendary Creature", ManaColor::Red, false),
+        ]);
+        let mut game = game_with(catalog.clone(), vec![
+            fixture_card(MOUNTAIN, A, Zone::Hand),
+            fixture_card(CREATURE_A, A, Zone::Battlefield),
+            fixture_card(CREATURE_B, A, Zone::Battlefield),
+            fixture_card(WATCHER, A, Zone::Battlefield),
+            fixture_card(MOUNTAIN, A, Zone::Library),
+        ]);
+        let leader = find_ref(&game, A, Zone::Battlefield, CREATURE_A);
+        let second = find_ref(&game, A, Zone::Battlefield, CREATURE_B);
+        let nonlegend = find_ref(&game, A, Zone::Battlefield, WATCHER);
+        for _ in 0..10 {
+            if scheduler::turn(game.trusted_state()).step == Step::PrecombatMain { break }
+            pass_round(&mut game, [A, B]);
+        }
+        let land = find_ref(&game, A, Zone::Hand, MOUNTAIN);
+        submit_matching(&mut game, |action| matches!(action, Action::PlayLand { source } if *source == land),
+            Vec::new());
+        let land = find_ref(&game, A, Zone::Battlefield, MOUNTAIN);
+        let observation = game.observe(Viewer::Seat(A)).unwrap();
+        let decision = observation.decision.unwrap();
+        assert!(!decision.offers.iter().any(|offer|
+            matches!(offer.action, Action::Activate { source, .. } if source == land)));
+        for _ in 0..10 {
+            if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers { break }
+            pass_round(&mut game, [A, B]);
+        }
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let offer = decision.offers.iter().find(|offer| offer.action == Action::DeclareAttackers).unwrap();
+        let ordered_band = |follower| [leader, follower].into_iter().flat_map(|object| [
+            ChoiceInput { slot: declaration_slot_id(object),
+                values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }] },
+            ChoiceInput { slot: format!("band:{}", declaration_slot_id(object)),
+                values: vec![ChoiceValue::Number { value: 1 }] },
+        ]).collect();
+        let rejected = Command {
+            pilot: A, expected_revision: decision.revision, decision_id: decision.id, offer_id: offer.id,
+            selection: Selection { choices: ordered_band(nonlegend) },
+        };
+        assert!(game.submit(&rejected).is_err());
+        let receipt = submit_matching(&mut game, |action| *action == Action::DeclareAttackers, ordered_band(second));
+        assert!(receipt.events.iter().any(|row| matches!(&row.kind,
+            EventKind::Combat(CombatEvent::AttackBandsDeclared { bands, .. })
+                if matches!(bands.as_slice(), [band] if band.members.contains(&leader) && band.members.contains(&second)
+                    && band.members.len() == 2))));
+        Game::restore(catalog, game.snapshot()).unwrap();
+    }
+
+
+    #[test]
+    fn optional_blocked_attacker_return_preserves_owner_and_saved_choice() {
+        use _np_rules_native::game::artifacts::RecipientRef;
+        use _np_rules_native::game::artifacts::recipient::OptionalControlled;
+        use _np_rules_native::game::events::BecomesBlockedSubject;
+
+        let watcher = creature_def(WATCHER, "Optional Return Observer", &[], 1, 4, ManaColor::Blue,
+            Vec::new(), vec![triggered_ability(WATCHER, "return_blocked",
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::BecomesBlocked { subject: BecomesBlockedSubject::Controlled },
+                    cardinality: Cardinality::EachMember, limit: None, intervening: None,
+                },
+                vec![Operation::OptionalControlled { optional: OptionalControlled {
+                    actor: RecipientRef::Controller,
+                    body: vec![Operation::MoveEventCardToOwnerZone {
+                        destination: Zone::Hand, position: None, require_zone_change_counter: true,
+                    }],
+                }}],
+            )]);
+        let attacker = creature_def(CREATURE_A, "Borrowed Attacker", &[], 3, 4, ManaColor::Red,
+            vec![Keyword::Haste], Vec::new());
+        let blocker = creature_def(BLOCKER, "Blocker", &[], 2, 3, ManaColor::White, Vec::new(), Vec::new());
+        let catalog = fixture_catalog_v6(vec![
+            watcher, attacker, blocker, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let mut fixture_attacker = fixture_card(CREATURE_A, B, Zone::Battlefield);
+        fixture_attacker.controller = A;
+        let mut game = game_with(catalog.clone(), vec![
+            fixture_card(WATCHER, A, Zone::Battlefield), fixture_attacker,
+            fixture_card(BLOCKER, B, Zone::Battlefield), fixture_card(MOUNTAIN, A, Zone::Library),
+        ]);
+        let attacker = find_ref(&game, B, Zone::Battlefield, CREATURE_A);
+        let blocker = find_ref(&game, B, Zone::Battlefield, BLOCKER);
+        for _ in 0..10 {
+            if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers { break }
+            pass_round(&mut game, [A, B]);
+        }
+        submit_matching(&mut game, |action| *action == Action::DeclareAttackers, vec![ChoiceInput {
+            slot: declaration_slot_id(attacker),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+        }]);
+        pass_round(&mut game, [A, B]);
+        let blocked = submit_matching(&mut game, |action| *action == Action::DeclareBlockers, vec![ChoiceInput {
+            slot: declaration_slot_id(blocker),
+            values: vec![ChoiceValue::Target { target: Target::Object { object: attacker } }],
+        }]);
+        let receipt = blocked.events.iter().find_map(|row| match &row.kind {
+            EventKind::TriggerDiscovered { occurrence } => Some(occurrence), _ => None,
+        }).unwrap();
+        assert_eq!(receipt.controller, A);
+        assert!(matches!(receipt.context, TriggerContext::BlockPair { .. }));
+        pass_round(&mut game, [A, B]);
+        for (answer, expected_zone) in [("apply", Zone::Hand), ("decline", Zone::Battlefield)] {
+            let mut replay = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let decision = replay.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+            let slot = decision.offers.iter().find(|offer| offer.action == Action::Choose)
+                .unwrap().choices.iter().find(|slot| slot.options.contains(
+                    &ChoiceValue::Option { id: answer.to_owned() }
+                )).unwrap();
+            submit_matching(&mut replay, |action| *action == Action::Choose, vec![ChoiceInput {
+                slot: slot.id.clone(), values: vec![ChoiceValue::Option { id: answer.to_owned() }],
+            }]);
+            let found = replay.trusted_state().cards().find(|card| card.definition == CREATURE_A).unwrap();
+            assert_eq!(found.zone, expected_zone);
+            assert_eq!(found.owner, B);
+            if answer == "apply" { assert_eq!(found.controller, B); }
+            assert_eq!(replay.trusted_state().object(blocker).unwrap().zone, Zone::Battlefield);
+        }
+    }
+
+
+    #[test]
+    fn combat_participant_damage_hits_the_attacker_then_the_blocker() {
+        use _np_rules_native::game::events::{AttackSubject, BlockSubject};
+
+        let observe = |timing| Subscription {
+            source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
+            limit: None, intervening: None,
+        };
+        let attacker_trigger = observe(Timing::Attack { subject: AttackSubject::QualifiedBatch {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }, controller_only: false,
+        }});
+        let blocker_trigger = observe(Timing::Block { subject: BlockSubject::Any });
+        let mut program = triggered_ability(WATCHER, "combat_participant", attacker_trigger.clone(),
+            vec![Operation::DamageCombatParticipant { amount: 2 }]);
+        program.kind = AbilityKind::Triggered {
+            event: TriggerEvent::Subscriptions(vec![attacker_trigger, blocker_trigger]),
+        };
+        let make = |id, name, programs| creature_def(id, name, &[], 2, 4, ManaColor::Red, Vec::new(), programs);
+        let catalog = fixture_catalog_v6(vec![
+            make(WATCHER, "Combat Damage Observer", vec![program]),
+            make(CREATURE_A, "Attacker", Vec::new()), make(BLOCKER, "Blocker", Vec::new()),
+            basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let mut game = game_with(catalog.clone(), vec![
+            fixture_card(WATCHER, B, Zone::Battlefield),
+            fixture_card(CREATURE_A, A, Zone::Battlefield),
+            fixture_card(BLOCKER, B, Zone::Battlefield),
+            fixture_card(MOUNTAIN, A, Zone::Library),
+        ]);
+        let source = find_ref(&game, B, Zone::Battlefield, WATCHER);
+        let attacker = find_ref(&game, A, Zone::Battlefield, CREATURE_A);
+        let blocker = find_ref(&game, B, Zone::Battlefield, BLOCKER);
+        for _ in 0..10 {
+            if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers { break }
+            pass_round(&mut game, [A, B]);
+        }
+        submit_matching(&mut game, |action| *action == Action::DeclareAttackers, vec![ChoiceInput {
+            slot: declaration_slot_id(attacker),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+        }]);
+        let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().object(attacker).unwrap().marked_damage, 2);
+        assert_eq!(game.trusted_state().object(blocker).unwrap().marked_damage, 0);
+        pass_round(&mut game, [A, B]);
+        submit_matching(&mut game, |action| *action == Action::DeclareBlockers, vec![ChoiceInput {
+            slot: declaration_slot_id(blocker),
+            values: vec![ChoiceValue::Target { target: Target::Object { object: attacker } }],
+        }]);
+        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().object(blocker).unwrap().marked_damage, 2);
+        assert_eq!(game.trusted_state().object(attacker).unwrap().marked_damage, 2);
+        assert_eq!(game.trusted_state().object(source).unwrap().marked_damage, 0);
+    }
+
+
+    #[test]
+    fn other_attack_draw_depends_on_the_whole_declaration_not_its_first_member() {
+        use _np_rules_native::game::events::{AttackSubject, PlayerAttackedAttacker};
+
+        let watcher = creature_def(WATCHER, "Attack Result Observer", &[], 1, 3, ManaColor::White,
+            Vec::new(), vec![triggered_ability(WATCHER, "other_attack",
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack { subject: AttackSubject::PlayerAttacks {
+                        attacker: PlayerAttackedAttacker::Opponent, min_attackers: 2,
+                    }},
+                    cardinality: Cardinality::OneOrMore, limit: None, intervening: None,
+                },
+                vec![Operation::DrawForAttackAvoidingController],
+            )]);
+        let attacker = creature_def(CREATURE_A, "Attacker", &[], 2, 2, ManaColor::Red, Vec::new(), Vec::new());
+        let catalog = fixture_catalog_v6(vec![
+            watcher, attacker, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let c = SeatId(2);
+        for (second_defender, expected_draws) in [(c, 1), (B, 0)] {
+            let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
+                game_id: "whole-declaration-attack-draw".into(), seed: 107, first_player: A,
+                config: GameConfig::default(),
+                players: ["A", "B", "C"].into_iter().map(|label| FixturePlayer {
+                    label: label.into(), life: 40,
+                }).collect(),
+                cards: vec![
+                    fixture_card(WATCHER, B, Zone::Battlefield),
+                    fixture_card(CREATURE_A, A, Zone::Battlefield),
+                    fixture_card(CREATURE_A, A, Zone::Battlefield),
+                    fixture_card(MOUNTAIN, A, Zone::Library),
+                    fixture_card(MOUNTAIN, A, Zone::Library),
+                ],
+            }).unwrap();
+            let mut attackers = game.trusted_state().cards().filter(|card| card.definition == CREATURE_A)
+                .map(|card| card.reference()).collect::<Vec<_>>();
+            attackers.sort_unstable();
+            for _ in 0..20 {
+                if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers { break }
+                pass(&mut game);
+            }
+            let resolution = submit_matching(&mut game, |action| *action == Action::DeclareAttackers,
+                attackers.into_iter().zip([c, second_defender]).map(|(object, seat)| ChoiceInput {
+                    slot: declaration_slot_id(object),
+                    values: vec![ChoiceValue::Target { target: Target::Player { seat } }],
+                }).collect());
+            assert_eq!(resolution.events.iter().filter(|row| matches!(row.kind,
+                EventKind::TriggerDiscovered { .. })).count(), 1);
+            let a_hand = game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count;
+            let b_hand = game.observe(Viewer::Seat(B)).unwrap().player(B).unwrap().hand_count;
+            let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            resolve_stack(&mut game);
+            assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, a_hand + expected_draws);
+            assert_eq!(game.observe(Viewer::Seat(B)).unwrap().player(B).unwrap().hand_count, b_hand);
+        }
+    }
+
+    #[test]
+    fn attack_or_spell_target_trigger_has_independent_canonical_receipts() {
+        use _np_rules_native::game::events::{AttackSubject, BecameTargetSubject, StackKindFilter};
+
+        let subscription = |timing| Subscription {
+            source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
+            limit: None, intervening: None,
+        };
+        let attack = subscription(Timing::Attack { subject: AttackSubject::Source });
+        let targeted = subscription(Timing::BecameTarget {
+            subject: BecameTargetSubject::Source, stack_controller: PlayerRelation::Any,
+            stack_kinds: vec![StackKindFilter::Spell, StackKindFilter::SpellCopy],
+            first_time_each_turn: false,
+        });
+        let mut trigger = triggered_ability(WATCHER, "attack_or_spell_target", attack.clone(),
+            vec![Operation::Draw { amount: 1 }]);
+        trigger.kind = AbilityKind::Triggered {
+            event: TriggerEvent::Subscriptions(vec![attack, targeted]),
+        };
+        let watcher = creature_def(WATCHER, "Attack or Target Observer", &[], 3, 4,
+            ManaColor::Red, vec![Keyword::Haste], vec![trigger]);
+        let mut instant = creature_def(INSTANT_SPELL, "Target Spell", &[], 1, 1,
+            ManaColor::Red, Vec::new(), Vec::new());
+        instant.card_types = vec![CardType::Instant];
+        instant.power = None;
+        instant.toughness = None;
+        instant.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        instant.abilities = vec![spell_ability(INSTANT_SPELL, vec![TargetRequirement::AnyTarget],
+            vec![Operation::Damage { target: 0, amount: 1 }])];
+        let catalog = fixture_catalog_v6(vec![
+            watcher, instant, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let mut game = game_with(catalog.clone(), vec![
+            fixture_card(WATCHER, A, Zone::Battlefield),
+            fixture_card(INSTANT_SPELL, A, Zone::Hand), fixture_card(INSTANT_SPELL, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Library), fixture_card(MOUNTAIN, A, Zone::Library),
+        ]);
+        let watcher = find_ref(&game, A, Zone::Battlefield, WATCHER);
+        for _ in 0..10 {
+            if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers { break }
+            pass_round(&mut game, [A, B]);
+        }
+        let attack = submit_matching(&mut game, |action| *action == Action::DeclareAttackers, vec![ChoiceInput {
+            slot: declaration_slot_id(watcher),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+        }]);
+        let attack_receipt = attack.events.iter().find_map(|row| match &row.kind {
+            EventKind::TriggerDiscovered { occurrence } => Some(occurrence), _ => None,
+        }).unwrap();
+        assert!(matches!(attack_receipt.context, TriggerContext::Attack { .. }));
+        events::validate_trigger_receipt(game.trusted_state(), &catalog, attack_receipt).unwrap();
+        let instant = find_ref(&game, A, Zone::Hand, INSTANT_SPELL);
+        let cast = submit_matching(&mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == instant),
+            vec![ChoiceInput { slot: "target_0".into(),
+                values: vec![ChoiceValue::Target { target: Target::Object { object: watcher } }] }]);
+        let target_receipt = cast.events.iter().find_map(|row| match &row.kind {
+            EventKind::TriggerDiscovered { occurrence } => Some(occurrence), _ => None,
+        }).unwrap();
+        assert_eq!(target_receipt.source, Some(watcher));
+        assert_ne!(target_receipt.cause, attack_receipt.cause);
+        events::validate_trigger_receipt(game.trusted_state(), &catalog, target_receipt).unwrap();
+        let mut substituted = target_receipt.clone();
+        substituted.cause = attack_receipt.cause;
+        assert!(events::validate_trigger_receipt(game.trusted_state(), &catalog, &substituted).is_err());
+        let before = game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count;
+        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+        resolve_stack(&mut game);
+        assert_eq!(game.observe(Viewer::Seat(A)).unwrap().player(A).unwrap().hand_count, before + 2);
+
+        let instant = find_ref(&game, A, Zone::Hand, INSTANT_SPELL);
+        let other_target = submit_matching(&mut game,
+            |action| matches!(action, Action::Cast { source, .. } if *source == instant),
+            vec![ChoiceInput {
+                slot: "target_0".into(),
+                values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+            }]);
+        assert!(other_target.events.iter().all(|row| !matches!(&row.kind,
+            EventKind::TriggerDiscovered { occurrence } if occurrence.source == Some(watcher))));
+    }
+
+    #[test]
+    fn block_pair_results_resolve_distinct_roles_without_repeating_attacker() {
+        use _np_rules_native::game::events::BecomesBlockedSubject;
+        use _np_rules_native::game::layers::{Modifier, current_characteristics};
+        use _np_rules_native::game::artifacts::RecipientRef;
+
+        let sub = |timing| Subscription {
+            source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
+            limit: None, intervening: None,
+        };
+        let watcher = creature_def(WATCHER, "Blocked Attacker Watcher", &[], 1, 4,
+            ManaColor::Green, Vec::new(), vec![triggered_ability(
+                WATCHER, "blocked_attacker", sub(Timing::BecomesBlocked {
+                    subject: BecomesBlockedSubject::Controlled,
+                }),
+                vec![Operation::ModifyBlockedAttacker {
+                    modifier: Modifier { power: 1, toughness: 1, ..Modifier::default() },
+                }],
+            )]);
+        let blocker_filter = ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let subject = creature_def(CREATURE_A, "Pair Watcher", &[], 2, 6, ManaColor::White,
+            Vec::new(), vec![
+                triggered_ability(
+                    CREATURE_A, "counterpart", sub(Timing::BecomesBlockedBy {
+                        blocker: Some(blocker_filter.clone()),
+                    }),
+                    vec![Operation::ModifyBlockCounterpart {
+                        modifier: Modifier { power: -1, toughness: -1, ..Modifier::default() },
+                    }],
+                ),
+                triggered_ability(
+                    CREATURE_A, "blocker_draw", sub(Timing::BecomesBlockedBy {
+                        blocker: Some(blocker_filter),
+                    }),
+                    vec![Operation::DrawFor { amount: 1, recipient: RecipientRef::OccurrenceController }],
+                ),
+            ]);
+        let blocker = creature_def(BLOCKER, "Blocker", &[], 2, 3, ManaColor::Red, Vec::new(), Vec::new());
+        let catalog = fixture_catalog_v6(vec![
+            watcher, subject, blocker, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+        ]);
+        let mut game = game_with(catalog.clone(), vec![
+            fixture_card(WATCHER, A, Zone::Battlefield),
+            fixture_card(CREATURE_A, A, Zone::Battlefield),
+            fixture_card(BLOCKER, B, Zone::Battlefield),
+            fixture_card(BLOCKER, B, Zone::Battlefield),
+            fixture_card(MOUNTAIN, A, Zone::Library),
+            fixture_card(MOUNTAIN, B, Zone::Library),
+            fixture_card(MOUNTAIN, B, Zone::Library),
+        ]);
+        let watcher = find_ref(&game, A, Zone::Battlefield, WATCHER);
+        let subject = find_ref(&game, A, Zone::Battlefield, CREATURE_A);
+        let blockers = game.trusted_state().cards().filter(|card| card.definition == BLOCKER)
+            .map(|card| card.reference()).collect::<Vec<_>>();
+        for _ in 0..10 {
+            if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers {
+                break;
+            }
+            pass_round(&mut game, [A, B]);
+        }
+        submit_matching(&mut game, |action| *action == Action::DeclareAttackers, vec![ChoiceInput {
+            slot: declaration_slot_id(subject),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+        }]);
+        pass_round(&mut game, [A, B]);
+        let resolved = submit_matching(&mut game, |action| *action == Action::DeclareBlockers,
+            blockers.iter().map(|&object| ChoiceInput {
+                slot: declaration_slot_id(object),
+                values: vec![ChoiceValue::Target { target: Target::Object { object: subject } }],
+            }).collect(),
+        );
+        let occurrences = resolved.events.iter().filter_map(|event| match &event.kind {
+            EventKind::TriggerDiscovered { occurrence } => Some(occurrence), _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(occurrences.iter().filter(|trigger| trigger.source == Some(watcher)).count(), 1);
+        assert_eq!(occurrences.iter().filter(|trigger| trigger.source == Some(subject)).count(), 4);
+        for occurrence in occurrences {
+            events::validate_trigger_receipt(game.trusted_state(), &catalog, occurrence).unwrap();
+            let mut shifted = occurrence.clone();
+            if let TriggerContext::BlockPair { pair, .. } = &mut shifted.context {
+                *pair ^= 1;
+            } else {
+                panic!("block result must name its exact pair");
+            }
+            assert!(events::validate_trigger_receipt(game.trusted_state(), &catalog, &shifted).is_err());
+        }
+        let player_b_hand = game.observe(Viewer::Seat(B)).unwrap().player(B).unwrap().hand_count;
+        let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+        let slot = decision.offers.iter().find(|offer| offer.action == Action::Choose)
+            .and_then(|offer| offer.choices.iter().find(|slot| slot.id == "trigger_order"))
+            .expect("controller orders its five block triggers");
+        assert_eq!(slot.options.len(), 5);
+        submit_matching(&mut game, |action| *action == Action::Choose, vec![ChoiceInput {
+            slot: slot.id.clone(), values: slot.options.clone(),
+        }]);
+        resolve_stack(&mut game);
+        let power = |object| current_characteristics(game.trusted_state(), &catalog, object)
+            .unwrap().unwrap().power.unwrap();
+        assert_eq!(power(subject), 3);
+        assert_eq!(power(watcher), 1);
+        assert_eq!(blockers.iter().map(|&object| power(object)).collect::<Vec<_>>(), [1, 1]);
+        assert_eq!(game.observe(Viewer::Seat(B)).unwrap().player(B).unwrap().hand_count, player_b_hand + 2);
     }
 
     #[test]
@@ -3149,6 +4287,214 @@ mod v6_event_witnesses {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn controller_turn_pair_changes_live_player_and_creature_target_offers() {
+        use _np_rules_native::game::artifacts::continuous::{QualifiedContinuousModifier, ContinuousModifier, RecipientBinding};
+        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        use _np_rules_native::game::artifacts::PlayerTargetProtection;
+        use _np_rules_native::game::layers::Modifier;
+
+        let mut watcher = creature_def(WATCHER, "Turn guardian", &[], 3, 3, ManaColor::Red, vec![], vec![]);
+        let mut player = spell_ability(WATCHER, vec![], vec![]);
+        player.id = format!("{WATCHER}:static:front:n1");
+        player.kind = AbilityKind::ControllerPlayerTargetProtection {
+            protection: PlayerTargetProtection::HexproofDuringControllerTurn,
+        };
+        let mut object = spell_ability(WATCHER, vec![], vec![]);
+        object.id = format!("{WATCHER}:static:front:n2");
+        object.kind = AbilityKind::QualifiedContinuous { modifier: QualifiedContinuousModifier {
+            base: ContinuousModifier {
+                recipients: RecipientBinding::SourceObject {
+                    predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+                },
+                modifier: Modifier { keywords: vec![Keyword::Hexproof], ..Default::default() },
+            },
+            protection: vec![], condition: Some(PublicCondition::ControllerTurn), quantity: None,
+            exclude_recipient_from_quantity:false, recipient_quantity:None, declaration_rules:vec![],
+            form:None, form_changes:vec![], hexproof_from:vec![], hexproof_from_qualities:vec![],
+            granted_abilities:vec![], all_creature_types:false,
+            leveler_bands:None, station_symbols:None, control_change:None,
+        }};
+        watcher.abilities.extend([player, object]);
+        let mut instant = red_untargeted_instant(0);
+        instant.abilities[0].targets = vec![TargetRequirement::AnyTarget];
+        instant.abilities[0].instructions = vec![Operation::Damage { amount: 1, target: 0 }];
+        let catalog = fixture_catalog_v6(vec![watcher, instant, basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red)]);
+
+        for active in [A, B] {
+            let mut game = Game::from_checked_fixture(catalog.clone(), Fixture {
+                game_id: "controller-turn-hexproof".into(), seed: 101, first_player: active,
+                config: GameConfig::default(),
+                players: vec![FixturePlayer { label: "A".into(), life: 40 }, FixturePlayer { label: "B".into(), life: 40 }],
+                cards: vec![fixture_card(WATCHER, A, Zone::Battlefield),
+                    fixture_card(INSTANT_SPELL, B, Zone::Hand),
+                    fixture_card(MOUNTAIN, B, Zone::Battlefield)],
+            }).unwrap();
+            if active == A {
+                pass(&mut game);
+            }
+            assert_eq!(game.decision_owner(), Some(B));
+            let land = find_ref(&game, B, Zone::Battlefield, MOUNTAIN);
+            submit_matching(&mut game, |action| matches!(action, Action::Activate { source, .. } if *source == land), vec![]);
+            let subject = find_ref(&game, A, Zone::Battlefield, WATCHER);
+            let spell = find_ref(&game, B, Zone::Hand, INSTANT_SPELL);
+            let decision = game.observe(Viewer::Seat(B)).unwrap().decision.unwrap();
+            let slot = decision.offers.iter().find(|offer| matches!(offer.action, Action::Cast { source, .. } if source == spell))
+                .unwrap().choices.iter().find(|slot| slot.id == "target_0").unwrap();
+            let player = ChoiceValue::Target { target: Target::Player { seat: A } };
+            let creature = ChoiceValue::Target { target: Target::Object { object: subject } };
+            assert_eq!(slot.options.contains(&player), active == B);
+            assert_eq!(slot.options.contains(&creature), active == B);
+            if active == B {
+                submit_matching(&mut game, |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+                    vec![ChoiceInput { slot: "target_0".into(), values: vec![player] }]);
+                resolve_stack(&mut game);
+                assert_eq!(game.trusted_state().player(A).unwrap().life, 39);
+            }
+        }
+    }
+
+    #[test]
+    fn snow_forestwalk_does_not_combine_snow_and_forest_from_two_defender_lands() {
+        for snow_forest in [false, true] {
+            let walker = creature_def(CREATURE_A, "Snow walker", &[], 2, 2, ManaColor::Green,
+                vec![Keyword::SnowForestwalk], vec![]);
+            let blocker = creature_def(BLOCKER, "Blocker", &[], 2, 2, ManaColor::Green, vec![], vec![]);
+            let mut forest = basic_land_def(FOREST, "forest", ManaColor::Green);
+            forest.snow = snow_forest;
+            let mut snow_mountain = basic_land_def(MOUNTAIN, "mountain", ManaColor::Red);
+            snow_mountain.snow = true;
+            let catalog = fixture_catalog_v6(vec![walker, blocker, forest, snow_mountain]);
+            let mut game = game_with(catalog.clone(), vec![
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(BLOCKER, B, Zone::Battlefield),
+                fixture_card(FOREST, B, Zone::Battlefield),
+                fixture_card(MOUNTAIN, B, Zone::Battlefield),
+            ]);
+            let attacker = find_ref(&game, A, Zone::Battlefield, CREATURE_A);
+            let block = find_ref(&game, B, Zone::Battlefield, BLOCKER);
+            for _ in 0..10 {
+                if scheduler::turn(game.trusted_state()).step == Step::DeclareAttackers { break; }
+                pass_round(&mut game, [A, B]);
+            }
+            submit_matching(&mut game, |action| *action == Action::DeclareAttackers, vec![ChoiceInput {
+                slot: declaration_slot_id(attacker),
+                values: vec![ChoiceValue::Target { target: Target::Player { seat: B } }],
+            }]);
+            pass_round(&mut game, [A, B]);
+            let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+            let decision = game.observe(Viewer::Seat(B)).unwrap().decision;
+            let block_target = ChoiceValue::Target { target: Target::Object { object: attacker } };
+            let slot_id = declaration_slot_id(block);
+            let can_block = decision.as_ref().is_some_and(|decision| {
+                decision.offers.iter().filter(|offer| offer.action == Action::DeclareBlockers)
+                    .flat_map(|offer| &offer.choices)
+                    .any(|slot| slot.id == slot_id && slot.options.contains(&block_target))
+            });
+            assert_eq!(can_block, !snow_forest);
+            if !snow_forest {
+                submit_matching(&mut game, |action| *action == Action::DeclareBlockers, vec![ChoiceInput {
+                    slot: slot_id, values: vec![block_target],
+                }]);
+            }
+        }
+    }
+
+    #[test]
+    fn expend_source_counter_resolves_once_after_actual_mana_payment() {
+        use _np_rules_native::game::artifacts::instruction::CounterKind;
+        let watcher = creature_def(WATCHER, "Expend counter watcher", &[], 2, 2, ManaColor::Red, vec![],
+            vec![triggered_ability(WATCHER, "expend-growth", Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Expend { threshold: 4 },
+                cardinality: Cardinality::EachMember, intervening: None, limit: None,
+            }, vec![Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count: 1 }])],
+        );
+        let catalog = fixture_catalog_v6(vec![watcher, red_untargeted_instant(3),
+            basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red)]);
+        let mut cards = vec![fixture_card(WATCHER, A, Zone::Battlefield),
+            fixture_card(INSTANT_SPELL, A, Zone::Hand)];
+        cards.extend((0..4).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+        let mut game = game_with(catalog.clone(), cards);
+        let source = find_ref(&game, A, Zone::Battlefield, WATCHER);
+        fund_red_casts(&mut game, 4);
+        assert_eq!(game.trusted_state().counter_count(source, "+1/+1").unwrap(), 0);
+        let receipt = cast_red_instant(&mut game);
+        assert!(receipt.events.iter().any(|event| matches!(event.kind, EventKind::SpellManaPaid { seat: A, .. })));
+        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+        resolve_stack(&mut game);
+        assert_eq!(game.trusted_state().counter_count(source, "+1/+1").unwrap(), 1);
+    }
+
+    #[test]
+    fn aura_exempts_only_its_own_attachment_while_protection_still_blocks_a_second_cast() {
+        use _np_rules_native::game::artifacts::attachment::{AuraEnchant, enchant_predicate};
+        use _np_rules_native::game::artifacts::continuous::{QualifiedContinuousModifier, ContinuousModifier, RecipientBinding};
+        use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+        use _np_rules_native::game::layers::{Modifier, current_characteristics};
+
+        for (quality, expected, bonus) in [
+            (ProtectionQuality::AttachedSourceFixedColor(ManaColor::Red), ProtectionQuality::Color(ManaColor::Red), 0),
+            (ProtectionQuality::AttachedSourceEnchantment, ProtectionQuality::Enchantment, 1),
+        ] {
+            let enchant = AuraEnchant {
+                ability: format!("{OBJECT_AURA}:static:front:n1"),
+                predicate: Some(enchant_predicate(CardType::Creature, ControllerRelation::Any, true)),
+                player: None,
+            };
+            let mut aura = creature_def(OBJECT_AURA, "Protective Aura", &["aura"], 1, 1, ManaColor::Red,
+                vec![], vec![]);
+            aura.card_types = vec![CardType::Enchantment];
+            aura.power = None;
+            aura.toughness = None;
+            aura.abilities[0].targets = vec![enchant.target_requirement()];
+            aura.aura_enchant = Some(enchant);
+            let modifier = QualifiedContinuousModifier {
+                base: ContinuousModifier {
+                    recipients: RecipientBinding::AttachedObject {
+                        predicate: enchant_predicate(CardType::Creature, ControllerRelation::Any, false),
+                    },
+                    modifier: Modifier { power: bonus, toughness: bonus, ..Default::default() },
+                },
+                protection: vec![quality], condition: None, quantity: None, exclude_recipient_from_quantity: false,
+                recipient_quantity: None, declaration_rules: vec![], form: None, form_changes: vec![],
+                hexproof_from: vec![], hexproof_from_qualities: vec![], granted_abilities: vec![],
+                all_creature_types: false, leveler_bands: None, station_symbols: None, control_change: None,
+            };
+            let mut grant = spell_ability(OBJECT_AURA, vec![], vec![]);
+            grant.id = format!("{OBJECT_AURA}:static:front:n2");
+            grant.kind = AbilityKind::QualifiedContinuous { modifier };
+            aura.abilities.push(grant);
+            let catalog = fixture_catalog_v6(vec![aura,
+                creature_def(CREATURE_A, "Host", &[], 2, 2, ManaColor::Green, vec![], vec![]),
+                basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+            ]);
+            let mut game = game_with(catalog.clone(), vec![
+                fixture_card(CREATURE_A, A, Zone::Battlefield),
+                fixture_card(OBJECT_AURA, A, Zone::Hand), fixture_card(OBJECT_AURA, A, Zone::Hand),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield), fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            ]);
+            let target = find_ref(&game, A, Zone::Battlefield, CREATURE_A);
+            let first = find_ref(&game, A, Zone::Hand, OBJECT_AURA);
+            fund_red_casts(&mut game, 2);
+            submit_matching(&mut game, |action| matches!(action, Action::Cast { source, .. } if *source == first),
+                vec![ChoiceInput {
+                    slot: "target_0".into(),
+                    values: vec![ChoiceValue::Target { target: Target::Object { object: target } }],
+                }]);
+            resolve_stack(&mut game);
+            let game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let aura = find_ref(&game, A, Zone::Battlefield, OBJECT_AURA);
+            let facts = current_characteristics(game.trusted_state(), &catalog, target).unwrap().unwrap();
+            assert_eq!(facts.protection, [expected]);
+            assert_eq!((facts.power, facts.toughness), (Some(2 + bonus), Some(2 + bonus)));
+            assert_eq!(game.trusted_state().object(aura).unwrap().attached_to, Some(AttachmentTarget::Object(target)));
+            let second = find_ref(&game, A, Zone::Hand, OBJECT_AURA);
+            assert!(!game.observe(Viewer::Seat(A)).unwrap().decision.unwrap().offers.iter()
+                .any(|offer| matches!(offer.action, Action::Cast { source, .. } if source == second)));
+        }
     }
 
     #[test]

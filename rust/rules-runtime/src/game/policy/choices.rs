@@ -227,7 +227,7 @@ pub(super) fn optional_effect(
                 recipient: RecipientRef::Controller,
                 ..
             } => benefit = true,
-            Operation::AdditionalLandPlay => {
+            Operation::AdditionalLandPlay | Operation::AdditionalLandPlays { .. } => {
                 if view.turn.active == seat && super::land_count(&player.hand) > 0 {
                     benefit = true;
                 } else {

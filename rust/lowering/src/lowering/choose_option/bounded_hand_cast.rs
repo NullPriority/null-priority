@@ -1,42 +1,28 @@
-//! Test-only candidate lowering for `choose_objects` with `bounded_hand_cast` onto
-//! `Operation::BoundedHandCast`.
-//!
-//! Production rejects these versions until casting during resolution is available.
-//! Candidate schema versions:
-//! - v1: Expertise / fixed-MV free cast from controller's hand (*Kari Zev's Expertise*,
-//!   *Sram's Expertise*, *Yahenni's Expertise*, *Rishkar's Expertise*, plus *Baral's Expertise*
-//!   and *Marvo, Deep Operative* once their preceding blockers clear).
-//! - v3: *Gandalf, Party Guest* (instant or sorcery, MV <= 2 * legendary Wizards you control).
-//! - v5: *Electrodominance* (any nonland spell, MV <= announced X).
-//! - v6: *Buster Sword* (any nonland spell, MV <= committed combat damage).
-//! - v7: *Lady Octopus, Inspired Inventor* (artifact spell, MV <= source ingenuity counters).
-//! - v8: *Maelstrom Archangel* (any nonland spell, unbounded MV).
-//! - v9: *Glamdring* (instant or sorcery, MV <= committed combat damage).
-//! - v10: *Geode Golem* (owned commander from command zone, unbounded MV).
-//! - v11: *Kellan, the Kid* (permanent spell from hand with MV <= triggering nonhand spell MV,
-//!   or put a land card from hand onto the battlefield).
-//!
-//! Deferred fail-closed:
-//! - v4: *Silent-Blade Oni* / *Mindleech Mass* (opponent hand inspection cast; requires
-//!   cross-owner non-exile stack placement authority in `state/objects.rs`).
+//! Terminal resolution cast with a fixed, announced, or combat-bound ceiling.
 
 use serde_json::{Map, Value};
 
+#[cfg(test)]
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
     BoundedHandCastLimit, BoundedHandCastOrigin, Operation,
 };
+use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use _np_rules_native::game::artifacts::CardType;
+#[cfg(test)]
 use _np_rules_native::game::artifacts::quantity::{
-    AmountArithmetic, AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryQuantity,
-    QueryReduction,
+    AmountArithmetic, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
 };
+#[cfg(test)]
 use _np_rules_native::game::artifacts::{
-    CardType, ControllerRelation, ObjectPredicate, TokenDefinition,
+    ControllerRelation, ObjectPredicate, TokenDefinition,
 };
+#[cfg(test)]
 use _np_rules_native::game::state::Zone;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
+#[cfg(test)]
 fn require_empty_targets_and_v6(
     ctx: &LoweringContext<'_>,
     targets: &[TargetRequirement],
@@ -74,7 +60,7 @@ fn extract_mana_value_limit(spec: &Map<String, Value>) -> LoweringResult<&Value>
         .get("mana_value_limit")
         .and_then(Value::as_object)
         .ok_or_else(|| err("bounded_hand_cast requires mana_value_limit object"))?;
-    if limit.get("schema_version").and_then(Value::as_u64) != Some(1) {
+    if limit.len() != 2 || limit.get("schema_version").and_then(Value::as_u64) != Some(1) {
         return Err(err("bounded_hand_cast mana_value_limit requires schema_version 1"));
     }
     limit
@@ -82,6 +68,68 @@ fn extract_mana_value_limit(spec: &Map<String, Value>) -> LoweringResult<&Value>
         .ok_or_else(|| err("bounded_hand_cast mana_value_limit missing maximum"))
 }
 
+pub(super) fn lower_bounded_hand_cast(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version != 6 || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || !ctx.has_capability("casting.resolution.fixed_bounded_hand")
+        || !ctx.current_ability.zip(ctx.current_instruction_index).is_some_and(|(ability, index)| {
+            ability.modes.is_empty() && index.checked_add(1) == Some(ability.effects.len())
+        })
+    {
+        return Err(err("BoundedHandCast requires a terminal v6 instruction casting during resolution"));
+    }
+    require_controller_player(map)?;
+    let spec = map.get("bounded_hand_cast").and_then(Value::as_object)
+        .ok_or_else(|| err("BoundedHandCast needs an exact descriptor"))?;
+    let ability = ctx.current_ability.ok_or_else(|| err("BoundedHandCast lacks a resolving source"))?;
+    if str_field(map, "op") != Some("choose_objects")
+        || ability.effects.last().and_then(Value::as_object) != Some(map)
+    {
+        return Err(err("BoundedHandCast requires the last authored effects node"));
+    }
+    let combat_source = ability.event == "damage.dealt.self" && ability.active_zone == "battlefield"
+        && ability.has_capability("casting.resolution.own_hand_after_source_combat_damage")
+        && ability.has_capability("trigger.event.normalized_damage");
+    let equipment = ability.event == "damage.dealt" && ability.active_zone == "battlefield"
+        && ability.has_capability("casting.resolution.equipped_combat_damage_hand_cast")
+        && ability.has_capability("attachment.reference.current_or_lki")
+        && ability.has_capability("trigger.event.normalized_damage");
+    let hand = BoundedHandCastOrigin::ControllerHand;
+    let version = spec.get("schema_version").and_then(Value::as_u64);
+    let (origin, limit, types_any) = match version {
+        Some(1) => {
+            let maximum = extract_mana_value_limit(spec)?.as_u64().and_then(|n| i32::try_from(n).ok())
+                .ok_or_else(|| err("BoundedHandCast needs a nonnegative fixed mana value"))?;
+            (hand, BoundedHandCastLimit::Amount(AmountExpr::Fixed(maximum)), Vec::new())
+        }
+        Some(5) if ability.event == "resolve" && ability.active_zone == "stack"
+            && ability.has_capability("casting.resolution.announced_x_hand_cast_after_damage")
+            && ability.has_capability("quantity_expression.declared_effect_amount")
+            && extract_mana_value_limit(spec)?.as_str() == Some("$x") =>
+            (hand, BoundedHandCastLimit::Amount(AmountExpr::Captured(BoundAmountRef::AnnouncedX)), Vec::new()),
+        Some(6 | 9) if equipment && extract_mana_value_limit(spec)?.as_str() == Some("$context.amount") => {
+            use _np_rules_native::game::artifacts::AbilityKind;
+            use _np_rules_native::game::events::Timing;
+            let canonical = matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+                Some(AbilityKind::Triggered { event }) if matches!(event.subscriptions(), [sub]
+                    if sub.timing == Timing::EquippedCombatDamageToPlayer));
+            if !canonical {
+                return Err(err("bounded hand cast requires the committed equipped-creature combat damage trigger"));
+            }
+            let types = if version == Some(9) { vec![CardType::Instant, CardType::Sorcery] } else { Vec::new() };
+            (hand, BoundedHandCastLimit::Amount(AmountExpr::Captured(BoundAmountRef::CommittedEventAmount)), types)
+        }
+        Some(8) if combat_source && spec.len() == 1 => (hand, BoundedHandCastLimit::None, Vec::new()),
+        Some(10) if combat_source && spec.len() == 1 =>
+            (BoundedHandCastOrigin::ControllerCommandCommander, BoundedHandCastLimit::None, Vec::new()),
+        _ => return Err(err("BoundedHandCast requires a closed immediate ceiling and source")),
+    };
+    Ok(Operation::BoundedHandCast { origin, limit, types_any, exclude_land: true,
+        or_put_land_onto_battlefield: false })
+}
+
+#[cfg(test)]
 fn lower_legendary_wizard_limit(maximum: &Value) -> LoweringResult<BoundedHandCastLimit> {
     let max_obj = maximum
         .as_object()
@@ -157,6 +205,7 @@ fn lower_legendary_wizard_limit(maximum: &Value) -> LoweringResult<BoundedHandCa
     Ok(BoundedHandCastLimit::Amount(expr))
 }
 
+#[cfg(test)]
 fn lower_source_counter_limit(maximum: &Value) -> LoweringResult<BoundedHandCastLimit> {
     let max_obj = maximum
         .as_object()
@@ -180,6 +229,7 @@ fn lower_source_counter_limit(maximum: &Value) -> LoweringResult<BoundedHandCast
 
 // Parsing the staged IR is test-only. A successfully parsed shape does
 // not authorize execution or a permission that outlives resolution.
+#[cfg(test)]
 fn parse_bounded_hand_cast_shape(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -349,6 +399,97 @@ mod tests {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
 
+    #[test]
+    fn fixed_bounded_hand_cast_requires_terminal_parent_and_closed_bound() {
+        let (record, mut program) = make_ctx();
+        let effect = json!({
+            "op": "choose_objects", "player": "$controller",
+            "bounded_hand_cast": {
+                "schema_version": 1,
+                "mana_value_limit": {"schema_version": 1, "maximum": 4}
+            },
+        });
+        let mut ability = program.abilities[0].clone();
+        ability.capability_dependencies.push("casting.resolution.fixed_bounded_hand".into());
+        ability.effects = vec![json!({"op": "return_permanent_targets_to_owner_hand"}), effect.clone()];
+        program.abilities[0] = ability;
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let exact = effect.as_object().unwrap();
+        assert!(matches!(lower_bounded_hand_cast(&ctx.for_instruction(1), exact).unwrap(),
+            Operation::BoundedHandCast {
+                limit: BoundedHandCastLimit::Amount(AmountExpr::Fixed(4)), ..
+            }));
+        assert!(lower_bounded_hand_cast(&ctx.for_instruction(0), exact).is_err());
+        let mut reopened = effect.clone();
+        reopened["bounded_hand_cast"]["mana_value_limit"]["unsupported"] = json!(true);
+        assert!(lower_bounded_hand_cast(&ctx.for_instruction(1), reopened.as_object().unwrap()).is_err());
+    }
+
+    #[test]
+    fn native_bounded_cast_sources_bind_each_exact_announced_or_damage_ceiling() {
+        for (version, event, zone, max, extra_caps) in [
+            (5, "resolve", "stack", Some("$x"), vec!["casting.resolution.announced_x_hand_cast_after_damage",
+                "quantity_expression.declared_effect_amount"]),
+            (6, "damage.dealt", "battlefield", Some("$context.amount"), vec![
+                "casting.resolution.equipped_combat_damage_hand_cast", "attachment.reference.current_or_lki",
+                "trigger.event.normalized_damage"]),
+            (9, "damage.dealt", "battlefield", Some("$context.amount"), vec![
+                "casting.resolution.equipped_combat_damage_hand_cast", "attachment.reference.current_or_lki",
+                "trigger.event.normalized_damage"]),
+            (8, "damage.dealt.self", "battlefield", None, vec![
+                "casting.resolution.own_hand_after_source_combat_damage", "trigger.event.normalized_damage"]),
+            (10, "damage.dealt.self", "battlefield", None, vec![
+                "casting.resolution.own_hand_after_source_combat_damage", "trigger.event.normalized_damage"]),
+        ] {
+            let (mut record, mut program) = make_ctx();
+            if matches!(version, 6 | 9) {
+                record.type_line = "Artifact — Equipment".into();
+                program.faces[0].type_line = record.type_line.clone();
+            }
+            let mut spec = json!({"schema_version":version});
+            if let Some(maximum) = max {
+                spec["mana_value_limit"] = json!({"schema_version":1,"maximum":maximum});
+            }
+            let exact = json!({"op":"choose_objects","player":"$controller","bounded_hand_cast":spec});
+            let ability = &mut program.abilities[0];
+            ability.event = event.into();
+            ability.active_zone = zone.into();
+            if zone == "battlefield" {
+                ability.destination = None;
+            }
+            if matches!(version, 6 | 9) {
+                ability.event_condition = Some(json!({"all":[
+                    {"field":"source_attachment_target_ref","op":"eq","value":"$context.source"},
+                    {"field":"target_kind","op":"eq","value":"player"},
+                    {"field":"combat","op":"truthy","value":true},
+                    {"field":"source_types","op":"contains_any","value":["creature"]},
+                ]}));
+            }
+            ability.capability_dependencies = extra_caps.into_iter()
+                .chain(["casting.resolution.fixed_bounded_hand"]).map(str::to_owned).collect();
+            ability.effects = vec![exact.clone()];
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            let op = lower_bounded_hand_cast(&ctx, exact.as_object().unwrap()).unwrap();
+            assert!(op.validate().is_ok());
+            assert!(matches!(op, Operation::BoundedHandCast { origin, types_any, .. }
+                if (origin == BoundedHandCastOrigin::ControllerCommandCommander) == (version == 10)
+                    && types_any.len() == if version == 9 { 2 } else { 0 }));
+            let mut wrong = exact;
+            wrong["bounded_hand_cast"]["source"] = json!("$opponent");
+            assert!(lower_bounded_hand_cast(&ctx, wrong.as_object().unwrap()).is_err());
+            if matches!(version, 6 | 9) {
+                let mut wrong_program = program.clone();
+                wrong_program.abilities[0].event_condition.as_mut().unwrap()["all"][2]["value"] =
+                    json!(false);
+                let wrong_ctx = LoweringContext::new(&record, &wrong_program, 6)
+                    .for_ability(&wrong_program.abilities[0]).unwrap().for_instruction(0);
+                assert!(lower_bounded_hand_cast(&wrong_ctx, &program.abilities[0].effects[0]
+                    .as_object().unwrap()).is_err());
+            }
+        }
+    }
+
     fn make_ctx() -> (CardRecord, CardProgram) {
         let ability = AbilityIR {
             key: "bhc:resolve:front:n1".to_string(),
@@ -393,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_proposed_shapes_but_rejects_them_at_admission() {
+    fn bounded_hand_cast_validates_committed_bounds_and_holds_unsealed_shapes() {
         let (record, program) = make_ctx();
         let ctx = LoweringContext::new(&record, &program, 6)
             .for_ability(&program.abilities[0])
@@ -421,7 +562,7 @@ mod tests {
         ));
 
         let op = parse_bounded_hand_cast_shape(&ctx, as_map(&v1), &[], &mut derivatives).unwrap();
-        assert!(op.validate().unwrap_err().to_string().contains("resolving child-cast continuation"));
+        op.validate().expect("the exact fixed hand-cast operation is supported");
         assert!(derivatives.is_empty());
 
         // v5 (Electrodominance)
@@ -441,6 +582,12 @@ mod tests {
             }
         ));
 
+        let announced = parse_bounded_hand_cast_shape(&ctx, as_map(&v5), &[], &mut derivatives).unwrap();
+        announced.validate().expect("the exact announced-X operand is supported");
+        let mut wrong_ceiling = v5.clone();
+        wrong_ceiling["bounded_hand_cast"]["mana_value_limit"]["maximum"] = json!("$context.amount");
+        assert!(parse_bounded_hand_cast_shape(&ctx, as_map(&wrong_ceiling), &[], &mut derivatives).is_err());
+
         // v6 (Buster Sword) and v9 (Glamdring)
         let v6 = json!({
             "op": "choose_objects",
@@ -450,7 +597,12 @@ mod tests {
                 "mana_value_limit": { "schema_version": 1, "maximum": "$context.amount" }
             }
         });
-        assert!(parse_bounded_hand_cast_shape(&ctx, as_map(&v6), &[], &mut derivatives).is_ok());
+        let equipped_damage = parse_bounded_hand_cast_shape(&ctx, as_map(&v6), &[], &mut derivatives).unwrap();
+        assert!(matches!(equipped_damage, Operation::BoundedHandCast {
+            limit: BoundedHandCastLimit::Amount(AmountExpr::Captured(BoundAmountRef::CommittedEventAmount)),
+            ..
+        }));
+        equipped_damage.validate().expect("the exact committed damage operand is supported");
 
         let v9 = json!({
             "op": "choose_objects",
@@ -539,7 +691,8 @@ mod tests {
                 }
             }
         });
-        assert!(parse_bounded_hand_cast_shape(&ctx, as_map(&v3), &[], &mut derivatives).is_ok());
+        let board_quantity = parse_bounded_hand_cast_shape(&ctx, as_map(&v3), &[], &mut derivatives).unwrap();
+        assert!(board_quantity.validate().is_err());
 
         // v4 (Silent-Blade Oni / Mindleech Mass) fails closed explicitly.
         let v4 = json!({

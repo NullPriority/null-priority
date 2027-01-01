@@ -518,7 +518,46 @@ def _bound_source_zone_and_combat_result(binding, body, *, card_name, allow_opti
 def _bound_battlefield_source_transition(binding, body, *, card_name):
     if binding.active_zone == "battlefield":
         from .self_transform_templates import fixed_self_transform_effect_template
-        transformation = fixed_self_transform_effect_template(body, card_name=card_name, triggered=True)
+
+        source_attack = _is_binding(binding, body, "creature.attacks", "source_attacks")
+        own_cast = _is_binding(binding, body, "spell.cast") and binding.spell_subject is not None
+        own_ordinal_cast = (
+            own_cast and binding.spell_subject.controller.value == "source_controller"
+            and binding.spell_subject.caster_spell_number is not None
+        )
+        def compile_transform_result(result):
+            if source_attack and re.fullmatch(r"transform (?:it|him|her)[.]?", result, re.I):
+                result = "Transform this permanent."
+            return (
+                fixed_self_transform_effect_template(result, card_name=card_name, triggered=True)
+                or (None, (), None, ())
+            )
+
+        if source_attack and body.casefold().startswith("you may pay "):
+            from .optional_payment_templates import fixed_optional_mana_payment_template
+
+            if payment := fixed_optional_mana_payment_template(body, compile_effect=compile_transform_result):
+                return payment.compiled(), False
+
+        if source_attack or own_ordinal_cast:
+            optional = re.fullmatch(r"You may (?P<effect>transform .+)", body, re.I)
+            if optional is not None:
+                transformed = compile_transform_result(optional["effect"])
+                if transformed[0] is not None:
+                    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
+                    from ..rules.transform_capability_shapes import OPTIONAL_SOURCE_TRANSFORM_VERSION
+
+                    template, effects, targets, mechanics = transformed
+                    effect = {"op": "offer_optional_effect", "player": "$controller",
+                              "schema_version": OPTIONAL_SOURCE_TRANSFORM_VERSION, "effects": list(effects)}
+                    return (template, (effect,), targets, (*mechanics, FIXED_OPTIONAL_EFFECT_MECHANIC)), False
+
+        transform_body = body
+        if _is_source_combat_player(binding, body) and re.fullmatch(r"Transform it\.?", body, re.I):
+            # The combat-damage event has the original ability source as its
+            # grammatical subject. Keep that object's transform snapshot.
+            transform_body = "Transform this permanent."
+        transformation = fixed_self_transform_effect_template(transform_body, card_name=card_name, triggered=True)
         if transformation is not None:
             return transformation, False
         named_explore = re.fullmatch(r"(?P<source>.+?) explores\.?", body, re.IGNORECASE)

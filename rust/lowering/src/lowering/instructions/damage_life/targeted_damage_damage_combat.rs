@@ -311,6 +311,7 @@ pub(crate) fn lower_targeted_damage_w7(
     }
     if ctx.schema_version >= 6 && amount_val.is_object() {
         let amount = lower_amount_with_bindings(amount_val, None, None, ctx.schema_version)?;
+        super::validate_targeted_damage_amount(ctx, amount_val, targets, 0, &amount)?;
         match &amount {
             AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
                 if !is_spell_source(ctx) {

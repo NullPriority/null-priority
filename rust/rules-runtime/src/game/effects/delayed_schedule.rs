@@ -83,6 +83,15 @@ fn resolve_clock_and_expiry(
             };
             Ok((DelayClock::EndStep { turn: due_turn }, next_turn))
         }
+        DelayedScheduleTiming::SameTurnCreatureCasts => Ok((
+            DelayClock::SameTurnSpellCast {
+                turn: created_turn,
+                caster: controller,
+                scope: crate::game::artifacts::instruction::NextCastSpellScope::Creature,
+                maximum_mana_value: None,
+            },
+            created_turn,
+        )),
         DelayedScheduleTiming::SameTurnNextSpellCast {
             scope,
             maximum_mana_value,
@@ -125,6 +134,8 @@ fn validate_companion_ability(
         .abilities
         .iter()
         .find(|candidate| candidate.id == ability_id)
+        .or_else(|| definition.prepared_next_cast_pair().and_then(|(parent, child)|
+            (self_ability == Some(parent.id.as_str()) && child.id == ability_id).then_some(child)))
     else {
         return Err(invalid_state(
             "delayed trigger companion ability is missing from card definition",
@@ -171,6 +182,26 @@ fn resolve_delayed_object_binding(
                 return None;
             }
             Some(*arrival)
+        }
+        DelayedObjectBinding::EquippedCreatureDeathArrival => {
+            let source = entry.object.source?;
+            let TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+                return None;
+            };
+            if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
+                return None;
+            }
+            let receipt = events::departure(state, subject)?;
+            if receipt.event != event || !receipt.left_battlefield_to_graveyard()
+                || !receipt.had_attachment(source)
+                || !receipt.effective().is_some_and(|facts|
+                    facts.has_type(crate::game::artifacts::CardType::Creature))
+                || receipt.arrival.id != subject.id
+                || subject.incarnation.checked_add(1) != Some(receipt.arrival.incarnation)
+            {
+                return None;
+            }
+            Some(receipt.arrival)
         }
         DelayedObjectBinding::SourceDeathArrival => {
             let TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
@@ -254,7 +285,8 @@ fn resolve_delayed_object_binding(
     raw.filter(|&obj| {
         state.object(obj).is_ok_and(|card| !card.face_down && !card.phased_out && match binding {
             DelayedObjectBinding::SourceDeathArrival | DelayedObjectBinding::PaidSacrificeArrival
-            | DelayedObjectBinding::SmallOwnedDeathArrival =>
+            | DelayedObjectBinding::SmallOwnedDeathArrival
+            | DelayedObjectBinding::EquippedCreatureDeathArrival =>
                 card.zone == Zone::Graveyard && card.physical.is_some(),
             _ => card.zone == Zone::Battlefield,
         })
@@ -323,6 +355,11 @@ pub(crate) fn execute_schedule_delayed_trigger(
     {
         return Err(invalid_state("next-attack registration requires controller's main phase and no object"));
     }
+    if timing == DelayedScheduleTiming::SameTurnCreatureCasts
+        && (bind_source || object_binding.is_some() || entry.object.kind != scheduler::StackKind::Spell)
+    {
+        return Err(invalid_state("creature cast delay needs the resolving spell and no referred object"));
+    }
     if matches!(timing, DelayedScheduleTiming::SameTurnNextSpellCast { .. })
         && object_binding.is_some()
     {
@@ -355,7 +392,11 @@ pub(crate) fn execute_schedule_delayed_trigger(
         spec,
         cause_event,
         DelayedRegistration {
-            repetition: DelayRepetition::Once,
+            repetition: if timing == DelayedScheduleTiming::SameTurnCreatureCasts {
+                DelayRepetition::EachBoundary
+            } else {
+                DelayRepetition::Once
+            },
             // Opponents' turns and skipped upkeeps cannot expire this obligation.
             expires_turn: (timing != DelayedScheduleTiming::NextOwnUpkeep).then_some(expires_turn),
             referred,
@@ -409,8 +450,10 @@ pub(crate) fn execute_delayed_referred_object_action(
     let controller = card.controller;
     match action {
         DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand
+        | DelayedFixedObjectAction::ReturnDeathArrivalToOwnerBattlefield
         | DelayedFixedObjectAction::ReturnWhileSourcePresent
-        | DelayedFixedObjectAction::ReturnSacrificeArrivalToOwnerBattlefield =>
+        | DelayedFixedObjectAction::ReturnSacrificeArrivalToOwnerBattlefield
+        | DelayedFixedObjectAction::SacrificeCreatedTokenGroup =>
             Err(invalid_state("graveyard return requires the ordinary zone transaction")),
         DelayedFixedObjectAction::Destroy { regeneration } => {
             let proposal = events::DestructionProposal {
@@ -585,6 +628,20 @@ mod tests {
     }
 
     fn setup_state(catalog: &Catalog, start_step: Step) -> (State, StackEntry, EventId) {
+        setup_state_with_hand(catalog, start_step, &[])
+    }
+
+    fn setup_state_with_hand(
+        catalog: &Catalog,
+        start_step: Step,
+        additional_cards: &[(&str, SeatId)],
+    ) -> (State, StackEntry, EventId) {
+        let cards = std::iter::once((SPELL, CASTER))
+            .chain(additional_cards.iter().copied())
+            .map(|(definition, seat)| FixtureCard {
+                definition: definition.into(), owner: seat, controller: seat,
+                zone: Zone::Hand, tapped: false, commander: false,
+            }).collect();
         let mut state = State::from_fixture(
             catalog,
             Fixture {
@@ -602,14 +659,7 @@ mod tests {
                         life: 40,
                     },
                 ],
-                cards: vec![FixtureCard {
-                    definition: SPELL.into(),
-                    owner: CASTER,
-                    controller: CASTER,
-                    zone: Zone::Hand,
-                    tapped: false,
-                    commander: false,
-                }],
+                cards,
             },
         )
         .unwrap();
@@ -1252,6 +1302,55 @@ mod tests {
     }
 
     #[test]
+    fn equipped_death_schedule_keeps_only_original_attached_creature_arrival() {
+        let action = DelayedFixedObjectAction::ReturnDeathArrivalToOwnerBattlefield;
+        let template = fixture_catalog(DelayedScheduleTiming::NextEndStep,
+            vec![Operation::ApplyDelayedReferredObject { action }]);
+        let mut equipment = template.card(SPELL).unwrap().clone();
+        equipment.card_types = vec![CardType::Artifact];
+        equipment.subtypes = vec!["equipment".into()];
+        let victim_id = "b89ee410-cf41-4ed9-a16e-cc24f34918e8";
+        let mut creature = equipment.clone();
+        creature.id = victim_id.into();
+        creature.card_types = vec![CardType::Creature];
+        creature.subtypes = Vec::new();
+        creature.power = Some(2);
+        creature.toughness = Some(2);
+        creature.abilities.truncate(1);
+        creature.abilities[0].id = format!("{victim_id}:spell");
+        let catalog = fixture_catalog_v6(vec![equipment, creature]).unwrap();
+        let (mut state, mut entry, _, source, other_equipment) =
+            setup_battlefield_pair(&catalog, Step::PrecombatMain, OPPONENT);
+        let other = state.insert_card(FixtureCard {
+            definition: victim_id.into(), owner: OPPONENT, controller: OPPONENT,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, crate::game::state::ObjectKind::Card).unwrap();
+        state.attach_to_object(source, other).unwrap();
+        entry.object.source = Some(source);
+        let proposal = events::ZoneProposal::for_object(&state, other, Zone::Graveyard, None).unwrap();
+        let events::ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+            &state, &catalog, vec![proposal], events::ZoneOptions::default(),
+        ).unwrap() else { panic!("ordinary graveyard move must not suspend") };
+        let arrival = events::commit_zone_change_with_demands(
+            &mut state, &catalog, draft, std::collections::BTreeMap::from([(
+                other, events::DepartureDemand { attachments: true, effective: true, ..Default::default() },
+            )]),
+        ).unwrap().remove(0);
+        entry.trigger_context = TriggerContext::SubscribedZone { subject: other, event: arrival.event };
+        entry.trigger_occurrence = Some(events::TriggerReceiptId {
+            id: events::TriggerId(1), cause: arrival.event, discovery: None,
+        });
+        let binding = DelayedObjectBinding::EquippedCreatureDeathArrival;
+        assert_eq!(resolve_delayed_object_binding(&state, &entry, binding), Some(arrival.object));
+        entry.object.source = Some(other_equipment);
+        assert_eq!(resolve_delayed_object_binding(&state, &entry, binding), None);
+        entry.object.source = Some(source);
+        let exiled = state.move_object(arrival.object, Zone::Exile, None).unwrap();
+        state.move_object(exiled, Zone::Graveyard, None).unwrap();
+        assert_eq!(resolve_delayed_object_binding(&state, &entry, binding), None);
+    }
+
+    #[test]
     fn delayed_death_return_seals_graveyard_incarnation_and_stale_reentry() {
         let action = DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand;
         let catalog = fixture_catalog(
@@ -1710,13 +1809,14 @@ mod tests {
                         event: TriggerEvent::DelayedBoundary,
                     },
                     targets: vec![],
-                    instructions: vec![
-                        Operation::CopyStackItem {
+                    instructions: if timing == DelayedScheduleTiming::SameTurnCreatureCasts {
+                        vec![Operation::Draw { amount: 1 }]
+                    } else {
+                        vec![Operation::CopyStackItem {
                             source: StackCopySource::EventSpellCopySource,
                             target_mode: StackCopyTargetMode::Retarget,
-                        };
-                        copies
-                    ],
+                        }; copies]
+                    },
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
@@ -1852,6 +1952,8 @@ mod tests {
                 spent_sources: Vec::new(),
                 kicker_paid: false,
                 warped: false,
+                evoked: false,
+                offering: None,
                 announced_x: None,
                 addons: Vec::new(),
                 default_destination: None,
@@ -1893,6 +1995,123 @@ mod tests {
             reflexive_paid_x: None,
         });
         (stack_ref, event)
+    }
+
+    #[test]
+    fn repeating_creature_cast_trigger_keeps_exact_occurrences_through_restore_and_cleanup() {
+        const BOLT: &str = "20000000-0000-0000-0000-000000000002";
+        const CREATURE: &str = "20000000-0000-0000-0000-000000000005";
+        let timing = DelayedScheduleTiming::SameTurnCreatureCasts;
+        let catalog = make_cast_watcher_catalog(timing, 0);
+        let (mut state, entry, _) = setup_state_with_hand(&catalog, Step::PrecombatMain, &[
+            (CREATURE, CASTER), (CREATURE, CASTER), (CREATURE, CASTER),
+            (CREATURE, OPPONENT), (BOLT, CASTER),
+        ]);
+        assert!(execute_schedule_delayed_trigger(&mut state, &catalog, &entry, timing,
+            &DELAYED_ABILITY.into(), false, None).unwrap());
+        cast_fixture_spell(&mut state, &catalog, OPPONENT, CREATURE, vec![]);
+        cast_fixture_spell(&mut state, &catalog, CASTER, BOLT,
+            vec![crate::game::wire::Target::Player { seat: OPPONENT }]);
+        assert!(fired_events(&state).is_empty());
+        let (first, first_event) = cast_fixture_spell(&mut state, &catalog, CASTER, CREATURE, vec![]);
+        let mut state = round_trip(&state, &catalog);
+        advance_step(&mut state, &catalog, 1, CASTER, Step::Cleanup);
+        let (second, second_event) = cast_fixture_spell(&mut state, &catalog, CASTER, CREATURE, vec![]);
+        advance_step(&mut state, &catalog, 2, OPPONENT, Step::PrecombatMain);
+        cast_fixture_spell(&mut state, &catalog, CASTER, CREATURE, vec![]);
+        let fired = events::journal(&state).iter().filter_map(|row| match &row.kind {
+            EventKind::DelayedTriggerFired { controller, boundary: Some(boundary), referred, .. }
+                if *controller == CASTER => Some((*boundary, referred.clone())),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(fired, [(first_event, vec![first]), (second_event, vec![second])]);
+        let state = round_trip(&state, &catalog);
+        events::validate_turn_occurrences(&state).unwrap();
+    }
+
+    #[test]
+    fn prepared_inset_schedules_its_same_face_companion_after_paid_cast_and_restore() {
+        use crate::game::Game;
+        use crate::game::artifacts::{CardFaceDefinition, CardLayout, EntryRule, fixture_ability};
+        use crate::game::artifacts::instruction::NextCastSpellScope;
+        use crate::game::wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Target, Viewer};
+        use std::sync::Arc;
+
+        const BOLT: &str = "20000000-0000-0000-0000-000000000002";
+        let timing = DelayedScheduleTiming::SameTurnNextSpellCast {
+            scope: NextCastSpellScope::InstantOrSorcery, maximum_mana_value: None,
+        };
+        let templates = make_cast_watcher_catalog(timing, 1);
+        let mut carrier = templates.card(SPELL).unwrap().clone();
+        let mut inset_programs = std::mem::take(&mut carrier.abilities);
+        let inset = format!("{SPELL}:spell:Inset");
+        let delayed = format!("{inset}:delayed:0");
+        inset_programs[0].id = inset.clone();
+        inset_programs[1].id = delayed.clone();
+        let Operation::ScheduleDelayedTrigger { ability_id, .. } = &mut inset_programs[0].instructions[0]
+            else { unreachable!() };
+        ability_id.clone_from(&delayed);
+        carrier.layout = CardLayout::Prepare;
+        carrier.card_types = vec![CardType::Creature];
+        carrier.power = Some(2);
+        carrier.toughness = Some(2);
+        carrier.abilities = vec![
+            fixture_ability(format!("{SPELL}:spell:front"), AbilityKind::Spell, vec![], vec![]),
+            fixture_ability(format!("{SPELL}:entry:prepared"),
+                AbilityKind::Entry { rule: EntryRule::EntersPrepared }, vec![], vec![]),
+        ];
+        carrier.secondary_face = Some(CardFaceDefinition {
+            face_id: "Inset".into(), name: "Fixture inset".into(), card_types: vec![CardType::Sorcery],
+            legendary: false, basic: false, snow: false, world: false, subtypes: vec![], power: None,
+            toughness: None, loyalty: None, defense: None, keywords: vec![], colors: vec![ManaColor::Red],
+            mana_cost: carrier.mana_cost, aura_enchant: None, saga_final_chapter: None, abilities: inset_programs,
+        });
+        let mut wrong = carrier.clone();
+        wrong.secondary_face.as_mut().unwrap().abilities[1].instructions.clear();
+        assert!(wrong.paid_prepared_inset().is_none());
+        let bolt = templates.card(BOLT).unwrap().clone();
+        let bolt_mana = u32::from(bolt.mana_cost.unwrap().generic) + 1;
+        let catalog = Arc::new(fixture_catalog_v6(vec![carrier, bolt]).unwrap());
+        let mut game = Game::from_checked_fixture(Arc::clone(&catalog), Fixture {
+            game_id: "prepared-delayed-copy".into(), seed: 7, first_player: CASTER, config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![
+                FixtureCard { definition: SPELL.into(), owner: CASTER, controller: CASTER,
+                    zone: Zone::Battlefield, tapped: false, commander: false },
+                FixtureCard { definition: BOLT.into(), owner: CASTER, controller: CASTER,
+                    zone: Zone::Hand, tapped: false, commander: false },
+            ],
+        }).unwrap();
+        let carrier = game.trusted_state().battlefield().next().unwrap().reference();
+        game.state.commit_prepared(&catalog, carrier).unwrap();
+        game.state.add_mana(CASTER, [0, 0, 0, bolt_mana + 1, 0, 0]).unwrap();
+        let command = |game: &Game, actor, accept: &dyn Fn(&Action) -> bool, choices| {
+            let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+            let offer = decision.offers.iter().find(|offer| accept(&offer.action)).unwrap();
+            Command { pilot: actor, decision_id: decision.id, expected_revision: decision.revision,
+                offer_id: offer.id, selection: Selection { choices } }
+        };
+        let cast = command(&game, CASTER, &|action| matches!(action, Action::Cast { source, ability }
+            if *source == carrier && ability == &inset), vec![]);
+        game.submit(&cast).unwrap();
+        for seat in [CASTER, OPPONENT] {
+            let pass = command(&game, seat, &|action| *action == Action::Pass, vec![]);
+            game.submit(&pass).unwrap();
+        }
+        let mut restored = Game::restore(Arc::clone(&catalog), game.snapshot()).unwrap();
+        let original = restored.trusted_state().object(carrier).unwrap();
+        assert_eq!(original.zone, Zone::Battlefield);
+        assert!(!original.is_prepared());
+        let next = command(&restored, CASTER, &|action| matches!(action, Action::Cast { ability, .. }
+            if ability == &format!("{BOLT}:spell")), vec![ChoiceInput {
+                slot: "target_0".into(), values: vec![ChoiceValue::Target { target: Target::Player { seat: OPPONENT } }],
+            }]);
+        let fired = restored.submit(&next).unwrap().events;
+        assert_eq!(fired.iter().filter(|row| matches!(row.kind,
+            EventKind::DelayedTriggerFired { controller: CASTER, .. })).count(), 1);
+        let replay = Game::restore(catalog, restored.snapshot()).unwrap();
+        assert!(crate::game::scheduler::stack(replay.trusted_state()).iter()
+            .any(|entry| entry.object.program.ability.as_deref() == Some(delayed.as_str())));
     }
 
     #[test]

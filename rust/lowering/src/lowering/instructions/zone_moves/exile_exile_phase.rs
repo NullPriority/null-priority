@@ -2,7 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::{
+    ApnapAction, ApnapSelection, ApnapZone, CardType, ObjectPredicate, RecipientRef, TokenDefinition,
+};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{LinkedReturnDestination, Operation};
 use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
@@ -632,7 +634,7 @@ pub(crate) fn lower_linked_exile_return_companion(
 }
 
 
-/// Verified fail-closed validator for `choose_target_player_graveyard_exile` (6 corpus occ).
+/// A targeted player chooses one card from their own graveyard during resolution.
 pub(crate) fn lower_choose_target_player_graveyard_exile(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -659,6 +661,30 @@ pub(crate) fn lower_choose_target_player_graveyard_exile(
         .get("selection")
         .and_then(Value::as_object)
         .ok_or_else(|| err("choose_target_player_graveyard_exile `selection` must be an object"))?;
+    if let Some(result) = sel.get("result") {
+        use _np_rules_native::game::artifacts::instruction::ChooseGraveyardReturnSpec;
+
+        require_exact_keys(sel, &["kind", "schema_version", "result"], "graveyard exile with result")?;
+        let result = result.as_object().ok_or_else(|| err("graveyard exile result must be an object"))?;
+        require_exact_keys(result, &["card_type", "life_gain", "schema_version"], "graveyard exile result")?;
+        if str_field(sel, "kind") != Some("one_owned_graveyard_card")
+            || u64_field(sel, "schema_version") != Some(2)
+            || str_field(result, "card_type") != Some("creature")
+            || u64_field(result, "schema_version") != Some(1)
+            || !ctx.current_ability.is_some_and(|ability| {
+                ability.event == "activate" && ability.active_zone == "battlefield"
+                    && ability.template_id() == Some("target-player-graveyard-exile-choice-result-v2")
+                    && ability.has_capability("choice.affected_player.graveyard_exile_creature_life")
+            })
+        {
+            return Err(err("unsupported graveyard exile choice/result envelope"));
+        }
+        let amount = u64_field(result, "life_gain").and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| err("graveyard exile life gain requires u32"))?;
+        let spec = ChooseGraveyardReturnSpec::exile_with_life(CardType::Creature, amount);
+        spec.validate().map_err(|error| err(error.detail))?;
+        return Ok(Operation::ChooseGraveyardCardToZone { spec: Box::new(spec) });
+    }
     require_exact_keys(
         sel,
         &["kind", "schema_version"],
@@ -671,10 +697,30 @@ pub(crate) fn lower_choose_target_player_graveyard_exile(
             "choose_target_player_graveyard_exile.selection must be { kind: \"one_owned_graveyard_card\", schema_version: 1 }",
         ));
     }
-    fail_missing(
-        "choose_target_player_graveyard_exile",
-        "Operation::PlayerChoosesGraveyardExile { player: RecipientRef, count: u16 }",
-    )
+    if !ctx.current_ability.is_some_and(|ability| {
+        matches!(
+            (ability.event.as_str(), ability.active_zone.as_str()),
+            ("resolve", "stack") | ("activate", "battlefield")
+        )
+    }) {
+        return Err(err("graveyard exile choice requires a resolving spell or battlefield activation"));
+    }
+    let selection = ApnapSelection {
+        players: RecipientRef::AnnouncedTarget { slot: 0 },
+        zone: ApnapZone::Graveyard,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            ..Default::default()
+        },
+        count: 1,
+        count_expr: None,
+        alternative_discard: None,
+        minimum: None,
+        hidden: false,
+        action: ApnapAction::Exile,
+    };
+    selection.validate().map_err(|error| err(error.detail))?;
+    Ok(Operation::ChooseCardsApnap { selection })
 }
 
 
@@ -714,6 +760,25 @@ pub(crate) fn lower_exile_public_graveyard_card_branch(
         return Err(err(
             "exile_public_graveyard_card_branch.result requires schema_version=1 and non-empty `recipe`",
         ));
+    }
+    if str_field(result, "recipe") == Some("creature_life_or_draw")
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.event == "resolve" && ability.active_zone == "stack" && ability.effects.len() == 1
+        })
+        && ctx.current_mode.is_none() && ctx.instruction_child_depth == 0
+    {
+        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+        use _np_rules_native::game::artifacts::CardType;
+        return Ok(Operation::Sequence { body: vec![
+            Operation::Exile { target: 0 },
+            Operation::Conditional {
+                condition: EffectCondition::PriorZoneCardType {
+                    slot: 0, origin: Zone::Graveyard, card_type: CardType::Creature,
+                },
+                then_body: vec![Operation::GainLife { amount: 3 }],
+                else_body: vec![Operation::Draw { amount: 1 }],
+            },
+        ]});
     }
     fail_missing(
         "exile_public_graveyard_card_branch",
@@ -1289,6 +1354,87 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn targeted_graveyard_exile_lowers_to_the_bound_players_public_choice() {
+        let (r, p) = make_ctx(6, "activate", "battlefield", vec![], vec![], None);
+        let base = LoweringContext::new(&r, &p, 6);
+        let ctx = base.for_ability(&p.abilities[0]).unwrap().for_instruction(0);
+        let mut node = json!({
+            "op": "choose_target_player_graveyard_exile",
+            "player": "$target.0",
+            "selection": { "kind": "one_owned_graveyard_card", "schema_version": 1 },
+        });
+        let lower = |value: &Value, targets: &[TargetRequirement]| {
+            lower_choose_target_player_graveyard_exile(
+                &ctx,
+                value.as_object().unwrap(),
+                targets,
+                &mut Vec::new(),
+            )
+        };
+        let Operation::ChooseCardsApnap { selection } =
+            lower(&node, &[TargetRequirement::Player]).unwrap()
+        else {
+            panic!("graveyard exile needs a resolution choice");
+        };
+        assert_eq!(selection.players, RecipientRef::AnnouncedTarget { slot: 0 });
+        assert_eq!(selection.zone, ApnapZone::Graveyard);
+        assert_eq!(selection.action, ApnapAction::Exile);
+        assert_eq!(selection.count, 1);
+        assert_eq!(selection.minimum, None);
+        assert!(!selection.hidden);
+        assert!(lower(&node, &[TargetRequirement::Creature]).is_err());
+        node["selection"]["result"] = json!({"schema_version": 1});
+        assert!(lower(&node, &[TargetRequirement::Player]).is_err());
+    }
+
+    #[test]
+    fn targeted_graveyard_exile_lowers_the_committed_creature_life_result() {
+        use _np_rules_native::game::artifacts::instruction::ChooseGraveyardReturnSpec;
+        let (record, mut program) = make_ctx(6, "activate", "battlefield",
+            vec!["choice.affected_player.graveyard_exile_creature_life"], vec![], None);
+        program.abilities[0].provenance["template_id"] = json!("target-player-graveyard-exile-choice-result-v2");
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let mut node = json!({
+            "op": "choose_target_player_graveyard_exile", "player": "$target.0",
+            "selection": { "kind": "one_owned_graveyard_card", "schema_version": 2,
+                "result": {"schema_version": 1, "card_type": "creature", "life_gain": 2} },
+        });
+        let lower = |node: &Value| lower_choose_target_player_graveyard_exile(
+            &ctx, node.as_object().unwrap(), &[TargetRequirement::Player], &mut Vec::new(),
+        );
+        assert_eq!(lower(&node).unwrap(), Operation::ChooseGraveyardCardToZone {
+            spec: Box::new(ChooseGraveyardReturnSpec::exile_with_life(CardType::Creature, 2)),
+        });
+        node["selection"]["result"]["life_gain"] = json!(0);
+        assert!(lower(&node).is_err());
+        node["selection"]["result"]["life_gain"] = json!(2);
+        node["selection"]["result"]["card_type"] = json!("artifact");
+        assert!(lower(&node).is_err());
+    }
+
+    #[test]
+    fn graveyard_exile_life_or_draw_lowers_only_the_resolving_spell_recipe() {
+        let mut node = json!({
+            "op":"exile_public_graveyard_card_branch","card":"$target.0",
+            "result":{"recipe":"creature_life_or_draw","schema_version":1}
+        });
+        let (rec, prog) = make_ctx(6, "resolve", "stack", vec![], vec![node.clone()], None);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let lower = |node: &Value, targets: &[TargetRequirement]| {
+            lower_exile_public_graveyard_card_branch(&ctx, node.as_object().unwrap(), targets, &mut Vec::new())
+        };
+        assert!(matches!(lower(&node, &[gy_pred()]).unwrap(), Operation::Sequence { body }
+            if matches!(body.as_slice(), [Operation::Exile { target: 0 }, Operation::Conditional {
+                then_body, else_body, ..
+            }] if then_body == &[Operation::GainLife { amount: 3 }] && else_body == &[Operation::Draw { amount: 1 }])));
+        assert!(lower(&node, &[TargetRequirement::Creature]).is_err());
+        node["result"]["recipe"] = json!("optional_creature_life_or_source_boost");
+        assert!(lower(&node, &[gy_pred()]).is_err());
     }
 
     #[test]

@@ -20,6 +20,8 @@ const EXPLORE_EVENTS: &[(&str, &str)] = &[
 const EXPLORE_V6_DAMAGE_EVENTS: &[(&str, &str)] = &[
     ("damage.dealt.self", "battlefield"),
     ("damage.dealt", "battlefield"),
+    ("permanent.tap", "battlefield"),
+    ("permanent.sacrificed", "battlefield"),
 ];
 
 fn require_event_zone_in(
@@ -54,6 +56,22 @@ pub(crate) fn lower_explore(
     if ctx.schema_version < 4 {
         return Err(err("explore requires schema version 4+"));
     }
+    if map.contains_key("entry_explore_subject") {
+        let event = super::require_ability(ctx)?;
+        if ctx.schema_version < 6 || !targets.is_empty()
+            || !ctx.has_capability("keyword_action.explore.single")
+            || !ctx.has_capability("resolution.event_object.fixed_result")
+            || event.event != "creature.enter" || event.active_zone != "battlefield"
+            || !exact_keys(map, &["op", "player", "card", "entry_explore_subject"])
+            || str_field(map, "op") != Some("explore")
+            || str_field(map, "player") != Some("$controller")
+            || str_field(map, "card") != Some("$context.card")
+            || map["entry_explore_subject"].as_u64() != Some(1)
+        {
+            return Err(err("explore `entry_explore_subject` requires the triggering controlled creature incarnation"));
+        }
+        return Ok(Operation::Library { instruction: LibraryInstruction::ExploreEntrant });
+    }
     if ctx.schema_version >= 6 {
         if require_event_zone_in(ctx, EXPLORE_EVENTS).is_err() {
             require_event_zone_in(ctx, EXPLORE_V6_DAMAGE_EVENTS)?;
@@ -62,17 +80,12 @@ pub(crate) fn lower_explore(
         require_event_zone_in(ctx, EXPLORE_EVENTS)?;
     }
 
-    if map.contains_key("entry_explore_subject") {
-        return Err(err(
-            "explore with `entry_explore_subject` (`$context.card`) is not yet representable on LibraryInstruction::Explore",
-        ));
-    }
-
     if exact_keys(map, &["op", "player", "card"]) {
         let player = str_field(map, "player");
         let card = str_field(map, "card");
         if player == Some("$source.controller")
             && matches!(card, Some("$source") | Some("$source.zone_object"))
+            && targets.is_empty()
         {
             return Ok(Operation::Library {
                 instruction: LibraryInstruction::Explore { target: None },
@@ -231,8 +244,8 @@ mod tests {
     }
 
     #[test]
-    fn lowers_explore_on_damage_dealt_events() {
-        for event in ["damage.dealt.self", "damage.dealt"] {
+    fn lowers_explore_on_damage_tap_and_sacrifice_events() {
+        for event in ["damage.dealt.self", "damage.dealt", "permanent.tap", "permanent.sacrificed"] {
             let op = run_handler(
                 lower_explore,
                 6,
@@ -257,25 +270,77 @@ mod tests {
 
     #[test]
     fn lowers_self_explore_with_ability_targets_deadeye_tracker_shape() {
-        let op = run_handler(
-            lower_explore,
-            6,
-            "activate",
-            "battlefield",
-            json!({
-                "op": "explore",
-                "player": "$source.controller",
-                "card": "$source",
-            }),
-            &[TargetRequirement::Creature, TargetRequirement::Creature],
-        )
-        .expect("self-explore should lower even when earlier clauses declare targets");
+        use _np_rules_native::game::artifacts::ObjectPredicate;
+        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use _np_rules_native::game::artifacts::object_predicate::SeatRelation;
+        use _np_rules_native::game::state::Zone;
+
+        let explore = json!({
+            "op": "explore",
+            "player": "$source.controller",
+            "card": "$source",
+        });
+        let (record, mut program) = make_ctx_data("activate", "battlefield", vec![
+            json!({"op": "exile_public_graveyard_targets", "cards": "$targets", "maximum_targets": 2}),
+            explore.clone(),
+        ]);
+        program.abilities[0].target_schema = Some(json!({
+            "categories": ["card"], "count": 2, "owner_relation": "opponent", "zones": ["graveyard"],
+        }));
+        let grouped = TargetGroup {
+            same_owner: true,
+            ..TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        owner: Some(SeatRelation::Opponent),
+                        ..ObjectPredicate::default()
+                    },
+                },
+                TargetCount::Fixed(2),
+            )
+        };
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(1);
+        let lower = |targets: &[TargetRequirement]| {
+            crate::lowering::instructions::lower_instruction_with_groups(
+                &ctx, &explore, targets, std::slice::from_ref(&grouped), &mut Vec::new(),
+            )
+        };
         assert_eq!(
-            op,
+            lower(&[]).expect("self-explore is independent of the preceding exile group"),
             Operation::Library {
                 instruction: LibraryInstruction::Explore { target: None },
-            }
+            },
         );
+        assert!(lower(&[TargetRequirement::Creature, TargetRequirement::Creature]).is_err());
+    }
+
+    #[test]
+    fn explore_entrant_requires_the_exact_controlled_entry_operand() {
+        let effect = json!({
+            "op": "explore", "player": "$controller", "card": "$context.card",
+            "entry_explore_subject": 1,
+        });
+        let (record, mut program) = make_ctx_data("creature.enter", "battlefield", vec![effect.clone()]);
+        program.abilities[0].capability_dependencies = vec![
+            "keyword_action.explore.single".into(), "resolution.event_object.fixed_result".into(),
+        ];
+        let lower = |program: &CardProgram, node: &Value| {
+            let base = LoweringContext::new(&record, program, 6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_explore(&ctx, node.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        assert_eq!(
+            lower(&program, &effect).unwrap(),
+            Operation::Library { instruction: LibraryInstruction::ExploreEntrant },
+        );
+        let mut wrong_subject = effect.clone();
+        wrong_subject["card"] = json!("$source.zone_object");
+        assert!(lower(&program, &wrong_subject).unwrap_err().message.contains("entry_explore_subject"));
+        program.abilities[0].capability_dependencies.pop();
+        assert!(lower(&program, &effect).is_err());
     }
 
     #[test]

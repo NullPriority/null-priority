@@ -31,7 +31,7 @@ use crate::game::artifacts::{
 };
 use crate::game::combat::{self, CombatPrompt};
 use crate::game::effects::{self, EffectProgress, InstructionOutcome};
-use crate::game::events::{self, DamageProgress, Trigger, ZoneArrival, ZoneProgress, ZoneProposal};
+use crate::game::events::{self, DamageProgress, EventKind, Trigger, ZoneArrival, ZoneProgress, ZoneProposal};
 use crate::game::layers;
 use crate::game::sba;
 use crate::game::state::{
@@ -142,7 +142,7 @@ pub(super) fn run_response(
 ) -> Result<Work, Error> {
     let actor = pending.actor;
     match pending.kind {
-        PendingKind::Opening => opening_response(state, actor, &offer.action, selection),
+        PendingKind::Opening => opening_response(catalog, state, actor, &offer.action, selection),
         PendingKind::OpeningBottom => opening_bottom_response(state, actor, selection),
         PendingKind::Priority => {
             let yield_acceptance = if offer.action == Action::Pass {
@@ -199,6 +199,7 @@ pub(super) fn run_response(
                 .last()
                 .cloned()
                 .ok_or_else(|| invalid_state("Effect parent is missing"))?;
+            let accepted = grant.clone();
             let progress = effects::resume_instruction(
                 state,
                 catalog,
@@ -207,7 +208,36 @@ pub(super) fn run_response(
                 selection,
                 grant,
             )?;
+            if stack(state).last() != Some(&entry)
+                && super::child_cast::is_parent(state, &entry)
+            {
+                if !matches!(progress, EffectProgress::Complete(InstructionOutcome::Applied))
+                    || !super::child_cast::accepted(state, &entry, &accepted)
+                {
+                    return Err(invalid_state("Child cast lost its terminating parent decision"));
+                }
+                // Parent bookkeeping is complete. Retire the parent in place,
+                // leaving the child and waiting triggers in normal stack order.
+                return finish_resolution(catalog, state, &entry, true);
+            }
             finish_instruction(catalog, state, &entry, progress)
+        }
+        PendingKind::Runestone(window) => {
+            super::runestone::respond(state, catalog, *window, offer, selection, &grant)
+        }
+        PendingKind::MiracleReveal(frame) => {
+            frame.validate(state, catalog, actor)?;
+            frame.request.respond(state, catalog, actor, selection)?;
+            draw_step_remaining(catalog, state, actor, frame.beginning, frame.remaining)
+        }
+        PendingKind::MiracleCast { parent } => {
+            super::miracle::respond(state, catalog, parent, offer, selection, &grant)
+        }
+        PendingKind::CascadeCast { parent, scan } => {
+            super::cascade::respond(state, catalog, parent, scan, offer, selection, &grant)
+        }
+        PendingKind::SuspendCast { parent } => {
+            super::suspend::respond(state, catalog, parent, offer, selection, &grant)
         }
         PendingKind::Entry(frame) => resume_entry(catalog, state, actor, *frame, selection),
         PendingKind::WardPayment(request) => {
@@ -218,11 +248,17 @@ pub(super) fn run_response(
             if !entry.targets_checked || request.payer != actor || request.resolving != entry.id {
                 return Err(invalid_state("Ward payment changed its resolving trigger or payer"));
             }
-            match actions::submit_ward_payment(state, catalog, &request, selection)? {
-                actions::WardResolutionOutcome::Paid(_) => {}
-                actions::WardResolutionOutcome::CounterSpell { target_spell } => {
-                    let _ = counter_stack(catalog, state, &entry, target_spell)?;
-                }
+            let outcome = actions::submit_ward_payment(state, catalog, &request, selection)?;
+            let paid = matches!(outcome, actions::WardResolutionOutcome::Paid(_));
+            let cause = events::journal(state).iter().rev().find(|row| {
+                matches!(row.kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. })
+                    if stack == entry.id)
+            }).map(|row| row.id).ok_or_else(|| invalid_state("Ward answer lost its stack placement"))?;
+            events::emit_caused(state, cause, EventKind::Scheduler(SchedulerEvent::WardAnswered {
+                ward: entry.id, against: request.target_spell, payer: actor, paid,
+            }))?;
+            if let actions::WardResolutionOutcome::CounterSpell { target_spell } = outcome {
+                commit_countered_stack_action(catalog, state, &entry, target_spell)?;
             }
             retire_resolved_stack(catalog, state, &entry, None, true)
         }
@@ -298,6 +334,7 @@ fn open_round(state: &mut State) -> Result<Work, Error> {
 }
 
 fn opening_response(
+    catalog: &Catalog,
     state: &mut State,
     seat: SeatId,
     action: &Action,
@@ -325,6 +362,10 @@ fn opening_response(
             let round = state.scheduler.opening.number;
             state.scheduler.opening.redrawing.push(seat);
             record(state, SchedulerEvent::MulliganDeclared { seat, round })?;
+        }
+        Action::Choose => {
+            super::opening_hand_redraw::commit(state, catalog, seat, selection)?;
+            return Ok(Work::ContinueOpening);
         }
         _ => return Err(invalid_state("Unexpected opening action")),
     }
@@ -440,6 +481,7 @@ fn priority_response(
                     || outcome.paid_cost.is_some()
                     || outcome.note.is_some()
                     || outcome.provisional_cast.is_some()
+                    || !outcome.wards.is_empty()
                 {
                     return Err(invalid_state("Held land entry already committed an action"));
                 }
@@ -455,6 +497,7 @@ fn priority_response(
                 outcome.paid_cost,
                 outcome.note,
                 outcome.provisional_cast,
+                outcome.wards,
             )?;
             retire_priority(state);
             Ok(Work::Check(AfterChecks::RetainedPriority { anchor: actor }))
@@ -462,7 +505,7 @@ fn priority_response(
     }
 }
 
-fn granted_split_second_active(catalog: &Catalog, state: &State) -> bool {
+pub(super) fn granted_split_second_active(catalog: &Catalog, state: &State) -> bool {
     let entries = stack(state);
     if entries.is_empty() {
         return false;
@@ -853,12 +896,17 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
             }
         }
     }
+    effects::designations::reconcile_static_ascend(catalog, state)?;
     let step_event = events::publish_step(state, catalog, number, active, step)?;
     match step {
         Step::Opening => Err(invalid_state("Opening cannot execute as a turn step")),
         Step::Untap => {
-            if live(state, active) && state.config().auto_untap {
-                untap_battlefield(catalog, state, active)?;
+            if live(state, active) {
+                if state.config().auto_untap {
+                    untap_battlefield(catalog, state, active)?;
+                } else {
+                    state.player_mut(active)?.lands_prohibited_next_untap = false;
+                }
             }
             advance_step(catalog, state)
         }
@@ -1100,8 +1148,16 @@ fn draw_step(
     beginning: events::EventId,
 ) -> Result<Work, Error> {
     let draw_count = events::effective_draw_amount(state, catalog, actor, 1)?;
-    for _ in 0..draw_count {
+    draw_step_remaining(catalog, state, actor, beginning, draw_count)
+}
+
+fn draw_step_remaining(
+    catalog: &Catalog, state: &mut State, actor: SeatId, beginning: events::EventId, mut remaining: u32,
+) -> Result<Work, Error> {
+    while remaining > 0 {
+        remaining -= 1;
         let plan = match events::prepare_draw_one(state, catalog, actor, Some(beginning))? {
+            events::DrawProgress::Prohibited => break,
             events::DrawProgress::Empty => None,
             events::DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
             events::DrawProgress::Zone(ZoneProgress::Awaiting(zone)) => {
@@ -1111,29 +1167,34 @@ fn draw_step(
                         turn_sequence: turn(state).number,
                         step_occurrence: state.scheduler.step_occurrence,
                         beginning,
+                        remaining,
                     },
                     zone,
                 });
             }
         };
-        if matches!(
-            events::commit_draw_one_with_replacements(
-                state,
-                catalog,
-                actor,
-                events::DrawMode::DuringPlay,
-                plan,
-                Some(beginning),
-                None,
-            )?,
-            events::DrawWithReplacementResult::Replaced(
-                events::DrawReplacementOutcome::WonEmptyLibrary { .. }
-            )
-        ) {
-            return Ok(Work::Done);
+        if let Some(work) = commit_turn_draw(catalog, state, actor, beginning, remaining, plan)? {
+            return Ok(work);
         }
     }
     Ok(check_priority(actor))
+}
+
+fn commit_turn_draw(
+    catalog: &Catalog, state: &mut State, actor: SeatId, beginning: events::EventId,
+    remaining: u32, draft: Option<events::ZoneDraft>,
+) -> Result<Option<Work>, Error> {
+    match events::commit_draw_with_miracle_window(state, catalog, actor, draft, Some(beginning))? {
+        events::DrawWithReplacementResult::Draw(events::DrawResult::Drawn { event, .. }) => {
+            Ok(super::miracle::request(state, catalog, actor, event).map(|request| Work::Issue(
+                actor, PendingKind::MiracleReveal(super::miracle::TurnReveal { request, beginning, remaining }),
+            )))
+        }
+        events::DrawWithReplacementResult::Replaced(
+            events::DrawReplacementOutcome::WonEmptyLibrary { .. },
+        ) => Ok(Some(Work::Done)),
+        _ => Ok(None),
+    }
 }
 
 fn next_blocker(
@@ -1550,6 +1611,19 @@ fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Re
     // by an additional untap rule. Expire restrictions on the actual step.
     let prohibited = state.expire_actor_untap(active);
     eligible.retain(|object| !prohibited.contains(object));
+    if std::mem::take(&mut state.player_mut(active)?.lands_prohibited_next_untap) {
+        let read = layers::CharacteristicRead::new(state, catalog);
+        let mut permitted = Vec::with_capacity(eligible.len());
+        for object in eligible {
+            let own_land = read.current(object)?.is_some_and(|facts| {
+                facts.controller == active && facts.has_type(crate::game::artifacts::CardType::Land)
+            });
+            if !own_land {
+                permitted.push(object);
+            }
+        }
+        eligible = permitted;
+    }
     let (untapping, stun_removals) = partition_untap_targets(state, eligible)?;
     let stun_legs = stun_removals
         .into_iter()
@@ -1598,6 +1672,7 @@ fn finish_cleanup(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
     }
     let number = turn(state).number;
     events::expire_damage_modifiers(state, number);
+    events::expire_life_gain_prohibitions(state);
     events::expire_regeneration_shields(state);
     let turn_seq = state.turn_sequence();
     events::expire_death_exile_marks(&mut state.death_exile_marks, turn_seq);
@@ -1632,17 +1707,27 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
         .last()
         .cloned()
         .ok_or_else(|| invalid_state("Nothing remains to resolve"))?;
+    if super::miracle::is_entry(catalog, &entry) {
+        return super::miracle::resolve(state, catalog, &entry);
+    }
+    if super::cascade::is_program(&entry.object.program) {
+        return super::cascade::resolve(catalog, state, &entry);
+    }
+    if super::suspend::is_entry(catalog, &entry) {
+        return super::suspend::resolve(catalog, state, &entry);
+    }
+    if events::player_speed::is_inherent_program(&entry.object.program) {
+        events::player_speed::validate_stack(state, catalog, &entry)?;
+        events::player_speed::resolve_increase(state, &entry)?;
+        return finish_resolution(catalog, state, &entry, true);
+    }
     if !entry.targets_checked {
         if entry.object.kind == StackKind::TriggeredAbility
             && let Some(cost) = entry.ward_payment
         {
-            let [crate::game::wire::Target::Stack {
-                stack: target_spell,
-            }] = entry.object.targets.as_slice()
+            let events::TriggerContext::Ward { against: target_spell, .. } = entry.trigger_context
             else {
-                return Err(invalid_state(
-                    "Ward trigger must target exactly one stack item",
-                ));
+                return Err(invalid_state("Ward trigger lost its bound action"));
             };
             let ward_source = entry
                 .object
@@ -1651,14 +1736,14 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
             let Some(target_entry) = stack(state)
                 .iter()
                 .take(stack(state).len().saturating_sub(1))
-                .find(|item| item.id == *target_spell)
+                .find(|item| item.id == target_spell)
             else {
-                return finish_resolution(catalog, state, &entry, false);
+                return finish_resolution(catalog, state, &entry, true);
             };
             let payer = target_entry.object.controller;
             let request = actions::WardPaymentRequest {
                 resolving: entry.id,
-                target_spell: *target_spell,
+                target_spell,
                 payer,
                 ward_source,
                 cost,
@@ -1687,7 +1772,11 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
             )?;
             return Ok(check_resolution_priority(state, terminal));
         }
-        if !effects::validate_resolution_targets(state, catalog, &entry)? {
+        let bestow = entry.object.kind == StackKind::Spell
+            && entry.object.source.is_some_and(|source|
+                state.object(source).is_ok_and(|card| card.is_bestowed()));
+        let targets_legal = effects::validate_resolution_targets(state, catalog, &entry)?;
+        if !targets_legal && !bestow {
             return finish_resolution(catalog, state, &entry, false);
         }
         state
@@ -1698,6 +1787,13 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
             .targets_checked = true;
         entry.targets_checked = true;
         effects::spell_names::begin_resolution(state, catalog, &entry)?;
+        if bestow {
+            let source = entry.object.source.ok_or_else(|| invalid_state("Bestow lost its source"))?;
+            if !targets_legal {
+                state.end_bestow_on_stack(source)?;
+            }
+            return finish_resolution(catalog, state, &entry, true);
+        }
         if matches!(
             entry.object.kind,
             StackKind::ActivatedAbility | StackKind::TriggeredAbility
@@ -1707,6 +1803,9 @@ fn resolve_one(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
         ) {
             state.record_ability_resolution(source, ability_id);
         }
+    }
+    if super::runestone::is_room(catalog, &entry) {
+        return super::runestone::begin(state, catalog, &entry);
     }
     let progress = effects::resolve_next_instruction(state, catalog, &entry)?;
     finish_instruction(catalog, state, &entry, progress)
@@ -1737,6 +1836,24 @@ fn finish_instruction(
         })
         .ok_or_else(|| invalid_state("Effect parent changed while resolving"))?;
     match progress {
+        EffectProgress::Complete(InstructionOutcome::TargetLoses(seat)) => {
+            use crate::game::artifacts::Operation;
+            use crate::game::wire::Target;
+            if entry.object.kind != StackKind::ActivatedAbility || !live.targets_checked
+                || live.instruction != 0 || live.previous_effect_result.is_some()
+                || entry.object.targets != [Target::Player { seat }]
+                || !entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+                    .is_some_and(|ability| ability.instructions == [Operation::LoseTargetPlayer])
+            {
+                return Err(invalid_state("target player loss requires the resolving activation and its target"));
+            }
+            let next = finish_resolution(catalog, state, entry, true)?;
+            if super::stabilization::eliminate_caused(catalog, state, &[seat], effects::cause(entry))? {
+                Ok(Work::Done)
+            } else {
+                Ok(next)
+            }
+        }
         EffectProgress::Complete(InstructionOutcome::ControllerLoses) => {
             let controller = entry.object.controller;
             if entry.object.kind != StackKind::TriggeredAbility || !live.targets_checked
@@ -1798,18 +1915,21 @@ fn advance_instruction(
     Ok(Work::Resolve)
 }
 
-fn finish_resolution(
+pub(super) fn finish_resolution(
     catalog: &Catalog,
     state: &mut State,
     entry: &StackEntry,
     resolved: bool,
 ) -> Result<Work, Error> {
-    if stack(state).last() != Some(entry) {
-        return Err(invalid_state("Only the top item can finish resolving"));
+    if stack(state).last() != Some(entry)
+        && !(resolved && (super::child_cast::is_parent(state, entry)
+            || super::child_cast::is_closed_runestone_parent(state, entry)))
+    {
+        return Err(invalid_state("No matching resolving parent"));
     }
-    if resolved && let Some(arrival) = effects::terminal_library_arrival(state, catalog, entry)? {
-        // Self-shuffling and bottom placement already moved this exact stack
-        // incarnation. Retire against that receipt instead of proposing a second move.
+    if resolved && let Some(arrival) = effects::terminal_source_arrival(state, catalog, entry)? {
+        // The last instruction already moved this exact stack incarnation.
+        // Retire against its committed arrival instead of proposing a second move.
         return retire_resolved_stack(catalog, state, entry, Some(&arrival), true);
     }
     let arrival = if entry.object.kind == StackKind::Spell {
@@ -1836,11 +1956,22 @@ fn finish_resolution(
         };
         let permanent = destination == Zone::Battlefield;
         let controller = permanent.then_some(entry.object.controller);
-        let arrival = if permanent && let Some(enchant) = &artifact.aura_enchant {
+        let active_enchant = entry.object.source
+            .and_then(|source| state.object(source).ok())
+            .and_then(|source| artifact.live_aura_enchant(source));
+        let bestowed = entry.object.source
+            .and_then(|source| state.object(source).ok())
+            .and_then(|source| crate::game::attachments::bestowed_enchant(catalog, source));
+        let enchant = active_enchant.or(bestowed.as_ref());
+        let arrival = if permanent && crate::game::actions::disguise::is_disguised_spell(entry) {
+            let proposal = spell_proposal(state, entry, destination, controller)?;
+            events::resolve_disguised_spell(state, catalog, entry, proposal)?
+        } else if permanent && let Some(enchant) = enchant {
             enter_aura_spell(catalog, state, entry, enchant)?
         } else if permanent {
             let proposal = spell_proposal(state, entry, destination, controller)?;
-            match events::prepare_zone_change(state, catalog, vec![proposal])? {
+            let options = actions::sneak::resolution_options(state, entry, proposal.object)?;
+            match events::prepare_zone_with_options(state, catalog, vec![proposal], options)? {
                 ZoneProgress::Complete(draft) => {
                     commit_spell_arrival(state, catalog, entry, draft)?
                 }
@@ -1927,14 +2058,21 @@ fn retire_resolved_stack(
     arrival: Option<&ZoneArrival>,
     resolved: bool,
 ) -> Result<Work, Error> {
-    if stack(state).last() != Some(entry) {
-        return Err(invalid_state("Only the top item can retire"));
-    }
+    let index = if stack(state).last() == Some(entry) {
+        stack(state).len() - 1
+    } else if resolved && super::child_cast::is_closed_runestone_parent(state, entry) {
+        stack(state).iter().position(|parent| parent == entry)
+            .ok_or_else(|| invalid_state("Runestone parent disappeared during retirement"))?
+    } else if resolved && super::child_cast::is_parent(state, entry) {
+        stack(state).len() - 2
+    } else {
+        return Err(invalid_state("No matching parent to retire"));
+    };
     if resolved {
         effects::spell_names::finish_resolution(state, entry)?;
     }
     let id = entry.id;
-    state.scheduler.stack.pop();
+    state.scheduler.stack.remove(index);
     let terminal = record_stack_terminal(
         catalog,
         state,
@@ -1958,7 +2096,7 @@ fn record_stack_terminal(
 ) -> Result<events::EventId, Error> {
     let terminal = events::emit(state, events::EventKind::Scheduler(terminal))?;
     if catalog.schema_version() >= 5 {
-        placement::validate_public_announcement(state, entry)?;
+        placement::validate_public_announcement(catalog, state, entry)?;
         if arrival.is_some_and(|arrival| entry.object.source != Some(arrival.previous)) {
             return Err(invalid_state(
                 "Stack retirement does not match its physical arrival",
@@ -2026,7 +2164,7 @@ fn resume_entry(
                 let context = priority_context(state, anchor);
                 let event =
                     actions::commit_land_play(state, catalog, context, announcement, draft)?;
-                placement::publish_action(catalog, state, None, vec![event], None, None, None)?;
+                placement::publish_action(catalog, state, None, vec![event], None, None, None, Vec::new())?;
                 Ok(Work::Check(AfterChecks::RetainedPriority { anchor }))
             }
             EntryResume::Spell { stack, .. } => {
@@ -2038,26 +2176,11 @@ fn resume_entry(
                 let arrival = commit_spell_arrival(state, catalog, &entry, draft)?;
                 retire_resolved_stack(catalog, state, &entry, Some(&arrival), true)
             }
-            EntryResume::TurnDraw {
-                actor, beginning, ..
-            } => {
-                if matches!(
-                    events::commit_draw_one_with_replacements(
-                        state,
-                        catalog,
-                        actor,
-                        events::DrawMode::DuringPlay,
-                        Some(draft),
-                        Some(beginning),
-                        None,
-                    )?,
-                    events::DrawWithReplacementResult::Replaced(
-                        events::DrawReplacementOutcome::WonEmptyLibrary { .. }
-                    )
-                ) {
-                    return Ok(Work::Done);
+            EntryResume::TurnDraw { actor, beginning, remaining, .. } => {
+                if let Some(work) = commit_turn_draw(catalog, state, actor, beginning, remaining, Some(draft))? {
+                    return Ok(work);
                 }
-                Ok(check_priority(actor))
+                draw_step_remaining(catalog, state, actor, beginning, remaining)
             }
         },
     }
@@ -2082,7 +2205,7 @@ pub(crate) fn return_spell_to_hand(
     if item.object.kind != StackKind::Spell {
         return Err(invalid_state("spell return cannot remove an ability"));
     }
-    placement::validate_public_announcement(state, &item)?;
+    placement::validate_public_announcement(catalog, state, &item)?;
     let arrival = move_spell_card(catalog, state, &item, Zone::Hand, None)?;
     state.scheduler.stack.remove(index);
     record_stack_terminal(catalog, state, &item, Some(&arrival),
@@ -2097,6 +2220,25 @@ pub(crate) fn counter_stack(
     target: StackId,
 ) -> Result<bool, Error> {
     crate::game::effects::counter_followup::authorize_stack_counter_target(state, resolving, target)?;
+    commit_countered_stack_action(catalog, state, resolving, target)
+}
+
+pub(crate) fn counter_context_stack(
+    catalog: &Catalog,
+    state: &mut State,
+    resolving: &StackEntry,
+    target: StackId,
+) -> Result<bool, Error> {
+    crate::game::effects::counter_followup::authorize_context_stack_counter_target(state, resolving, target)?;
+    commit_countered_stack_action(catalog, state, resolving, target)
+}
+
+fn commit_countered_stack_action(
+    catalog: &Catalog,
+    state: &mut State,
+    resolving: &StackEntry,
+    target: StackId,
+) -> Result<bool, Error> {
     let Some((index, countered)) = stack(state)
         .iter()
         .enumerate()
@@ -2107,7 +2249,9 @@ pub(crate) fn counter_stack(
     };
     let arrival = match countered.object.kind {
         StackKind::Spell => {
-            if actions::sealed_counter_prohibition(&countered) || state.next_cast_is_uncounterable(&countered) {
+            if actions::sealed_counter_prohibition(&countered)
+                || actions::paid_mana_counter_prohibition(state, &countered)
+                || state.next_cast_is_uncounterable(&countered) {
                 return Ok(false);
             }
             Some(move_spell_card(
@@ -2352,7 +2496,7 @@ mod tests {
     }
 
     #[test]
-    fn ward_resolve_one_issues_payment_and_fizzles_when_target_gone() {
+    fn ward_resolve_one_issues_payment_and_resolves_when_bound_item_is_gone() {
         let id = "20000000-0000-0000-0000-000000000002";
         let catalog = fixture_catalog_with_tokens(vec![creature_def(id)], vec![]).unwrap();
         let a = SeatId(0);
@@ -2399,16 +2543,17 @@ mod tests {
             Vec::new(),
             None,
         );
-        let ward_entry = stack_entry(
+        let mut ward_entry = stack_entry(
             StackId(2),
             a,
             StackKind::TriggeredAbility,
             Some(ward_source),
             id,
             Some(&format!("{id}:ward")),
-            vec![crate::game::wire::Target::Stack { stack: StackId(1) }],
+            Vec::new(),
             Some(cost),
         );
+        ward_entry.trigger_context = events::TriggerContext::Ward { against: StackId(1), actor: b };
         state.scheduler.stack = vec![target_entry, ward_entry.clone()];
         match resolve_one(&catalog, &mut state).unwrap() {
             Work::Issue(payer, PendingKind::WardPayment(request)) => {
@@ -2423,21 +2568,198 @@ mod tests {
         }
         assert!(state.scheduler.stack.last().unwrap().targets_checked);
 
-        // Missing target (already countered/resolved) -> fizzles cleanly without prompting.
+        // A removed stack item leaves the Ward trigger with no payment or counter to perform.
         state.scheduler.stack = vec![ward_entry];
         let before = events::tail(&state);
         match resolve_one(&catalog, &mut state).unwrap() {
             Work::Check(_) => {}
-            _ => panic!("expected fizzle check when ward target left stack"),
+            _ => panic!("expected completion when the bound stack item left"),
         }
         assert!(state.scheduler.stack.is_empty());
         assert!(events::events_after(&state, before).iter().any(|event| {
             matches!(
                 event.kind,
-                events::EventKind::Scheduler(SchedulerEvent::StackFizzled { stack })
+                events::EventKind::Scheduler(SchedulerEvent::StackResolved { stack })
                     if stack == StackId(2)
             )
         }));
+    }
+
+    fn venture_room(catalog: &Catalog, state: &mut State, seat: SeatId, choice: Option<&str>) {
+        use crate::game::effects::dungeon::{rooms, tests::pick, VentureProgress};
+        match (rooms::begin(catalog, state, seat).unwrap(), choice) {
+            (VentureProgress::Pending(request), Some(id)) => {
+                rooms::resume(catalog, state, request, &pick(id), seat).unwrap();
+            }
+            (VentureProgress::Complete(_), None) => {}
+            _ => panic!("venture did not follow the pinned room exits"),
+        }
+    }
+
+    #[test]
+    fn dungeon_entry_places_ordinary_trigger_before_resolution_and_replays() {
+        use crate::game::effects::dungeon::{rooms, tests::{setup_state, pick}, VentureProgress};
+        let (catalog, mut state) = setup_state(2);
+        let a = SeatId(0);
+        let b = SeatId(1);
+        events::enable_event_time(&mut state).unwrap();
+        let VentureProgress::Pending(request) = rooms::begin(&catalog, &mut state, a).unwrap()
+            else { panic!("expected dungeon selection") };
+        let before = state.snapshot(catalog.fingerprint());
+        for (actor, value) in [(b, "mad_mage:0"), (a, "undercity:0"), (a, "mad_mage:2")] {
+            assert!(rooms::resume(&catalog, &mut state, request.clone(), &pick(value), actor).is_err());
+            assert_eq!(state.snapshot(catalog.fingerprint()), before);
+        }
+        rooms::resume(&catalog, &mut state, request, &pick("mad_mage:0"), a).unwrap();
+        assert_eq!(state.player(a).unwrap().life, 40);
+        assert!(stack(&state).is_empty());
+        events::validate_waiting_trigger_receipts(&state, &catalog).unwrap();
+        let queued = state.snapshot(catalog.fingerprint());
+        let mut replay = queued.restore(&catalog).unwrap();
+        for current in [&mut state, &mut replay] {
+            let resume = AfterChecks::Priority { anchor: a };
+            let Work::PlaceBatch { triggers, resume } =
+                placement::place_waiting(&catalog, current, resume, false).unwrap()
+            else { panic!("missing room trigger") };
+            assert_eq!(triggers.len(), 1);
+            let mut forged = triggers[0].clone();
+            forged.controller = b;
+            assert!(events::validate_trigger_receipt(current, &catalog, &forged).is_err());
+            assert!(matches!(placement::place_batch(&catalog, current, triggers, resume).unwrap(),
+                Work::PlaceWaiting { recheck: true, .. }));
+            let entry = stack(current).last().unwrap();
+            assert_eq!(entry.object.kind, StackKind::TriggeredAbility);
+            assert_eq!(current.object(entry.object.source.unwrap()).unwrap().zone, Zone::Command);
+            assert_eq!(current.player(a).unwrap().life, 40);
+            rooms::validate_history(&catalog, current).unwrap();
+            let mut altered = current.clone();
+            altered.scheduler.stack.clear();
+            assert!(rooms::validate_history(&catalog, &altered).is_err());
+            assert!(matches!(resolve_one(&catalog, current).unwrap(), Work::Resolve));
+            assert_eq!(current.player(a).unwrap().life, 41);
+            assert!(matches!(resolve_one(&catalog, current).unwrap(), Work::Check(_)));
+            assert!(stack(current).is_empty());
+            rooms::validate_history(&catalog, current).unwrap();
+        }
+        assert_eq!(state.snapshot(catalog.fingerprint()), replay.snapshot(catalog.fingerprint()));
+    }
+
+    #[test]
+    fn dungeon_targeted_room_uses_placement_and_skips_with_no_legal_creature() {
+        use crate::game::effects::dungeon::{rooms, tests::setup_state};
+        let (catalog, mut state) = setup_state(2);
+        let a = SeatId(0);
+        for choice in ["lost_mine:0", "lost_mine:1", "lost_mine:3"] {
+            venture_room(&catalog, &mut state, a, Some(choice));
+        }
+        let apnap = apnap_order(&state);
+        let events::TriggerProgress::Awaiting(order) = events::next_triggers(&mut state, &apnap).unwrap()
+            else { panic!("expected three unresolved rooms") };
+        let ids: Vec<_> = order.triggers.iter().map(|t| t.id).collect();
+        assert_eq!(ids.len(), 3);
+        let ordered = events::order_triggers(&mut state, &order, &ids).unwrap();
+        assert!(placement::target_slots(&catalog, &state, &ordered[2]).unwrap().is_none());
+        placement::place_batch(&catalog, &mut state, ordered, AfterChecks::Priority { anchor: a }).unwrap();
+        assert_eq!(stack(&state).len(), 2);
+        assert!(events::journal(&state).iter().any(|row| matches!(
+            row.kind, events::EventKind::Scheduler(SchedulerEvent::TriggerUnavailable { trigger })
+                if trigger == ids[2]
+        )));
+        rooms::validate_history(&catalog, &state).unwrap();
+        // No creature was created by merely *placing* the Goblin Lair trigger.
+        assert!(state.battlefield().next().is_none());
+        assert!(matches!(resolve_one(&catalog, &mut state).unwrap(), Work::Resolve));
+        assert_eq!(state.battlefield().count(), 1);
+    }
+
+    #[test]
+    fn dungeon_apnap_preserves_owner_order_and_rejects_a_duplicate_permutation() {
+        use crate::game::effects::dungeon::{rooms, tests::setup_state};
+        let (catalog, mut state) = setup_state(3);
+        let a = SeatId(0);
+        let b = SeatId(1);
+        venture_room(&catalog, &mut state, b, Some("tomb:0"));
+        venture_room(&catalog, &mut state, a, Some("mad_mage:0"));
+        venture_room(&catalog, &mut state, a, None);
+        let apnap = apnap_order(&state);
+        let events::TriggerProgress::Awaiting(order) = events::next_triggers(&mut state, &apnap).unwrap()
+            else { panic!("two original room abilities must be ordered by their controller") };
+        assert_eq!(order.actor, a);
+        let first = order.triggers[0].id;
+        let second = order.triggers[1].id;
+        assert_eq!(order.triggers[0].source, order.triggers[1].source);
+        assert!(events::order_triggers(&mut state, &order, &[first, first]).is_err());
+        let Work::PlaceBatch { triggers, resume } = placement::order_batch(
+            &mut state, &order, &[second, first], AfterChecks::Priority { anchor: a },
+        ).unwrap() else { panic!("room order not accepted") };
+        placement::place_batch(&catalog, &mut state, triggers, resume.clone()).unwrap();
+        let Work::PlaceBatch { triggers, resume } = placement::place_waiting(
+            &catalog, &mut state, resume, true,
+        ).unwrap() else { panic!("nonactive room not placed") };
+        placement::place_batch(&catalog, &mut state, triggers, resume).unwrap();
+        assert_eq!(stack(&state).len(), 3);
+        assert_eq!(stack(&state)[0].trigger_occurrence.unwrap().id, second);
+        assert_eq!(stack(&state)[1].trigger_occurrence.unwrap().id, first);
+        assert_eq!(stack(&state)[2].object.controller, b);
+        rooms::validate_history(&catalog, &state).unwrap();
+    }
+
+    #[test]
+    fn dungeon_final_room_waits_for_originals_not_copies_and_uses_distinct_visits() {
+        use crate::game::effects::dungeon::{rooms, tests::setup_state, DungeonId};
+        let (catalog, mut state) = setup_state(2);
+        let a = SeatId(0);
+        for choice in [Some("tomb:0"), Some("tomb:3"), None] {
+            venture_room(&catalog, &mut state, a, choice);
+        }
+        let apnap = apnap_order(&state);
+        assert!(rooms::ready(&catalog, &state, &apnap).unwrap().is_empty());
+        let events::TriggerProgress::Awaiting(order) = events::next_triggers(&mut state, &apnap).unwrap()
+            else { panic!("expected unresolved originals") };
+        let ids: Vec<_> = order.triggers.iter().map(|t| t.id).collect();
+        let originals = events::order_triggers(&mut state, &order, &ids).unwrap();
+        placement::place_batch(&catalog, &mut state, originals, AfterChecks::Priority { anchor: a }).unwrap();
+        let source = stack(&state)[0].object.source.unwrap();
+        assert_eq!(stack(&state).len(), 3);
+        let mut rollover = state.clone();
+        venture_room(&catalog, &mut rollover, a, Some("tomb:0"));
+        assert_eq!(rollover.dungeon_journey(a).unwrap().completed, 1);
+        assert_eq!(rollover.dungeon_journey(a).unwrap().active.unwrap().incarnation, 2);
+        assert!(rollover.object(source).is_err());
+        assert_eq!(stack(&rollover)[0].object.source, Some(source));
+        rooms::validate_history(&catalog, &rollover).unwrap();
+
+        // Counter the final room before the other two originals. The copy
+        // remaining on the stack has no independent occurrence receipt.
+        let last = stack(&state).last().unwrap().id;
+        placement::copy_stack_item(&catalog, &mut state, last, a, None).unwrap().unwrap();
+        let mut ward = stack_entry(
+            StackId(30), a, StackKind::TriggeredAbility, Some(source),
+            "30000000-0000-0000-0000-000000000001", Some("counter"),
+            vec![], Some(actions::WardPaymentCost::PayLife { amount: 2 }),
+        );
+        ward.targets_checked = true;
+        for remaining in (0..3).rev() {
+            assert!(rooms::ready(&catalog, &state, &apnap).unwrap().is_empty());
+            let target = stack(&state)[remaining].id;
+            ward.object.targets = vec![crate::game::wire::Target::Stack { stack: target }];
+            state.scheduler.stack.push(ward.clone());
+            assert!(counter_stack(&catalog, &mut state, &ward, target).unwrap());
+            state.scheduler.stack.pop();
+        }
+        assert_eq!(stack(&state).len(), 1);
+        assert!(stack(&state)[0].is_copy);
+        let sba::SbaProgress::Ready(plan) = sba::prepare(&catalog, &state, &apnap).unwrap()
+            else { panic!("bottommost dungeon did not complete after countering its original triggers") };
+        assert!(sba::commit(&catalog, &mut state, plan).unwrap().performed);
+        let journey = state.dungeon_journey(a).unwrap();
+        assert_eq!(journey.completed_dungeon_count(DungeonId::Tomb), 1);
+        assert!(journey.active.is_none());
+        assert!(state.object(source).is_err());
+        assert!(rooms::ready(&catalog, &state, &apnap).unwrap().is_empty());
+        rooms::validate_history(&catalog, &state).unwrap();
+        state.dungeon_state.as_mut().unwrap().journey_mut(a).completed += 1;
+        assert!(rooms::validate_history(&catalog, &state).is_err());
     }
 
     #[test]
@@ -2800,6 +3122,140 @@ mod tests {
         state.detach(source_ref).unwrap();
         untap_battlefield(&catalog, &mut state, b).unwrap();
         assert!(!state.object(target_ref).unwrap().tapped);
+    }
+
+    #[test]
+    fn next_turn_fixed_modifier_expires_on_creators_turn_after_control_transfer() {
+        use crate::game::artifacts::Keyword;
+        use crate::game::layers::{self, Modifier};
+        let id = "20000000-0000-0000-0000-000000000219";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![creature_def(id)]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "controller-next-turn-modifier".into(), seed: 9, first_player: a,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter()
+                .map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: [a, b].into_iter().map(|owner| FixtureCard {
+                definition: id.into(), owner, controller: owner, zone: Zone::Battlefield,
+                tapped: false, commander: false,
+            }).collect(),
+        }).unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        let target = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let other = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        let bonus = Modifier { power: 2, keywords: vec![Keyword::Lifelink], ..Default::default() };
+        let read = |state: &State, object| layers::current_characteristics(state, &catalog, object).unwrap().unwrap();
+        assert!(!layers::add_modifier_through_next_turn(&mut state, &catalog, &[], a, bonus.clone()).unwrap());
+        assert!(layers::add_modifier_through_next_turn(&mut state, &catalog, &[target], a, bonus).unwrap());
+        state.change_control(target,b).unwrap();
+        layers::expire_end_of_turn(&mut state);
+        let bytes = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+        let mut state = serde_json::from_slice::<crate::game::state::Snapshot>(&bytes)
+            .unwrap().restore(&catalog).unwrap();
+        assert_eq!(read(&state,target).power, Some(4));
+        assert!(read(&state,target).has_keyword(Keyword::Lifelink));
+        assert_eq!(read(&state,other).power, Some(2));
+        assert!(layers::has_dungeon_turn_change(&state,a));
+        assert!(!layers::has_dungeon_turn_change(&state,b));
+        layers::expire_dungeon_turn_changes(&mut state,b);
+        assert_eq!(read(&state,target).power,Some(4));
+        layers::expire_dungeon_turn_changes(&mut state,a);
+        assert_eq!(read(&state,target).power,Some(2));
+        assert!(!read(&state,target).has_keyword(Keyword::Lifelink));
+    }
+
+    #[test]
+    fn tapped_source_modifier_ends_on_untap_and_survives_control_change_and_restore() {
+        use crate::game::artifacts::Keyword;
+        use crate::game::layers::{self, Modifier};
+
+        let id = "20000000-0000-0000-0000-000000000119";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![creature_def(id)]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "tapped-source-modifier".into(), seed: 9, first_player: a,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter()
+                .map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: [a, b].into_iter().map(|owner| FixtureCard {
+                definition: id.into(), owner, controller: owner, zone: Zone::Battlefield,
+                tapped: false, commander: false,
+            }).collect(),
+        }).unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        let source = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let target = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        let bonus = Modifier { power: 2, toughness: 1, keywords: vec![Keyword::Vigilance], ..Default::default() };
+        let read = |state: &State| layers::current_characteristics(state, &catalog, target).unwrap().unwrap();
+        let original = read(&state).power.unwrap();
+        assert!(!layers::add_while_source_tapped(&mut state, &catalog, source, target, bonus.clone()).unwrap());
+        state.set_tapped(source, true).unwrap();
+        assert!(layers::add_while_source_tapped(&mut state, &catalog, source, target, bonus).unwrap());
+        assert_eq!(read(&state).power, Some(original + 2));
+        assert!(read(&state).has_keyword(Keyword::Vigilance));
+
+        state.change_control(source, b).unwrap();
+        layers::expire_end_of_turn(&mut state);
+        let before = state.snapshot(catalog.fingerprint());
+        let bytes = serde_json::to_vec(&before).unwrap();
+        let mut state = serde_json::from_slice::<crate::game::state::Snapshot>(&bytes)
+            .unwrap().restore(&catalog).unwrap();
+        assert_eq!(read(&state).power, Some(original + 2));
+        assert!(read(&state).has_keyword(Keyword::Vigilance));
+
+        state.set_tapped(source, false).unwrap();
+        state.set_tapped(source, true).unwrap();
+        assert_eq!(read(&state).power, Some(original));
+        assert!(!read(&state).has_keyword(Keyword::Vigilance));
+        assert!(state.continuous_effects.is_empty());
+        let bytes = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+        let restored = serde_json::from_slice::<crate::game::state::Snapshot>(&bytes)
+            .unwrap().restore(&catalog).unwrap();
+        assert_eq!(read(&restored).power, Some(original));
+    }
+
+    #[test]
+    fn next_untap_land_prohibition_reads_live_control_and_spares_the_stun_counter() {
+        use crate::game::artifacts::{fixture_catalog_v6, fixture_forest};
+        let land_id = "20000000-0000-0000-0000-000000000619";
+        let creature_id = "20000000-0000-0000-0000-000000000620";
+        let catalog = fixture_catalog_v6(vec![fixture_forest(land_id), creature_def(creature_id)]).unwrap();
+        let a=SeatId(0);
+        let b=SeatId(1);
+        let mut state=State::from_fixture(&catalog,Fixture {
+            game_id:"next-land-untap".into(),seed:7,first_player:b,config:GameConfig::default(),
+            players:["A","B"].into_iter().map(|label|FixturePlayer{label:label.into(),life:40}).collect(),
+            cards:[(land_id,b),(creature_id,a)].into_iter().map(|(definition,owner)|FixtureCard{
+                definition:definition.into(),owner,controller:owner,zone:Zone::Battlefield,tapped:true,commander:false,
+            }).collect(),
+        }).unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        let land=zone_refs(&state,b,Zone::Battlefield).unwrap()[0];
+        let creature=zone_refs(&state,a,Zone::Battlefield).unwrap()[0];
+        state.player_mut(a).unwrap().lands_prohibited_next_untap=true;
+        state.change_control(land,a).unwrap();
+        state.add_counters(land,"stun",1).unwrap();
+        let bytes=serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+        let mut state=serde_json::from_slice::<crate::game::state::Snapshot>(&bytes).unwrap().restore(&catalog).unwrap();
+        let untap_next = |state: &mut State, expected| {
+            assert!(matches!(begin_turn(&catalog, state, false).unwrap(), Work::Enter(Step::Untap)));
+            assert_eq!(active_player(state), expected);
+            assert!(matches!(enter_step(&catalog, state, Step::Untap).unwrap(), Work::Enter(Step::Upkeep)));
+        };
+        untap_next(&mut state, b);
+        assert!(state.player(a).unwrap().lands_prohibited_next_untap);
+        untap_next(&mut state, a);
+        assert!(state.object(land).unwrap().tapped);
+        assert_eq!(state.object(land).unwrap().counters["stun"],1);
+        assert!(!state.object(creature).unwrap().tapped);
+        assert!(!state.player(a).unwrap().lands_prohibited_next_untap);
+        untap_next(&mut state, b);
+        untap_next(&mut state, a);
+        assert!(state.object(land).unwrap().tapped);
+        assert!(!state.object(land).unwrap().counters.contains_key("stun"));
     }
 
     #[test]

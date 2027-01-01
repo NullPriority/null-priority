@@ -10,6 +10,42 @@ use crate::game::layers::{CharacteristicFacts, CharacteristicRead};
 use crate::game::scheduler;
 use crate::game::state::{FaceDownForm, ObjectKind, ObjectRef, SeatId, State, Zone};
 
+/// Re-evaluate the public land count while excluding only the original entrant.
+pub(super) fn other_entered_land_subtype_count(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entrant: ObjectRef,
+    event: EventId,
+    subtype: &str,
+    minimum: i32,
+) -> Result<bool, EventError> {
+    use crate::game::artifacts::{ControllerRelation, ObjectPredicate};
+    use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+    use crate::game::layers::{MatchContext, ReadStage, read_quantity_wide};
+
+    if !matches!(event_kind_at(state, event), Some(EventKind::ZoneChanged {
+        origin, destination: Zone::Battlefield, to: Some(actual), entry: Some(facts), ..
+    }) if *origin != Zone::Battlefield && *actual == entrant && facts.reference == entrant
+        && facts.zone == Zone::Battlefield && facts.controller == controller
+        && facts.has_type(CardType::Land) && facts.subtypes.iter().any(|name| name == subtype))
+    {
+        return Err(EventError::Invalid("other-land condition lost its committed land arrival"));
+    }
+    let quantity = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Land], subtypes_all: vec![subtype.to_owned()],
+            exclude_source: true, ..ObjectPredicate::default()
+        },
+        reduction: QueryReduction::Count,
+    };
+    Ok(read_quantity_wide(state, catalog, &quantity,
+        MatchContext { controller, source: Some(entrant) }, ReadStage::Complete,
+    ).map_err(EventError::Dependency)?.is_some_and(|count| count >= i64::from(minimum)))
+}
+
 /// Preserve departure facts only while an actual waiting or stacked trigger
 /// can still ask about this incarnation. There is no second name cache.
 pub(super) fn needs_departure_names(state: &State, catalog: &Catalog, subject: ObjectRef) -> bool {
@@ -79,7 +115,7 @@ fn departure_name(state: &State, arrival: EventId, subject: ObjectRef) -> Result
     ))
 }
 
-fn shares_name(first: &str, second: &str) -> bool {
+pub(crate) fn shares_public_name(first: &str, second: &str) -> bool {
     first
         .split(" // ")
         .any(|part| !part.is_empty() && second.split(" // ").any(|other| part == other))
@@ -88,7 +124,7 @@ fn shares_name(first: &str, second: &str) -> bool {
 fn conflicts(facts: &CharacteristicFacts, entrant: ObjectRef, name: &str) -> bool {
     facts.reference != entrant
         && facts.has_type(CardType::Creature)
-        && shares_name(name, &facts.name)
+        && shares_public_name(name, &facts.name)
 }
 
 fn has_conflicting_name(
@@ -442,14 +478,14 @@ pub(super) fn publish_entry_observers(
 
 #[cfg(test)]
 mod tests {
-    use super::shares_name;
+    use super::shares_public_name;
 
     #[test]
     fn names_are_sets_of_exact_components_and_nameless_objects_never_match() {
-        assert!(shares_name("Same", "Same"));
-        assert!(shares_name("Left // Right", "Right // Other"));
-        assert!(!shares_name("New", "Renew"));
-        assert!(!shares_name("", ""));
-        assert!(!shares_name("", "Named"));
+        assert!(shares_public_name("Same", "Same"));
+        assert!(shares_public_name("Left // Right", "Right // Other"));
+        assert!(!shares_public_name("New", "Renew"));
+        assert!(!shares_public_name("", ""));
+        assert!(!shares_public_name("", "Named"));
     }
 }

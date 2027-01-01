@@ -3,6 +3,10 @@ use super::turn_agenda::ScheduledEndCleanupQueue;
 use crate::priority::yield_policy::{OpenGrant, YieldInvalidation};
 use serde::{Deserialize, Serialize};
 
+fn prepared_fixed_empty(fixed: &[u32; 6]) -> bool {
+    *fixed == [0; 6]
+}
+
 use crate::game::artifacts::{AbilityId, CardId, CardType};
 use crate::game::combat::CombatPrompt;
 use crate::game::effects::EffectContinuation;
@@ -230,6 +234,19 @@ pub struct StackConclusion {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SchedulerEvent {
+    WardAnswered {
+        ward: StackId,
+        against: StackId,
+        payer: SeatId,
+        paid: bool,
+    },
+    WardObserved {
+        against: StackId,
+        actor: SeatId,
+        source: ObjectRef,
+        controller: SeatId,
+        cost: crate::game::actions::WardPaymentCost,
+    },
     PriorityControlEdited {
         seat: SeatId,
         receipt: PriorityEditReceipt,
@@ -255,6 +272,19 @@ pub enum SchedulerEvent {
         seat: SeatId,
         cards: usize,
     },
+    LibraryTopLifeAuthorized {
+        actor: SeatId,
+        provider: ObjectRef,
+        ability: String,
+        amount: u32,
+    },
+    OpeningHandExileRedraw {
+        seat: SeatId,
+        round: u32,
+        source: ObjectRef,
+        members: Vec<crate::game::events::EventId>,
+        draw_count: usize,
+    },
     MulliganDeclared {
         seat: SeatId,
         round: u32,
@@ -269,6 +299,43 @@ pub enum SchedulerEvent {
     },
     ExtraTurnScheduled {
         entry: super::turn_agenda::TurnEntry,
+    },
+    DiscoverShuffledTarget {
+        stack: StackId,
+        object: ObjectRef,
+        owner: SeatId,
+        max_mana_value: u32,
+    },
+    CascadeGrantsLocked {
+        sources: Vec<(ObjectRef, crate::game::artifacts::AbilityId)>,
+    },
+    CascadeScan {
+        stack: StackId,
+        actor: SeatId,
+        start: crate::game::events::EventId,
+        missed: Vec<ObjectRef>,
+        hit: Option<ObjectRef>,
+    },
+    CascadeFinished {
+        stack: StackId,
+        actor: SeatId,
+        cast: bool,
+    },
+    DiscoverScan {
+        stack: StackId,
+        actor: SeatId,
+        path: crate::game::artifacts::InstructionPath,
+        max_mana_value: u32,
+        start: EventId,
+        missed: Vec<ObjectRef>,
+        hit: Option<ObjectRef>,
+    },
+    DiscoverDeclined {
+        scan: EventId,
+        actor: SeatId,
+    },
+    CreatedTokenGroupCleanup {
+        announcement: EventId,
     },
     TurnAgendaInitialized {
         active: SeatId,
@@ -444,6 +511,63 @@ pub enum SchedulerEvent {
         previous: Target,
         replacement: Target,
     },
+    StackSingleTargetChanged {
+        actor: SeatId,
+        resolver: StackId,
+        stack: StackId,
+        previous: Target,
+        replacement: Target,
+    },
+    /// Internal exact land play committed during a Runestone room.
+    RunestoneLandPlayed {
+        exposure: crate::game::events::EventId,
+        source: ObjectRef,
+        parent: StackId,
+        quota_before: u32,
+        quota_after: u32,
+    },
+    RunestoneClosed { parent: StackId },
+    /// Internal authenticated resolution-cast receipt, excluded from public offers.
+    ResolutionCastCommitted {
+        child: StackId,
+        decision: DecisionId,
+        revision: u64,
+        quote: Box<super::child_cast::ChildQuote>,
+    },
+    CommanderFlashbackLocked {
+        seat: SeatId,
+        spell: ObjectRef,
+        colored: [u32; 6],
+        generic: u64,
+    },
+    HarmonizeCostLocked {
+        actor: SeatId,
+        spell: ObjectRef,
+        ability: crate::game::artifacts::AbilityId,
+        creature: Option<ObjectRef>,
+        power: Option<i32>,
+        x: Option<u32>,
+        colored: [u32; 6],
+        generic: u64,
+        generic_before_tap: u64,
+    },
+    CipherCopyMade {
+        actor: SeatId,
+        encoded: ObjectRef,
+        source: ObjectRef,
+        parent: StackId,
+    },
+    PreparedCopyMade {
+        actor: SeatId,
+        carrier: ObjectRef,
+        source: ObjectRef,
+        ability: crate::game::artifacts::AbilityId,
+        price_total: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hybrid: Option<crate::game::artifacts::ManaColor>,
+        #[serde(default, skip_serializing_if = "prepared_fixed_empty")]
+        fixed: [u32; 6],
+    },
     SpellPlaced {
         stack: StackId,
         actor: SeatId,
@@ -578,6 +702,11 @@ pub(crate) enum PendingKind {
     },
     CombatReplacement(Box<DamageContinuation>),
     Effect(Box<EffectContinuation>),
+    SuspendCast { parent: StackId },
+    Runestone(Box<super::runestone::Window>),
+    CascadeCast { parent: StackId, scan: crate::game::events::EventId },
+    MiracleReveal(super::miracle::TurnReveal),
+    MiracleCast { parent: StackId },
     Entry(Box<super::entry::EntryFrame>),
     WardPayment(Box<crate::game::actions::WardPaymentRequest>),
     StateBased {
@@ -628,6 +757,11 @@ impl PendingKind {
             | Self::Combat { .. }
             | Self::CombatReplacement(_)
             | Self::Effect(_)
+            | Self::SuspendCast { .. }
+            | Self::Runestone(_)
+            | Self::CascadeCast { .. }
+            | Self::MiracleReveal(_)
+            | Self::MiracleCast { .. }
             | Self::Entry(_)
             | Self::WardPayment(_)
             | Self::StateBased { .. }

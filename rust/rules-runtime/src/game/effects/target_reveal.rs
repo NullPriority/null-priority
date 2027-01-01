@@ -206,6 +206,30 @@ pub(super) fn begin_controller_reveal(
     }))
 }
 
+pub(super) fn begin_defending_reveal(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<Option<RevealedTop>, Error> {
+    let Some(defender) = bindings::declared_attack_defending_player(state, entry)? else {
+        return Ok(None);
+    };
+    let Some(receipt) = events::reveal_public_library_top_caused(state, defender, super::cause(entry))
+        .map_err(|error| effect_error(entry, error))? else {
+        return Ok(None);
+    };
+    let proposal = if defending_revealed_land(catalog, &receipt)? {
+        Some(ZoneProposal::for_object(state, receipt.object(), Zone::Hand, None)
+            .map_err(|error| effect_error(entry, error))?)
+    } else {
+        None
+    };
+    Ok(Some(RevealedTop { receipt, proposal }))
+}
+
+fn defending_revealed_land(catalog: &Catalog, receipt: &LibraryRevealReceipt) -> Result<bool, Error> {
+    catalog.card(receipt.card()).map(|definition| definition.has_type(CardType::Land))
+        .ok_or_else(|| invalid_state("defender reveal lost its inspected card"))
+}
+
 fn validate_reveal_receipt(
     state: &State,
     entry: &StackEntry,
@@ -254,9 +278,20 @@ pub(crate) fn validate_revealed_entry(
     continuation: &events::ZoneContinuation,
 ) -> Result<(), Error> {
     let (owner, cause, destination, shuffle_caused) = match path::operation_at(catalog, entry, authored)? {
+        Operation::Library { instruction: LibraryInstruction::RevealDefendingTopLandToHand } => {
+            let seat = bindings::declared_attack_defending_player(state, entry)?
+                .ok_or_else(|| invalid_state("defending reveal lost its original defending player"))?;
+            if !defending_revealed_land(catalog, receipt)? {
+                return Err(invalid_state("defending reveal cannot move a nonland card"));
+            }
+            (seat, super::cause(entry), Zone::Hand, false)
+        }
+
         Operation::Library {
             instruction: instruction @ (LibraryInstruction::RevealLandOrHand
-                | LibraryInstruction::RevealCreatureOrGraveyard),
+                | LibraryInstruction::RevealCreatureOrGraveyard
+                | LibraryInstruction::RevealTopToHandLoseManaValue
+                | LibraryInstruction::RevealTopToHandLife { .. }),
         } => (
             entry.object.controller,
             super::cause(entry),
@@ -483,6 +518,21 @@ pub(crate) fn finish_revealed_entry(
 ) -> Result<EffectProgress, Error> {
     match progress {
         events::ZoneProgress::Complete(draft) => {
+            let reveal_life = match super::next_operation(catalog, entry)? {
+                Some(Operation::Library { instruction: instruction @ (LibraryInstruction::RevealTopToHandLoseManaValue
+                    | LibraryInstruction::RevealTopToHandLife { .. }) }) => Some(instruction),
+                _ => None,
+            };
+            let reveal_life = if let Some(instruction) = reveal_life {
+                let facts = crate::game::layers::current_characteristics(state, catalog, receipt.object())?
+                    .ok_or_else(|| invalid_state("life loss lost the revealed library object"))?;
+                if facts.zone != Zone::Library || state.object(receipt.object())?.owner != receipt.owner() {
+                    return Err(invalid_state("life loss changed the revealed card or owner"));
+                }
+                Some((instruction, facts.mana_value.unwrap_or(0)))
+            } else {
+                None
+            };
             if let Some(host) = attachment {
                 let spec = enchant(catalog, &receipt)?;
                 let prepared =
@@ -492,6 +542,9 @@ pub(crate) fn finish_revealed_entry(
             } else {
                 events::commit_zone_change(state, catalog, draft)
                     .map_err(|error| effect_error(entry, error))?;
+            }
+            if let Some((instruction, amount)) = reveal_life {
+                finish_revealed_life(state, catalog, entry, &receipt, instruction, amount)?;
             }
             Ok(completed(true))
         }
@@ -506,6 +559,39 @@ pub(crate) fn finish_revealed_entry(
     }
 }
 
+fn finish_revealed_life(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, receipt: &LibraryRevealReceipt,
+    instruction: &LibraryInstruction, amount: u32,
+) -> Result<(), Error> {
+    use crate::game::artifacts::library::RevealedTopLife;
+    if amount == 0 { return Ok(()); }
+    let owner = receipt.owner();
+    let source = bindings::source_facts(state, catalog, entry)?;
+    let cause = Some(receipt.event());
+    if matches!(instruction, LibraryInstruction::RevealTopToHandLoseManaValue) {
+        events::lose_life(state, catalog, owner, amount, source, cause)
+            .map_err(|error| effect_error(entry, error))?;
+        return Ok(());
+    }
+    let LibraryInstruction::RevealTopToHandLife { result } = instruction else {
+        return Err(invalid_state("revealed card lost its typed life result"));
+    };
+    let losses = if *result == RevealedTopLife::ControllerGain {
+        Vec::new()
+    } else {
+        crate::game::scheduler::apnap_order(state).into_iter()
+            .filter(|seat| *seat != owner).map(|seat| (seat, amount)).collect()
+    };
+    let gain = if *result == RevealedTopLife::OpponentsLose {
+        events::LifeGainPlan::None
+    } else {
+        events::LifeGainPlan::Fixed { seat: owner, amount }
+    };
+    events::apply_life_batch(state, catalog, events::LifeBatch { losses, gain, source, cause })
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(())
+}
+
 fn controller_reveal_destination(
     catalog: &Catalog,
     receipt: &LibraryRevealReceipt,
@@ -515,6 +601,7 @@ fn controller_reveal_destination(
         .card(receipt.card())
         .ok_or_else(|| invalid_state("revealed top has no actual definition"))?;
     let (required, fallback) = match instruction {
+        LibraryInstruction::RevealTopToHandLoseManaValue | LibraryInstruction::RevealTopToHandLife { .. } => return Ok(Zone::Hand),
         LibraryInstruction::RevealLandOrHand => (CardType::Land, Zone::Hand),
         LibraryInstruction::RevealCreatureOrGraveyard => (CardType::Creature, Zone::Graveyard),
         _ => return Err(invalid_state("unrecognized controller reveal instruction")),

@@ -14,7 +14,7 @@ use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
     ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope, Operation,
 };
-use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::state::Zone;
 
 use super::context::{LoweringContext, LoweringResult, err};
@@ -229,6 +229,7 @@ fn lower_extra_combat_after_untap(
 /// Lower closed `untap` `extra_combat_after_untap` riders (schema-v8: Genji Glove)
 /// into `Operation::ScheduleExtraCombat`.
 pub(crate) fn lower_untap_extra_combat_after_untap(
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
@@ -244,11 +245,6 @@ pub(crate) fn lower_untap_extra_combat_after_untap(
     if req_str(map, "op", "untap")? != "untap" {
         return Err(err("untap op mismatch"));
     }
-    if !targets.is_empty() {
-        return Err(err(
-            "untap with extra_combat_after_untap requires empty targets",
-        ));
-    }
     let followup = map
         .get("extra_combat_after_untap")
         .and_then(Value::as_object)
@@ -259,7 +255,45 @@ pub(crate) fn lower_untap_extra_combat_after_untap(
         .ok_or_else(|| err("extra_combat_after_untap.schema_version must be an integer"))?;
 
     match schema_version {
-        8 => {
+        1 | 2 => {
+            use _np_rules_native::game::artifacts::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
+            let ability = ctx.current_ability.ok_or_else(|| err("untap requires its resolving ability"))?;
+            if !ability.has_capability("permanent.untap.effect")
+                || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+            {
+                return Err(err("extra combat needs the exact untap clause"));
+            }
+            let (untap, phase_mode) = if schema_version == 1 {
+                require_exact_keys(followup, &["schema_version","source_card"], "extra combat source untap")?;
+                let filter = crate::lowering::triggers::combat::damage::lower_damage_dealt_filter(ctx, ability)?;
+                if followup["source_card"] != "$source.zone_object" || !targets.is_empty()
+                    || !ability.has_capability("turn.phase.extra_combat_after_current")
+                    || ability.event != "damage.dealt.self"
+                    || filter != Some(DamageDealtFilter {
+                        combat_only: Some(true), source_relation: DamageSourceRelation::Source,
+                        recipient: DamageRecipientFilter::Player, ..DamageDealtFilter::default()
+                    })
+                {
+                    return Err(err("extra combat needs source combat damage to a player"));
+                }
+                (ExtraCombatUntapScope::Source, ExtraCombatPhaseMode::OneCombatAfterCurrent)
+            } else {
+                require_exact_keys(followup, &["schema_version","target_card"], "extra combat creature untap")?;
+                if followup["target_card"] != "$target.0"
+                    || !crate::lowering::targets::is_creature_target_list(targets)
+                    || ability.event != "resolve" || ability.active_zone != "stack"
+                    || !ability.has_capability("target.revalidate_resolution")
+                    || !ability.has_capability("turn.phase.extra_combat_and_main_after_main")
+                {
+                    return Err(err("extra combat and main needs one resolving creature target"));
+                }
+                (ExtraCombatUntapScope::TargetCreature, ExtraCombatPhaseMode::CombatAndMainAfterMain)
+            };
+            Ok(Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan { untap, phase_mode, rider: ExtraCombatRider::None }
+            })
+        }
+        8 if targets.is_empty() => {
             require_exact_keys(
                 followup,
                 &["schema_version", "first_combat_equipped_attacker"],
@@ -304,6 +338,63 @@ pub(super) fn lower_set_public_tap_state(
 
     if map.contains_key("extra_combat_after_untap") {
         return lower_extra_combat_after_untap(map, targets);
+    }
+    const SNAPSHOT_RIDERS: &[&str] = &[
+        "target_player_creature_untap_snapshot_version",
+        "target_opponent_nonland_untap_snapshot_version",
+        "untargeted_controller_untap_snapshot_version",
+    ];
+    if let Some(rider) = SNAPSHOT_RIDERS.iter().find(|rider| map.contains_key(**rider)) {
+        use _np_rules_native::game::artifacts::{CardType, ManaColor};
+        let ability = ctx.current_ability.ok_or_else(|| err("tap snapshot needs its resolving ability"))?;
+        let mut ordinary = map.clone();
+        let version = ordinary.remove(*rider);
+        if version.as_ref().and_then(Value::as_u64) != Some(1)
+            || !ability.has_capability("permanent.tap_state.fixed_set")
+            || !ability.has_capability("untap.step.prohibit_next_controller")
+            || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        {
+            return Err(err("tap snapshot needs its exact v1 resolving clause"));
+        }
+        let Operation::SetPublicTapState {
+            predicate, tapped: true, exclude_source: false, target_player,
+        } = lower_set_public_tap_state(ctx, &ordinary, targets, _derivatives)?
+        else { return Err(err("tap snapshot requires a positive tap with its full cohort")); };
+        let mut expected = ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() };
+        let use_target_player_untap = match (*rider, targets, target_player) {
+            ("target_player_creature_untap_snapshot_version", [TargetRequirement::Player], Some(0))
+                if ability.event == "resolve" && ability.active_zone == "stack"
+                    && ability.has_capability("target.revalidate_resolution") => {
+                expected.types_all = vec![CardType::Creature];
+                true
+            }
+            ("target_opponent_nonland_untap_snapshot_version", [TargetRequirement::OpponentPlayer], Some(0))
+                if crate::lowering::saga::parse_saga_chapter_event(&ability.event).is_ok()
+                    && ability.active_zone == "battlefield"
+                    && ability.has_capability("counter.producer.saga_lore")
+                    && ability.has_capability("permanent.tap_state.opponent_nonland_untap_snapshot")
+                    && ability.has_capability("target.revalidate_resolution") => {
+                expected.types_none = vec![CardType::Land];
+                false
+            }
+            ("untargeted_controller_untap_snapshot_version", [], None)
+                if ability.event == "permanent.enter.self" && ability.active_zone == "battlefield"
+                    && ability.has_capability("trigger.condition.source_entry_cast_hand")
+                    && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                        "field":"source_entry_cast_by_controller", "op":"eq", "origin":"hand", "value":true
+                    })) => {
+                expected.types_all = vec![CardType::Creature];
+                expected.colors_none = vec![ManaColor::Blue];
+                false
+            }
+            _ => return Err(err("tap snapshot lost its typed source or target role")),
+        };
+        if predicate != expected {
+            return Err(err("tap snapshot predicate differs from its admitted cohort"));
+        }
+        return Ok(Operation::TapPublicSetAndProhibitUntap {
+            predicate, target_player, use_target_player_untap,
+        });
     }
     for key in map.keys() {
         if key.ends_with("_version") || key == "while_source_remains_tapped" {
@@ -496,6 +587,104 @@ mod tests {
                 }
             }
         })
+    }
+
+    #[test]
+    fn extra_combat_untap_preserves_the_exact_source_or_creature_target() {
+        use crate::lowering::input::AbilityIR;
+        let (record, program) = make_record();
+        for targeted in [false, true] {
+            let mut raw = json!({"op":"untap","extra_combat_after_untap":{
+                "schema_version": if targeted { 2 } else { 1 }
+            }});
+            let field = if targeted { "target_card" } else { "source_card" };
+            raw["extra_combat_after_untap"][field] = json!(if targeted { "$target.0" } else { "$source.zone_object" });
+            let mut ability = AbilityIR {
+                event: if targeted { "resolve" } else { "damage.dealt.self" }.into(),
+                active_zone: if targeted { "stack" } else { "battlefield" }.into(),
+                effects: vec![raw.clone()],
+                event_condition: (!targeted).then(|| json!({"all":[
+                    {"field":"target_kind","op":"eq","value":"player"},
+                    {"field":"combat","op":"truthy","value":true},
+                    {"field":"source_logical_object_id","op":"eq","value":"$source.logical_object_id"}
+                ]})),
+                capability_dependencies: [
+                    "permanent.untap.effect", "target.revalidate_resolution",
+                    "turn.phase.extra_combat_after_current", "turn.phase.extra_combat_and_main_after_main",
+                ].into_iter().map(str::to_owned).collect(),
+                ..AbilityIR::default()
+            };
+            let targets: Vec<_> = targeted.then_some(TargetRequirement::Creature).into_iter().collect();
+            let lower = |ability: &AbilityIR| {
+                let mut ctx = LoweringContext::new(&record, &program, 6);
+                ctx.current_ability = Some(ability);
+                lower_untap_extra_combat_after_untap(&ctx, ability.effects[0].as_object().unwrap(), &targets)
+            };
+            assert_eq!(lower(&ability).unwrap(), Operation::ScheduleExtraCombat {
+                plan: ExtraCombatPlan {
+                    untap: if targeted { ExtraCombatUntapScope::TargetCreature } else { ExtraCombatUntapScope::Source },
+                    phase_mode: if targeted { ExtraCombatPhaseMode::CombatAndMainAfterMain }
+                        else { ExtraCombatPhaseMode::OneCombatAfterCurrent },
+                    rider: ExtraCombatRider::None,
+                },
+            });
+            ability.effects[0]["extra_combat_after_untap"][field] = json!("$target.1");
+            assert!(lower(&ability).is_err());
+        }
+    }
+
+    #[test]
+    fn tap_snapshots_require_exact_cohorts_and_seat_roles() {
+        use crate::lowering::input::AbilityIR;
+        let (record, program) = make_record();
+        let creature_key = "target_player_creature_untap_snapshot_version";
+        let nonland_key = "target_opponent_nonland_untap_snapshot_version";
+        let nonblue_key = "untargeted_controller_untap_snapshot_version";
+        for (event, zone, rider, target, types, target_bound) in [
+            ("resolve", "stack", creature_key, Some(TargetRequirement::Player), vec!["creature"], true),
+            ("saga.chapter.2", "battlefield", nonland_key, Some(TargetRequirement::OpponentPlayer), vec![], false),
+            ("permanent.enter.self", "battlefield", nonblue_key, None, vec!["creature"], false),
+        ] {
+            let mut effect = if target.is_some() {
+                plain_effect("target_player", false, json!("$target.0"), &types, true)
+            } else {
+                plain_effect("any", false, Value::Null, &types, true)
+            };
+            if rider == nonland_key {
+                effect["set"]["query"]["excluded_types"] = json!(["land"]);
+            }
+            if rider == nonblue_key {
+                effect["set"]["query"]["colors_none"] = json!(["U"]);
+            }
+            effect[rider] = json!(1);
+            let mut ability = AbilityIR {
+                event: event.into(), active_zone: zone.into(), effects: vec![effect.clone()],
+                capability_dependencies: [
+                    "permanent.tap_state.fixed_set", "untap.step.prohibit_next_controller",
+                    "target.revalidate_resolution", "counter.producer.saga_lore",
+                    "permanent.tap_state.opponent_nonland_untap_snapshot",
+                    "trigger.condition.source_entry_cast_hand",
+                ].into_iter().map(str::to_owned).collect(),
+                event_condition: (rider == nonblue_key).then(|| json!({
+                    "field":"source_entry_cast_by_controller", "op":"eq", "origin":"hand", "value":true
+                })),
+                ..AbilityIR::default()
+            };
+            let targets: Vec<_> = target.into_iter().collect();
+            let lower = |ability: &AbilityIR| {
+                let mut ctx = LoweringContext::new(&record, &program, 6);
+                ctx.current_ability = Some(ability);
+                lower_set_public_tap_state(&ctx, ability.effects[0].as_object().unwrap(), &targets, &mut vec![])
+            };
+            assert!(matches!(lower(&ability).unwrap(),
+                Operation::TapPublicSetAndProhibitUntap { use_target_player_untap, .. }
+                    if use_target_player_untap == target_bound));
+            ability.effects[0]["tapped"] = json!(false);
+            assert!(lower(&ability).is_err());
+            ability.effects[0]["tapped"] = json!(true);
+            ability.effects[0][rider] = json!(2);
+            assert!(lower(&ability).is_err());
+        }
     }
 
     #[test]
@@ -838,6 +1027,8 @@ mod tests {
             }
         );
 
+        let (record, program) = make_record();
+        let ctx = LoweringContext::new(&record, &program, 6);
         // v8: Genji Glove (op: "untap")
         let v8 = json!({
             "op": "untap",
@@ -852,7 +1043,7 @@ mod tests {
             }
         });
         assert_eq!(
-            lower_untap_extra_combat_after_untap(v8.as_object().unwrap(), &[]).unwrap(),
+            lower_untap_extra_combat_after_untap(&ctx, v8.as_object().unwrap(), &[]).unwrap(),
             Operation::ScheduleExtraCombat {
                 plan: ExtraCombatPlan {
                     untap: ExtraCombatUntapScope::EquippedCreature,
@@ -866,6 +1057,7 @@ mod tests {
         assert!(lower(6, v8.clone(), &[]).is_err());
         assert!(
             lower_untap_extra_combat_after_untap(
+                &ctx,
                 v8.as_object().unwrap(),
                 &[TargetRequirement::Creature],
             )
@@ -875,7 +1067,7 @@ mod tests {
         v8_enchanted["extra_combat_after_untap"]["first_combat_equipped_attacker"]["relation"] =
             json!("enchanted_object");
         assert!(
-            lower_untap_extra_combat_after_untap(v8_enchanted.as_object().unwrap(), &[]).is_err()
+            lower_untap_extra_combat_after_untap(&ctx, v8_enchanted.as_object().unwrap(), &[]).is_err()
         );
         let mut v8_extra_key = v8;
         v8_extra_key
@@ -883,7 +1075,7 @@ mod tests {
             .unwrap()
             .insert("tapped".into(), json!(false));
         assert!(
-            lower_untap_extra_combat_after_untap(v8_extra_key.as_object().unwrap(), &[]).is_err()
+            lower_untap_extra_combat_after_untap(&ctx, v8_extra_key.as_object().unwrap(), &[]).is_err()
         );
         let bad_v2_source = json!({
             "op": "set_public_tap_state",

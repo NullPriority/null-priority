@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::ObjectPredicate;
+use super::{ManaColor, ObjectPredicate};
+use super::object_predicate::{StackItemFilter, TargetPredicateFilter};
 use super::cost::CostSlotId;
 use super::quantity::{
     PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
@@ -88,10 +89,12 @@ impl StackAbilityKind {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TargetRequirement {
+    PermanentOrSuspended { battlefield: SuspendedBattlefieldBranch },
     PlayerLostLifeThisTurn,
     PlayerDamagedBySourceThisTurn,
     ActiveOpponent,
     AnyTarget,
+    DamageableOrPlayer { predicate: ObjectPredicate },
     PermanentOrPlayer,
     Player,
     PlayerOrPlaneswalker,
@@ -142,6 +145,14 @@ pub enum TargetRequirement {
     },
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuspendedBattlefieldBranch {
+    AnyPermanent,
+    PermanentWithTimeCounter,
+    NonlandPermanent,
+}
+
 impl TargetRequirement {
     pub fn shared_creature_return() -> Self {
         Self::OwnGraveyard {
@@ -160,9 +171,9 @@ impl TargetRequirement {
             if predicate.target_predicate == Some(super::object_predicate::TargetPredicateFilter::SharedCreatureType))
     }
 
-    pub(crate) fn uses_announced_mana_value(&self) -> bool {
+    pub(crate) fn uses_announced_x_bound(&self) -> bool {
         use super::object_predicate::TargetPredicateFilter::{
-            ManaValueAtMostAnnouncedX, ManaValueEqualsAnnouncedX,
+            ManaValueAtMostAnnouncedX, ManaValueEqualsAnnouncedX, PowerAtMostAnnouncedX,
         };
         matches!(self,
             Self::Object { predicate }
@@ -170,7 +181,7 @@ impl TargetRequirement {
             | Self::OwnGraveyard { predicate, .. }
             | Self::AnyGraveyard { predicate, .. }
                 if matches!(predicate.target_predicate,
-                    Some(ManaValueEqualsAnnouncedX | ManaValueAtMostAnnouncedX)))
+                    Some(ManaValueEqualsAnnouncedX | ManaValueAtMostAnnouncedX | PowerAtMostAnnouncedX)))
     }
 
     pub fn is_opponent_only(&self) -> bool {
@@ -184,6 +195,7 @@ impl TargetRequirement {
         matches!(
             self,
             Self::AnyTarget
+                | Self::DamageableOrPlayer { .. }
                 | Self::PermanentOrPlayer
                 | Self::Player
                 | Self::PlayerOrPlaneswalker
@@ -215,6 +227,36 @@ impl TargetRequirement {
         }
     }
 
+    /// The unqualified permanent branch uses an object incarnation, while the
+    /// spell branch is chosen by an actual stack item.
+    pub fn is_spell_or_battlefield_permanent(&self) -> bool {
+        matches!(self, Self::Object { predicate } if predicate == &ObjectPredicate {
+            zones: vec![Zone::Stack, Zone::Battlefield],
+            ..Default::default()
+        })
+    }
+
+    pub fn opponent_spell_or_nonland_permanent() -> Self {
+        use super::{CardType, ControllerRelation};
+        Self::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Stack, Zone::Battlefield],
+            exclude_source: true,
+            controller: ControllerRelation::Opponent,
+            any_of: vec![
+                ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() },
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_none: vec![CardType::Land],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }}
+    }
+
+    pub fn is_opponent_spell_or_nonland_permanent(&self) -> bool {
+        *self == Self::opponent_spell_or_nonland_permanent()
+    }
+
     pub fn is_stack(&self) -> bool {
         matches!(
             self,
@@ -233,6 +275,26 @@ impl TargetRequirement {
         })
     }
 
+    /// Public exile cards are face up in the ordinary object target domain.
+    pub fn face_up_exiled_card() -> Self {
+        Self::Exile {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Exile],
+                ..ObjectPredicate::default()
+            },
+        }
+    }
+
+    pub fn is_single_stack_item(&self) -> bool {
+        use super::object_predicate::{StackItemFilter, TargetPredicateFilter};
+        matches!(self, Self::StackSpellOrAbility { exclude_self: false, predicate: Some(predicate) }
+            if *predicate == ObjectPredicate {
+                zones: vec![Zone::Stack],
+                target_predicate: Some(TargetPredicateFilter::StackItem(StackItemFilter::SingleTarget)),
+                ..ObjectPredicate::default()
+            })
+    }
+
     pub fn is_battlefield_object(&self) -> bool {
         match self {
             Self::Creature
@@ -247,6 +309,18 @@ impl TargetRequirement {
                         .iter()
                         .all(|predicate| predicate.zones.as_slice() == [Zone::Battlefield])
             }
+            _ => false,
+        }
+    }
+
+    pub fn is_graveyard_creature_card(&self) -> bool {
+        use super::CardType;
+        match self {
+            Self::Object { predicate }
+            | Self::OwnGraveyard { predicate, .. }
+            | Self::AnyGraveyard { predicate, .. } => predicate.zones == [Zone::Graveyard]
+                && (predicate.types_any == [CardType::Creature]
+                    || predicate.types_all.contains(&CardType::Creature)),
             _ => false,
         }
     }
@@ -293,9 +367,16 @@ impl TargetRequirement {
     }
 
     pub fn requires_v6(&self) -> bool {
+        if let Self::StackSpell { predicate: Some(predicate), .. } = self
+            && matches!(predicate.target_predicate, Some(TargetPredicateFilter::StackItem(_)))
+        {
+            return true;
+        }
         matches!(
             self,
             Self::PermanentOrPlayer
+                | Self::PermanentOrSuspended { .. }
+                | Self::DamageableOrPlayer { .. }
                 | Self::PlayerOrPlaneswalker
                 | Self::PlayerLostLifeThisTurn
                 | Self::PlayerDamagedBySourceThisTurn
@@ -315,12 +396,35 @@ impl TargetRequirement {
 
     pub fn validate(&self) -> Result<(), &'static str> {
         match self {
-            Self::Object { predicate } => validate_predicate_in_zone(predicate, None),
+            Self::Object { predicate } => {
+                if matches!(predicate.target_predicate, Some(TargetPredicateFilter::StackItem(_))) {
+                    return Err("stack item filter requires a stack target requirement");
+                }
+                validate_predicate_in_zone(predicate, None)
+            }
+            Self::DamageableOrPlayer { predicate } => {
+                use super::{CardType, ControllerRelation};
+                let legal_types = predicate.types_any == [CardType::Creature, CardType::Planeswalker]
+                    || predicate.types_any == [CardType::Creature, CardType::Planeswalker, CardType::Battle];
+                if !legal_types || !matches!(predicate.controller, ControllerRelation::Any | ControllerRelation::Opponent)
+                    || *predicate != (ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_any: predicate.types_any.clone(),
+                        controller: predicate.controller, exclude_source: predicate.exclude_source,
+                        subtypes_none: predicate.subtypes_none.clone(), ..Default::default()
+                    })
+                {
+                    return Err("mixed damage target requires a bounded battlefield predicate and a player arm");
+                }
+                validate_battlefield_predicate(predicate)
+            }
             Self::ObjectAlternatives { predicates } => {
                 if predicates.len() < 2 {
                     return Err("target alternatives require at least two predicates");
                 }
                 for predicate in predicates {
+                    if predicate.target_predicate == Some(TargetPredicateFilter::PowerAtMostAnnouncedX) {
+                        return Err("announced power bound requires a single creature predicate");
+                    }
                     validate_battlefield_predicate(predicate)?;
                 }
                 Ok(())
@@ -330,17 +434,28 @@ impl TargetRequirement {
             }
             Self::Exile { predicate } => validate_predicate_in_zone(predicate, Some(Zone::Exile)),
             Self::StackSpell { predicate, .. } | Self::StackSpellOrAbility { predicate, .. } => {
-                validate_stack_predicate(predicate.as_ref())
+                validate_stack_predicate(predicate.as_ref())?;
+                if let Some(TargetPredicateFilter::StackItem(filter)) =
+                    predicate.as_ref().and_then(|p| p.target_predicate)
+                    && !filter.accepts_domain(matches!(self, Self::StackSpellOrAbility { .. }))
+                {
+                    return Err("stack item filter cannot be used with this target domain");
+                }
+                Ok(())
             }
             Self::StackAbility {
                 source_predicate, ..
             } => {
                 if let Some(predicate) = source_predicate {
+                    if matches!(predicate.target_predicate, Some(TargetPredicateFilter::StackItem(_))) {
+                        return Err("stack item filter cannot be used as an ability source predicate");
+                    }
                     validate_predicate_in_zone(predicate, None)?;
                 }
                 Ok(())
             }
             Self::AnyTarget
+            | Self::PermanentOrSuspended { .. }
             | Self::PermanentOrPlayer
             | Self::Player
             | Self::PlayerOrPlaneswalker
@@ -361,7 +476,9 @@ impl TargetRequirement {
 
     pub fn matches_zone(&self, zone: Zone) -> bool {
         match self {
+            Self::PermanentOrSuspended { .. } => matches!(zone, Zone::Battlefield | Zone::Exile),
             Self::AnyTarget
+            | Self::DamageableOrPlayer { .. }
             | Self::PermanentOrPlayer
             | Self::PlayerOrPlaneswalker
             | Self::OpponentPlayerOrPlaneswalker
@@ -740,6 +857,96 @@ pub struct TargetGroup {
 }
 
 impl TargetGroup {
+    pub fn is_any_number_of_controlled_creatures(&self) -> bool {
+        use super::{CardType, ControllerRelation};
+        let requirement = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_any: vec![CardType::Creature],
+            ..Default::default()
+        }};
+        *self == Self::new(TargetGroupId(0), requirement, TargetCount::AnyNumber { minimum: 0 })
+    }
+
+    /// Wholly independent player and optional nonland target roles.
+    pub fn extra_turn_and_nonland_return(groups: &[Self]) -> Option<[super::Operation; 2]> {
+        use super::{CardType, Operation, RecipientRef};
+        let [player, permanent] = groups else { return None; };
+        if !matches!(player.count, TargetCount::Fixed(1) | TargetCount::Range { minimum:1,maximum:1 })
+            || !matches!(permanent.count, TargetCount::UpTo(1) | TargetCount::Range { minimum:0,maximum:1 })
+            || *player != Self::new(TargetGroupId(0), TargetRequirement::Player, player.count)
+            || *permanent != Self::new(TargetGroupId(1), TargetRequirement::Object {
+                predicate:ObjectPredicate {
+                    zones:vec![Zone::Battlefield], types_none:vec![CardType::Land], ..ObjectPredicate::default()
+                },
+            }, permanent.count)
+        { return None; }
+        Some([
+            Operation::ExtraTurn { recipient:RecipientRef::AnnouncedPlayerSet { group:0 } },
+            Operation::ReturnToHandTargets { targets:vec![1] },
+        ])
+    }
+
+    pub fn is_up_to_two_own_small_graveyard_creatures(&self) -> bool {
+        use super::{CardType, object_predicate::PowerBound};
+        *self == Self::new(TargetGroupId(0), TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature],
+                power: Some(PowerBound::AtMost(2)), ..ObjectPredicate::default()
+            },
+            maximum_mana_value: None,
+        }, TargetCount::Range { minimum: 0, maximum: 2 })
+    }
+
+    pub fn is_optional_nonland_graveyard_permanent(&self) -> bool {
+        use super::CardType;
+        let TargetRequirement::AnyGraveyard { predicate, maximum_mana_value: Some(_) } = &self.requirement
+        else { return false };
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            types_any: vec![CardType::Artifact, CardType::Battle, CardType::Creature,
+                CardType::Enchantment, CardType::Planeswalker],
+            types_none: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        predicate == &expected
+            && *self == Self::new(TargetGroupId(0), self.requirement.clone(), TargetCount::Range {
+                minimum: 0, maximum: 1,
+            })
+    }
+
+    pub fn battlefield_then_own_graveyard_return(groups: &[Self]) -> Option<[super::Operation; 2]> {
+        use super::{CardType, Operation};
+        let [battlefield, graveyard] = groups else { return None };
+        if !matches!(battlefield.count, TargetCount::Fixed(1) | TargetCount::Range { minimum: 1, maximum: 1 })
+            || !matches!(graveyard.count, TargetCount::Fixed(1) | TargetCount::Range { minimum: 1, maximum: 1 })
+        {
+            return None;
+        }
+        let expected_battlefield = Self::new(
+            TargetGroupId(0),
+            TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], ..ObjectPredicate::default()
+            }},
+            battlefield.count,
+        );
+        let expected_graveyard = Self::new(
+            TargetGroupId(1),
+            TargetRequirement::OwnGraveyard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_any: vec![CardType::Artifact, CardType::Battle, CardType::Creature,
+                        CardType::Enchantment, CardType::Land, CardType::Planeswalker],
+                    ..ObjectPredicate::default()
+                },
+                maximum_mana_value: None,
+            },
+            graveyard.count,
+        );
+        (battlefield == &expected_battlefield && graveyard == &expected_graveyard)
+            .then_some([Operation::ReturnToHand { target: 0 }, Operation::ReturnToHand { target: 1 }])
+    }
+
     /// Up to four creature cards from the actor's graveyard with current-turn arrival evidence.
     pub fn own_recent_graveyard_creatures() -> Self {
         use super::object_predicate::TargetPredicateFilter;
@@ -766,6 +973,76 @@ impl TargetGroup {
             controller: if controlled { ControllerRelation::ContextController } else { ControllerRelation::Any },
             ..Default::default()
         }}, TargetCount::OpponentsAttackedThisTurn)
+    }
+
+    /// Discard one card for two draws, with a separate optional Wicked Role host.
+    pub fn optional_wicked_role_leading_effect(groups: &[Self]) -> Option<super::Operation> {
+        use super::{CardType, ControllerRelation, Operation, RecipientRef};
+        use super::instruction::OptionalPaymentCost;
+        use super::object_predicate::SeatRelation;
+
+        let [host] = groups else { return None };
+        let count = host.count;
+        if (count != TargetCount::UpTo(1) && count != TargetCount::up_to(1))
+            || *host != Self::new(TargetGroupId(0), TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                    types_any: vec![CardType::Creature], ..Default::default()
+                },
+            }, count)
+        {
+            return None;
+        }
+        Some(Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::Discard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand], owner: Some(SeatRelation::ContextController),
+                    known_to_actor: Some(true), ..Default::default()
+                },
+                amount: 1,
+            },
+            mandatory: false,
+            then_body: vec![Operation::Draw { amount: 2 }],
+            else_body: vec![],
+        })
+    }
+
+    /// Mandatory destruction or private discard, followed by an independent optional Wicked Role host.
+    pub fn wicked_role_leading_effect(groups: &[Self]) -> Option<super::Operation> {
+        use super::{ApnapAction, ApnapSelection, ApnapZone, CardType, ControllerRelation, Operation, RecipientRef};
+        let [required, optional] = groups else { return None };
+        let required_count = (required.count == TargetCount::Fixed(1)
+            || required.count == (TargetCount::Range { minimum: 1, maximum: 1 }))
+            .then_some(required.count)?;
+        let optional_count = (optional.count == TargetCount::UpTo(1)
+            || optional.count == (TargetCount::Range { minimum: 0, maximum: 1 }))
+            .then_some(optional.count)?;
+        let role_host = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            types_any: vec![CardType::Creature], ..Default::default()
+        }};
+        if *optional != Self::new(TargetGroupId(1), role_host, optional_count)
+            || *required != Self::new(TargetGroupId(0), required.requirement.clone(), required_count)
+        {
+            return None;
+        }
+        let destruction = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature, CardType::Enchantment],
+            ..Default::default()
+        }};
+        if required.requirement == destruction {
+            return Some(Operation::Destroy { target: 0 });
+        }
+        if required.requirement != TargetRequirement::OpponentPlayer {
+            return None;
+        }
+        Some(Operation::ChooseCardsApnap { selection: ApnapSelection {
+            players: RecipientRef::AnnouncedTarget { slot: 0 }, zone: ApnapZone::Hand,
+            predicate: ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() },
+            count: 2, count_expr: None, minimum: None, alternative_discard: None, hidden: true,
+            action: ApnapAction::Discard,
+        }})
     }
 
     /// Fixed same-owner return group followed by one independently targeted result.
@@ -828,6 +1105,58 @@ impl TargetGroup {
             TargetCount::AnyNumber { minimum: 0 })
     }
 
+    /// At most one nonland permanent from each opposing controller.
+    pub fn opposing_nonlands_per_controller() -> Self {
+        use super::{CardType, ControllerRelation};
+        Self {
+            distinct_controllers: true,
+            ..Self::new(TargetGroupId(0), TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::Opponent,
+                types_none: vec![CardType::Land], ..ObjectPredicate::default()
+            } }, TargetCount::AnyNumber { minimum: 0 })
+        }
+    }
+
+    /// Each opponent contributes at most one artifact or creature they control.
+    pub fn opposing_artifacts_and_creatures_per_controller() -> Self {
+        use super::{CardType, ControllerRelation};
+        let mut types_any = vec![CardType::Artifact, CardType::Creature];
+        types_any.sort();
+        Self {
+            distinct_controllers: true,
+            ..Self::new(TargetGroupId(0), TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::Opponent,
+                types_any, ..ObjectPredicate::default()
+            } }, TargetCount::AnyNumber { minimum: 0 })
+        }
+    }
+
+    /// A player and up to five independently selected permanents that player controls.
+    pub fn player_and_permanents_for_untap_skip() -> [Self; 2] {
+        let player = Self::new(TargetGroupId(0), TargetRequirement::Player, TargetCount::Fixed(1));
+        let mut permanents = Self::new(TargetGroupId(1), TargetRequirement::Object {
+            predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..ObjectPredicate::default() },
+        }, TargetCount::up_to(5));
+        permanents.same_player_group = Some(player.id);
+        [player, permanents]
+    }
+
+    /// A required player and an optional set of cards owned by that player.
+    pub fn player_and_graveyard_cards(maximum: u16) -> [Self; 2] {
+        let player = Self::new(TargetGroupId(0), TargetRequirement::Player, TargetCount::Fixed(1));
+        let mut cards = Self::same_owner_graveyard_cards(maximum);
+        cards.id = TargetGroupId(1);
+        cards.same_player_group = Some(player.id);
+        [player, cards]
+    }
+
+    pub(crate) fn is_player_with_graveyard_cards(groups: &[Self]) -> bool {
+        matches!(groups, [_, cards]
+            if matches!(cards.count, TargetCount::Range { minimum: 0, maximum: 2..=4 })
+                && cards.count.fixed_maximum().is_some_and(|max|
+                    groups == Self::player_and_graveyard_cards(max)))
+    }
+
     /// One optional set of cards from a single public graveyard.
     pub fn same_owner_graveyard_cards(maximum: u16) -> Self {
         Self {
@@ -841,6 +1170,25 @@ impl TargetGroup {
                     },
                 },
                 TargetCount::up_to(maximum),
+            )
+        }
+    }
+
+    /// A mandatory pair from the same opposing public graveyard.
+    pub fn opposing_graveyard_pair() -> Self {
+        use super::object_predicate::SeatRelation;
+        Self {
+            same_owner: true,
+            ..Self::new(
+                TargetGroupId(0),
+                TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        owner: Some(SeatRelation::Opponent),
+                        ..ObjectPredicate::default()
+                    },
+                },
+                TargetCount::Fixed(2),
             )
         }
     }
@@ -1036,7 +1384,25 @@ pub enum AffectedSpellController {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CastPriceRule {
+    AuraOnAttachedObject,
+    InstantOrSorceryTargetColors { reduction: [u8; 5] },
+    DistinctTargets { creatures_only: bool },
+    FirstOwnXSpell,
+    FirstMatchingSpell,
+    ControlledCreatureTypes { maximum: u16 },
     SecondSpell,
+    NotCastersTurn,
+    ChosenCreatureType { colored_reduction: [u8; 5] },
+    ControllerLifeBelowStart,
+    BattlefieldAndPlayerCounters,
+    OpponentBattlefieldCountAdvantage { card_type: super::CardType, minimum: u16 },
+    MaximumOpponentBattlefieldCount { card_type: super::CardType },
+    OpponentWithEmptyHand,
+    OpponentWithoutBasicLand,
+    OpponentLandThreshold { minimum: u16 },
+    OpponentGraveyardThreshold { minimum: u16 },
+    OpponentCastTwoSpells,
+    ColoredPerObject { color: ManaColor },
     FromGraveyard,
     OutsideHand,
     Colored { adjustment: [i8; 5] },
@@ -1066,6 +1432,12 @@ pub struct CastCostModifier {
 }
 
 impl CastCostModifier {
+    pub fn has_target_discount(&self) -> bool {
+        (self.generic_reduction > 0 && (self.target_condition.is_some()
+            || matches!(self.rule, Some(CastPriceRule::AuraOnAttachedObject | CastPriceRule::DistinctTargets { .. }))))
+            || matches!(self.rule, Some(CastPriceRule::InstantOrSorceryTargetColors { .. }))
+    }
+
     pub fn requires_v6(&self) -> bool {
         self.rule.is_some() || self.condition.is_some()
             || self.target_condition.is_some()
@@ -1075,24 +1447,120 @@ impl CastCostModifier {
 
     pub fn validate(&self) -> Result<(), &'static str> {
         if let Some(rule) = &self.rule {
-            if self.affected_controller != AffectedSpellController::SourceController
-                || self.target_condition.is_some() || self.quantity.is_some() || self.generic_increase != 0
-            {
-                return Err("cast price rule requires one controller and a fixed price");
+            if self.target_condition.is_some() {
+                return Err("cast price rule cannot also depend on targets");
+            }
+            let default_shape = self.affected_controller == AffectedSpellController::SourceController
+                && self.quantity.is_none() && self.generic_increase == 0;
+            if matches!(rule, CastPriceRule::OpponentBattlefieldCountAdvantage { minimum: 0, .. }
+                | CastPriceRule::OpponentLandThreshold { minimum: 0 }
+                | CastPriceRule::OpponentGraveyardThreshold { minimum: 0 }) {
+                return Err("opponent battlefield count advantage requires a positive minimum");
             }
             match rule {
+                CastPriceRule::AuraOnAttachedObject => {
+                    if !default_shape || self.applies_to_self || self.condition.is_some()
+                        || self.generic_reduction == 0
+                        || self.predicate != (ObjectPredicate {
+                            zones: vec![Zone::Stack], subtypes_all: vec!["aura".into()],
+                            ..Default::default()
+                        })
+                    {
+                        return Err("attached-object spell reduction requires an ambient Aura selector");
+                    }
+                }
+                CastPriceRule::InstantOrSorceryTargetColors { reduction } => {
+                    if !default_shape || !self.applies_to_self || self.condition.is_some()
+                        || reduction.iter().all(|&value| value == 0)
+                        || self.predicate != (ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() })
+                    {
+                        return Err("stack spell colored reduction requires a fixed self price");
+                    }
+                }
+                CastPriceRule::DistinctTargets { creatures_only } => {
+                    let expected = ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        types_any: if *creatures_only { vec![super::CardType::Instant, super::CardType::Sorcery] } else { vec![] },
+                        ..Default::default()
+                    };
+                    if self.applies_to_self || self.condition.is_some() || self.quantity.is_some()
+                        || self.predicate != expected
+                        || (*creatures_only && self.affected_controller != AffectedSpellController::SourceController)
+                        || !matches!((self.affected_controller, self.generic_reduction, self.generic_increase),
+                            (AffectedSpellController::SourceController, 1, 0)
+                            | (AffectedSpellController::Opponents, 0, 1))
+                    {
+                        return Err("distinct-target price requires the admitted unit adjustment and spell domain");
+                    }
+                }
+                CastPriceRule::NotCastersTurn => {
+                    if self.applies_to_self || self.condition.is_some() || self.quantity.is_some()
+                        || self.affected_controller != AffectedSpellController::AllPlayers
+                        || self.generic_increase == 0 || self.generic_reduction != 0
+                    {
+                        return Err("caster-turn tax requires an ambient, symmetric fixed increase");
+                    }
+                }
+                CastPriceRule::ChosenCreatureType { colored_reduction } => {
+                    let colored = colored_reduction.iter().any(|value| *value != 0);
+                    if self.applies_to_self || self.condition.is_some() || self.quantity.is_some()
+                        || self.generic_increase != 0 || self.affected_controller == AffectedSpellController::Opponents
+                        || colored == (self.generic_reduction != 0)
+                    {
+                        return Err("chosen creature type requires one fixed ambient reduction");
+                    }
+                }
+                CastPriceRule::ControllerLifeBelowStart
+                | CastPriceRule::BattlefieldAndPlayerCounters
+                | CastPriceRule::OpponentBattlefieldCountAdvantage { .. }
+                | CastPriceRule::MaximumOpponentBattlefieldCount { .. }
+                | CastPriceRule::OpponentWithEmptyHand
+                | CastPriceRule::OpponentWithoutBasicLand
+                | CastPriceRule::OpponentLandThreshold { .. }
+                | CastPriceRule::OpponentGraveyardThreshold { .. } => {
+                    if !default_shape || !self.applies_to_self || self.condition.is_some()
+                        || self.generic_reduction == 0
+                    {
+                        return Err("public-state price requires a generic self reduction");
+                    }
+                }
+                CastPriceRule::OpponentCastTwoSpells => {
+                    if !default_shape || !self.applies_to_self || self.condition.is_some()
+                        || self.generic_reduction != 0
+                    {
+                        return Err("opponent cast threshold requires a fixed colored self reduction");
+                    }
+                }
+                CastPriceRule::ColoredPerObject { color } => {
+                    if self.affected_controller != AffectedSpellController::SourceController
+                        || !self.applies_to_self || self.condition.is_some() || self.generic_increase != 0
+                        || self.generic_reduction != 0 || *color == ManaColor::Colorless
+                        || !matches!(self.quantity.as_ref(), Some(quantity)
+                            if quantity.domain == QueryDomain::Battlefield
+                                && quantity.reduction == QueryReduction::Count)
+                    {
+                        return Err("per-object colored price requires a count of battlefield objects");
+                    }
+                }
                 CastPriceRule::Colored { adjustment } => {
+                    if !default_shape {
+                        return Err("fixed colored price requires one controller");
+                    }
                     let valid = if self.applies_to_self {
                         self.generic_reduction == 2 && self.condition.is_some()
                             && *adjustment == [0, -1, 0, 0, 0]
                     } else {
                         self.condition.is_none() && self.generic_reduction == 0
-                            && matches!(*adjustment, [0, 0, 1, 0, 0] | [0, 0, -1, -1, 0] | [-1, 0, -1, 0, 0])
+                            && (matches!(*adjustment, [0, 0, 1, 0, 0] | [0, 0, -1, -1, 0] | [-1, 0, -1, 0, 0])
+                                || ManaColor::ALL.into_iter().take(5).any(|color| {
+                                    self.predicate.colors_all == [color]
+                                        && *adjustment == std::array::from_fn(|index| i8::from(index == color.index()))
+                                }))
                     };
                     if !valid { return Err("unsupported colored spell price"); }
                 }
                 CastPriceRule::IndependentThresholds { conditions } => {
-                    if !self.applies_to_self || self.condition.is_some() || self.generic_reduction != 1 {
+                    if !default_shape || !self.applies_to_self || self.condition.is_some() || self.generic_reduction != 1 {
                         return Err("independent thresholds require a unit self reduction");
                     }
                     for condition in conditions.iter() {
@@ -1104,15 +1572,49 @@ impl CastCostModifier {
                         condition.validate_stable().map_err(|_| "invalid price threshold")?;
                     }
                 }
+                CastPriceRule::FirstOwnXSpell => {
+                    if self.applies_to_self || self.condition.is_some() || self.generic_increase != 0
+                        || self.generic_reduction != 1 || self.affected_controller != AffectedSpellController::SourceController
+                        || self.predicate != (ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() })
+                        || !matches!(self.quantity.as_ref(), Some(QueryQuantity {
+                            domain: QueryDomain::SourceCounter { counter: super::CounterKind::PlusOnePlusOne },
+                            reduction: QueryReduction::Count, ..
+                        }))
+                    {
+                        return Err("first own X spell requires a source plus-one counter reduction");
+                    }
+                }
+                CastPriceRule::FirstMatchingSpell => {
+                    let types_only = ObjectPredicate {
+                        zones: vec![Zone::Stack], types_all: self.predicate.types_all.clone(),
+                        types_any: self.predicate.types_any.clone(), ..ObjectPredicate::default()
+                    };
+                    if !default_shape || self.applies_to_self || self.condition.is_some()
+                        || self.generic_reduction == 0 || self.predicate != types_only
+                        || (types_only.types_all.is_empty() && types_only.types_any.is_empty())
+                    {
+                        return Err("first matching spell requires a fixed type-only ambient reduction");
+                    }
+                }
+                CastPriceRule::ControlledCreatureTypes { maximum } => {
+                    if !default_shape || !self.applies_to_self || self.condition.is_some()
+                        || self.generic_reduction == 0 || *maximum == 0
+                        || self.predicate != (ObjectPredicate { zones: vec![Zone::Stack], ..ObjectPredicate::default() })
+                    {
+                        return Err("capped creature types require a generic self discount");
+                    }
+                }
                 CastPriceRule::SecondSpell | CastPriceRule::FromGraveyard | CastPriceRule::OutsideHand => {
-                    if self.applies_to_self || self.condition.is_some() || self.generic_reduction == 0 {
+                    if !default_shape || self.applies_to_self || self.condition.is_some() || self.generic_reduction == 0 {
                         return Err("origin and ordinal require a battlefield spell reduction");
                     }
                 }
             }
         }
         if self.generic_reduction == 0 && self.generic_increase == 0
-            && !matches!(self.rule, Some(CastPriceRule::Colored { .. })) {
+            && !matches!(self.rule, Some(CastPriceRule::Colored { .. } | CastPriceRule::ChosenCreatureType { .. }
+                | CastPriceRule::OpponentCastTwoSpells | CastPriceRule::ColoredPerObject { .. }
+                | CastPriceRule::InstantOrSorceryTargetColors { .. })) {
             return Err("cast cost modifiers must be positive");
         }
         if self.generic_reduction > 0 && self.generic_increase > 0 {
@@ -1127,6 +1629,14 @@ impl CastCostModifier {
             return Err("self cast reductions require one admitted quantity or condition");
         }
         if let Some(target_condition) = &self.target_condition {
+            if let Some(TargetPredicateFilter::StackItem(filter)) = target_condition.target_predicate
+                && (!matches!(filter, StackItemFilter::TargetsControlledCreatureWithPowerAtLeast(power) if power > 0)
+                    || !self.applies_to_self || self.affected_controller != AffectedSpellController::SourceController
+                    || self.generic_reduction == 0 || self.condition.is_some() || self.quantity.is_some()
+                    || self.predicate != (ObjectPredicate { zones: vec![Zone::Stack], ..ObjectPredicate::default() }))
+            {
+                return Err("stack target cast reduction requires a positive source-local power condition");
+            }
             if !self.applies_to_self {
                 use super::object_predicate::ControllerRelation;
                 let source = ObjectPredicate {
@@ -1149,13 +1659,27 @@ impl CastCostModifier {
                     types_any: vec![super::CardType::Creature],
                     ..ObjectPredicate::default()
                 };
+                let controlled_subject = ObjectPredicate {
+                    zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                    ..ObjectPredicate::default()
+                };
+                let controlled_query =
+                    target_condition == &(ObjectPredicate {
+                        types_any: vec![super::CardType::Creature, super::CardType::Planeswalker],
+                        ..controlled_subject.clone()
+                    })
+                    || (target_condition.subtypes_all.len() == 1
+                        && target_condition == &(ObjectPredicate {
+                            subtypes_all: target_condition.subtypes_all.clone(), ..controlled_subject
+                        }));
                 let tax = self.affected_controller == AffectedSpellController::Opponents
                     && self.generic_increase > 0
-                    && (target_condition == &source || target_condition == &commander);
+                    && (target_condition == &source || target_condition == &commander || controlled_query);
                 let reduction = self.generic_reduction == 2 && (
                     (self.affected_controller == AffectedSpellController::SourceController
                         && target_condition == &creature)
-                    || (self.affected_controller == AffectedSpellController::AllPlayers
+                    || (matches!(self.affected_controller,
+                        AffectedSpellController::AllPlayers | AffectedSpellController::SourceController)
                         && target_condition == &source));
                 if !(tax || reduction) || self.quantity.is_some() || self.condition.is_some()
                     || self.predicate != spell
@@ -1190,6 +1714,7 @@ impl CastCostModifier {
                 | QueryDomain::ControllerCommanderCastCount
                 | QueryDomain::PlayersAtOrBelowHalfStartingLife
                 | QueryDomain::OpponentsWithMoreLands
+                | QueryDomain::OpponentsWithFewerCreatures
                 | QueryDomain::OpponentsBelowHalfStartingLife
                 | QueryDomain::ControllerTransformedPermanents
                 | QueryDomain::ControlledCreatureAuras
@@ -1254,7 +1779,8 @@ impl CastCostModifier {
                     | TurnMetric::ControlledNontokenCreaturesEntered
                     | TurnMetric::OpponentsWhoDrewAtLeastTwo
                     | TurnMetric::OpponentsWhoHadTwoLandsEnter
-                    | TurnMetric::CreatureSpellsCast { .. } => false,
+                    | TurnMetric::CreatureSpellsCast { .. }
+                    | TurnMetric::ControllerTokensCreated => false,
                 },
                 // AttachedToSource has no receiver on cast, Library is hidden, and Sum is not a cast cost modifier domain.
                 QueryDomain::AttachedToSource | QueryDomain::Library { .. } => false,
@@ -1310,6 +1836,8 @@ pub enum ActivationAbilityScope {
     Equip,
     Nonmana,
     Cycling,
+    Ninjutsu,
+    Boast,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -1364,6 +1892,8 @@ pub struct ActivationCostModifier {
     pub target_condition: Option<ActivationTargetCondition>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub scale_by_source_power: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_by_controlled_count: Option<ObjectPredicate>,
 }
 
 impl ActivationCostModifier {
@@ -1376,6 +1906,32 @@ impl ActivationCostModifier {
         }
         if self.scale_by_source_power && self.generic_increase > 0 {
             return Err("source-power activation cost scaling only supports reductions");
+        }
+        if self.ability_scope == ActivationAbilityScope::Ninjutsu
+            && (self.affected_controller != AffectedSpellController::SourceController
+                || self.subject_relation != ActivationSubjectRelation::Any
+                || self.predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() })
+                || self.generic_reduction == 0 || self.generic_increase != 0 || self.minimum_mana != 0
+                || self.source_is_provider || self.target_condition.is_some() || self.scale_by_source_power
+                || self.scale_by_controlled_count.is_some())
+        {
+            return Err("ninjutsu reduction requires the provider controller and a fixed generic reduction");
+        }
+        if let Some(predicate) = &self.scale_by_controlled_count
+            && (self.ability_scope != ActivationAbilityScope::Boast
+                || self.affected_controller != AffectedSpellController::SourceController
+                || self.subject_relation != ActivationSubjectRelation::Any
+                || self.predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() })
+                || self.generic_reduction == 0 || self.generic_increase != 0 || self.minimum_mana != 0
+                || self.source_is_provider || self.target_condition.is_some() || self.scale_by_source_power
+                || *predicate != (ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: super::ControllerRelation::ContextController,
+                    subtypes_all: vec!["dragon".into()],
+                    ..Default::default()
+                }))
+        {
+            return Err("Boast cost scaling requires the exact controlled Dragon count");
         }
         self.predicate
             .validate()

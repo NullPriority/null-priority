@@ -83,10 +83,13 @@ fn target_matches_condition(
     let Some(predicate) = condition else {
         return Ok(true);
     };
+    let Ok(card) = state.object(target) else {
+        return Ok(false);
+    };
     let Some(facts) = layers::current_characteristics(state, catalog, target)? else {
         return Ok(false);
     };
-    Ok(layers::matches(&facts, predicate, context(entry)))
+    Ok(layers::matches_with_state(state, catalog, card, &facts, predicate, context(entry)))
 }
 
 fn register_eot_modifiers(
@@ -364,6 +367,30 @@ pub(super) fn multiply_stats(
 ///
 /// Never defaults to the source permanent or target slot 0. Returns `Ok(false)`
 /// when the entering object has left the battlefield or phased out.
+pub(super) fn modify_power_cost_permanent(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, modifier: &Modifier,
+) -> Result<bool, Error> {
+    let events::TriggerContext::Tap { event } = entry.trigger_context else {
+        return Err(invalid_state("power cost modifier requires its actual contributor tap"));
+    };
+    let Some(receipt) = events::event_at(state, event) else {
+        return Err(invalid_state("power cost contributor receipt is absent"));
+    };
+    let EventKind::TapChanged { before, cause: events::CommittedTapCause::PowerCost { permanent, .. },
+        tapped: true, payment: Some(payment) } = &receipt.kind else {
+        return Err(invalid_state("power cost modifier requires a committed selected tap"));
+    };
+    if entry.object.source != Some(before.reference) || payment.payer != before.controller
+        || payment.slot != crate::game::artifacts::cost::CostSlotId::SOURCE
+    {
+        return Err(invalid_state("power cost modifier changed its paid source"));
+    }
+    if !state.object(*permanent).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+        return Ok(false);
+    }
+    apply_eot_modifiers(state, catalog, entry, &[*permanent], EotPayload::Fixed(modifier))
+}
+
 pub(super) fn modify_bound_entry_object(
     state: &mut State,
     catalog: &Catalog,
@@ -780,7 +807,41 @@ pub(super) fn attach_source(
     attach_equipment(state, catalog, entry, source, target, purpose)
 }
 
-fn attach_equipment(
+pub(super) fn grant_temporary_land_mana(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    grant: crate::game::artifacts::continuous::TemporaryLandMana,
+) -> Result<super::EffectProgress, Error> {
+    use crate::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use crate::game::artifacts::continuous::GrantedAbility;
+    if catalog.schema_version() < 6 || entry.object.kind != StackKind::Spell
+        || !entry.object.targets.is_empty()
+    {
+        return Err(invalid_state("temporary land mana lost its untargeted resolving spell"));
+    }
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Land],
+        ..Default::default()
+    };
+    let members = crate::game::layers::select_battlefield(
+        state, catalog, &predicate, super::match_context(entry),
+    )?;
+    if members.is_empty() {
+        return Ok(super::completed(false));
+    }
+    crate::game::layers::add_until_end_of_turn_set(
+        state, catalog, &members, crate::game::layers::Modifier {
+            granted_abilities: vec![GrantedAbility::TemporaryLandMana { grant }],
+            ..Default::default()
+        },
+    )?;
+    Ok(super::completed(true))
+}
+
+pub(super) fn attach_equipment(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
@@ -1185,6 +1246,42 @@ mod tests {
         assert!(keywords_unique(&[]));
         assert!(keywords_unique(&[Keyword::Flying, Keyword::Trample]));
         assert!(!keywords_unique(&[Keyword::Trample, Keyword::Trample]));
+    }
+
+    #[test]
+    fn conditional_target_modifier_reads_live_counters_and_enchantment_type() {
+        use crate::game::artifacts::object_predicate::ObjectStatePredicate;
+        let mut enchantment = creature_def();
+        enchantment.id = "40000000-0000-0000-0000-000000000093".into();
+        enchantment.abilities[0].id = format!("{}:spell",enchantment.id);
+        enchantment.card_types.push(CardType::Enchantment);
+        let enchantment_id=enchantment.id.clone();
+        let catalog=fixture_catalog_v6(vec![creature_def(),enchantment]).unwrap();
+        let owner=SeatId(0);
+        let mut state=State::from_fixture(&catalog,Fixture {
+            game_id:"conditional-target".into(),seed:1,first_player:owner,config:GameConfig::default(),
+            players:["A","B"].into_iter().map(|label|FixturePlayer{label:label.into(),life:40}).collect(),
+            cards:[CREATURE_ID,enchantment_id.as_str()].into_iter().map(|definition|FixtureCard{
+                definition:definition.into(),owner,controller:owner,zone:Zone::Battlefield,tapped:false,commander:false,
+            }).collect(),
+        }).unwrap();
+        let ordinary=state.battlefield().find(|card|card.definition==CREATURE_ID).unwrap().reference();
+        let enchanted_type=state.battlefield().find(|card|card.definition==enchantment_id).unwrap().reference();
+        let entry=test_entry(owner,None);
+        let battlefield=ObjectPredicate { zones:vec![Zone::Battlefield],..Default::default() };
+        let counters=ObjectPredicate { state_predicate:Some(ObjectStatePredicate {
+            has_any_counter:Some(true),..Default::default() }),..battlefield.clone() };
+        let grants=Modifier { keywords:vec![Keyword::Flying],..Default::default() };
+        assert!(!modify_target(&mut state,&catalog,&entry,ordinary,&grants,Some(&counters)).unwrap());
+        state.add_counters(ordinary,"+1/+1",1).unwrap();
+        assert!(modify_target(&mut state,&catalog,&entry,ordinary,&grants,Some(&counters)).unwrap());
+        let alternatives=ObjectPredicate { any_of:vec![
+            ObjectPredicate { state_predicate:Some(ObjectStatePredicate { enchanted:Some(true),..Default::default() }),
+                ..battlefield.clone() },
+            ObjectPredicate { types_all:vec![CardType::Creature,CardType::Enchantment],..battlefield.clone() },
+        ],..battlefield };
+        assert!(!target_matches_condition(&state,&catalog,&entry,ordinary,Some(&alternatives)).unwrap());
+        assert!(target_matches_condition(&state,&catalog,&entry,enchanted_type,Some(&alternatives)).unwrap());
     }
 
     #[test]

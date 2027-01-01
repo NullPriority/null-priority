@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 pub enum TriggerEvent {
     Subscription(crate::game::events::Subscription),
     Subscriptions(Vec<crate::game::events::Subscription>),
+    /// An intrinsic command-zone ability of the supplemental dungeon.
+    DungeonRoom { room: crate::game::effects::dungeon::DungeonRoomRef },
+    /// Catalog-owned source-less rules for the initiative designation.
+    Initiative { take: bool },
+    /// A card in exile observes the death of the creature it haunts.
+    HauntedPermanentDied,
     SelfEnteredBattlefield,
     EnteredBattlefield {
         predicate: ObjectPredicate,
@@ -57,6 +63,8 @@ pub enum TriggerEvent {
         off_turn: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         caster_not_active_player: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        caster_is_active_player: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         own_turn: bool,
     },
@@ -126,9 +134,14 @@ pub enum TriggerEvent {
     },
     /// CR 702.140: Whenever this creature mutates.
     SelfMutated,
+    EncodedCombatDamage,
     /// CR 716.2a: When this Class becomes level `level` (2 or 3).
     SelfClassLevelChanged {
         level: u8,
+    },
+    SelfRoomUnlocked {
+        /// A printed door, or both doors when fully unlocked.
+        door: Option<crate::game::state::RoomDoor>,
     },
 }
 
@@ -274,10 +287,14 @@ impl TriggerEvent {
             | Self::SelfDiscardedByOpponentEffect
             | Self::SelfCardDiscarded
             | Self::SagaChapter { .. }
+            | Self::DungeonRoom { .. }
+            | Self::Initiative { .. }
+            | Self::HauntedPermanentDied
             | Self::DelayedBoundary
             | Self::CounterRemoved { .. }
             | Self::SelfMutated
-            | Self::SelfClassLevelChanged { .. } => true,
+            | Self::EncodedCombatDamage
+            | Self::SelfClassLevelChanged { .. } | Self::SelfRoomUnlocked { .. } => true,
             Self::SelfEnteredBattlefield
             | Self::SelfAttacked
             | Self::DamageDealt { .. }
@@ -318,6 +335,8 @@ impl TriggerEvent {
         let is_battlefield_predicate =
             |predicate: &ObjectPredicate| predicate.zones == [Zone::Battlefield] && predicate.validate().is_ok();
         match self {
+            Self::DungeonRoom { room } => room.validate().is_ok(),
+            Self::Initiative { .. } => true,
             Self::Subscription(subscription) => subscription.validate().is_ok(),
             Self::Subscriptions(subscriptions) => {
                 use crate::game::events::{Cardinality, SubjectRelation, Timing, ZoneTiming};
@@ -368,6 +387,7 @@ impl TriggerEvent {
                             Timing::Block { .. } => (3, 0),
                             Timing::BecomesBlocked { .. } => (3, 1),
                             Timing::BecomesBlockedBy { .. } => (3, 2),
+                            Timing::FaceDownEntry { .. } => (0, 2),
                             Timing::TurnedFaceUp { .. } => (4, 0),
                             Timing::SelfCombatDamage { .. } => (5, 0),
                             Timing::ControlledCombatDamageToPlayer { .. } => (5, 1),
@@ -384,6 +404,7 @@ impl TriggerEvent {
                             Timing::LeaveGraveyard { .. } => (13, 0),
                             Timing::CardCycled { .. } => (14, 0),
                             Timing::LandPlayed { .. } => (15, 0),
+                            Timing::Transformed { .. } | Timing::SourceTransformedInto { .. } => (16, 0),
                             _ => return false,
                         };
                         let cardinality_ok = if matches!(
@@ -421,8 +442,9 @@ impl TriggerEvent {
                 minimum.is_none_or(|amount| amount > 0)
             }
             Self::SagaChapter { chapter } => *chapter > 0,
-            Self::SelfMutated => true,
+            Self::SelfMutated | Self::EncodedCombatDamage => true,
             Self::SelfClassLevelChanged { level } => matches!(level, 2 | 3),
+            Self::SelfRoomUnlocked { .. } => true,
             Self::DamageDealtFiltered {
                 filter,
                 limit,
@@ -467,16 +489,19 @@ impl TriggerEvent {
                 spell_number_min,
                 off_turn,
                 caster_not_active_player,
+                caster_is_active_player,
                 own_turn,
             } => {
                 spell_number.is_none_or(|n| n >= 1)
                     && spell_number_min.is_none_or(|n| n >= 1)
                     && !(*off_turn && *own_turn)
+                    && !(*caster_not_active_player && *caster_is_active_player)
                     && (*targets_source
                         || spell_number.is_some()
                         || spell_number_min.is_some()
                         || *off_turn
                         || *caster_not_active_player
+                        || *caster_is_active_player
                         || *own_turn
                         || *caster != PlayerRelation::Any)
             }
@@ -878,6 +903,7 @@ mod tests {
             spell_number_min: None,
             off_turn: false,
             caster_not_active_player: false,
+            caster_is_active_player: false,
             own_turn: false,
         };
         assert!(heroic.requires_v6());
@@ -893,6 +919,7 @@ mod tests {
             spell_number_min: None,
             off_turn: true,
             caster_not_active_player: false,
+            caster_is_active_player: false,
             own_turn: false,
         };
         assert!(alela.requires_v6());
@@ -912,6 +939,7 @@ mod tests {
                 spell_number_min: None,
                 off_turn: false,
                 caster_not_active_player: false,
+                caster_is_active_player: false,
                 own_turn: false,
             }
         );
@@ -926,6 +954,7 @@ mod tests {
             spell_number_min: Some(2),
             off_turn: false,
             caster_not_active_player: true,
+            caster_is_active_player: false,
             own_turn: true,
         };
         assert!(glademuse.requires_v6());
@@ -944,6 +973,7 @@ mod tests {
             spell_number_min: None,
             off_turn: false,
             caster_not_active_player: false,
+            caster_is_active_player: false,
             own_turn: false,
         };
         assert!(zero.requires_v6());
@@ -956,6 +986,7 @@ mod tests {
             spell_number_min: Some(0),
             off_turn: false,
             caster_not_active_player: false,
+            caster_is_active_player: false,
             own_turn: false,
         };
         assert!(zero_min.requires_v6());
@@ -969,6 +1000,7 @@ mod tests {
             spell_number_min: None,
             off_turn: true,
             caster_not_active_player: false,
+            caster_is_active_player: false,
             own_turn: true,
         };
         assert!(contradictory.requires_v6());
@@ -982,6 +1014,7 @@ mod tests {
             spell_number_min: None,
             off_turn: false,
             caster_not_active_player: false,
+            caster_is_active_player: false,
             own_turn: false,
         };
         assert!(empty.requires_v6());

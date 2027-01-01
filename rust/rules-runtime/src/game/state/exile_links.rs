@@ -12,6 +12,35 @@ use crate::game::events::{self, EventId, EventKind, ZoneArrival};
 pub enum ExileLinkLifetime {
     ReturnOnSourceDeparture,
     LinkedSourceEffect,
+    Champion { pair: ChampionPairKey },
+    Encoded { choice: EventId },
+}
+
+/// The printed card identity and source line of one pair of champion abilities.
+/// Zone occurrence identity remains in the containing exile link.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChampionPairKey {
+    oracle: [u8; 16],
+    line: u32,
+}
+
+impl ChampionPairKey {
+    pub fn new(oracle_id: &str, line: u32) -> Option<Self> {
+        let parts: Vec<_> = oracle_id.split('-').collect();
+        if line == 0
+            || parts.iter().map(|part| part.len()).ne([8, 4, 4, 4, 12])
+            || !parts.iter().all(|part| part.bytes().all(|e| e.is_ascii_hexdigit()))
+        {
+            return None;
+        }
+        let uuid = u128::from_str_radix(&parts.concat(), 16).ok()?;
+        Some(Self { oracle: uuid.to_be_bytes(), line })
+    }
+
+    pub fn line(self) -> u32 {
+        self.line
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -49,7 +78,8 @@ impl State {
     ) -> impl Iterator<Item = &ExileLink> {
         self.exile_links
             .iter()
-            .filter(move |link| link.source == source && link.lifetime == lifetime)
+            .filter(move |link| link.source == source && link.lifetime == lifetime
+                && !matches!(lifetime, ExileLinkLifetime::Encoded { .. }))
     }
 
     pub(crate) fn has_exile_links_for_source(
@@ -60,6 +90,55 @@ impl State {
         self.exile_links_for_source(source, lifetime)
             .next()
             .is_some()
+    }
+
+    /// Visible association of a face-up exiled card and its current battlefield
+    /// host. This is the Cipher rules relationship and confers no attachment.
+    pub(crate) fn public_encoded_host(&self, subject: ObjectRef) -> Option<ObjectRef> {
+        let link = *self.exile_link_for_subject(subject)?;
+        if !matches!(link.lifetime, ExileLinkLifetime::Encoded { .. })
+            || !self.valid_exile_link(link)
+            || !self.object(link.source).is_ok_and(|card| card.zone == Zone::Battlefield)
+        {
+            return None;
+        }
+        Some(link.source)
+    }
+
+    /// Derive one independent trigger per encoding from committed combat damage.
+    /// The triggered ability belongs to the creature's controller at damage,
+    /// even if the creature changes controllers before the trigger resolves.
+    pub(crate) fn encoded_cipher_at_damage(
+        &self,
+        damage: EventId,
+    ) -> Vec<(ExileLink, SeatId)> {
+        let Some(EventKind::Damage {
+            source, target: events::DamageTarget::Player(_), dealt: 1.., combat: true, ..
+        }) = events::event_at(self, damage).map(|event| &event.kind) else {
+            return Vec::new();
+        };
+        let Some(creature) = source.object else { return Vec::new() };
+        self.exile_links.iter()
+            .filter(|link| link.source == creature && link.arrival_event < damage
+                && matches!(link.lifetime, ExileLinkLifetime::Encoded { .. })
+                && self.valid_exile_link(**link))
+            .map(|link| (*link, source.controller))
+            .collect()
+    }
+
+    /// Validate the retained member again at the eventual cast decision.
+    /// The grant belongs to the damage controller even when its source left.
+    pub(crate) fn encoded_cipher_copy_source(
+        &self,
+        link: ExileLink,
+        damage: EventId,
+        actor: SeatId,
+    ) -> Option<ObjectRef> {
+        if !self.player(actor).is_ok_and(|player| player.in_game) {
+            return None;
+        }
+        self.encoded_cipher_at_damage(damage).contains(&(link, actor))
+            .then_some(link.subject)
     }
 
     /// Return every unique source with `ReturnOnSourceDeparture` links that is
@@ -203,6 +282,7 @@ impl State {
                 .copied()
                 .find(|existing| {
                     existing.source == source
+                        && !matches!(existing.lifetime, ExileLinkLifetime::Encoded { .. })
                         && existing.subject == subject
                         && lifetime.is_none_or(|expected| existing.lifetime == expected)
                 })
@@ -342,20 +422,74 @@ impl State {
                     })
             })
             .collect();
-        self.bind_exile_links(source, lifetime, &card_arrivals)
+        let source_departed_in_batch = arrivals.iter().any(|arrival| {
+            arrival.previous == source
+                && arrival.departure.origin == Zone::Battlefield
+                && events::departure(self, source).is_some_and(|committed| {
+                    committed.event == arrival.event && committed.arrival == arrival.object
+                })
+        });
+        self.bind_exile_links_checked(source, lifetime, &card_arrivals, source_departed_in_batch)
     }
 
     /// Called by the effect which produced the actual exile arrivals. A source
     /// which had to remain on the battlefield must have been checked before
     /// starting movement, and is rechecked here before linking any member.
+    pub(crate) fn bind_encoded_cipher(
+        &mut self,
+        creature: ObjectRef,
+        actor: SeatId,
+        choice: EventId,
+        arrival: &ZoneArrival,
+    ) -> Result<(), StateError> {
+        if !self.object(creature).is_ok_and(|card| card.zone == Zone::Battlefield
+            && !card.phased_out && card.controller == actor)
+            || arrival.departure.controller != actor
+        {
+            return Err(StateError::InvalidMutation(
+                "Cipher encoding requires the exact chosen controlled creature",
+            ));
+        }
+        self.bind_verified_exile_links(
+            creature,
+            ExileLinkLifetime::Encoded { choice },
+            std::slice::from_ref(arrival),
+        )
+    }
+
     pub(crate) fn bind_exile_links(
         &mut self,
         source: ObjectRef,
         lifetime: ExileLinkLifetime,
         arrivals: &[ZoneArrival],
     ) -> Result<(), StateError> {
+        if matches!(lifetime, ExileLinkLifetime::Encoded { .. }) {
+            return Err(StateError::InvalidMutation(
+                "Only a committed encoding decision can bind a cipher member",
+            ));
+        }
+        self.bind_verified_exile_links(source, lifetime, arrivals)
+    }
+
+    fn bind_verified_exile_links(
+        &mut self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+        arrivals: &[ZoneArrival],
+    ) -> Result<(), StateError> {
+        self.bind_exile_links_checked(source, lifetime, arrivals, false)
+    }
+
+    fn bind_exile_links_checked(
+        &mut self,
+        source: ObjectRef,
+        lifetime: ExileLinkLifetime,
+        arrivals: &[ZoneArrival],
+        source_departed_in_batch: bool,
+    ) -> Result<(), StateError> {
         if !self.recognized_incarnation(source)
             || (lifetime == ExileLinkLifetime::ReturnOnSourceDeparture
+                && !source_departed_in_batch
                 && self.require_battlefield_object(source).is_err())
         {
             return Err(StateError::InvalidMutation(
@@ -407,13 +541,67 @@ impl State {
                 || self
                     .exile_links
                     .iter()
-                    .any(|link| !members.insert(link.subject) || !self.valid_exile_link(*link)))
+                    .any(|link| !members.insert(link.subject) || !self.valid_exile_link(*link)
+                        || matches!(link.lifetime, ExileLinkLifetime::Encoded { .. })
+                            && !crate::game::effects::cipher::valid_encoding(self, catalog, *link)))
         {
             return Err(StateError::InvalidSnapshot(
                 "invalid source-bound exile membership",
             ));
         }
         Ok(())
+    }
+
+    fn champion_exile_receipt(
+        &self, source: ObjectRef, pair: ChampionPairKey, arrival: &events::Event,
+    ) -> bool {
+        if !matches!(arrival.kind, EventKind::ZoneChanged {
+            origin: Zone::Battlefield, from: Some(previous), ..
+        } if previous != source) {
+            return false;
+        }
+        let Some(discovery) = arrival.cause.and_then(|id| events::event_at(self, id)) else {
+            return false;
+        };
+        let EventKind::TriggerDiscovered { occurrence } = &discovery.kind else {
+            return false;
+        };
+        let suffix = format!(":trigger:front:n{}:champion:enter", pair.line());
+        occurrence.source == Some(source)
+            && occurrence.discovery == Some(discovery.id)
+            && occurrence.ability.strip_suffix(&suffix)
+                .and_then(|oracle_id| ChampionPairKey::new(oracle_id, pair.line())) == Some(pair)
+            && matches!(occurrence.context, events::TriggerContext::SubscribedZone { subject, event }
+                if subject == source && event == occurrence.cause)
+            && matches!(events::event_at(self, occurrence.cause).map(|event| &event.kind),
+                Some(EventKind::ZoneChanged { origin, to: Some(object), destination: Zone::Battlefield, .. })
+                    if *origin != Zone::Battlefield && *object == source)
+    }
+
+    pub(crate) fn valid_cipher_custody(&self, link: ExileLink, choice: EventId) -> bool {
+        use crate::game::scheduler::SchedulerEvent;
+        let Some(arrival) = events::event_at(self, link.arrival_event) else { return false };
+        let EventKind::ZoneChanged {
+            from: Some(source), origin: Zone::Stack,
+            to: Some(subject), destination: Zone::Exile, ..
+        } = &arrival.kind else { return false };
+        if arrival.cause != Some(choice) || *subject != link.subject {
+            return false;
+        }
+        let Some(departure) = events::departure(self, *source) else { return false };
+        let Some(EventKind::Scheduler(SchedulerEvent::EffectObjectsAccepted { actor, objects, .. })) =
+            events::event_at(self, choice).map(|event| &event.kind) else { return false };
+        objects.as_slice() == [link.source]
+            && departure.event == arrival.id
+            && departure.arrival == *subject
+            && departure.before.object == *source
+            && departure.before.origin == Zone::Stack
+            && departure.before.physical.is_some()
+            && departure.before.controller == *actor
+            && self.card(subject.id).is_some_and(|card| card.kind == ObjectKind::Card
+                && card.incarnation >= subject.incarnation
+                && card.physical == departure.before.physical
+                && card.definition == departure.before.definition)
     }
 
     fn valid_exile_link(&self, link: ExileLink) -> bool {
@@ -425,9 +613,17 @@ impl State {
                     && card.controller == card.owner
                     && self.player(card.owner).is_ok_and(|player| player.in_game)
             })
-            && matches!(events::event_at(self, link.arrival_event).map(|event| &event.kind),
-                Some(EventKind::ZoneChanged { to: Some(member), destination: Zone::Exile, .. })
+            && events::event_at(self, link.arrival_event).is_some_and(|event| {
+                matches!(&event.kind, EventKind::ZoneChanged { to: Some(member), destination: Zone::Exile, .. }
                     if *member == link.subject)
+                    && match link.lifetime {
+                        ExileLinkLifetime::Champion { pair } => {
+                            self.champion_exile_receipt(link.source, pair, event)
+                        }
+                        ExileLinkLifetime::Encoded { choice } => self.valid_cipher_custody(link, choice),
+                        _ => true,
+                    }
+            })
     }
 }
 

@@ -142,6 +142,7 @@ impl ColorSet {
 #[serde(rename_all = "snake_case")]
 pub enum TurnMetric {
     OpponentsAttacked,
+    ControllerTokensCreated,
     SpellsCast { scope: ZoneScope },
     CreatureSpellsCast { scope: ZoneScope },
     NoncreatureSpellsCast { scope: ZoneScope },
@@ -274,6 +275,7 @@ pub enum QueryDomain {
     ControllerCommanderCastCount,
     PlayersAtOrBelowHalfStartingLife,
     OpponentsWithMoreLands,
+    OpponentsWithFewerCreatures,
     CreaturesAttackingController,
     PlayersControllingMoreLands,
     OpponentsBelowHalfStartingLife,
@@ -314,6 +316,7 @@ impl QueryDomain {
             | Self::ControllerCommanderCastCount
             | Self::PlayersAtOrBelowHalfStartingLife
             | Self::OpponentsWithMoreLands
+            | Self::OpponentsWithFewerCreatures
             | Self::CreaturesAttackingController
             | Self::PlayersControllingMoreLands
             | Self::OpponentsBelowHalfStartingLife
@@ -472,6 +475,7 @@ impl QueryQuantity {
                 | QueryDomain::ControllerCommanderCastCount
                 | QueryDomain::PlayersAtOrBelowHalfStartingLife
                 | QueryDomain::OpponentsWithMoreLands
+                | QueryDomain::OpponentsWithFewerCreatures
                 | QueryDomain::CreaturesAttackingController
                 | QueryDomain::PlayersControllingMoreLands
                 | QueryDomain::OpponentsBelowHalfStartingLife
@@ -651,6 +655,7 @@ impl QueryQuantity {
             | QueryDomain::ControllerCommanderCastCount
             | QueryDomain::PlayersAtOrBelowHalfStartingLife
             | QueryDomain::OpponentsWithMoreLands
+            | QueryDomain::OpponentsWithFewerCreatures
             | QueryDomain::CreaturesAttackingController
             | QueryDomain::PlayersControllingMoreLands
             | QueryDomain::OpponentsBelowHalfStartingLife
@@ -757,6 +762,9 @@ pub enum BoundAmountRef {
     /// Distinct colors of mana (W/U/B/R/G, excluding colorless per CR 105.4)
     /// spent to cast the resolving spell (converge / *Sweep the Skies*).
     CastManaColorCount,
+    /// Actual colorless and colored mana units in the resolving spell's paid receipt.
+    CastManaSpentTotal,
+    CastSnowManaCount,
     TargetCharacteristic {
         slot: u8,
         characteristic: PaidObjectCharacteristic,
@@ -771,6 +779,9 @@ pub enum BoundAmountRef {
     TargetPlayerGraveyardCount {
         slot: u8,
     },
+    GraveyardTargetManaValue,
+    ContextCasterSpellsCastThisTurn,
+    AnnouncedOpponentsCreatureCount,
     CounterTargetManaValue,
     CounterTargetPaidMana,
     ContextPlayerHandCount,
@@ -908,6 +919,53 @@ impl AmountArithmetic {
     }
 }
 
+/// The loss evaluated for each live opponent before any loss is committed.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum OpponentLifeLoss {
+    PermanentCount { predicate: ObjectPredicate },
+    NoMatchingPermanent { predicate: ObjectPredicate },
+    PoisonThreshold { minimum: u32, loss: u32 },
+    ActualTurnLoss,
+    DirectAttackers,
+}
+
+impl OpponentLifeLoss {
+    fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::PermanentCount { predicate } | Self::NoMatchingPermanent { predicate } => {
+                validate_player_battlefield_count(predicate)
+            }
+            Self::PoisonThreshold { minimum, loss }
+                if *minimum == 0 || *loss == 0 || i32::try_from(*loss).is_err() =>
+            {
+                Err(unsupported("poison threshold and life loss must be positive bounded values"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn validate_player_battlefield_count(predicate: &ObjectPredicate) -> Result<(), Error> {
+    use super::object_predicate::ControllerRelation;
+    use crate::game::state::Zone;
+    predicate.validate()?;
+    let expected = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: predicate.types_all.clone(),
+        subtypes_all: predicate.subtypes_all.clone(),
+        colors_all: predicate.colors_all.clone(),
+        colors_any: predicate.colors_any.clone(),
+        tapped: predicate.tapped,
+        ..ObjectPredicate::default()
+    };
+    if *predicate != expected {
+        return Err(unsupported("player permanent count requires a closed battlefield control predicate"));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AmountExpr {
@@ -932,6 +990,11 @@ pub enum AmountExpr {
     ContextPlayerQuery {
         predicate: ObjectPredicate,
     },
+    TargetPlayerBattlefieldCount {
+        slot: u8,
+        predicate: ObjectPredicate,
+    },
+    OpponentLifeLoss(OpponentLifeLoss),
 }
 
 impl AmountExpr {
@@ -944,7 +1007,9 @@ impl AmountExpr {
             | Self::SourceStat { .. }
             | Self::Captured(_)
             | Self::FractionOfSubject { .. }
-            | Self::ContextPlayerQuery { .. } => false,
+            | Self::ContextPlayerQuery { .. }
+            | Self::TargetPlayerBattlefieldCount { .. }
+            | Self::OpponentLifeLoss(_) => false,
         }
     }
 
@@ -956,7 +1021,9 @@ impl AmountExpr {
             | Self::SourceStat { .. }
             | Self::Captured(_)
             | Self::FractionOfSubject { .. }
-            | Self::ContextPlayerQuery { .. } => false,
+            | Self::ContextPlayerQuery { .. }
+            | Self::TargetPlayerBattlefieldCount { .. }
+            | Self::OpponentLifeLoss(_) => false,
         }
     }
 
@@ -968,9 +1035,14 @@ impl AmountExpr {
                 | BoundAmountRef::PaidEntryCopyCount
                 | BoundAmountRef::CommittedEventAmount
                 | BoundAmountRef::CastManaColorCount
+                | BoundAmountRef::CastManaSpentTotal
+                | BoundAmountRef::CastSnowManaCount
                 | BoundAmountRef::SourceEntryX
                 | BoundAmountRef::TargetPlayerHandCount { .. }
                 | BoundAmountRef::TargetPlayerGraveyardCount { .. }
+                | BoundAmountRef::GraveyardTargetManaValue
+                | BoundAmountRef::ContextCasterSpellsCastThisTurn
+                | BoundAmountRef::AnnouncedOpponentsCreatureCount
                 | BoundAmountRef::CounterTargetManaValue
                 | BoundAmountRef::CounterTargetPaidMana
                 | BoundAmountRef::ContextPlayerHandCount
@@ -984,7 +1056,9 @@ impl AmountExpr {
             )
             | Self::Adjusted { .. }
             | Self::FractionOfSubject { .. }
-            | Self::ContextPlayerQuery { .. } => true,
+            | Self::ContextPlayerQuery { .. }
+            | Self::TargetPlayerBattlefieldCount { .. }
+            | Self::OpponentLifeLoss(_) => true,
             Self::PublicQuery { quantity, .. } => quantity.requires_v6(),
             Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => false,
         }
@@ -1034,6 +1108,13 @@ impl AmountExpr {
             Self::ContextPlayerQuery { predicate } => {
                 predicate.validate()?;
             }
+            Self::TargetPlayerBattlefieldCount { slot, predicate } => {
+                if *slot != 0 {
+                    return Err(unsupported("target player battlefield count requires slot zero"));
+                }
+                validate_player_battlefield_count(predicate)?;
+            }
+            Self::OpponentLifeLoss(loss) => loss.validate()?,
             Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => {}
         }
         Ok(())
@@ -1061,7 +1142,9 @@ impl AmountExpr {
             | Self::PublicQuery { .. }
             | Self::Captured(_)
             | Self::FractionOfSubject { .. }
-            | Self::ContextPlayerQuery { .. } => resolve_leaf(self),
+            | Self::ContextPlayerQuery { .. }
+            | Self::TargetPlayerBattlefieldCount { .. }
+            | Self::OpponentLifeLoss(_) => resolve_leaf(self),
         }
     }
 }
@@ -1156,6 +1239,9 @@ pub enum PublicCondition {
     OpponentHasLargerHand,
     AnyLibraryCountAtMost { maximum: u16 },
     AnyGraveyardCountAtLeast { minimum: u16 },
+    AnyHandCountAtMost { maximum: u16 },
+    OpponentGraveyardCountAtLeast { minimum: u16 },
+    Not { condition: Box<PublicCondition> },
     ControllerAttackedThisTurn,
     ControllerHasLargestHand,
     ControllerPutPlusOneOnSourceThisTurn,
@@ -1199,6 +1285,15 @@ pub enum PublicCondition {
     },
     OpponentLifeAtMost {
         maximum: i32,
+    },
+    AllPlayersLifeAtMost {
+        maximum: i32,
+    },
+    ControllerGraveyardReceivedPermanentTypeThisTurn {
+        card_type: CardType,
+    },
+    ControllerControlsGreatestCreatureStat {
+        stat: EffectiveStat,
     },
     All {
         conditions: Vec<PublicCondition>,
@@ -1309,6 +1404,7 @@ pub enum PublicCondition {
         subtype: String,
     },
     ControllerBelowStartingLife,
+    ControllerAtOrBelowHalfStartingLife,
     OpponentHasGreaterMetric {
         metric: OpponentGreaterMetric,
     },
@@ -1342,7 +1438,9 @@ impl PublicCondition {
             | Self::ControllerAttackedWithTwoDistinctCreatures
             | Self::OpponentHasLargerHand
             | Self::AnyLibraryCountAtMost { .. }
-            | Self::AnyGraveyardCountAtLeast { .. } => true,
+            | Self::AnyGraveyardCountAtLeast { .. }
+            | Self::AnyHandCountAtMost { .. }
+            | Self::OpponentGraveyardCountAtLeast { .. } | Self::Not { .. } => true,
             Self::QuantityAtLeast { quantity, .. } => quantity.requires_v6(),
             Self::SourceCounterAtLeast { counter, .. } => counter_requires_v6(*counter),
             Self::ObjectMatches { predicate, .. } => predicate.requires_v6(),
@@ -1361,6 +1459,9 @@ impl PublicCondition {
             | Self::ControllerLifeAtLeast { .. }
             | Self::ControllerLifeAtMost { .. }
             | Self::OpponentLifeAtMost { .. }
+            | Self::AllPlayersLifeAtMost { .. }
+            | Self::ControllerGraveyardReceivedPermanentTypeThisTurn { .. }
+            | Self::ControllerControlsGreatestCreatureStat { .. }
             | Self::ControllerAttackedThisTurn
             | Self::ControllerHasLargestHand
             | Self::ControllerPutPlusOneOnSourceThisTurn
@@ -1401,6 +1502,7 @@ impl PublicCondition {
             | Self::OtherPermanentSubtypeDiedThisTurn { .. }
             | Self::ArtifactSubtypeSacrificedThisTurn { .. }
             | Self::ControllerBelowStartingLife
+            | Self::ControllerAtOrBelowHalfStartingLife
             | Self::OpponentHasGreaterMetric { .. }
             | Self::ControllerLargestCreatureTypeGroup { .. }
             | Self::NamedEquipmentOnControlledCreature { .. }
@@ -1422,7 +1524,11 @@ impl PublicCondition {
             | Self::ControllerAttackedWithTwoDistinctCreatures
             | Self::OpponentHasLargerHand
             | Self::AnyLibraryCountAtMost { .. }
-            | Self::AnyGraveyardCountAtLeast { .. } => false,
+            | Self::AnyGraveyardCountAtLeast { .. }
+            | Self::AnyHandCountAtMost { .. }
+            | Self::OpponentGraveyardCountAtLeast { .. }
+                => false,
+            Self::Not { condition } => condition.requires_v4(),
             Self::SourceCounterAtLeast { .. } | Self::ControllerControlsOwnCommander => true,
             Self::QuantityAtLeast { quantity, .. } | Self::QuantityAtMost { quantity, .. } => {
                 quantity.requires_v4()
@@ -1447,6 +1553,9 @@ impl PublicCondition {
             | Self::ControllerLifeAtLeast { .. }
             | Self::ControllerLifeAtMost { .. }
             | Self::OpponentLifeAtMost { .. }
+            | Self::AllPlayersLifeAtMost { .. }
+            | Self::ControllerGraveyardReceivedPermanentTypeThisTurn { .. }
+            | Self::ControllerControlsGreatestCreatureStat { .. }
             | Self::SourceTotalCountersAtLeast { .. }
             | Self::UpkeepParticipantHandCount { .. }
             | Self::ControllerControlsDistinctCreaturePowersAtLeast { .. }
@@ -1483,6 +1592,7 @@ impl PublicCondition {
             | Self::OtherPermanentSubtypeDiedThisTurn { .. }
             | Self::ArtifactSubtypeSacrificedThisTurn { .. }
             | Self::ControllerBelowStartingLife
+            | Self::ControllerAtOrBelowHalfStartingLife
             | Self::OpponentHasGreaterMetric { .. }
             | Self::ControllerLargestCreatureTypeGroup { .. }
             | Self::NamedEquipmentOnControlledCreature { .. }
@@ -1504,7 +1614,11 @@ impl PublicCondition {
             | Self::ControllerAttackedWithTwoDistinctCreatures
             | Self::OpponentHasLargerHand
             | Self::AnyLibraryCountAtMost { .. }
-            | Self::AnyGraveyardCountAtLeast { .. } => false,
+            | Self::AnyGraveyardCountAtLeast { .. }
+            | Self::AnyHandCountAtMost { .. }
+            | Self::OpponentGraveyardCountAtLeast { .. }
+                => false,
+            Self::Not { condition } => condition.requires_v5(),
             Self::ControllerCreatedTokenThisTurn => true,
             Self::QuantityAtLeast { quantity, .. } | Self::QuantityAtMost { quantity, .. } => {
                 quantity.requires_v5()
@@ -1530,6 +1644,9 @@ impl PublicCondition {
             | Self::ControllerLifeAtLeast { .. }
             | Self::ControllerLifeAtMost { .. }
             | Self::OpponentLifeAtMost { .. }
+            | Self::AllPlayersLifeAtMost { .. }
+            | Self::ControllerGraveyardReceivedPermanentTypeThisTurn { .. }
+            | Self::ControllerControlsGreatestCreatureStat { .. }
             | Self::SourceTotalCountersAtLeast { .. }
             | Self::UpkeepParticipantHandCount { .. }
             | Self::ControllerControlsDistinctCreaturePowersAtLeast { .. }
@@ -1566,6 +1683,7 @@ impl PublicCondition {
             | Self::OtherPermanentSubtypeDiedThisTurn { .. }
             | Self::ArtifactSubtypeSacrificedThisTurn { .. }
             | Self::ControllerBelowStartingLife
+            | Self::ControllerAtOrBelowHalfStartingLife
             | Self::OpponentHasGreaterMetric { .. }
             | Self::ControllerLargestCreatureTypeGroup { .. }
             | Self::NamedEquipmentOnControlledCreature { .. }
@@ -1592,7 +1710,10 @@ impl PublicCondition {
             | Self::ControllerAttackedWithTwoDistinctCreatures
             | Self::OpponentHasLargerHand
             | Self::AnyLibraryCountAtMost { .. }
-            | Self::AnyGraveyardCountAtLeast { .. } => {},
+            | Self::AnyGraveyardCountAtLeast { .. }
+            | Self::AnyHandCountAtMost { .. }
+            | Self::OpponentGraveyardCountAtLeast { .. } => {},
+            Self::Not { condition } => condition.validate_depth(depth + 1)?,
             Self::ObjectMatches { predicate, .. } => {
                 validate_stable_battlefield_predicate(predicate)?;
             }
@@ -1723,6 +1844,9 @@ impl PublicCondition {
             | Self::ControllerLifeAtLeast { .. }
             | Self::ControllerLifeAtMost { .. }
             | Self::OpponentLifeAtMost { .. }
+            | Self::AllPlayersLifeAtMost { .. }
+            | Self::ControllerGraveyardReceivedPermanentTypeThisTurn { .. }
+            | Self::ControllerControlsGreatestCreatureStat { .. }
             | Self::UpkeepParticipantHandCount { .. }
             | Self::ControllerControlsDistinctCreaturePowersAtLeast { .. }
             | Self::ManaSpentAtLeast { .. }
@@ -1751,6 +1875,7 @@ impl PublicCondition {
             | Self::ControlsGreatestManaValueArtifact
             | Self::ControlsEachGreatestPowerCreature
             | Self::ControllerBelowStartingLife
+            | Self::ControllerAtOrBelowHalfStartingLife
             | Self::OpponentHasGreaterMetric { .. }
             | Self::AttachedControllerHasOtherCreature { .. }
             | Self::AttachedCreatureHasGreatestPower
@@ -1855,11 +1980,21 @@ impl DefinedStat {
             && second.predicate == subtype(Zone::Graveyard, any, name)
     }
 
+    pub fn doubled_spell_graveyard_count(term: &QueryQuantity) -> bool {
+        term.domain == (QueryDomain::Graveyard { scope: ZoneScope::Controller })
+            && term.reduction == QueryReduction::Count
+            && term.predicate == (ObjectPredicate {
+                zones: vec![Zone::Graveyard], types_any: vec![CardType::Instant, CardType::Sorcery],
+                token: Some(false), ..ObjectPredicate::default()
+            })
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         if let QueryDomain::Sum { terms } = &self.quantity.domain
             && let [left, right] = terms.as_slice()
             && self.offset == 0 && left == right && left.reduction == QueryReduction::Count
             && (left.domain == QueryDomain::ControllerHandCount
+                || Self::doubled_spell_graveyard_count(left)
                 || (left.domain == (QueryDomain::BasicLandTypes {scope:ZoneScope::Controller})
                     && left.predicate == (ObjectPredicate {
                         zones:vec![Zone::Battlefield],types_all:vec![CardType::Land],
@@ -1879,6 +2014,9 @@ impl DefinedStat {
         if matches!(self.quantity.domain, QueryDomain::SourceCounter {
             counter: CounterKind::Time | CounterKind::Fade
         }) && self.offset == 0 {
+            return Ok(());
+        }
+        if self.quantity.domain == QueryDomain::ControllerLifeTotal && self.offset == 0 {
             return Ok(());
         }
         if !matches!(

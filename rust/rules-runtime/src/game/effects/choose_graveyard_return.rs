@@ -174,6 +174,7 @@ fn begin_draw_fallback(
     match events::prepare_draw_one(state, catalog, seat, draw_cause)
         .map_err(|error| effect_error(entry, error))?
     {
+        DrawProgress::Prohibited => Ok(completed(false)),
         DrawProgress::Empty => {
             let _ = events::commit_draw_one(state, catalog, seat, DrawMode::DuringPlay, None)
                 .map_err(|error| effect_error(entry, error))?;
@@ -183,7 +184,7 @@ fn begin_draw_fallback(
             let result =
                 events::commit_draw_one(state, catalog, seat, DrawMode::DuringPlay, Some(draft))
                     .map_err(|error| effect_error(entry, error))?;
-            Ok(completed(!matches!(result, DrawResult::Empty)))
+            Ok(completed(!matches!(result, DrawResult::Empty | DrawResult::Prohibited)))
         }
         DrawProgress::Zone(ZoneProgress::Awaiting(continuation)) => Ok(pending_effect(
             entry,
@@ -373,6 +374,67 @@ impl ChooseOpponentRequest {
     }
 }
 
+pub(super) fn validate_exile_choice_zone(
+    state: &State,
+    entry: &StackEntry,
+    spec: &ChooseGraveyardReturnSpec,
+    continuation: &ZoneContinuation,
+) -> Result<Option<ObjectRef>, Error> {
+    if !matches!(spec.destination, GraveyardReturnDestination::ExileWithLifeForType { .. }) {
+        return Ok(None);
+    }
+    let Some(Target::Player { seat }) = bindings::current_bound_target(state, entry, 0)? else {
+        return Err(invalid_state("conditional graveyard exile lost its bound player"));
+    };
+    let [proposal] = continuation.proposals() else {
+        return Err(invalid_state("conditional graveyard exile must retain exactly one chosen object"));
+    };
+    let card = state.object(proposal.object).map_err(|error| effect_error(entry, error))?;
+    if card.owner != seat || card.zone != Zone::Graveyard
+        || proposal.origin != Zone::Graveyard || proposal.destination != Zone::Exile
+        || continuation.options().cause != super::cause(entry)
+    {
+        return Err(invalid_state("conditional graveyard exile continuation altered the selected action"));
+    }
+    Ok(Some(proposal.object))
+}
+
+pub(super) fn commit_selected_zone(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    spec: &ChooseGraveyardReturnSpec,
+    draft: events::ZoneDraft,
+    exile_subject: Option<ObjectRef>,
+) -> Result<bool, Error> {
+    let mut demands = BTreeMap::new();
+    if let GraveyardReturnDestination::ExileWithLifeForType { .. } = spec.destination {
+        let selected = exile_subject.ok_or_else(|| invalid_state("conditional graveyard exile lost its chosen object"))?;
+        demands.insert(selected, events::DepartureDemand { effective: true, ..Default::default() });
+    }
+    let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+        .map_err(|error| effect_error(entry, error))?;
+    if let GraveyardReturnDestination::ExileWithLifeForType { card_type, amount } = spec.destination
+        && let Some(arrival) = arrivals.iter().find(|arrival|
+            Some(arrival.previous) == exile_subject && arrival.destination == Zone::Exile)
+    {
+        let facts = events::departure(state, arrival.previous)
+            .filter(|receipt| receipt.event == arrival.event && receipt.arrival == arrival.object)
+            .and_then(|receipt| receipt.effective())
+            .ok_or_else(|| invalid_state("conditional graveyard exile lost its committed card type"))?;
+        if facts.has_type(card_type) {
+            let source = bindings::source_facts(state, catalog, entry)?;
+            events::apply_life_batch(state, catalog, events::LifeBatch {
+                losses: Vec::new(),
+                gain: events::LifeGainPlan::Fixed { seat: entry.object.controller, amount },
+                source,
+                cause: Some(arrival.event),
+            }).map_err(|error| effect_error(entry, error))?;
+        }
+    }
+    Ok(!arrivals.is_empty())
+}
+
 impl ChooseGraveyardReturnRequest {
     pub(super) fn actor(&self) -> SeatId {
         self.owner
@@ -399,6 +461,23 @@ impl ChooseGraveyardReturnRequest {
             return Err(invalid_state(
                 "choose_graveyard_return offer differs from current graveyard state",
             ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_spec(
+        &self,
+        state: &State,
+        entry: &StackEntry,
+        expected: &ChooseGraveyardReturnSpec,
+    ) -> Result<(), Error> {
+        if &self.spec != expected {
+            return Err(invalid_state("graveyard selection continuation changed its authored specification"));
+        }
+        if matches!(self.spec.destination, GraveyardReturnDestination::ExileWithLifeForType { .. })
+            && bindings::current_bound_target(state, entry, 0)? != Some(Target::Player { seat: self.owner })
+        {
+            return Err(invalid_state("conditional graveyard exile changed its chooser"));
         }
         Ok(())
     }
@@ -547,6 +626,7 @@ impl ChooseGraveyardReturnRequest {
 
         let (destination, dest_controller) = match self.spec.destination {
             GraveyardReturnDestination::Hand => (Zone::Hand, None),
+            GraveyardReturnDestination::ExileWithLifeForType { .. } => (Zone::Exile, None),
             GraveyardReturnDestination::Battlefield => {
                 (Zone::Battlefield, Some(self.battlefield_controller))
             }
@@ -562,6 +642,7 @@ impl ChooseGraveyardReturnRequest {
             }
             proposals.push(proposal);
         }
+        let exile_subject = (destination == Zone::Exile).then(|| chosen[0]);
         let enters_tapped = if self.spec.destination == GraveyardReturnDestination::Battlefield
             && self.spec.tapped
         {
@@ -578,16 +659,9 @@ impl ChooseGraveyardReturnRequest {
             .map_err(|error| effect_error(entry, error))?
         {
             ZoneProgress::Complete(draft) => {
-                let arrivals = events::commit_zone_change_with_demands(
-                    state,
-                    catalog,
-                    draft,
-                    BTreeMap::new(),
-                )
-                .map_err(|error| effect_error(entry, error))?;
-                Ok(ChooseGraveyardReturnStep::Complete {
-                    applied: !arrivals.is_empty(),
-                })
+                let applied =
+                    commit_selected_zone(state, catalog, entry, &self.spec, draft, exile_subject)?;
+                Ok(ChooseGraveyardReturnStep::Complete { applied })
             }
             ZoneProgress::Awaiting(continuation) => {
                 Ok(ChooseGraveyardReturnStep::AwaitingZone { continuation })
@@ -846,6 +920,37 @@ mod tests {
                     })
                     .collect(),
             }],
+        }
+    }
+
+    #[test]
+    fn chosen_graveyard_exile_life_uses_the_actual_exiled_card_and_resolving_controller() {
+        let catalog = test_catalog();
+        for (definition, life_after) in [(BEAR_ID, 22), (ARTIFACT_ID, 20)] {
+            let mut state = test_state(&catalog, vec![
+                gy_card(definition, OPPONENT), gy_card(ELF_ID, CONTROLLER),
+            ]);
+            let target = state.card(state.objects_in(OPPONENT, Zone::Graveyard)[0]).unwrap().reference();
+            let own = state.card(state.objects_in(CONTROLLER, Zone::Graveyard)[0]).unwrap().reference();
+            let entry = test_entry(vec![Target::Player { seat: OPPONENT }]);
+            let spec = ChooseGraveyardReturnSpec::exile_with_life(CardType::Creature, 2);
+            let EffectProgress::Pending(decision) = start(&mut state, &catalog, &entry, &spec).unwrap()
+            else { panic!("target must choose a graveyard card") };
+            let PendingInstruction::ChooseGraveyardReturn { request } = decision.continuation.pending
+            else { panic!("expected exactly one graveyard choice") };
+            assert_eq!(request.actor(), OPPONENT);
+            assert!(request.clone().resume(
+                &mut state, &catalog, &entry, &select_cards(&[target]), CONTROLLER,
+            ).is_err());
+            assert!(request.clone().resume(
+                &mut state, &catalog, &entry, &select_cards(&[own]), OPPONENT,
+            ).is_err());
+            assert!(matches!(request.resume(
+                &mut state, &catalog, &entry, &select_cards(&[target]), OPPONENT,
+            ).unwrap(), ChooseGraveyardReturnStep::Complete { applied: true }));
+            assert_eq!(state.objects_in(OPPONENT, Zone::Exile).len(), 1);
+            assert_eq!(state.player(CONTROLLER).unwrap().life, life_after);
+            assert_eq!(state.player(OPPONENT).unwrap().life, 20);
         }
     }
 

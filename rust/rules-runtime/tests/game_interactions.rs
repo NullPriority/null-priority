@@ -1347,10 +1347,17 @@ mod v6_interaction_witnesses {
             let raw_abilities = raw_card["abilities"].as_array().unwrap();
             let mut slots = Vec::new();
             for (ability, raw_ability) in card.abilities.iter().zip(raw_abilities) {
+                let source_line = match ability.instructions.as_slice() {
+                    [Operation::ChooseChampionExile { pair, .. }]
+                    | [Operation::ReturnLinkedExiled {
+                        lifetime: ExileLinkLifetime::Champion { pair }, ..
+                    }] => Some(pair.line()),
+                    _ => None,
+                };
                 slots.push(json!({
                     "key": ability.id,
                     "face_id": "front",
-                    "source_line": null,
+                    "source_line": source_line,
                     "representation": {
                         "kind": "ability",
                         "keywords": [],
@@ -1986,6 +1993,158 @@ mod v6_interaction_witnesses {
         let prop = ZoneProposal::for_object(&departed, partner, Zone::Graveyard, None).unwrap();
         events::move_zone(&mut departed, &catalog, prop).unwrap();
         assert!(departed.soulbond_pairs().is_empty());
+    }
+
+    #[test]
+    fn champion_choices_and_owner_return_respect_early_and_late_departure() {
+        use _np_rules_native::game::artifacts::instruction::LinkedReturnDestination;
+        use _np_rules_native::game::state::ChampionPairKey;
+
+        let pair = ChampionPairKey::new(SOULBOND, 1).unwrap();
+        let battlefield = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+        let trigger = |role: &str, transition: ZoneTiming, operation: Operation| AbilityDefinition {
+            id: format!("{SOULBOND}:trigger:front:n1:champion:{role}"),
+            kind: AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Zone {
+                    transition, subject: SubjectRelation::Source, predicate: battlefield.clone(),
+                    token: None, mana_value_at_most: None, equipped: None,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }) },
+            targets: vec![],
+            instructions: vec![operation],
+            costs: None,
+            modes: vec![],
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: vec![],
+        };
+        let creature = creature_def(SOULBOND, "Fixture champion", 2, 2, ManaColor::Green, vec![], vec![
+            trigger("enter", ZoneTiming::Enter, Operation::ChooseChampionExile {
+                pair,
+                predicate: ObjectPredicate {
+                    types_all:vec![CardType::Creature],
+                    controller:ControllerRelation::ContextController,
+                    exclude_source:true,
+                    ..battlefield.clone()
+                },
+            }),
+            trigger("leave", ZoneTiming::Leave, Operation::ReturnLinkedExiled {
+                lifetime: ExileLinkLifetime::Champion { pair },
+                destination:LinkedReturnDestination::BattlefieldOwner,
+                tapped:false, transformed:false, delayed_next_end_step:false, entry_counters:vec![],
+            }),
+        ]);
+        let mut destroy = creature_def(COUNTERSPELL, "Fixture removal", 2, 2, ManaColor::Black, vec![], vec![]);
+        destroy.power = None;
+        destroy.toughness = None;
+        destroy.card_types = vec![CardType::Instant];
+        destroy.abilities = vec![spell_ability(
+            COUNTERSPELL, vec![TargetRequirement::Creature], vec![Operation::Destroy { target: 0 }],
+        )];
+        let catalog = fixture_catalog_v6(vec![
+            creature,
+            destroy,
+            creature_def(BEAR, "Borrowed creature", 2, 2, ManaColor::Green, vec![], vec![]),
+            creature_def(BLADE, "Other creature", 2, 2, ManaColor::Green, vec![], vec![]),
+            basic_land_def(MOUNTAIN, "Forest", ManaColor::Green),
+            basic_land_def(ISLAND, "Swamp", ManaColor::Black),
+        ]);
+        for (source_leaves_early, decline, eligible) in [
+            (false, false, true), (true, false, true),
+            (false, true, true), (false, false, false),
+        ] {
+            let mut borrowed = fixture_card(BEAR, B, Zone::Battlefield);
+            borrowed.controller = if eligible { A } else { B };
+            let mut game = game_with(catalog.clone(), vec![
+                fixture_card(SOULBOND, A, Zone::Hand),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield),
+                fixture_card(COUNTERSPELL, B, Zone::Hand),
+                fixture_card(ISLAND, B, Zone::Battlefield),
+                fixture_card(BLADE, B, Zone::Battlefield),
+                borrowed,
+            ]);
+            let land = find_ref(&game, A, Zone::Battlefield, MOUNTAIN);
+            submit_matching(&mut game, |action| matches!(action, Action::Activate { source, .. } if *source == land), vec![]);
+            let hand = find_ref(&game, A, Zone::Hand, SOULBOND);
+            submit_matching(&mut game, |action| matches!(action, Action::Cast { source, .. } if *source == hand), vec![]);
+            pass_round(&mut game, [A, B]);
+            let source = find_ref(&game, A, Zone::Battlefield, SOULBOND);
+            let remove_source = |game: &mut Game| {
+                pass(game);
+                let swamp = find_ref(game, B, Zone::Battlefield, ISLAND);
+                submit_matching(game, |action| matches!(action, Action::Activate { source, .. } if *source == swamp), vec![]);
+                let hand = find_ref(game, B, Zone::Hand, COUNTERSPELL);
+                submit_matching(game, |action| matches!(action, Action::Cast { source, .. } if *source == hand), vec![
+                    ChoiceInput { slot:"target_0".into(), values:vec![ChoiceValue::Target {
+                        target:Target::Object { object:source },
+                    }] },
+                ]);
+                pass(game);
+                pass(game);
+                assert_eq!(find_ref(game, A, Zone::Graveyard, SOULBOND).id, source.id);
+                assert!(scheduler::stack(game.trusted_state()).last().is_some_and(|entry|
+                    entry.object.program.ability.as_deref().is_some_and(|id| id.ends_with(":champion:leave"))));
+            };
+            if source_leaves_early {
+                remove_source(&mut game);
+                pass_round(&mut game, [A, B]); // Departure resolves with an empty link.
+            }
+
+            let candidate = find_ref(&game, B, Zone::Battlefield, BEAR);
+            let opponent = find_ref(&game, B, Zone::Battlefield, BLADE);
+            pass_round(&mut game, [A, B]);
+            if !eligible {
+                assert_eq!(find_ref(&game, A, Zone::Graveyard, SOULBOND).id, source.id);
+                assert_eq!(find_ref(&game, B, Zone::Battlefield, BEAR), candidate);
+                continue;
+            }
+            game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            if decline {
+                submit_matching(&mut game, |action| *action == Action::Choose, vec![ChoiceInput {
+                    slot:"champion_exile".into(), values:vec![ChoiceValue::Option { id:"decline".into() }],
+                }]);
+                assert_eq!(find_ref(&game, A, Zone::Graveyard, SOULBOND).id, source.id);
+                assert_eq!(find_ref(&game, B, Zone::Battlefield, BEAR), candidate);
+                continue;
+            }
+            let decision = game.observe(Viewer::Seat(A)).unwrap().decision.unwrap();
+            let offer = decision.offers.iter().find(|offer| offer.action == Action::Choose).unwrap();
+            let choice = |object| ChoiceInput { slot:"champion_exile".into(), values:vec![
+                ChoiceValue::Target { target:Target::Object { object } },
+            ] };
+            assert!(game.submit(&Command {
+                pilot:A, expected_revision:decision.revision, decision_id:decision.id, offer_id:offer.id,
+                selection:Selection { choices:vec![choice(opponent)] },
+            }).is_err());
+            submit_matching(&mut game, |action| *action == Action::Choose, vec![choice(candidate)]);
+            let exiled = find_ref(&game, B, Zone::Exile, BEAR);
+            assert_eq!(exiled.id, candidate.id);
+            assert_ne!(exiled, candidate);
+            let snapshot = game.snapshot();
+            let mut tampered = serde_json::to_value(&snapshot).unwrap();
+            tampered["state"]["exile_links"][0]["lifetime"]["champion"]["pair"]["line"] = json!(2);
+            assert!(Game::restore(catalog.clone(), serde_json::from_value(tampered).unwrap()).is_err());
+            game = Game::restore(catalog.clone(), snapshot).unwrap();
+            if source_leaves_early {
+                // An already resolved departure cannot return a later exile.
+                assert!(scheduler::stack(game.trusted_state()).is_empty());
+                assert_eq!(find_ref(&game, B, Zone::Exile, BEAR), exiled);
+            } else {
+                remove_source(&mut game);
+                assert_eq!(find_ref(&game, B, Zone::Exile, BEAR), exiled);
+                pass_round(&mut game, [A, B]);
+                let returned = find_ref(&game, B, Zone::Battlefield, BEAR);
+                assert_eq!(returned.id, exiled.id);
+                assert_ne!(returned, exiled);
+                assert_eq!(game.trusted_state().object(returned).unwrap().controller, B);
+            }
+        }
     }
 
     #[test]

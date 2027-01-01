@@ -1,14 +1,51 @@
 //! Lowering for `fixed_bolster` (and alias `bolster`).
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
 
+use crate::lowering::input::AbilityIR;
 use crate::lowering::context::{LoweringContext, LoweringResult, err, require_v6, str_field};
 
 use super::support::{as_positive_u32, req_field, req_str, require_ability, require_exact_keys};
+
+fn tapped_creature_count_effect() -> Value {
+    json!({"op": "dragonscale_general_end_step_bolster", "player": "$controller"})
+}
+
+pub(crate) fn matches_tapped_creature_end_step(ability: &AbilityIR) -> bool {
+    ability.event == "step.begin"
+        && ability.active_zone == "battlefield"
+        && ability.has_capability("trigger.end_step.bolster_tapped_creatures")
+        && ability.event_condition.as_ref().is_none_or(Value::is_null)
+        && ability.target_schema.as_ref().is_none_or(Value::is_null)
+        && ability.cost_schema.as_ref().is_none_or(Value::is_null)
+        && ability.trigger_limit.as_ref().is_none_or(Value::is_null)
+        && ability.modes.is_empty()
+        && ability.handlers.is_empty()
+        && ability.destination.is_none()
+        && !ability.has_coverage("intervening_condition")
+        && ability.effects.as_slice() == [tapped_creature_count_effect()]
+}
+
+pub(crate) fn lower_tapped_creature_count(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_v6(ctx, "bolster by tapped creature count")?;
+    if !matches_tapped_creature_end_step(require_ability(ctx)?)
+        || ctx.instruction_child_depth != 0
+        || !targets.is_empty()
+        || tapped_creature_count_effect().as_object() != Some(map)
+    {
+        return Err(err("bolster by tapped creature count requires its exact end step frame"));
+    }
+    Ok(Operation::BolsterTappedCreatures)
+}
 
 /// Lower `fixed_bolster` (and alias `bolster`) into [`Operation::Bolster`].
 ///

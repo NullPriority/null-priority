@@ -279,6 +279,7 @@ pub(super) fn score_extended_effect(
                     | DeclarationRestriction::BlockOnly { .. }
                     | DeclarationRestriction::SourceBlockPair { .. }
                     | DeclarationRestriction::RequiresAnotherAttacker
+                    | DeclarationRestriction::CantAttackOrBlockUnlessPowerAtLeast { .. }
                     | DeclarationRestriction::CantAttackOrBlockUnless { .. }
                     | DeclarationRestriction::AttackEachCombatIfAble
             );

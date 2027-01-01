@@ -9,7 +9,7 @@ use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequi
 use _np_rules_native::game::artifacts::entry::{DrawReplacementRule, EntryRule};
 use _np_rules_native::game::artifacts::instruction::Operation;
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
-use _np_rules_native::game::artifacts::AbilityKind;
+use _np_rules_native::game::artifacts::{AbilityKind, CounterKind};
 use _np_rules_native::game::artifacts::recipient::RecipientRef;
 use _np_rules_native::game::state::Zone;
 
@@ -29,6 +29,83 @@ fn req_bool(map: &Map<String, Value>, key: &str, label: &str) -> LoweringResult<
         .ok_or_else(|| err(format!("{label}.{key} must be a boolean")))
 }
 
+pub(crate) fn uses_source_death_counter(ctx: &LoweringContext<'_>, map: &Map<String, Value>) -> bool {
+    ctx.current_ability.is_some_and(|ability| ability.event == "creature.dies.self")
+        && map.get("count").and_then(Value::as_object).is_some_and(|count| {
+            count.get("origin").and_then(Value::as_str) == Some("source_characteristic")
+                && count.contains_key("counter_name")
+        })
+}
+
+pub(crate) fn uses_paired_death_counter_loss(ctx: &LoweringContext<'_>) -> bool {
+    ctx.current_ability.is_some_and(|ability| {
+        ability.effects.first().and_then(Value::as_object)
+            .is_some_and(|draw| uses_source_death_counter(ctx, draw))
+    })
+}
+
+fn source_death_counter(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    index: usize,
+) -> LoweringResult<CounterKind> {
+    let invalid = || err("death counter result requires the exact untargeted battlefield self-death body");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_instruction_index != Some(index)
+        || ctx.current_mode.is_some() || ctx.instruction_child_depth != 0
+        || ability.event != "creature.dies.self" || ability.active_zone != "battlefield"
+        || ability.event_condition.is_some()
+        || !ctx.has_capability("trigger.event.normalized_zone_change")
+        || !ctx.has_capability("zone.draw.library_to_hand")
+        || !ctx.has_capability("quantity_expression.scalar_effect_amount")
+        || ability.effects.get(index).and_then(Value::as_object) != Some(map)
+    {
+        return Err(invalid());
+    }
+    let draw = &ability.effects[0];
+    let count = draw.get("count").ok_or_else(invalid)?;
+    if draw != &serde_json::json!({"op":"draw","player":"$controller","private":true,"count":count}) {
+        return Err(invalid());
+    }
+    let name = count.get("counter_name").and_then(Value::as_str).ok_or_else(invalid)?;
+    let counter = match name {
+        "age" => CounterKind::Age,
+        "+1/+1" => CounterKind::PlusOnePlusOne,
+        "-1/-1" => CounterKind::MinusOneMinusOne,
+        "oil" => CounterKind::Oil,
+        _ => return Err(err("unsupported counter for a source death draw")),
+    };
+    let binding = crate::lowering::quantities::amount_binding_id(count)?;
+    if count != &serde_json::json!({
+        "binding_id":binding,"characteristic":null,"coefficient":1,"counter_name":name,
+        "history_fact":null,"kind":"scalar_effect_amount","origin":"source_characteristic",
+        "schema_version":2
+    }) {
+        return Err(invalid());
+    }
+    match ability.effects.as_slice() {
+        [_] if binding.is_none() && index == 0 => Ok(counter),
+        [_, loss] if counter == CounterKind::PlusOnePlusOne && binding.is_some()
+            && ctx.has_capability("resolution.effect_sequence.fixed_controller")
+            && ctx.has_capability("life.change.effect")
+            && loss == &serde_json::json!({"op":"lose_life","player":"$controller","amount":count}) =>
+        {
+            Ok(counter)
+        }
+        _ => Err(err("death counter draw and life loss must bind one identical committed counter count")),
+    }
+}
+
+pub(crate) fn lower_paired_death_counter_loss(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let counter = source_death_counter(ctx, map, targets, 1)?;
+    Ok(Operation::LoseLifeForSourceDeathCounter { counter })
+}
+
 /// Lower `draw` into:
 /// - [`Operation::Draw`] for `$controller` with fixed positive `count`
 /// - [`Operation::DrawAmount`] for `$controller` with V6 dynamic `count`
@@ -43,6 +120,19 @@ pub(crate) fn lower_draw_w9(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if uses_source_death_counter(ctx, map) {
+        let counter = source_death_counter(ctx, map, targets, 0)?;
+        return Ok(Operation::DrawForSourceDeathCounter { counter });
+    }
+    if map.contains_key("controller_upkeep_hand_refill") {
+        return lower_upkeep_hand_refill(ctx, map, targets);
+    }
+    if map.contains_key("draw_off_turn_cast_controller") {
+        return lower_off_turn_cast_draw(ctx, map, targets);
+    }
+    if map.contains_key("committed_noncombat_opponent_draw_version") {
+        return lower_noncombat_damage_draw(ctx, map, targets);
+    }
     if map.contains_key("private") {
         require_exact_keys(map, &["op", "player", "count", "private"], "draw")?;
         if !req_bool(map, "private", "draw")? {
@@ -147,6 +237,120 @@ pub(crate) fn lower_draw_w9(
             "draw player binding `{other}` is not yet supported"
         ))),
     }
+}
+
+fn lower_upkeep_hand_refill(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::{
+        AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
+    };
+    if ctx.schema_version < 6 || ctx.current_instruction_index != Some(0)
+        || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some() || !targets.is_empty()
+    {
+        return Err(err("upkeep refill requires one untargeted controller upkeep draw"));
+    }
+    let limit = ctx.current_ability.filter(|ability| {
+        ability.effects.first().and_then(Value::as_object) == Some(map)
+    }).and_then(crate::lowering::triggers::steps_and_draw::controller_upkeep_refill_limit)
+        .ok_or_else(|| err("upkeep refill draw and intervening hand threshold must match"))?;
+    Ok(Operation::DrawAmount {
+        amount: AmountExpr::Adjusted {
+            expr: Box::new(AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::ControllerHandCount,
+                    predicate: ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() },
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            }),
+            arithmetic: AmountArithmetic { multiplier: -1, offset: limit, ..Default::default() },
+        },
+    })
+}
+
+fn exact_event_draw(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    event: &str,
+    condition: &Value,
+    capability: &str,
+) -> bool {
+    ctx.schema_version >= 6
+        && ctx.current_instruction_index == Some(0)
+        && ctx.instruction_child_depth == 0
+        && ctx.current_mode.is_none()
+        && targets.is_empty()
+        && ctx.has_capability(capability)
+        && ctx.has_capability("zone.draw.library_to_hand")
+        && ctx.current_ability.is_some_and(|ability| {
+            ability.event == event
+                && ability.active_zone == "battlefield"
+                && ability.event_condition.as_ref() == Some(condition)
+                && ability.effects.len() == 1
+                && ability.effects[0].as_object() == Some(map)
+        })
+}
+
+fn lower_off_turn_cast_draw(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let condition = serde_json::json!({
+        "field": "controller", "op": "ne", "value": "$active_player"
+    });
+    let expected = serde_json::json!({
+        "count": 1, "draw_off_turn_cast_controller": 1, "op": "draw",
+        "player": "$context.controller", "private": true
+    });
+    if expected.as_object() != Some(map)
+        || !exact_event_draw(ctx, map, targets, "spell.cast", &condition,
+            "resolution.event_player.fixed_result")
+    {
+        return Err(err("off-turn cast draw requires one private draw for the committed off-turn caster"));
+    }
+    Ok(Operation::DrawFor {
+        amount: 1,
+        recipient: RecipientRef::ContextPlayer,
+    })
+}
+
+fn lower_noncombat_damage_draw(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+
+    let condition = serde_json::json!({"all": [
+        {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "target", "op": "ne", "value": "$source.controller"},
+        {"field": "combat", "op": "eq", "value": false}
+    ]});
+    let expected = serde_json::json!({
+        "committed_noncombat_opponent_draw_version": 1,
+        "count": {
+            "binding_id": null, "characteristic": null, "coefficient": 1,
+            "history_fact": null, "kind": "scalar_effect_amount",
+            "origin": "committed_event_amount", "schema_version": 1
+        },
+        "op": "draw", "player": "$controller", "private": true
+    });
+    if expected.as_object() != Some(map)
+        || !exact_event_draw(ctx, map, targets, "damage.dealt", &condition,
+            "trigger.result.controlled_noncombat_damage_private_draw")
+        || !ctx.has_capability("quantity_expression.scalar_effect_amount")
+    {
+        return Err(err("committed damage draw requires controlled noncombat damage dealt to an opponent"));
+    }
+    Ok(Operation::DrawAmount {
+        amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+    })
 }
 
 // ============================================================================
@@ -716,6 +920,38 @@ fn req_obj<'a>(
     req_field(map, key, label)?
         .as_object()
         .ok_or_else(|| err(format!("{label}.{key} must be an object")))
+}
+
+pub(crate) fn lower_draw_limit(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResult<AbilityKind> {
+    use serde_json::json;
+    let invalid = || err("draw limit requires its exact battlefield restriction and affected relation");
+    if ctx.schema_version < 6 || ability.event != "draw.permission" || ability.active_zone != "battlefield"
+        || !ability.has_capability("zone.draw.library_to_hand")
+        || !ability.effects.is_empty() || !ability.modes.is_empty()
+        || ability.target_schema.is_some() || ability.cost_schema.is_some()
+        || ability.event_condition.is_some() || ability.trigger_limit.is_some()
+    {
+        return Err(invalid());
+    }
+    let [handler] = ability.handlers.as_slice() else { return Err(invalid()); };
+    let opponents_only = match handler.get("condition")
+        .and_then(|condition| condition.get("affected_player_relation"))
+        .and_then(Value::as_str)
+    {
+        Some("any") => false,
+        Some("opponent") => true,
+        _ => return Err(invalid()),
+    };
+    if handler != &json!({
+        "condition":{"affected_player_relation":if opponents_only { "opponent" } else { "any" }},
+        "event":"draw.permission",
+        "handler_id":"restriction.draw.maximum-per-turn.v1",
+        "restriction":{"maximum_per_turn":1},
+        "schema_version":1
+    }) {
+        return Err(invalid());
+    }
+    Ok(AbilityKind::Entry { rule: EntryRule::DrawLimit { opponents_only } })
 }
 
 /// Lower the four schema-v6 static draw-replacement handlers into
@@ -1469,6 +1705,236 @@ mod tests {
     }
 
     #[test]
+    fn death_draw_binds_age_to_original_self_death_only() {
+        let record = test_record(None);
+        let program = test_program();
+        let effect = json!({"op":"draw","player":"$controller","private":true,
+            "count":{"binding_id":null,"characteristic":null,"coefficient":1,
+                "counter_name":"age","history_fact":null,"kind":"scalar_effect_amount",
+                "origin":"source_characteristic","schema_version":2}});
+        let mut ability = AbilityIR {
+            active_zone: "battlefield".into(), event: "creature.dies.self".into(),
+            effects: vec![effect.clone()],
+            capability_dependencies: [
+                "trigger.event.normalized_zone_change", "zone.draw.library_to_hand",
+                "quantity_expression.scalar_effect_amount",
+            ].into_iter().map(str::to_owned).collect(),
+            ..AbilityIR::default()
+        };
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_draw_w9(&ctx, effect.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        assert_eq!(lower(&ability).unwrap(), Operation::DrawForSourceDeathCounter {
+            counter: _np_rules_native::game::artifacts::CounterKind::Age,
+        });
+        ability.event = "creature.dies".into();
+        assert!(!matches!(lower(&ability), Ok(Operation::DrawForSourceDeathCounter { .. })));
+        ability.event = "creature.dies.self".into();
+        ability.effects[0]["count"]["counter_name"] = json!("charge");
+        assert!(lower(&ability).is_err());
+    }
+
+    #[test]
+    fn death_draw_counters_are_named_and_paired_loss_shares_the_receipt() {
+        use crate::lowering::instructions::damage_life::{lower_draw, lower_lose_life};
+
+        let record = test_record(None);
+        let program = test_program();
+        let mut draw = json!({"op":"draw","player":"$controller","private":true,
+            "count":{"binding_id":null,"characteristic":null,"coefficient":1,
+                "counter_name":"+1/+1","history_fact":null,"kind":"scalar_effect_amount",
+                "origin":"source_characteristic","schema_version":2}});
+        let mut ability = AbilityIR {
+            active_zone: "battlefield".into(), event: "creature.dies.self".into(),
+            effects: vec![draw.clone()],
+            capability_dependencies: [
+                "trigger.event.normalized_zone_change", "zone.draw.library_to_hand",
+                "quantity_expression.scalar_effect_amount", "life.change.effect",
+                "resolution.effect_sequence.fixed_controller",
+            ].into_iter().map(str::to_owned).collect(),
+            ..AbilityIR::default()
+        };
+        let lower = |ability: &AbilityIR, index: usize| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(index);
+            ctx.current_ability = Some(ability);
+            let map = ability.effects[index].as_object().unwrap();
+            match index {
+                0 => lower_draw(&ctx, map, &[], &mut Vec::new()),
+                _ => lower_lose_life(&ctx, map, &[], &mut Vec::new()),
+            }
+        };
+        for (name, counter) in [
+            ("+1/+1", CounterKind::PlusOnePlusOne), ("-1/-1", CounterKind::MinusOneMinusOne),
+            ("oil", CounterKind::Oil), ("age", CounterKind::Age),
+        ] {
+            ability.effects[0]["count"]["counter_name"] = json!(name);
+            assert_eq!(lower(&ability, 0).unwrap(), Operation::DrawForSourceDeathCounter { counter });
+        }
+        draw["count"]["binding_id"] = json!("front:shared:x");
+        let loss = json!({"op":"lose_life","player":"$controller","amount":draw["count"]});
+        ability.effects = vec![draw.clone(), loss.clone()];
+        assert_eq!(lower(&ability, 0).unwrap(), Operation::DrawForSourceDeathCounter {
+            counter: CounterKind::PlusOnePlusOne,
+        });
+        assert_eq!(lower(&ability, 1).unwrap(), Operation::LoseLifeForSourceDeathCounter {
+            counter: CounterKind::PlusOnePlusOne,
+        });
+        for (field, value) in [
+            ("binding_id", json!("front:different:x")), ("coefficient", json!(2)),
+            ("counter_name", json!("oil")),
+        ] {
+            ability.effects[1]["amount"][field] = value;
+            assert!(lower(&ability, 0).is_err());
+            assert!(lower(&ability, 1).is_err());
+            ability.effects[1] = loss.clone();
+        }
+        ability.effects.pop();
+        assert!(lower(&ability, 0).is_err());
+    }
+
+    #[test]
+    fn upkeep_refill_keeps_the_guard_and_resolving_hand_difference_in_sync() {
+        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+
+        let record = test_record(None);
+        let program = test_program();
+        let draw = json!({
+            "op":"draw","player":"$controller",
+            "controller_upkeep_hand_refill":{"limit":7,"schema_version":1}
+        });
+        let mut ability = AbilityIR {
+            active_zone: "battlefield".into(),
+            event: "step.begin".into(),
+            event_condition: Some(json!({"all":[
+                {"all":[
+                    {"field":"player","op":"eq","value":"$source.controller"},
+                    {"field":"step","op":"eq","value":"upkeep"}
+                ]},
+                {"field":"fixed_public_state_condition","op":"truthy","value":true,
+                    "condition":{"kind":"controller_hand_count_at_most","amount":6,
+                        "counter_name":null,"schema_version":1}}
+            ]})),
+            effects: vec![draw.clone()],
+            capability_dependencies: vec![
+                "zone.draw.library_to_hand".into(),
+                "trigger.condition.controller_upkeep_hand_refill".into(),
+                "trigger.condition.fixed_public_state".into(),
+            ],
+            ..AbilityIR::default()
+        };
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_draw_w9(&ctx, draw.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        let Operation::DrawAmount { amount: AmountExpr::Adjusted { arithmetic, .. } } =
+            lower(&ability).unwrap()
+        else {
+            panic!("expected a live difference");
+        };
+        assert_eq!(arithmetic.apply(2).unwrap(), 5);
+        assert_eq!(arithmetic.apply(6).unwrap(), 1);
+        ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["amount"] = json!(7);
+        assert!(lower(&ability).is_err());
+    }
+
+    #[test]
+    fn off_turn_cast_draw_binds_caster_and_rejects_wrong_roles() {
+        let record = test_record(None);
+        let program = test_program();
+        let draw = json!({
+            "op":"draw", "player":"$context.controller", "count":1,
+            "private":true, "draw_off_turn_cast_controller":1
+        });
+        let mut ability = AbilityIR {
+            active_zone: "battlefield".into(),
+            event: "spell.cast".into(),
+            event_condition: Some(json!({"field":"controller","op":"ne","value":"$active_player"})),
+            effects: vec![draw.clone()],
+            capability_dependencies: vec![
+                "zone.draw.library_to_hand".into(),
+                "resolution.event_player.fixed_result".into(),
+            ],
+            ..AbilityIR::default()
+        };
+        let lower = |ability: &AbilityIR, descriptor: &Value, targets: &[TargetRequirement]| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_draw_w9(&ctx, descriptor.as_object().unwrap(), targets, &mut Vec::new())
+        };
+        assert_eq!(
+            lower(&ability, &draw, &[]).unwrap(),
+            Operation::DrawFor { amount: 1, recipient: RecipientRef::ContextPlayer }
+        );
+        assert!(lower(&ability, &draw, &[TargetRequirement::Player]).is_err());
+        for (field, value) in [
+            ("player", json!("$controller")),
+            ("draw_off_turn_cast_controller", json!(2)),
+            ("private", json!(false)),
+        ] {
+            let mut invalid = draw.clone();
+            invalid[field] = value;
+            ability.effects[0] = invalid.clone();
+            assert!(lower(&ability, &invalid, &[]).is_err());
+        }
+        ability.effects[0] = draw.clone();
+        ability.event_condition.as_mut().unwrap()["op"] = json!("eq");
+        assert!(lower(&ability, &draw, &[]).is_err());
+    }
+
+    #[test]
+    fn noncombat_damage_draw_requires_exact_dealt_amount_and_opponent() {
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+
+        let record = test_record(None);
+        let program = test_program();
+        let draw = json!({
+            "committed_noncombat_opponent_draw_version":1,
+            "count":{
+                "binding_id":null, "characteristic":null, "coefficient":1,
+                "history_fact":null, "kind":"scalar_effect_amount",
+                "origin":"committed_event_amount", "schema_version":1
+            },
+            "op":"draw", "player":"$controller", "private":true
+        });
+        let mut ability = AbilityIR {
+            active_zone: "battlefield".into(),
+            event: "damage.dealt".into(),
+            event_condition: Some(json!({"all":[
+                {"field":"source_controller","op":"eq","value":"$source.controller"},
+                {"field":"target_kind","op":"eq","value":"player"},
+                {"field":"target","op":"ne","value":"$source.controller"},
+                {"field":"combat","op":"eq","value":false}
+            ]})),
+            effects: vec![draw.clone()],
+            capability_dependencies: vec![
+                "zone.draw.library_to_hand".into(),
+                "quantity_expression.scalar_effect_amount".into(),
+                "trigger.result.controlled_noncombat_damage_private_draw".into(),
+            ],
+            ..AbilityIR::default()
+        };
+        let lower = |ability: &AbilityIR, descriptor: &Value| {
+            let mut ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+            ctx.current_ability = Some(ability);
+            lower_draw_w9(&ctx, descriptor.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        assert_eq!(
+            lower(&ability, &draw).unwrap(),
+            Operation::DrawAmount { amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) }
+        );
+        let mut invalid = draw.clone();
+        invalid["count"]["coefficient"] = json!(2);
+        ability.effects[0] = invalid.clone();
+        assert!(lower(&ability, &invalid).is_err());
+        ability.effects[0] = draw.clone();
+        ability.event_condition.as_mut().unwrap()["all"][2]["op"] = json!("eq");
+        assert!(lower(&ability, &draw).is_err());
+    }
+
+    #[test]
     fn draw_private_key_optional_in_v6_and_required_pre_v6() {
         let rec = test_record(Some("{U}"));
         let prog = test_program();
@@ -1528,6 +1994,35 @@ mod tests {
         .unwrap_err()
         .message;
         assert!(v5_err.contains("private: true"));
+    }
+
+    #[test]
+    fn draw_limit_requires_its_exact_static_player_relation() {
+        let record = test_record(None);
+        let mut program = test_program();
+        program.abilities.push(AbilityIR {
+            event: "draw.permission".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: vec!["zone.draw.library_to_hand".into()],
+            ..AbilityIR::default()
+        });
+        program.abilities[0].handlers = vec![serde_json::json!({
+            "condition":{"affected_player_relation":"opponent"},
+            "event":"draw.permission","handler_id":"restriction.draw.maximum-per-turn.v1",
+            "restriction":{"maximum_per_turn":1},"schema_version":1
+        })];
+        let lower = |program: &crate::lowering::input::CardProgram| {
+            lower_draw_limit(&LoweringContext::new(&record, program, 6), &program.abilities[0])
+        };
+        assert!(matches!(lower(&program).unwrap(), AbilityKind::Entry {
+            rule: EntryRule::DrawLimit { opponents_only:true },
+        }));
+        program.abilities[0].handlers[0]["condition"]["affected_player_relation"] = serde_json::json!("any");
+        assert!(matches!(lower(&program).unwrap(), AbilityKind::Entry {
+            rule: EntryRule::DrawLimit { opponents_only:false },
+        }));
+        program.abilities[0].handlers[0]["restriction"]["maximum_per_turn"] = serde_json::json!(2);
+        assert!(lower(&program).is_err());
     }
 
     #[test]

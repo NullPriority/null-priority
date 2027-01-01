@@ -89,6 +89,67 @@ fn make_ctx_data(
 }
 
 #[test]
+fn tap_and_stun_lowers_an_optional_permanent_group() {
+    use _np_rules_native::game::artifacts::instruction::{CounterKind, MultiTargetCounterAmount};
+
+    let tap = json!({"op":"tap_targets","cards":"$targets","maximum_targets":2});
+    let stun = json!({
+        "op":"place_counters_on_targets","cards":"$targets","source":"$source",
+        "maximum_targets":2,"amount":2,"counter":"stun","schema_version":2
+    });
+    let (record, program) = make_ctx_data(
+        "resolve", "stack", Some("{3}{U}"), Vec::new(), vec![tap.clone(), stun.clone()],
+    );
+    let base = LoweringContext::new(&record, &program, 6);
+    let ctx = base.for_ability(&program.abilities[0]).unwrap();
+    let mut schema = json!({
+        "categories":["permanent"],"up_to":2,"types_any":["artifact","creature"],
+        "zones":["battlefield"]
+    });
+    let groups = crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap();
+    let lower = |index, effect: &Value, groups: &[TargetGroup]| {
+        lower_instruction_with_groups(&ctx.for_instruction(index), effect, &[], groups, &mut Vec::new())
+    };
+    assert_eq!(lower(0, &tap, &groups).unwrap(), Operation::SetAnnouncedTargetsTapped { tapped: true });
+    assert!(matches!(lower(1, &stun, &groups).unwrap(), Operation::AddCountersToTargets {
+        kind: CounterKind::Stun,
+        count: MultiTargetCounterAmount::Fixed(2),
+        up_to: Some(2),
+        ..
+    }));
+    schema["up_to"] = json!(3);
+    let wrong_bounds = crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap();
+    assert!(lower(0, &tap, &wrong_bounds).is_err());
+}
+
+#[test]
+fn fixed_creature_protection_grant_preserves_keywords_and_rejects_noncreature_scope() {
+    use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+
+    let mut effect = json!({
+        "op":"modify_all_matching_permanents_until_end_of_turn",
+        "predicate":{"zones":["battlefield"],"controller":"$controller","types_all":["creature"]},
+        "power":0,"toughness":0,"keywords":["Lifelink","Indestructible"],
+        "protection_from_each_color":true
+    });
+    let (record, program) = make_ctx_data(
+        "resolve", "stack", Some("{3}{W}"),
+        vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"], vec![],
+    );
+    let root = LoweringContext::new(&record, &program, 6);
+    let ctx = root.for_ability(&program.abilities[0]).unwrap().for_mode(1).unwrap().for_instruction(0);
+    let lower = |value: &serde_json::Value| lower_instruction_with_derivatives(&ctx, value, &[], &mut Vec::new());
+    let Operation::ModifySelection { modifier, .. } = lower(&effect).unwrap() else {
+        panic!("expected fixed modifier");
+    };
+    assert_eq!(modifier.protection, [ProtectionQuality::AllColors]);
+    assert!(modifier.keywords.contains(&Keyword::Lifelink));
+    assert!(modifier.keywords.contains(&Keyword::Indestructible));
+    effect["predicate"]["types_all"] = json!(["land"]);
+    assert!(lower(&effect).is_err());
+}
+
+#[test]
 fn dynamic_create_token_checks_quantity_binding_and_registers_derivative() {
     let effect = json!({
         "op": "create_token",
@@ -203,6 +264,114 @@ fn mutation_counters_require_the_exact_self_event_and_source() {
     bad = raw;
     bad["extra"] = json!(true);
     assert!(lower(&bad,6).is_err());
+}
+
+#[test]
+fn graveyard_mana_value_requires_the_preceding_same_card_move() {
+    let reanimate = json!({"op":"reanimate","card":"$target.0","controller":"$controller","tapped":false});
+    let lose = json!({"op":"lose_life","player":"$controller","amount":{
+        "binding_id":null,"characteristic":"mana_value","coefficient":1,
+        "history_fact":null,"kind":"scalar_effect_amount",
+        "origin":"target_graveyard_mana_value","schema_version":15
+    }});
+    let caps = vec!["life.change.effect","quantity_expression.graveyard_target_mana_value",
+        "quantity_expression.scalar_effect_amount","resolution.effect_sequence.fixed_clauses",
+        "target.revalidate_resolution","zone.reanimate.fixed_target"];
+    let roles = [TargetRequirement::AnyGraveyard { predicate: ObjectPredicate {
+        zones: vec![Zone::Graveyard], types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    }, maximum_mana_value: None }];
+    let lower = |first: &Value, second: &Value| {
+        let (rec, prog) = make_ctx_data("resolve","stack",Some("{B}"),caps.clone(),vec![first.clone(), second.clone()]);
+        let ctx = LoweringContext::new(&rec,&prog,6).for_ability(&prog.abilities[0]).unwrap();
+        let move_op = lower_instruction_with_derivatives(&ctx.for_instruction(0), first, &roles, &mut vec![])?;
+        let loss_op = lower_instruction_with_derivatives(&ctx.for_instruction(1), second, &roles, &mut vec![])?;
+        Ok::<_, crate::lowering::context::LoweringError>((move_op, loss_op))
+    };
+    let (movement, loss) = lower(&reanimate, &lose).unwrap();
+    assert!(matches!(movement, Operation::ReanimateTargets { ref targets, tapped:false, entry_counter:None }
+        if targets.as_slice() == [0]));
+    assert_eq!(loss, Operation::LifeBatch { batch: LifeBatch {
+        amount: AmountExpr::Captured(BoundAmountRef::GraveyardTargetManaValue),
+        losers: RecipientRef::Controller, gain: CompanionGain::None,
+    } });
+    let mut wrong = reanimate;
+    wrong["tapped"] = json!(true);
+    assert!(lower(&wrong, &lose).is_err());
+}
+
+#[test]
+fn opponent_creature_count_loss_can_precede_only_its_all_creature_sweep() {
+    let first = json!({"op":"lose_life","player":"$target.0","amount":{
+        "kind":"target_player_public_query_amount","schema_version":1,"target_index":0,
+        "amount":{"kind":"public_query_effect_amount","schema_version":1,"coefficient":1,
+            "quantity":{"schema_version":1,"scope":"controller_zone","counter_name":null,
+                "exclude_source":false,"exclude_attached_object":false,
+                "query":{"zones":["battlefield"],"types_all":["creature"]}}}
+    }});
+    let mut sweep = json!({"op":"destroy_all","source":"$source","set":{
+        "controller_relation":"any","exclude_source":false,"target_controller":null,
+        "query":{"zones":["battlefield"],"types_all":["creature"]}
+    }});
+    let lower = |loss: &Value, destroy: &Value, index| {
+        let (rec, prog) = make_ctx_data("resolve","stack",Some("{3}{B}{B}"),vec![
+            "life.change.effect", "permanent.destroy.fixed_set", "quantity_expression.public_query_effect_amount",
+            "quantity_expression.target_player_public_query", "resolution.effect.target_creature_count_loss_then_destroy",
+            "target.revalidate_resolution",
+        ],vec![loss.clone(),destroy.clone()]);
+        let ctx = LoweringContext::new(&rec,&prog,6).for_ability(&prog.abilities[0]).unwrap().for_instruction(index);
+        lower_instruction_with_derivatives(&ctx,destroy,&[TargetRequirement::OpponentPlayer],&mut vec![])
+    };
+    assert!(matches!(lower(&first,&sweep,1).unwrap(), Operation::DestructionBatch { .. }));
+    assert!(lower(&first,&sweep,0).is_err());
+    let mut wrong_loss = first.clone();
+    wrong_loss["player"] = json!("$controller");
+    assert!(lower(&wrong_loss,&sweep,1).is_err());
+    sweep["set"]["query"]["types_all"] = json!(["artifact"]);
+    assert!(lower(&first,&sweep,1).is_err());
+}
+
+#[test]
+fn player_battlefield_count_dispatch_keeps_subject_and_recipient_separate() {
+    let count = json!({
+        "kind":"target_player_public_query_amount","schema_version":1,"target_index":0,
+        "amount":{"kind":"public_query_effect_amount","schema_version":1,"coefficient":1,
+            "quantity":{"schema_version":1,"scope":"controller_zone","counter_name":null,
+                "exclude_source":false,"exclude_attached_object":false,
+                "query":{"zones":["battlefield"],"types_all":["creature"],"tapped":true}}}
+    });
+    let caps = vec![
+        "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+        "life.change.effect", "quantity_expression.public_query_effect_amount",
+        "quantity_expression.target_player_public_query", "target.revalidate_resolution",
+        "zone.draw.library_to_hand",
+    ];
+    let draw = json!({"op":"draw","player":"$controller","private":true,"count":count});
+    let gain = json!({"op":"life","player":"$controller","delta":count});
+    let loss = json!({"op":"lose_life","player":"$target.0","amount":count});
+    let hit = json!({"op":"damage","source":"$source","target":"$target.0","amount":count});
+    let lower = |node:&Value, roles:&[TargetRequirement]| {
+        let (rec, prog) = make_ctx_data("resolve","stack",Some("{2}{U}"),caps.clone(),vec![node.clone()]);
+        let ctx = LoweringContext::new(&rec,&prog,6).for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        lower_instruction_with_derivatives(&ctx,node,roles,&mut vec![])
+    };
+    let roles = [TargetRequirement::OpponentPlayer];
+    assert!(matches!(lower(&draw,&roles).unwrap(),
+        Operation::DrawAmount { amount:AmountExpr::TargetPlayerBattlefieldCount { slot:0,.. } }));
+    assert!(matches!(lower(&gain,&roles).unwrap(), Operation::GainLifeAmount {
+        recipient: RecipientRef::Controller, amount: AmountExpr::TargetPlayerBattlefieldCount { slot:0,.. }
+    }));
+    assert!(matches!(lower(&loss,&roles).unwrap(), Operation::LifeBatch { batch: LifeBatch {
+        losers: RecipientRef::AnnouncedTarget { slot:0 }, amount: AmountExpr::TargetPlayerBattlefieldCount { slot:0,.. },
+        gain: CompanionGain::None,
+    } }));
+    assert!(matches!(lower(&hit,&roles).unwrap(), Operation::DamageAmount {
+        target:0, amount: AmountExpr::TargetPlayerBattlefieldCount { slot:0,.. }
+    }));
+    for node in [&draw,&gain,&loss,&hit] {
+        assert!(lower(node, &[TargetRequirement::Creature]).is_err());
+        assert!(lower(node, &[]).is_err());
+    }
 }
 
 #[test]
@@ -1202,6 +1371,40 @@ fn wave4_optional_mana_payment_and_madness_corpus_shapes() {
         },
     });
     assert!(lower_instruction(&ctx, &madness_life, &[]).is_err());
+}
+
+#[test]
+fn untap_binds_the_declared_fixed_permanent_group() {
+    let effect = json!({"op":"untap","card":"$target_group.clause_1.0"});
+    let (record, mut program) = make_ctx_data(
+        "resolve", "stack", Some("{2}{U}"),
+        vec!["permanent.untap.effect", "target.revalidate_resolution"],
+        vec![effect.clone()],
+    );
+    let mut schema = json!({"groups":[
+        {"categories":["spell"],"id":"clause_0","min":1,"max":1,"source_exclusion":true,"zones":["stack"]},
+        {"categories":["permanent"],"id":"clause_1","min":1,"max":1,"types_any":["land"],"zones":["battlefield"]}
+    ]});
+    program.abilities[0].target_schema = Some(schema.clone());
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let ctx = ctx.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+    let targets = [
+        TargetRequirement::StackSpell { exclude_self: true, predicate: None },
+        TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        }},
+    ];
+    assert_eq!(lower_instruction(&ctx, &effect, &targets).unwrap(),
+        Operation::UntapTarget { target: 1 });
+    for card in ["$target_group.clause_0.0", "$target_group.clause_1.1", "$target_group.clause_1.00", "$target_group.absent.0"] {
+        assert!(lower_instruction(&ctx, &json!({"op":"untap","card":card}), &targets).is_err());
+    }
+    schema["groups"][0]["min"] = json!(0);
+    program.abilities[0].target_schema = Some(schema);
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let ctx = ctx.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+    assert!(lower_instruction(&ctx, &effect, &targets).is_err());
 }
 
 #[test]

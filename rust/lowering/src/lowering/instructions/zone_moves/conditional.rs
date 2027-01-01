@@ -41,6 +41,27 @@ fn require_exact_keys(
 ///
 /// All other shapes (event `$context.card` moves, haunt, death-exile,
 /// card-specific version flags) fail closed explicitly.
+fn ability_has_counter_source_reset(ability: &crate::lowering::input::AbilityIR) -> bool {
+    ability.event == "counter.committed_transition.v1" && ability.active_zone == "battlefield"
+        && ability.has_capability("trigger.result.source_counter_threshold_reset")
+        && ability.has_capability("trigger.event.committed_counter_placement_transition")
+        && ability.event_condition.as_ref().is_some_and(|condition|
+            crate::lowering::triggers::entry_and_zone::counters::parse_counter_threshold_condition(condition).is_some())
+}
+
+pub(crate) fn haunt_pair_count(
+    ctx: &LoweringContext<'_>, ability: &crate::lowering::input::AbilityIR,
+) -> usize {
+    ctx.program.abilities.iter().filter(|other| {
+        other.event == "permanent.graveyard.self" && other.active_zone == "battlefield"
+            && other.has_capability("trigger.keyword.haunt")
+            && other.resolved_face_id() == ability.resolved_face_id()
+            && other.effects == [serde_json::json!({
+                "op":"move_if_in_zone", "card":"$target.0", "permanent_haunt_version":1
+            })]
+    }).count()
+}
+
 pub(crate) fn lower_move_if_in_zone(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -52,6 +73,74 @@ pub(crate) fn lower_move_if_in_zone(
     }
     if str_field(map, "op") != Some("move_if_in_zone") {
         return Err(err("expected opcode `move_if_in_zone`"));
+    }
+    if map.contains_key("permanent_haunt_version") {
+        let ability = ctx.current_ability.ok_or_else(|| err("haunt lacks its resolving ability"))?;
+        let expected = serde_json::json!({
+            "op":"move_if_in_zone", "card":"$target.0", "permanent_haunt_version":1
+        });
+        if expected.as_object() != Some(map) || ability.event != "permanent.graveyard.self"
+            || ability.active_zone != "battlefield" || ability.effects.as_slice() != [expected]
+            || ability.event_condition.as_ref().is_some_and(|condition| !condition.is_null())
+            || ability.trigger_limit.as_ref().is_some_and(|limit| !limit.is_null())
+            || !ability.modes.is_empty() || ctx.has_instruction_children()
+            || !ctx.has_capability("trigger.keyword.haunt")
+            || !ctx.has_capability("target.revalidate_resolution")
+            || !crate::lowering::targets::is_creature_target_list(targets)
+            || ctx.program.abilities.iter().filter(|other| other.event == "permanent.graveyard"
+                && other.active_zone == "exile" && other.resolved_face_id() == ability.resolved_face_id()
+                && other.has_coverage("identity_pinned_exiled_haunt_link")).count() != 1
+        {
+            return Err(err("haunt requires an exact untampered self-death and one creature target"));
+        }
+        return Ok(Operation::Haunt { target: 0 });
+    }
+    if map.contains_key("graveyard_arrival_exile_v1") {
+        use _np_rules_native::game::artifacts::{AbilityKind, ObjectPredicate, TriggerEvent};
+        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        require_exact_keys(map, &["op", "card", "from", "destination",
+            "arrival_identity", "graveyard_arrival_exile_v1"], "move_if_in_zone")?;
+        let ability = ctx.current_ability.ok_or_else(|| err("graveyard arrival lacks its trigger"))?;
+        if !targets.is_empty()
+            || map.get("graveyard_arrival_exile_v1").and_then(Value::as_u64) != Some(1)
+            || str_field(map, "card") != Some("$context.card")
+            || str_field(map, "arrival_identity") != Some("$context.card_object_identity")
+            || str_field(map, "from") != Some("graveyard")
+            || str_field(map, "destination") != Some("exile")
+            || ability.event != "card.enter_graveyard"
+            || !ctx.has_capability("card.exile.public_graveyard")
+            || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+                Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield, timing: Timing::Zone {
+                        transition: ZoneTiming::EnterGraveyard, subject: SubjectRelation::Other,
+                        predicate, token: Some(false), mana_value_at_most: None, equipped: None,
+                    }, cardinality: Cardinality::EachMember, limit: None, intervening: None,
+                }) }) if predicate == ObjectPredicate { zones: vec![Zone::Graveyard], ..Default::default() })
+        {
+            return Err(err("exile requires the exact other physical graveyard arrival"));
+        }
+        return Ok(Operation::MoveEventCardToOwnerZone {
+            destination: Zone::Exile,
+            position: None,
+            require_zone_change_counter: true,
+        });
+    }
+    if map.contains_key("expected_object_identity") {
+        let exact = serde_json::json!({
+            "op": "move_if_in_zone", "card": "$context.card",
+            "expected_object_identity": "$context.card_object_identity",
+            "from": "battlefield", "destination": "exile",
+        });
+        let Some(ability) = ctx.current_ability else {
+            return Err(err("counter source exile lacks its resolving ability"));
+        };
+        if exact.as_object() != Some(map) || !targets.is_empty() || ctx.has_instruction_children()
+            || !ability_has_counter_source_reset(ability)
+        {
+            return Err(err("counter source exile requires the exact committed self transition"));
+        }
+        // Threshold admission binds the event subject to this same incarnation.
+        return Ok(Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None });
     }
     // Shape A: controlled self-sacrifice from battlefield to graveyard (5 cards).
     if map.len() == 6 {
@@ -451,6 +540,76 @@ mod tests {
 
     fn as_map(val: &Value) -> &Map<String, Value> {
         val.as_object().expect("test payload must be object")
+    }
+
+    #[test]
+    fn haunt_lowering_requires_paired_self_death_and_exact_exile_occurrence() {
+        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+        let payload = json!({"op":"move_if_in_zone", "card":"$target.0", "permanent_haunt_version":1});
+        let (record, mut program) = make_ctx_data(vec![payload.clone()]);
+        let setup = &mut program.abilities[0];
+        setup.event = "permanent.graveyard.self".into();
+        setup.active_zone = "battlefield".into();
+        setup.destination = None;
+        setup.capability_dependencies = vec!["trigger.keyword.haunt".into(), "target.revalidate_resolution".into()];
+        program.abilities.push(AbilityIR {
+            face_id: Some("front".into()), active_zone: "exile".into(), event: "permanent.graveyard".into(),
+            coverage: vec!["identity_pinned_exiled_haunt_link".into()],
+            capability_dependencies: vec!["trigger.event.normalized_zone_change".into()],
+            event_condition: Some(json!({"field":"haunted_permanent_departure", "op":"eq", "value":true})),
+            ..Default::default()
+        });
+        let base = LoweringContext::new(&record, &program, 6);
+        let context = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let run = |node: &Value, targets: &[TargetRequirement]| {
+            lower_move_if_in_zone(&context, as_map(node), targets, &mut vec![])
+        };
+        assert_eq!(run(&payload, &[TargetRequirement::Creature]).unwrap(), Operation::Haunt { target: 0 });
+        assert!(run(&payload, &[TargetRequirement::Player]).is_err());
+        let mut changed = payload;
+        changed["card"] = json!("$target.1");
+        assert!(run(&changed, &[TargetRequirement::Creature]).is_err());
+        let companion = &program.abilities[1];
+        assert_eq!(crate::lowering::triggers::lower_trigger(&base, companion).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::HauntedPermanentDied }));
+        let mut near = companion.clone();
+        near.event_condition = Some(json!({"field":"haunted_permanent_departure", "op":"eq", "value":false}));
+        assert!(crate::lowering::triggers::lower_trigger(&base, &near).is_err());
+    }
+
+    #[test]
+    fn other_graveyard_arrival_exile_rejects_wrong_identity_or_source_scope() {
+        let effect = json!({
+            "op":"move_if_in_zone", "card":"$context.card", "from":"graveyard",
+            "destination":"exile", "arrival_identity":"$context.card_object_identity",
+            "graveyard_arrival_exile_v1":1
+        });
+        let (record, mut program) = make_ctx_data(vec![effect.clone()]);
+        let ability = &mut program.abilities[0];
+        ability.event = "card.enter_graveyard".into();
+        ability.active_zone = "battlefield".into();
+        ability.destination = None;
+        ability.coverage.push("current_ability_fragment_required".into());
+        ability.capability_dependencies.push("card.exile.public_graveyard".into());
+        ability.event_condition = Some(json!({"all":[
+            {"field":"token","op":"eq","value":false},
+            {"field":"card","op":"ne","value":"$source.ref"}
+        ]}));
+        let context = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(lower_move_if_in_zone(&context, as_map(&effect), &[], &mut vec![]).unwrap(),
+            Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Exile, position: None, require_zone_change_counter: true,
+            });
+        for (field, invalid) in [
+            ("from", json!("battlefield")),
+            ("arrival_identity", json!("$source.ref")),
+            ("graveyard_arrival_exile_v1", json!(2)),
+        ] {
+            let mut malformed = effect.clone();
+            malformed[field] = invalid;
+            assert!(lower_move_if_in_zone(&context, as_map(&malformed), &[], &mut vec![]).is_err());
+        }
     }
 
     #[test]

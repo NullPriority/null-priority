@@ -29,6 +29,45 @@ pub(crate) fn req_array<'a>(map: &'a Map<String, Value>, key: &str) -> LoweringR
         .ok_or_else(|| err(format!("field `{key}` must be an array")))
 }
 
+/// The source under the three-way graveyard trigger remains the permanent,
+/// never the creature or card whose movement supplied the occurrence.
+pub(super) fn has_bound_creature_graveyard_triggers(ctx: &LoweringContext<'_>) -> LoweringResult<bool> {
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+    use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
+
+    let ability = require_ability(ctx)?;
+    let Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subscriptions) }) =
+        crate::lowering::triggers::lower_trigger(ctx, ability)?
+    else { return Ok(false) };
+    if subscriptions.len() != 3 || subscriptions.iter().any(|sub| {
+        sub.source != SourceRoster::Battlefield || sub.cardinality != Cardinality::EachMember
+            || sub.intervening.is_some() || sub.limit.is_some()
+    }) {
+        return Ok(false);
+    }
+    let creature = |zone| ObjectPredicate {
+        zones: vec![zone], types_any: vec![CardType::Creature], ..Default::default()
+    };
+    let leaves = subscriptions.iter().any(|sub| matches!(&sub.timing,
+        Timing::LeaveGraveyard {
+            owner: PlayerRelation::Controller, predicate, active_player_only: false, destination: None,
+        } if *predicate == creature(Zone::Graveyard)));
+    let dies = subscriptions.iter().any(|sub| matches!(&sub.timing,
+        Timing::Zone {
+            transition: ZoneTiming::Dies, subject: SubjectRelation::Other, predicate,
+            token: None, mana_value_at_most: None, equipped: None,
+        } if *predicate == creature(Zone::Battlefield)));
+    let arrives = subscriptions.iter().any(|sub| matches!(&sub.timing,
+        Timing::ZoneFiltered {
+            transition: ZoneTiming::EnterGraveyard, subject: SubjectRelation::Any, predicate,
+            token: None, mana_value_at_most: None, equipped: None,
+            from_zone: None, exclude_from_zone: Some(Zone::Battlefield),
+            to_zones, active_player_only: false,
+        } if to_zones.is_empty() && *predicate == creature(Zone::Graveyard)));
+    Ok(leaves && dies && arrives)
+}
+
 fn require_resolving_source_w9(
     ctx: &LoweringContext<'_>,
     allow_self_entry: bool,
@@ -166,6 +205,7 @@ fn lower_w8_grouped_scoped_damage(
             let lowered = lower_amount_with_bindings(raw_amount, None, None, ctx.schema_version)?;
             if matches!(&lowered, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
                 && !(ctx.schema_version >= 6 && ctx.current_ability.is_some_and(crate::lowering::activations::has_loyalty_x))
+                && !crate::lowering::activations::verified_hand_channel_x(ctx)?
             {
                 require_announced_x(ctx)?;
             }
@@ -563,7 +603,30 @@ pub(crate) fn lower_damage_batch_w9(
         };
     }
 
-    require_resolving_source_w9(ctx, v6, v6)?;
+    let declared_player_attack = if v6
+        && str_field(map, "op") == Some("damage_each_opponent")
+        && ["trigger.event.player_attack_declared_count", "trigger.effect.fixed_event"]
+            .iter().all(|capability| ctx.has_capability(capability))
+        && let Some(ability) = ctx.current_ability
+        && ability.event == "player.attacks"
+        && ability.has_coverage("current_ability_fragment_required")
+    {
+        crate::lowering::triggers::combat::player_attacked::lower_player_attacks_subscription(
+            ctx.schema_version, ability,
+        )?.is_some()
+    } else {
+        false
+    };
+    let exact_hand_channel = v6 && targets.is_empty() && str_field(map, "op") == Some("damage_fixed_set")
+        && str_field(map, "source") == Some("$source")
+        && map.get("amount") == Some(&serde_json::json!({"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}))
+        && ctx.current_ability.is_some_and(|ability| ability.effects.as_slice() == [Value::Object(map.clone())])
+        && ctx.has_capability("damage.batch.fixed_set")
+        && !ctx.has_instruction_children()
+        && crate::lowering::activations::verified_hand_channel_x(ctx)?;
+    if !declared_player_attack && !exact_hand_channel {
+        require_resolving_source_w9(ctx, v6, v6)?;
+    }
     if !targets.is_empty() || str_field(map, "source") != Some("$source") || !has_stack_cap {
         if v6 && has_stack_cap && !targets.is_empty() && str_field(map, "source") == Some("$source")
         {
@@ -954,6 +1017,29 @@ mod tests {
         )
         .expect_err("death_exile_scope without target slot must fail closed");
         assert!(no_target_err.message.contains("death_exile_scope"));
+    }
+
+
+    #[test]
+    fn fixed_opponent_damage_admits_exact_declared_player_attack() {
+        let mut ability = ability_with(
+            "player.attacks",
+            "battlefield",
+            &["damage.source.stack_current_or_lki", "trigger.event.player_attack_declared_count",
+              "trigger.effect.fixed_event"],
+            &["current_ability_fragment_required", "fixed-typed-event-effect-trigger"],
+        );
+        ability.event_condition = Some(json!({"field": "attacker_count", "op": "gte", "value": 5}));
+        let damage = json!({"op": "damage_each_opponent", "source": "$source", "amount": 3});
+        let operation = run(6, &ability, damage.clone(), &[], lower_damage_batch_w9).unwrap();
+        assert!(matches!(operation, Operation::DamageBatch { batch }
+            if batch.amount == AmountExpr::Fixed(3) && batch.recipients == [RecipientRef::Opponents]));
+        assert!(run(5, &ability, damage.clone(), &[], lower_damage_batch_w9).is_err());
+        let mut wrong_source = damage.clone();
+        wrong_source["source"] = json!("$context.card");
+        assert!(run(6, &ability, wrong_source, &[], lower_damage_batch_w9).is_err());
+        ability.event_condition.as_mut().unwrap()["value"] = json!(true);
+        assert!(run(6, &ability, damage, &[], lower_damage_batch_w9).is_err());
     }
 
     #[test]

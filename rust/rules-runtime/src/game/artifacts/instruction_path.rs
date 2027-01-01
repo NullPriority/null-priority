@@ -34,9 +34,17 @@ pub enum InstructionBranch {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReturnToHandCheck {
+    ControlledByActor,
+    GraveyardCardSubtype { subtype: String },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectCondition {
     PaidKicker,
+    AnnouncedXAtLeast { minimum: u32 },
     PriorZoneCardType {
         slot: u8,
         origin: Zone,
@@ -46,6 +54,7 @@ pub enum EffectCondition {
         slot: u8,
         origin: Zone,
     },
+    ReturnToHandResult { slot: u8, check: ReturnToHandCheck },
     PublicCondition(crate::game::artifacts::quantity::PublicCondition),
 }
 
@@ -53,13 +62,16 @@ impl EffectCondition {
     pub(crate) fn requires_v6(&self) -> bool {
         matches!(
             self,
-            Self::PriorZonePermanentCard { .. } | Self::PublicCondition(_)
+            Self::PriorZonePermanentCard { .. } | Self::ReturnToHandResult { .. }
+                | Self::PublicCondition(_) | Self::AnnouncedXAtLeast { .. }
         )
     }
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::PaidKicker => Ok(()),
+            Self::AnnouncedXAtLeast { minimum } if *minimum > 0 => Ok(()),
+            Self::AnnouncedXAtLeast { .. } => Err(invalid_artifact("announced X threshold must be positive")),
             Self::PriorZoneCardType { origin, .. } | Self::PriorZonePermanentCard { origin, .. } => {
                 if matches!(
                     origin,
@@ -70,6 +82,15 @@ impl EffectCondition {
                     Err(invalid_artifact(
                         "prior-zone condition requires a card or permanent origin zone",
                     ))
+                }
+            }
+            Self::ReturnToHandResult { slot, check } => {
+                if *slot != 0 || matches!(check, ReturnToHandCheck::GraveyardCardSubtype { subtype }
+                    if subtype.is_empty() || subtype.trim() != subtype || subtype.to_lowercase() != *subtype)
+                {
+                    Err(invalid_artifact("return result requires slot zero and a canonical subtype"))
+                } else {
+                    Ok(())
                 }
             }
             Self::PublicCondition(condition) => condition.validate(),
@@ -117,7 +138,7 @@ impl InstructionBranch {
 
     pub(crate) fn body(self, operation: &Operation) -> Option<&[Operation]> {
         match (self, operation) {
-            (Self::Sequence, Operation::Sequence { body }) => Some(body),
+            (Self::Sequence, Operation::Sequence { body } | Operation::EntryXTokenCohort { body }) => Some(body),
             (Self::Optional, Operation::OptionalControlled { optional }) => Some(&optional.body),
             (Self::Then, Operation::Conditional { then_body, .. })
             | (Self::Then, Operation::OfferOptionalManaPayment { then_body, .. })

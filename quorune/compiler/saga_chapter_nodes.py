@@ -331,6 +331,14 @@ def _special_chapter_body(
             or controlled_saga_phase_out_template(parsed.body)
             or saga_chapter_per_player_nonsaga_exile(parsed.body)
         )
+    if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (2,) and parsed.body == (
+        "Each player gains control of all permanents they own."
+    ):
+        from ..owner_control_model import OWNER_CONTROL_CAPABILITY, OWNER_CONTROL_OPERATION
+
+        restore = {"op": OWNER_CONTROL_OPERATION, "scope": "permanents", "source": "$source", "schema_version": 1}
+        prepared = ("saga-owner-permanent-control-v1", (restore,), None, ())
+        grant_dependencies = (OWNER_CONTROL_CAPABILITY, "continuous.control.fixed_resolution")
     if prepared is None and printed_saga and chapter_set_closed:
         next_creature = _next_creature_cast_entry_chapter(parsed.body)
         if next_creature is not None:

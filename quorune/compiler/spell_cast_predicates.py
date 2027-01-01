@@ -933,7 +933,7 @@ def _history_spell_cast_binding(
             descriptor="creature spell", mana_value_choices=values,
         )
     ordinal = re.fullmatch(
-        r"Whenever you cast your (?P<ordinal>first|second|third|fourth) spell each turn, "
+        r"Whenever you cast your (?P<ordinal>first|second|third|fourth) spell (?:each turn|in a turn), "
         r"(?P<body>.+)",
         material_line,
         re.IGNORECASE,

@@ -381,6 +381,17 @@ pub(crate) fn can_transform_object(
     Ok(true)
 }
 
+fn transformed_after_trigger(
+    journal: &[crate::game::events::Event],
+    source: ObjectRef,
+    origin: EventId,
+) -> bool {
+    journal.iter().rev().take_while(|row| row.id > origin).any(|row| matches!(
+        &row.kind,
+        crate::game::events::EventKind::PermanentTransformed { after, .. } if after.reference == source
+    ))
+}
+
 /// Direct `State::transform_object` / `State::transform_object_if_untransformed_since`
 /// execution helper for `Operation::Transform { target }`.
 ///
@@ -397,14 +408,40 @@ pub(crate) fn execute_transform_operation(
         return Ok(completed(false));
     };
     if let Ok(card) = state.object(object)
-        && (card.face_down || card.kind == ObjectKind::Copy)
+        && (card.face_down || card.kind == ObjectKind::Copy
+            || catalog.card(&card.definition).is_some_and(|definition| {
+                definition.layout == crate::game::artifacts::CardLayout::Flip
+            }))
     {
         return Ok(completed(false));
     }
-    let before = state
-        .object(object)
-        .map_err(|error| effect_error(entry, error))?
-        .reference();
+    if target_slot.is_none() && entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility {
+        let origin = crate::game::scheduler::original_source_transform_cause(state, entry)?;
+        if transformed_after_trigger(crate::game::events::journal(state), object, origin) {
+            return Ok(completed(false));
+        }
+    }
+    let card = state.object(object).map_err(|error| effect_error(entry, error))?;
+    let before = card.reference();
+    let has_transform_faces = if let Some(form) = state.synthetic_token_form(object) {
+        form.is_double_faced()
+    } else {
+        let definition = state.copied_token_form(object)
+            .map_or(&card.definition, |copy| &copy.definition);
+        catalog.card(definition).is_some_and(|printed| {
+            printed.layout == crate::game::artifacts::CardLayout::Transform
+                && printed.secondary_face.is_some()
+        })
+    };
+    if !has_transform_faces {
+        return Ok(completed(false));
+    }
+    let from_face = state.face_state(object).ok_or_else(|| invalid_state(
+        "transform target lacks its face state",
+    ))?;
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let facts = read.current(object).map_err(|error| effect_error(entry, error))?
+        .ok_or_else(|| invalid_state("transform target lacks its current characteristics"))?;
     let changed = match ability_timestamp {
         Some(stamp) => state
             .transform_object_if_untransformed_since(catalog, object, stamp)
@@ -422,6 +459,10 @@ pub(crate) fn execute_transform_operation(
         .map_err(|error| effect_error(entry, error))?
         .reference();
     validate_transform_identity(before, after)?;
+    if changed {
+        crate::game::events::publish_transformation(state, catalog, facts, from_face, super::cause(entry))
+            .map_err(|error| effect_error(entry, error))?;
+    }
     Ok(completed(changed))
 }
 
@@ -617,12 +658,45 @@ pub(crate) fn sync_daybound_nightbound(
     Ok(outcomes)
 }
 
+/// CR 702.131a. Recompute static ascend against the effective battlefield at
+/// a rules boundary. This does not create a trigger or a priority window.
+pub(crate) fn reconcile_static_ascend(catalog: &Catalog, state: &mut State) -> Result<(), Error> {
+    use crate::game::artifacts::AbilityKind;
+    use crate::game::layers::{CharacteristicRead, active_source_abilities};
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+
+    let mut eligible: Vec<SeatId> = state.live_seats()
+        .filter(|seat| should_grant_citys_blessing(state, *seat, true)).collect();
+    if eligible.is_empty() {
+        return Ok(());
+    }
+
+    let mut attained = Vec::new();
+    let read = CharacteristicRead::new(state, catalog);
+    for permanent in state.battlefield().filter(|card| !card.phased_out) {
+        if let Some(index) = eligible.iter().position(|seat| *seat == permanent.controller)
+            && active_source_abilities(&read, permanent.reference())?.is_some_and(|active| {
+                active.programs.into_iter().any(|ability| matches!(ability.kind, AbilityKind::Ascend))
+            })
+        {
+            attained.push(eligible.remove(index));
+            if eligible.is_empty() {
+                break;
+            }
+        }
+    }
+    for seat in attained {
+        try_grant_citys_blessing(state, seat, true)?;
+    }
+    Ok(())
+}
+
 /// CR 702.131a: Minimum phased-in permanents controlled to gain the city's blessing from ascend.
-#[allow(dead_code)]
 pub(crate) const ASCEND_PERMANENT_THRESHOLD: usize = 10;
 
 /// CR 702.131a / CR 702.26b: Count phased-in battlefield permanents currently controlled by `seat`.
-#[allow(dead_code)]
 pub(crate) fn controlled_permanent_count(state: &State, seat: SeatId) -> usize {
     state
         .battlefield()
@@ -632,7 +706,6 @@ pub(crate) fn controlled_permanent_count(state: &State, seat: SeatId) -> usize {
 
 /// CR 702.131a/b/c: Return whether `seat` should newly receive the city's blessing
 /// given whether it currently has an active ascend source. Never revokes an existing blessing.
-#[allow(dead_code)]
 pub(crate) fn should_grant_citys_blessing(
     state: &State,
     seat: SeatId,
@@ -648,7 +721,6 @@ pub(crate) fn should_grant_citys_blessing(
 /// when `seat` is in the game, not yet blessed, has an active ascend source, and controls
 /// at least `ASCEND_PERMANENT_THRESHOLD` phased-in permanents.
 /// Returns `Ok(true)` only when newly granted; `Ok(false)` is sticky and idempotent.
-#[allow(dead_code)]
 pub(crate) fn try_grant_citys_blessing(
     state: &mut State,
     seat: SeatId,
@@ -759,6 +831,38 @@ mod tests {
         assert_eq!(to_day.current(), DayNightDesignation::Day);
         designations.apply_day_night(to_day).unwrap();
         assert!(designations.is_day());
+    }
+
+    #[test]
+    fn source_transform_guard_uses_original_incarnation_and_strict_event_order() {
+        use crate::game::events::{Event, EventKind};
+        use crate::game::layers::CharacteristicFacts;
+
+        let source = ObjectRef { id: ObjectId(11), incarnation: 2 };
+        let successor = ObjectRef { incarnation: 3, ..source };
+        let prior = |sequence, reference| {
+            let facts = CharacteristicFacts {
+                reference, zone: Zone::Battlefield, controller: SeatId(0),
+                name: "fixture".into(), types: vec![CardType::Creature], subtypes: Vec::new(),
+                all_creature_types: false, basic: false, legendary: false, snow: false, world: false,
+                colors: Vec::new(), mana_value: Some(3), power: Some(2), toughness: Some(2),
+                keywords: Vec::new(), protection: Vec::new(), hexproof_from: Vec::new(),
+                hexproof_from_qualities: Vec::new(), toxic_value: 0, declaration_rules: Vec::new(),
+                band_qualities: Vec::new(),
+            };
+            Event {
+                id: EventId(sequence), cause: None,
+                kind: EventKind::PermanentTransformed {
+                    before: facts.clone(), after: facts,
+                    from_face: FaceState::Front, to_face: FaceState::Back,
+                },
+            }
+        };
+        let history = [prior(5, source), prior(7, successor)];
+        assert!(transformed_after_trigger(&history, source, EventId(4)));
+        assert!(!transformed_after_trigger(&history, source, EventId(5)));
+        assert!(transformed_after_trigger(&history, successor, EventId(6)));
+        assert!(!transformed_after_trigger(&history, successor, EventId(7)));
     }
 
     #[test]

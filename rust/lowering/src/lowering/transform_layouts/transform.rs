@@ -1,4 +1,4 @@
-//! Verbatim split of `flip_source_permanent` lowering from `w9_exact_copy_phase_ops.rs`.
+//! Lower the one-way change to a flip permanent's status (CR 710).
 
 use serde_json::{Map, Value};
 
@@ -11,17 +11,11 @@ use crate::lowering::context::{
     require_v6, str_field,
 };
 
-/// Closed validator + fail-closed handler for `flip_source_permanent` (5 corpus rows).
-///
-/// All 5 Kamigawa flip cards emit identically:
-/// `{"op": "flip_source_permanent", "card": "$source.zone_object"}`.
-///
-/// Must NOT lower to [`Operation::Transform`]: CR 710.1 flipping is distinct
-/// from CR 712.1 double-faced transformation.
+/// Bind a self-flip to the original source occurrence on its front face.
 pub(crate) fn lower_flip_source_permanent(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "flip_source_permanent")?;
@@ -31,7 +25,20 @@ pub(crate) fn lower_flip_source_permanent(
             "flip_source_permanent requires `card: \"$source.zone_object\"`",
         ));
     }
-    Err(err(
-        "flip_source_permanent missing artifact variant: Operation::FlipSourcePermanent (CR 710.1; do NOT alias to Operation::Transform)",
-    ))
+    let ability = ctx.current_ability.ok_or_else(|| err("self-flip requires its ability"))?;
+    let pair = super::resolve_two_face_pair(ctx.record, ctx.program)?;
+    if ctx.record.layout != "flip" || !targets.is_empty()
+        || ability.resolved_face_id() != Some(pair.primary_program.face_id.as_str())
+        || ability.active_zone != "battlefield" || ability.event != "step.begin"
+        || !ctx.has_capability("permanent.flip.original_source")
+        || !ctx.has_capability("effect.choice.optional_fixed")
+        || !matches!(ability.effects.as_slice(), [optional] if
+            optional.get("op").and_then(Value::as_str) == Some("offer_optional_effect")
+            && optional.get("player").and_then(Value::as_str) == Some("$controller")
+            && matches!(optional["effects"].as_array().map(Vec::as_slice),
+                Some([child]) if child.as_object() == Some(map)))
+    {
+        return Err(err("self-flip requires the front face's optional battlefield step effect"));
+    }
+    Ok(Operation::FlipSourcePermanent)
 }

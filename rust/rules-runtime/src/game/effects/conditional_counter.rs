@@ -79,7 +79,7 @@ pub(super) fn begin(
 }
 
 /// Begin a `CounterUnlessPaid` hold whose generic mana cost was computed dynamically.
-/// Per CR 118.5, a dynamic price of {0} is automatically satisfied without countering.
+/// Per CR 118.5, the player must acknowledge payment even when the price is {0}.
 pub(super) fn begin_dynamic(
     state: &State,
     entry: &StackEntry,
@@ -89,9 +89,6 @@ pub(super) fn begin_dynamic(
     let Some((stack, payer)) = target(state, entry, slot)? else {
         return Ok(completed(false));
     };
-    if generic_amount == 0 {
-        return Ok(completed(true));
-    }
     let price = generic_price(generic_amount)?;
     Ok(pending_effect(
         entry,
@@ -130,11 +127,6 @@ pub(super) fn validate_dynamic(
     slot: usize,
     generic_amount: u32,
 ) -> Result<(), Error> {
-    if generic_amount == 0 {
-        return Err(invalid_state(
-            "dynamic conditional payment cannot hold a zero mana price",
-        ));
-    }
     let price = generic_price(generic_amount)?;
     validate(state, entry, request, slot, &price)
 }

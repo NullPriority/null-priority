@@ -27,6 +27,20 @@ use super::destruction::{
 
 const CAP_EXILE_EFFECT: &str = "permanent.exile.effect";
 
+pub(crate) fn uses_airbend_target_group(effects: &[Value]) -> bool {
+    matches!(effects, [effect] if effect.get("op").and_then(Value::as_str) == Some("exile_all")
+        && matches!(effect.get("airbend_selected_permanents").and_then(Value::as_u64), Some(1 | 2)))
+}
+
+pub(crate) fn lower_airbend_groups(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    super::airbend::lower(ctx, effect, targets, groups)
+}
+
 fn parse_public_zone_origin(raw: &str, op: &str) -> LoweringResult<Zone> {
     match raw {
         "battlefield" => Ok(Zone::Battlefield),
@@ -467,6 +481,54 @@ pub(crate) fn lower_exile(
 
 /// A fixed token depends on the exiled card's type, never the activation source.
 /// Copy results and committed-only predicates need different receipt semantics.
+/// Exile the live source and still-legal declared attacker in one zone-change batch.
+pub(crate) fn lower_exile_source_with_attacker(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    const CLAUSE: &str = "{1}{R}{G}, {T}: Exile this creature and target creature without flying that's attacking you.";
+    let (Some(ability), Some(face)) = (ctx.current_ability, ctx.face) else {
+        return Err(err("source and attacker exile requires a verified ability and face"));
+    };
+    let line = ability.source_line().ok_or_else(|| err("source and attacker exile is missing its source line"))?;
+    let printed = line.checked_sub(1)
+        .and_then(|index| ctx.record.oracle_text.lines().nth(index as usize));
+    let expected = serde_json::json!({
+        "op":"exile_self_and_nonflying_attacker",
+        "exile_self_and_nonflying_attacker_version":1,
+        "exile_self_and_nonflying_attacker":{"source":"$source.zone_object","target":"$target.0"}
+    });
+    let target_schema = serde_json::json!({
+        "combat_state":"attacking_actor","count":1,"keywords_none":["flying"],
+        "types_any":["creature"],"zone":"battlefield"
+    });
+    if ctx.schema_version != 6
+        || ctx.record.is_multiface()
+        || face.face_id != "front"
+        || face.oracle_text != ctx.record.oracle_text
+        || !ctx.is_current_face(ability)
+        || ability.ability_id != format!("ability:ab{line}")
+        || ability.key != format!("{}:{}", ctx.record.oracle_id, ability.ability_id)
+        || printed != Some(CLAUSE)
+        || ability.event != "activate"
+        || ability.active_zone != "battlefield"
+        || ability.event_condition.is_some()
+        || !ability.modes.is_empty()
+        || ability.target_schema.as_ref() != Some(&target_schema)
+        || crate::lowering::targets::lower_targets(ctx, &target_schema)?.as_slice() != targets
+        || ctx.current_instruction_index != Some(0)
+        || expected.as_object() != Some(map)
+        || ability.effects.as_slice() != [expected]
+        || ![CAP_EXILE_EFFECT, "target.revalidate_resolution", "zone.change.destination_replacement"]
+            .into_iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(err("source and attacker exile requires its printed price, source and attacker roles"));
+    }
+    Ok(Operation::ExileSourceWithAttacker)
+}
+
 pub(crate) fn lower_exile_public_graveyard_card_for_token(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -546,6 +608,9 @@ pub(crate) fn lower_exile_all(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("airbend_selected_permanents") {
+        return super::airbend::lower(ctx, &Value::Object(map.clone()), targets, &[]);
+    }
     if map.contains_key("paid_power_max") || map.contains_key("paid_mana_below") {
         return Err(err(
             "`exile_all` paid-revealed-creature threshold exile has no native Operation variant",
@@ -868,6 +933,48 @@ mod tests {
             &ctx, as_map(&effect), &[TargetRequirement::Creature], &mut rejected,
         ).is_err());
         assert!(rejected.is_empty());
+    }
+
+    #[test]
+    fn exile_source_and_attacker_binds_the_printed_target_role() {
+        let effect = json!({
+            "op":"exile_self_and_nonflying_attacker",
+            "exile_self_and_nonflying_attacker_version":1,
+            "exile_self_and_nonflying_attacker":{"source":"$source.zone_object","target":"$target.0"}
+        });
+        let (mut rec, mut prog) = make_ctx_data("activate", "battlefield", vec![
+            CAP_EXILE_EFFECT, "target.revalidate_resolution", "zone.change.destination_replacement",
+        ], vec![effect.clone()]);
+        rec.oracle_text = "{1}{R}{G}, {T}: Exile this creature and target creature without flying that's attacking you.".into();
+        prog.faces[0].oracle_text = rec.oracle_text.clone();
+        let ability = &mut prog.abilities[0];
+        ability.ability_id = "ability:ab1".into();
+        ability.key = format!("{}:{}", rec.oracle_id, ability.ability_id);
+        ability.provenance = json!({"source_span":{"line":1}});
+        ability.target_schema = Some(json!({
+            "combat_state":"attacking_actor","count":1,"keywords_none":["flying"],
+            "types_any":["creature"],"zone":"battlefield"
+        }));
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let targets = crate::lowering::targets::lower_targets(
+            &ctx, prog.abilities[0].target_schema.as_ref().unwrap(),
+        ).unwrap();
+        let lower = |op: &Value, requirements: &[TargetRequirement]| {
+            crate::lowering::instructions::lower_instruction_with_derivatives(
+                &ctx, op, requirements, &mut Vec::new(),
+            )
+        };
+        let op = lower(&effect, &targets).unwrap();
+        assert_eq!(op, Operation::ExileSourceWithAttacker);
+        assert_eq!(op.target_slot(), Some(0));
+        assert!(lower(&effect, &[TargetRequirement::Creature]).is_err());
+        let mut bad_target = effect.clone();
+        bad_target["exile_self_and_nonflying_attacker"]["target"] = json!("$target.1");
+        assert!(lower(&bad_target, &targets).is_err());
+        let mut bad_source = effect;
+        bad_source["exile_self_and_nonflying_attacker"]["source"] = json!("$target.0");
+        assert!(lower(&bad_source, &targets).is_err());
     }
 
     #[test]

@@ -342,7 +342,16 @@ pub(crate) fn lower_grant_cast_permission_extended(
 }
 
 
-/// Fail-closed handler for `grant_cast_cascade`.
+fn closed_cast_grant_source(ctx: &LoweringContext<'_>, map: &Map<String, Value>) -> bool {
+    ctx.current_instruction_index == Some(0)
+        && !ctx.has_instruction_children()
+        && ctx.current_ability.is_some_and(|ability|
+            ability.active_zone == "battlefield" && ability.target_schema.is_none()
+                && ability.modes.is_empty() && ability.destination.is_none()
+                && ability.effects.as_slice() == [Value::Object(map.clone())])
+}
+
+/// Lower the supported temporary Cascade scopes on their exact resolving body.
 pub(crate) fn lower_grant_cast_cascade(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -365,19 +374,41 @@ pub(crate) fn lower_grant_cast_cascade(
     if map.get("schema_version").and_then(as_u16) != Some(1) {
         return Err(err("grant_cast_cascade requires `schema_version: 1`"));
     }
-    if !map.get("scopes").is_some_and(Value::is_array) {
-        return Err(err("grant_cast_cascade `scopes` must be an array"));
+    use _np_rules_native::game::artifacts::instruction::CastBenefit::*;
+    use serde_json::json;
+
+    if !closed_cast_grant_source(ctx, map)
+        || !ctx.has_capability("casting.ability.temporary_cascade_grant")
+        || !ctx.has_capability("trigger.keyword.cascade")
+    {
+        return Err(err("grant_cast_cascade requires the trusted single resolving effect"));
     }
-    Err(err(
-        "unsupported effect instruction opcode `grant_cast_cascade`: requires turn-scoped cast-cascade grant Operation",
-    ))
+    let ability = ctx.current_ability.ok_or_else(|| err("grant_cast_cascade lacks a source"))?;
+    let scopes = map.get("scopes").and_then(Value::as_array)
+        .ok_or_else(|| err("grant_cast_cascade requires an ordered scope array"))?;
+    let benefit = match (ability.event.as_str(), scopes.as_slice()) {
+        ("activate", [single]) if single == "creature" => vec![CreatureCascade],
+        ("activate", [single]) if single == "noncreature" => vec![NoncreatureCascade],
+        ("creature.attacks", [instant, sorcery]) if instant == "instant" && sorcery == "sorcery"
+            && ability.event_condition.as_ref() == Some(&json!({
+                "field":"card","op":"eq","value":"$source.ref"
+            })) => vec![InstantCascade, SorceryCascade],
+        ("damage.dealt.self", [single]) if single == "hand_this_turn"
+            && ability.event_condition.as_ref() == Some(&json!({"all":[
+                {"field":"target_kind","op":"eq","value":"player"},
+                {"field":"combat","op":"truthy","value":true},
+                {"field":"source_logical_object_id","op":"eq","value":"$source.logical_object_id"}
+            ]})) => vec![HandCascadeThisTurn],
+        _ => return Err(err("grant_cast_cascade scope differs from its typed resolving source")),
+    };
+    Ok(Operation::GrantCastBenefits { benefits: benefit })
 }
 
 // ---------------------------------------------------------------------------
 // Packet item #19: `grant_next_spell_payment`
 // ---------------------------------------------------------------------------
 
-/// Fail-closed handler for `grant_next_spell_payment`.
+/// Lower the one-shot Improvise grant on an exact activated stack body.
 pub(crate) fn lower_grant_next_spell_payment(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -404,8 +435,17 @@ pub(crate) fn lower_grant_next_spell_payment(
     }
     let kind = str_field(map, "kind")
         .ok_or_else(|| err("grant_next_spell_payment requires string `kind`"))?;
+    if kind == "improvise" && closed_cast_grant_source(ctx, map)
+        && ctx.current_ability.is_some_and(|ability| ability.event == "activate")
+        && ctx.has_capability("casting.payment.improvise")
+        && ctx.has_capability("casting.payment.next_spell_grant")
+    {
+        return Ok(Operation::GrantCastBenefits {
+            benefits: vec![_np_rules_native::game::artifacts::instruction::CastBenefit::Improvise],
+        });
+    }
     Err(err(format!(
-        "unsupported effect instruction opcode `grant_next_spell_payment` (kind=`{kind}`): requires next-spell payment/convoke grant Operation"
+        "grant_next_spell_payment (kind=`{kind}`) lacks its exact executable payment declaration"
     )))
 }
 
@@ -671,6 +711,40 @@ mod tests {
             assert!(lower_grant_next_spell_payment(&ctx,&grant,&[],&mut derivatives).is_err());
             assert!(derivatives.is_empty());
         }
+    }
+
+    #[test]
+    fn temporary_cast_grants_lower_only_exact_single_source_and_scope() {
+        use _np_rules_native::game::artifacts::instruction::CastBenefit;
+        let (record, program) = make_record_and_program();
+        let cascade = json!({"op":"grant_cast_cascade","player":"$controller",
+            "schema_version":1,"scopes":["noncreature"]});
+        let mut source = make_ability("activate","battlefield",&[],&[
+            "casting.ability.temporary_cascade_grant", "trigger.keyword.cascade",
+        ]);
+        source.effects = vec![cascade.clone()];
+        let mut ctx = LoweringContext::new(&record,&program,6).for_instruction(0);
+        ctx.current_ability = Some(&source);
+        let mut derivatives = vec![];
+        assert!(matches!(lower_grant_cast_cascade(&ctx,cascade.as_object().unwrap(),&[],&mut derivatives),
+            Ok(Operation::GrantCastBenefits { benefits }) if benefits == [CastBenefit::NoncreatureCascade]));
+        assert!(lower_grant_cast_cascade(&ctx.for_instruction(1),cascade.as_object().unwrap(),&[],&mut derivatives).is_err());
+        let mut wrong = cascade.clone();
+        wrong["scopes"] = json!(["noncreature","creature"]);
+        assert!(lower_grant_cast_cascade(&ctx,wrong.as_object().unwrap(),&[],&mut derivatives).is_err());
+
+        let payment = json!({"op":"grant_next_spell_payment","player":"$controller",
+            "schema_version":1,"kind":"improvise"});
+        let mut source = make_ability("activate","battlefield",&[],&[
+            "casting.payment.improvise", "casting.payment.next_spell_grant",
+        ]);
+        source.effects = vec![payment.clone()];
+        ctx.current_ability = Some(&source);
+        assert!(matches!(lower_grant_next_spell_payment(&ctx,payment.as_object().unwrap(),&[],&mut derivatives),
+            Ok(Operation::GrantCastBenefits { benefits }) if benefits == [CastBenefit::Improvise]));
+        let mut wrong = payment.clone();
+        wrong["player"] = json!("$opponent");
+        assert!(lower_grant_next_spell_payment(&ctx,wrong.as_object().unwrap(),&[],&mut derivatives).is_err());
     }
 
     #[test]

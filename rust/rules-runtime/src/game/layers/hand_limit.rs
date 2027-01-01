@@ -78,6 +78,7 @@ pub(crate) fn hand_limit(
         for ability in active.programs {
             let applies = match &ability.kind {
                 AbilityKind::UnlimitedHandSize | AbilityKind::FixedHandSize { .. } => card.controller == seat,
+                AbilityKind::UnlimitedHandSizeAllPlayers => true,
                 AbilityKind::HandSizeAdjustment { player_scope, .. } =>
                     player_scope.matches_seat(card.controller, seat),
                 AbilityKind::LinkedOpponentHandSize { .. } => state.chosen_opponent(card.reference()) == Some(seat),
@@ -94,7 +95,7 @@ pub(crate) fn hand_limit(
     let mut value = Some(i64::try_from(baseline).unwrap_or(i64::MAX));
     for (_, rule) in rules {
         match rule {
-            AbilityKind::UnlimitedHandSize => value = None,
+            AbilityKind::UnlimitedHandSize | AbilityKind::UnlimitedHandSizeAllPlayers => value = None,
             AbilityKind::LinkedOpponentHandSize { amount } => value = Some(i64::from(*amount)),
             AbilityKind::FixedHandSize { maximum } => value = Some(i64::from(*maximum)),
             AbilityKind::HandSizeAdjustment { delta, .. } => {
@@ -517,6 +518,22 @@ mod tests {
         state.object_mut(setting).unwrap().timestamp = 5;
         assert_eq!(hand_limit(&state, &catalog, A).unwrap(), HandLimit::Limited(2));
         assert_eq!(hand_limit(&state, &catalog, B).unwrap(), HandLimit::Limited(7));
+    }
+
+    #[test]
+    fn all_player_unlimited_hand_size_applies_until_the_source_leaves() {
+        let mut source = reliquary_tower();
+        source.abilities.last_mut().unwrap().kind = AbilityKind::UnlimitedHandSizeAllPlayers;
+        let catalog = fixture_catalog_v6(vec![source]).unwrap();
+        let mut state = State::from_fixture(&catalog, fixture_with(vec![(TOWER, A)])).unwrap();
+        for seat in [A, B] {
+            assert_eq!(hand_limit(&state, &catalog, seat).unwrap(), HandLimit::Unlimited);
+        }
+        let reference = permanent_ref(&state, TOWER);
+        state.move_object(reference, Zone::Graveyard, None).unwrap();
+        for seat in [A, B] {
+            assert_eq!(hand_limit(&state, &catalog, seat).unwrap(), HandLimit::Limited(7));
+        }
     }
 
     #[test]

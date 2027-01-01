@@ -423,6 +423,7 @@ fn draw_wheel_cards(
             let progress = events::prepare_draw_one(state, catalog, seat, cause)
                 .map_err(|error| effect_error(entry, error))?;
             let draft = match progress {
+                DrawProgress::Prohibited => break,
                 DrawProgress::Empty => None,
                 DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
                 DrawProgress::Zone(ZoneProgress::Awaiting(_)) => {
@@ -442,6 +443,7 @@ fn draw_wheel_cards(
             )
             .map_err(|error| effect_error(entry, error))?
             {
+                DrawWithReplacementResult::Draw(DrawResult::Prohibited) => break,
                 DrawWithReplacementResult::Draw(DrawResult::Empty) => {
                     if !state
                         .player(seat)

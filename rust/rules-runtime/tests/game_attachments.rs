@@ -1677,10 +1677,22 @@ mod v6_attachments_tests {
                     AbilityKind::Activated { activation }
                         if activation.access == ActivationAccess::CyclingHand
                 );
+                let grants_equipment = matches!(
+                    &ability.kind,
+                    AbilityKind::Continuous { modifier }
+                        if matches!(modifier.recipients, RecipientBinding::EnchantedEquipmentBearer { .. })
+                );
+                let source_line = if grants_equipment {
+                    ability.id.strip_prefix(&format!("{}:static:front:n", card.id))
+                        .expect("granted Equipment effect has a printed parent")
+                        .parse::<u32>().unwrap()
+                } else {
+                    1
+                };
                 slots.push(json!({
                     "key": ability.id,
                     "face_id": "front",
-                    "source_line": 1,
+                    "source_line": source_line,
                     "representation": {
                         "kind": "ability",
                         "keywords": [],
@@ -1690,6 +1702,19 @@ mod v6_attachments_tests {
                         "wire_sha256": sha256_canonical(raw_ability, None),
                     },
                 }));
+                if grants_equipment {
+                    let modifier = raw_ability.pointer("/kind/modifier").unwrap();
+                    slots.push(json!({
+                        "key": format!("{}:static:granted:front:n{source_line}", card.id),
+                        "face_id": "front",
+                        "source_line": source_line,
+                        "representation": {
+                            "kind": "enchanted_equipment_static",
+                            "parent": ability.id,
+                            "wire_sha256": sha256_canonical(modifier, None),
+                        },
+                    }));
+                }
             }
             let has_equip = card.abilities.iter().any(is_ordinary_equip);
             if !card.keywords.is_empty() || has_equip {
@@ -2077,6 +2102,91 @@ mod v6_attachments_tests {
             EventKind::PlayerAttachmentChanged { source, target: B, previous: None }
                 if source == attached
         )));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn aura_granted_equipment_bonus_follows_reattachment_and_ends_on_departure() {
+        let plains = land_def(1220, "Plains", "plains", ManaColor::White);
+        let first = creature_def(1221, "First wearer", 2, 2);
+        let second = creature_def(1222, "Second wearer", 2, 2);
+        let mut sword = base_card(uuid(1223), "Equipment", vec![CardType::Artifact]);
+        sword.subtypes = vec!["equipment".into()];
+        sword.abilities = vec![
+            spell_ab(&format!("{}:spell:front", sword.id), vec![], vec![]),
+            equip_ab(&format!("{}:equip:0", sword.id), 0),
+        ];
+        let creature = ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+        };
+        let mut grant = attached_boost(&format!("{}:static:front:n2", uuid(1224)), 1, 1);
+        let AbilityKind::Continuous { modifier } = &mut grant.kind else { unreachable!() };
+        modifier.recipients = RecipientBinding::EnchantedEquipmentBearer { predicate: creature };
+        modifier.modifier.keywords = vec![Keyword::Trample];
+        let aura = aura_card(
+            1224,
+            "Equipment Aura",
+            Some(ObjectPredicate { zones: vec![Zone::Battlefield], exclude_source: true, ..Default::default() }),
+            None,
+            vec![grant],
+        );
+        let mut bounce = base_card(uuid(1225), "Bounce", vec![CardType::Instant]);
+        bounce.abilities = vec![spell_ab(
+            &format!("{}:spell:front", bounce.id),
+            vec![TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], ..Default::default()
+            }}],
+            vec![Operation::ReturnToHand { target: 0 }],
+        )];
+        let catalog = build_v6_catalog(&[
+            plains.clone(), first.clone(), second.clone(), sword.clone(), aura.clone(), bounce.clone(),
+        ], &[]);
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(vec![
+            fc(&plains, A, Zone::Battlefield),
+            fc(&plains, A, Zone::Battlefield),
+            fc(&first, A, Zone::Battlefield),
+            fc(&second, A, Zone::Battlefield),
+            fc(&sword, A, Zone::Battlefield),
+            fc(&aura, A, Zone::Hand),
+            fc(&bounce, A, Zone::Hand),
+        ])).unwrap();
+        let sword_ref = obj(&game, &sword, A);
+        let a = obj(&game, &first, A);
+        let b = obj(&game, &second, A);
+        let lands: Vec<_> = game.snapshot().state().cards().filter(|card| card.definition == plains.id)
+            .map(|card| card.reference()).collect();
+        let equip = |game: &mut Game, wearer| {
+            let action = command(game, |action| matches!(action, Action::Activate {
+                source, ..
+            } if *source == sword_ref), select_target(wearer));
+            game.submit(&action).unwrap();
+            resolve_top(game);
+        };
+        let assert_facts = |game: &Game, creature, power, trample| {
+            let facts = current_characteristics(game.snapshot().state(), &catalog, creature).unwrap().unwrap();
+            assert_eq!((facts.power, facts.toughness, facts.keywords.contains(&Keyword::Trample)),
+                (Some(power), Some(power), trample));
+        };
+        equip(&mut game, a);
+        assert_facts(&game, a, 2, false);
+        tap_mana(&mut game, lands[0]);
+        let aura_hand = obj(&game, &aura, A);
+        cast(&mut game, aura_hand, Some(sword_ref));
+        resolve_top(&mut game);
+        assert_facts(&game, a, 3, true);
+        assert_facts(&game, b, 2, false);
+        equip(&mut game, b);
+        assert_facts(&game, a, 2, false);
+        assert_facts(&game, b, 3, true);
+        restore_eq(catalog.clone(), &game);
+
+        tap_mana(&mut game, lands[1]);
+        let aura_on_sword = obj(&game, &aura, A);
+        let bounce_hand = obj(&game, &bounce, A);
+        cast(&mut game, bounce_hand, Some(aura_on_sword));
+        resolve_top(&mut game);
+        assert_facts(&game, b, 2, false);
+        assert_eq!(current_object_attachment(game.snapshot().state(), sword_ref).unwrap().unwrap().recipient, b);
         restore_eq(catalog, &game);
     }
 
@@ -2595,6 +2705,78 @@ mod v6_attachments_tests {
             EventKind::UmbraArmorApplied { subject, aura, .. }
                 if subject == bear_ref && aura == attached
         )));
+        restore_eq(catalog, &game);
+    }
+
+    #[test]
+    fn controlled_attachment_activation_moves_only_the_two_announced_objects() {
+        let plains = land_def(81, "Plains", "plains", ManaColor::White);
+        let bear = creature_def(82, "Bear", 2, 2);
+        let recipient = creature_def(83, "Recipient", 3, 3);
+        let mut gear = base_card(uuid(84), "Equipment", vec![CardType::Artifact]);
+        gear.subtypes = vec!["equipment".into()];
+        gear.abilities = vec![spell_ab(&format!("{}:spell:front", gear.id), vec![], vec![])];
+        let aura = aura_card(85, "Creature Aura", Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller:ControllerRelation::Any,
+            types_all:vec![CardType::Creature], exclude_source:true, ..Default::default()
+        }), None, vec![]);
+        let mut source = base_card(uuid(86), "Attachment source", vec![CardType::Artifact]);
+        let ability_id = format!("{}:ability:ab1", source.id);
+        let mut action = equip_ab(&ability_id, 0);
+        let AbilityKind::Activated { activation } = &mut action.kind else { unreachable!() };
+        activation.timing = ActivationTiming::Priority;
+        let group = |types_any, subtypes_any| TargetRequirement::Object {
+            predicate:ObjectPredicate { zones:vec![Zone::Battlefield],
+                controller:ControllerRelation::ContextController, types_any, subtypes_any,
+                ..Default::default()
+            },
+        };
+        action.targets = vec![
+            group(vec![], vec!["aura".into(),"equipment".into()]),
+            group(vec![CardType::Creature], vec![]),
+        ];
+        action.instructions = vec![Operation::AttachTargetAuraOrEquipment];
+        source.abilities = vec![spell_ab(&format!("{}:spell:front", source.id), vec![], vec![]), action];
+        let catalog = build_v6_catalog(&[plains.clone(), bear.clone(), recipient.clone(), gear.clone(),
+            aura.clone(), source.clone()], &[]);
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(vec![
+            fc(&plains, A, Zone::Battlefield), fc(&bear,A,Zone::Battlefield),
+            fc(&bear,B,Zone::Battlefield), fc(&recipient,A,Zone::Battlefield),
+            fc(&gear,A,Zone::Battlefield), fc(&aura,A,Zone::Hand), fc(&source,A,Zone::Battlefield),
+        ])).unwrap();
+        let land = obj(&game, &plains, A);
+        let holder = obj(&game, &bear, A);
+        let opponent = obj(&game, &bear, B);
+        let new_holder = obj(&game, &recipient, A);
+        let attachment_source = obj(&game, &source, A);
+        let aura_hand = obj(&game, &aura, A);
+        tap_mana(&mut game, land);
+        cast(&mut game, aura_hand, Some(holder));
+        resolve_top(&mut game);
+        let aura_ref = obj(&game, &aura, A);
+        let gear_ref = obj(&game, &gear, A);
+        let issue = |game: &Game, attachment, receiver| {
+            let mut choices = select_target(attachment);
+            let mut target = select_target(receiver).remove(0);
+            target.slot = "target_1".into();
+            choices.push(target);
+            command(game, |action| matches!(action, Action::Activate { source, ability, .. }
+                if *source == attachment_source && *ability == ability_id), choices)
+        };
+        let bad = issue(&game, aura_ref, opponent);
+        assert!(game.submit(&bad).is_err());
+        let move_aura = issue(&game, aura_ref, new_holder);
+        game.submit(&move_aura).unwrap();
+        resolve_top(&mut game);
+        let snap = game.snapshot();
+        assert_eq!(snap.state().card(aura_ref.id).unwrap().attached_to, Some(AttachmentTarget::Object(new_holder)));
+        assert!(snap.state().card(gear_ref.id).unwrap().attached_to.is_none());
+        let move_gear = issue(&game, gear_ref, holder);
+        game.submit(&move_gear).unwrap();
+        resolve_top(&mut game);
+        let snap = game.snapshot();
+        assert_eq!(snap.state().card(gear_ref.id).unwrap().attached_to, Some(AttachmentTarget::Object(holder)));
+        assert_eq!(snap.state().card(aura_ref.id).unwrap().attached_to, Some(AttachmentTarget::Object(new_holder)));
         restore_eq(catalog, &game);
     }
 

@@ -36,6 +36,7 @@ pub enum RecipientRef {
     UniquePlayerMaximum { metric: super::quantity::PlayerMaximumMetric },
     Opponents,
     AllPlayers,
+    AllPlayersExceptTarget { slot: u8 },
     AnnouncedPlayerSet { group: u16 },
     OpponentGroup { group: u16 },
     TargetControllers { group: u16 },
@@ -43,6 +44,18 @@ pub enum RecipientRef {
     SharedTargetSet { group: u16 },
     Battlefield { predicate: ObjectPredicate },
     CursesAttachedToController,
+    BattlefieldSameName {
+        slot: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        permanent_type: Option<super::CardType>,
+    },
+    BattlefieldControlledByTarget {
+        slot: u8,
+        predicate: ObjectPredicate,
+    },
+    BattlefieldExpandIfKicked {
+        predicate: ObjectPredicate,
+    },
     BattlefieldRelativePower {
         slot: u8,
         scope: RelativePowerScope,
@@ -55,9 +68,12 @@ impl RecipientRef {
     pub fn announced_slot(&self) -> Option<usize> {
         match self {
             Self::AnnouncedTarget { slot }
+            | Self::AllPlayersExceptTarget { slot }
             | Self::TargetController { slot }
             | Self::TargetOwner { slot }
             | Self::HandOfTarget { slot }
+            | Self::BattlefieldSameName { slot, .. }
+            | Self::BattlefieldControlledByTarget { slot, .. }
             | Self::BattlefieldRelativePower { slot, .. } => Some(usize::from(*slot)),
             _ => None,
         }
@@ -93,6 +109,9 @@ impl RecipientRef {
             Self::AnnouncedTarget { .. }
                 | Self::Battlefield { .. }
                 | Self::CursesAttachedToController
+                | Self::BattlefieldSameName { .. }
+                | Self::BattlefieldControlledByTarget { .. }
+                | Self::BattlefieldExpandIfKicked { .. }
                 | Self::BattlefieldRelativePower { .. }
         )
     }
@@ -106,6 +125,7 @@ impl RecipientRef {
             self,
             Self::Opponents
                 | Self::AllPlayers
+                | Self::AllPlayersExceptTarget { .. }
                 | Self::AnnouncedPlayerSet { .. }
                 | Self::OpponentGroup { .. }
                 | Self::TargetControllers { .. }
@@ -130,12 +150,16 @@ impl RecipientRef {
         matches!(
             self,
             Self::AllPlayers
+                | Self::AllPlayersExceptTarget { .. }
                 | Self::AnnouncedPlayerSet { .. }
                 | Self::OpponentGroup { .. }
                 | Self::TargetControllers { .. }
                 | Self::HandOfTarget { .. }
                 | Self::SharedTargetSet { .. }
                 | Self::CursesAttachedToController
+                | Self::BattlefieldSameName { .. }
+                | Self::BattlefieldControlledByTarget { .. }
+                | Self::BattlefieldExpandIfKicked { .. }
                 | Self::BattlefieldRelativePower { .. }
                 | Self::ContextPlayer
                 | Self::UniquePlayerMaximum { .. }
@@ -159,6 +183,29 @@ impl RecipientRef {
             validate_predicate_in_zone(predicate, None)
                 .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
         }
+        if let Self::BattlefieldExpandIfKicked { predicate } = self {
+            validate_predicate_in_zone(predicate, Some(crate::game::state::Zone::Battlefield))
+                .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
+            if predicate.controller != super::ControllerRelation::ContextController
+                || predicate.controller_seat.is_some()
+            {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "kicked set requires an unambiguous controller-relative cohort",
+                ));
+            }
+        }
+        if let Self::BattlefieldControlledByTarget { predicate, .. } = self {
+            use super::ControllerRelation;
+            validate_predicate_in_zone(predicate, Some(crate::game::state::Zone::Battlefield))
+                .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
+            if predicate.controller != ControllerRelation::Any || predicate.controller_seat.is_some() {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "target-controlled set repeats its controller binding",
+                ));
+            }
+        }
         if let Self::BattlefieldControllers { predicate } = self {
             validate_predicate_in_zone(predicate, Some(crate::game::state::Zone::Battlefield))
                 .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
@@ -174,7 +221,31 @@ pub struct DamageBatch {
     pub recipients: Vec<RecipientRef>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DamageBatchFollowup {
+    GainLifeEqualToDealt,
+    GainLifeEqualToExcessDealt,
+    ExileDealtCreaturesOnDeath,
+}
+
 impl DamageBatch {
+    pub fn admits_followup(&self, followup: DamageBatchFollowup) -> bool {
+        use super::CardType;
+        use crate::game::state::Zone;
+
+        matches!(self.amount, AmountExpr::Fixed(1..)) && match followup {
+            DamageBatchFollowup::GainLifeEqualToDealt => self.recipients == [RecipientRef::Opponents],
+            // Only the separately admitted single-target damage operation can request this result.
+            DamageBatchFollowup::GainLifeEqualToExcessDealt => false,
+            DamageBatchFollowup::ExileDealtCreaturesOnDeath => matches!(self.recipients.as_slice(),
+                [RecipientRef::Battlefield { predicate }] if *predicate == ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                }),
+        }
+    }
+
     pub fn targets_player_and_permanents(&self) -> bool {
         use super::{CardType, object_predicate::ControllerSeatBinding};
         use crate::game::state::Zone;
@@ -191,18 +262,65 @@ impl DamageBatch {
             })
     }
 
-    /// A second explicit group is presently closed when one group contains
-    /// players (`Opponents` or `AllPlayers`) and the other contains
+    pub fn binds_announced_controller(&self) -> bool {
+        use super::{CardType, object_predicate::ControllerSeatBinding, quantity::BoundAmountRef};
+        use crate::game::state::Zone;
+
+        let controlled_creatures = |predicate: &ObjectPredicate| {
+            [ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller_seat: Some(ControllerSeatBinding::TargetPlayer),
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }, ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller_seat: Some(ControllerSeatBinding::TargetPlayer),
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }].contains(predicate)
+        };
+        self.targets_player_and_permanents() || match self.recipients.as_slice() {
+            [RecipientRef::Battlefield { predicate }] => matches!(self.amount, AmountExpr::Fixed(1..))
+                && controlled_creatures(predicate),
+            [RecipientRef::AnnouncedTarget { slot: 0 }, RecipientRef::Battlefield { predicate }] =>
+                matches!(self.amount, AmountExpr::Fixed(1..) | AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                    && controlled_creatures(predicate),
+            _ => false,
+        }
+    }
+
+    /// Two battlefield clauses of the same effect select one union. A permanent
+    /// satisfying both clauses receives one dose.
+    pub fn is_battlefield_union(recipients: &[RecipientRef]) -> bool {
+        use super::CardType;
+        use crate::game::state::Zone;
+
+        let [RecipientRef::Battlefield { predicate: first }, RecipientRef::Battlefield { predicate: second }]
+            = recipients else { return false };
+        let damageable = |kind: &CardType| {
+            matches!(kind, CardType::Creature | CardType::Planeswalker | CardType::Battle)
+        };
+        first != second && [first, second].into_iter().all(|predicate| {
+            predicate.zones == [Zone::Battlefield]
+                && predicate.controller_seat.is_none()
+                && !predicate.include_phased_out
+                && (predicate.types_all.iter().any(damageable)
+                    || (!predicate.types_any.is_empty() && predicate.types_any.iter().all(damageable)))
+        })
+    }
+
+    /// A second explicit group can also combine a player cohort (`Opponents` or `AllPlayers`) and the other contains
     /// battlefield objects, in either order.
     pub fn has_closed_groups(&self) -> bool {
         if self.recipients.iter().any(|r| r.predicate().is_some_and(|p| p.controller_seat ==
             Some(super::object_predicate::ControllerSeatBinding::TargetPlayer))) {
-            return self.targets_player_and_permanents();
+            return self.binds_announced_controller();
         }
         match self.recipients.as_slice() {
             [primary] => primary.is_closed_damage_primary(),
             [primary, secondary] => {
-                ((primary.is_opponent_group() || *primary == RecipientRef::AllPlayers)
+                Self::is_battlefield_union(&self.recipients)
+                    || ((primary.is_opponent_group() || *primary == RecipientRef::AllPlayers)
                     && secondary.predicate().is_some())
                     || (primary.predicate().is_some()
                         && (secondary.is_opponent_group()
@@ -281,6 +399,29 @@ impl DestructionBatch {
     pub fn has_closed_recipients(&self) -> bool {
         self.recipients.is_closed_destruction_target()
     }
+
+    pub fn matches_same_name_anchor(
+        permanent_type: Option<super::CardType>,
+        requirement: &super::TargetRequirement,
+    ) -> bool {
+        use super::{CardType, TargetRequirement};
+        use crate::game::state::Zone;
+        match (permanent_type, requirement) {
+            (Some(CardType::Creature), TargetRequirement::Creature)
+            | (Some(CardType::Planeswalker), TargetRequirement::Planeswalker)
+            | (Some(CardType::Battle), TargetRequirement::Battle) => true,
+            (permanent_type, TargetRequirement::Object { predicate })
+                if predicate.zones == [Zone::Battlefield] =>
+            {
+                match permanent_type {
+                    Some(card_type) => predicate.types_any == [card_type]
+                        || predicate.types_all.contains(&card_type),
+                    None => predicate.types_none.contains(&CardType::Land),
+                }
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -303,6 +444,7 @@ impl OptionalControlled {
             return false;
         }
         match self.body.as_slice() {
+            [Operation::FlipSourcePermanent | Operation::AttachTargetEquipment { to_source: false }] => true,
             [Operation::ApplyDelayedReferredObject {
                 action: super::instruction::DelayedFixedObjectAction::ReturnWhileSourcePresent,
             }] => true,
@@ -362,7 +504,22 @@ impl OptionalControlled {
         }
     }
 
+    pub(crate) fn is_optional_entry_creature_bounce(&self) -> bool {
+        self.actor == RecipientRef::Controller
+            && matches!(self.body.as_slice(), [Operation::ReturnToHandTargets { targets }]
+                if targets == &[0, 1])
+    }
+
+    pub(crate) fn is_optional_controller_rad(&self) -> bool {
+        self.actor == RecipientRef::Controller && matches!(self.body.as_slice(), [
+            Operation::PlacePlayerCounters { recipient: RecipientRef::Controller, counter, amount: 2 }
+        ] if *counter == crate::game::state::PlayerCounterName::rad())
+    }
+
     pub fn has_closed_body(&self) -> bool {
+        if self.is_optional_controller_rad() {
+            return true;
+        }
         use super::instruction::{
             CopySpecOrigin, LinkedExileSubject, LinkedReturnDestination, StackCopySource,
         };
@@ -377,6 +534,11 @@ impl OptionalControlled {
                 LinkedExileSubject::SourceObject => {
                     *lifetime != ExileLinkLifetime::ReturnOnSourceDeparture
                 }
+                LinkedExileSubject::BattlefieldSet { .. }
+                | LinkedExileSubject::CombatDamageSource
+                | LinkedExileSubject::AnnouncedOpponentNonlands
+                | LinkedExileSubject::GraveyardCreatures
+                | LinkedExileSubject::SameNameNonlands { .. } => false,
                 LinkedExileSubject::Targets { slots } => {
                     !slots.is_empty()
                         && slots
@@ -388,6 +550,7 @@ impl OptionalControlled {
 
         self.has_legacy_closed_body()
             || self.has_controller_trigger_body()
+            || self.is_optional_entry_creature_bounce()
             || (self.actor == RecipientRef::Controller && matches!(self.body.as_slice(),
                 [Operation::RemoveChosenCounters { target: 0, up_to_three: false }]))
             || matches!(
@@ -409,6 +572,10 @@ impl OptionalControlled {
                     }]
                 ) if *amount > 0
             )
+            || (self.actor == RecipientRef::OccurrenceController
+                && matches!(self.body.as_slice(), [Operation::DrawFor {
+                    amount: 1, recipient: RecipientRef::OccurrenceController,
+                }]))
             || self.actor == RecipientRef::Controller
                 && matches!(
                     self.body.as_slice(),
@@ -419,7 +586,7 @@ impl OptionalControlled {
                             read: ObjectRead::CurrentOrDeparture,
                         }),
                     }] | [Operation::AddSourceCountersAmount {
-                        kind: CounterKind::Charge,
+                        kind: CounterKind::Charge | CounterKind::PlusOnePlusOne,
                         amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
                     }]
                 )
@@ -527,6 +694,7 @@ impl OptionalControlled {
                         | [Operation::MoveToOwnerLibrary { target: 0, .. }]
                         | [Operation::GainControl { target: 0, .. }]
                         | [Operation::DamageAmount { target: 0, .. }]
+                        | [Operation::FightWithEnchantedCreature { target: Some(0) }]
                         | [Operation::CreaturePowerDamageBy {
                             source: crate::game::artifacts::instruction::PowerDamageParticipantRef::Source,
                             recipient: crate::game::artifacts::instruction::PowerDamageParticipantRef::Target { slot: 0 },
@@ -545,6 +713,7 @@ impl OptionalControlled {
             || self.actor == RecipientRef::Controller
                 && match self.body.as_slice() {
                     [Operation::Damage { amount, target: 0 }] => *amount > 0,
+                    [Operation::DamageFromOccurrence { amount: super::quantity::AmountExpr::Fixed(1..), target: 0 }] => true,
                     [Operation::DamageTo { recipient: RecipientRef::ContextPlayer, amount }] => *amount > 0,
                     [Operation::DamageBatch { batch }] => batch.has_closed_groups(),
                     [Operation::GainLifeAmount {
@@ -565,6 +734,18 @@ impl OptionalControlled {
                     [Operation::LinkedExileSetup { lifetime, subject }] => {
                         valid_linked_exile_setup(lifetime, subject)
                     }
+                    [
+                        Operation::LinkedExileSetup {
+                            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                            subject: LinkedExileSubject::CombatDamageSource,
+                        },
+                        Operation::ReturnLinkedExiled {
+                            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                            destination: LinkedReturnDestination::BattlefieldOwner,
+                            tapped: false, delayed_next_end_step: false,
+                            entry_counters, transformed: false,
+                        },
+                    ] => entry_counters.is_empty(),
                     [
                         Operation::LinkedExileSetup { lifetime, subject },
                         Operation::ReturnLinkedExiled {
@@ -704,6 +885,9 @@ impl OptionalControlled {
         self.actor == RecipientRef::Controller
             && match self.body.as_slice() {
                 [Operation::Draw { amount } | Operation::GainLife { amount }] => *amount > 0,
+                [Operation::DestroyCreatureIf {
+                    target: 0, condition: super::instruction::CreatureDestructionCondition::Tapped,
+                }] => true,
                 [Operation::DestructionBatch { batch }] => {
                     batch.recipients == RecipientRef::AnnouncedTarget { slot: 0 }
                         && batch.regeneration == RegenerationPolicy::Allowed
@@ -1101,22 +1285,32 @@ mod tests {
     #[test]
     fn optional_dynamic_source_counter_body_is_typed_and_controller_only() {
         use crate::game::artifacts::{CounterKind, quantity::BoundAmountRef};
-        let mut optional = OptionalControlled {
+        for kind in [CounterKind::Charge, CounterKind::PlusOnePlusOne] {
+            let mut optional = OptionalControlled {
+                actor: RecipientRef::Controller,
+                body: vec![Operation::AddSourceCountersAmount {
+                    kind,
+                    amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+                }],
+            };
+            assert!(optional.has_closed_body());
+            optional.actor = RecipientRef::ContextPlayer;
+            assert!(!optional.has_closed_body());
+            optional.actor = RecipientRef::Controller;
+            optional.body[0] = Operation::AddSourceCountersAmount {
+                kind,
+                amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            };
+            assert!(!optional.has_closed_body());
+        }
+        let quest = OptionalControlled {
             actor: RecipientRef::Controller,
             body: vec![Operation::AddSourceCountersAmount {
-                kind: CounterKind::Charge,
+                kind: CounterKind::Quest,
                 amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
             }],
         };
-        assert!(optional.has_closed_body());
-        optional.actor = RecipientRef::ContextPlayer;
-        assert!(!optional.has_closed_body());
-        optional.actor = RecipientRef::Controller;
-        optional.body[0] = Operation::AddSourceCountersAmount {
-            kind: CounterKind::Charge,
-            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
-        };
-        assert!(!optional.has_closed_body());
+        assert!(!quest.has_closed_body());
     }
 
     #[test]

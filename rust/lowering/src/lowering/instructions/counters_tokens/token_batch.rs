@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
+use _np_rules_native::game::artifacts::instruction::{TokenCopyBatchSubjects, Operation, RecipientRef};
 use _np_rules_native::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
 use _np_rules_native::game::artifacts::quantity::AmountExpr;
 use _np_rules_native::game::artifacts::TokenDefinition;
@@ -63,7 +63,7 @@ const DISTRIBUTED_SCOPES: &[&str] = &[
 /// (e.g., *Somberwald Beastmaster*'s two Beast tokens).
 ///
 /// Fails closed on:
-/// - `copy_batch` (13 corpus cards — needs `Operation::CreateTokenBatchCopy`).
+/// - Copy-batch shapes outside the three supported controller scopes.
 /// - Extra top-level keys (e.g., `depleted_pilot_counter_amount` on *Reckoner Bankbuster*).
 /// - Unrepresented dynamic quantities (e.g., `source_entry_x_amount` on *Farmer Cotton*).
 /// - Non-lossless `ability_fragments` (e.g., `crew_power_bonus`).
@@ -78,7 +78,7 @@ pub(crate) fn lower_create_token_batch(
         return Err(err("create_token_batch received unexpected `op`"));
     }
     if map.contains_key("copy_batch") {
-        return Err(validate_copy_batch_and_explain(map));
+        return lower_controlled_token_copies(ctx, map, targets);
     }
     for key in map.keys() {
         if !matches!(key.as_str(), "op" | "controller" | "tokens") {
@@ -162,7 +162,7 @@ pub(crate) fn lower_create_token_batch(
 
         let (op, token_def) = if qty_val.is_object() {
             ctx.require_version(3, "create_token_batch dynamic token quantity")?;
-            let amount = lower_batch_entry_amount(&qty_val, ctx.schema_version)?;
+            let amount = lower_batch_entry_amount(ctx, &qty_val)?;
             synth.insert("quantity".to_owned(), Value::from(1));
             let mut def = lower_fixed_token(ctx, &Value::Object(synth))?;
             if is_sequence {
@@ -211,6 +211,21 @@ pub(crate) fn lower_create_token_batch(
         staged_tokens.push(token_def);
     }
 
+    let entry_x_cohort = is_sequence && raw_tokens.iter().any(|token|
+        token["quantity"]["kind"].as_str() == Some("source_entry_x_amount"));
+    if entry_x_cohort {
+        if ctx.schema_version < 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
+            || ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
+            || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+            || !ability.has_capability("quantity_expression.source_entry_x")
+            || !ability.has_capability("token.creation.fixed_definition")
+        {
+            return Err(err("entry-X token cohort requires one exact self-entry trigger"));
+        }
+        let cohort = Operation::EntryXTokenCohort { body: body.clone() };
+        cohort.validate().map_err(|error| err(error.detail))?;
+    }
+
     // Commit derivatives only after every entry in the batch lowered cleanly.
     for token_def in staged_tokens {
         if derivatives
@@ -225,20 +240,92 @@ pub(crate) fn lower_create_token_batch(
         derivatives.push(token_def);
     }
 
-    if body.len() == 1 {
+    if entry_x_cohort {
+        Ok(Operation::EntryXTokenCohort { body })
+    } else if body.len() == 1 {
         Ok(body.pop().expect("len checked == 1"))
     } else {
         Ok(Operation::Sequence { body })
     }
 }
 
-fn lower_batch_entry_amount(raw: &Value, schema_version: u16) -> LoweringResult<AmountExpr> {
+fn lower_batch_entry_amount(ctx: &LoweringContext<'_>, raw: &Value) -> LoweringResult<AmountExpr> {
     if raw.get("kind").and_then(Value::as_str) == Some("source_entry_x_amount") {
-        return Err(err(
-            "create_token_batch `source_entry_x_amount` (e.g., Farmer Cotton) is not yet represented; add AmountExpr::SourceEntryX (captured X paid when source permanent entered) to artifacts::quantity",
-        ));
+        return super::super::helpers::lower_batch_amount(ctx, raw, "quantity");
     }
-    lower_amount(raw, schema_version)
+    lower_amount(raw, ctx.schema_version)
+}
+
+fn lower_controlled_token_copies(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    ctx.require_version(6, "controlled token copies")?;
+    let descriptor = map["copy_batch"].as_object()
+        .ok_or_else(|| err("copy_batch must be an object"))?;
+    let (subjects, event, zone) = match (
+        str_field(descriptor, "kind"), descriptor.get("schema_version").and_then(as_u16),
+    ) {
+        (Some("controller_tokens"), Some(1)) =>
+            (TokenCopyBatchSubjects::Tokens, "resolve", "stack"),
+        (Some("controller_creature_tokens"), Some(6)) =>
+            (TokenCopyBatchSubjects::CreatureTokens, "activate", "battlefield"),
+        (Some("controller_nontoken_creatures"), Some(1)) =>
+            (TokenCopyBatchSubjects::NontokenCreaturesWithoutLegendary, "resolve", "stack"),
+        (Some("controller_artifact_creatures"), Some(1)) =>
+            (TokenCopyBatchSubjects::ControlledArtifactCreatures, "resolve", "stack"),
+        _ => return Err(validate_copy_batch_and_explain(map)),
+    };
+    let fail = || err("controlled token copy batch has an unexpected source or operand");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    if map.len() != 3 || descriptor.len() != 2 || str_field(map, "controller") != Some("$controller")
+        || !targets.is_empty() || ctx.instruction_child_depth != 0 || ctx.current_mode.is_some()
+        || ability.event != event || ability.active_zone != zone || !ability.modes.is_empty()
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || !ctx.has_capability("token.creation.current_battlefield_copy_batch")
+        || !ctx.has_capability("token.creation.fixed_copy")
+    {
+        return Err(fail());
+    }
+    if subjects == TokenCopyBatchSubjects::ControlledArtifactCreatures
+        && (ability.target_schema.is_some()
+            || crate::lowering::cast_permissions::overload_mana(ctx, ability)?.is_none())
+    {
+        return Err(err("controlled artifact creature copies require their checked, targetless Overload body"));
+    }
+    Ok(Operation::CreateTokenCopyBatch { subjects })
+}
+
+pub(crate) fn lower_announced_opponent_copy_batch(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    let fail = || err("announced copy batch requires one retained creature per opposing controller");
+    let ability = ctx.current_ability.ok_or_else(fail)?;
+    if ctx.schema_version < 6 || ability.event != "resolve" || ability.active_zone != "stack"
+        || !targets.is_empty() || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || groups != [TokenCopyBatchSubjects::opposing_creature_group()]
+        || ![
+            "token.creation.announced_opponent_copy_batch", "token.creation.current_battlefield_copy_batch",
+            "token.creation.fixed_copy", "target.set.one_per_player", "target.revalidate_resolution",
+        ].into_iter().all(|cap| ctx.has_capability(cap))
+        || ability.effects.as_slice() != std::slice::from_ref(effect)
+        || ability.target_schema.as_ref() != Some(&serde_json::json!({
+            "categories":["permanent"], "zones":["battlefield"], "types_any":["creature"],
+            "controller_relation":"opponent", "distinct_controllers":true, "retain_controller":true,
+            "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"}
+        }))
+        || effect != &serde_json::json!({
+            "op":"create_token_batch", "controller":"$controller",
+            "copy_batch":{"kind":"announced_opponent_creatures","schema_version":2}
+        })
+    {
+        return Err(fail());
+    }
+    Ok(Operation::CreateTokenCopyBatch { subjects: TokenCopyBatchSubjects::AnnouncedOpposingCreatures })
 }
 
 fn validate_copy_batch_and_explain(map: &Map<String, Value>) -> LoweringError {
@@ -386,7 +473,7 @@ pub(crate) fn lower_create_token_then_counters(
 ///   (*Thran Spider*'s `tap_colorless_restricted_v1`).
 ///   Dynamic `quantity` fails closed because `effects/admission.rs` does not
 ///   admit `Operation::CreateTokenAmount` inside `Operation::Sequence`.
-/// - `each_player_except_target` (1 hit: *Death by Dragons*) — fails closed.
+/// - `each_player_except_target` creates one token simultaneously for every other player.
 /// - `creator_query` (1 hit: *Fade from History*) — fails closed.
 /// - `linked_exile_owner_token_version` (1 hit: *Skyclave Apparition*) — fails closed.
 pub(crate) fn lower_create_distributed_tokens(
@@ -430,6 +517,7 @@ pub(crate) fn lower_create_distributed_tokens(
         .ok_or_else(|| err("create_distributed_tokens `token` must be an object"))?;
 
     let controller_and_target_opponent = scope == "controller_and_target_opponent";
+    let except_target = scope == "each_player_except_target";
     let recipient = match scope {
         "each_player" => RecipientRef::AllPlayers,
         "each_opponent" => RecipientRef::Opponents,
@@ -441,15 +529,24 @@ pub(crate) fn lower_create_distributed_tokens(
             RecipientRef::AnnouncedTarget { slot: 0 }
         }
         "each_player_except_target" => {
-            return Err(err(
-                "create_distributed_tokens (scope=each_player_except_target) requires RecipientRef::AllPlayersExceptTarget { slot: 0 }",
-            ));
+            ctx.require_version(6, "create_distributed_tokens (scope=each_player_except_target)")?;
+            if str_field(map, "target") != Some("$target.0")
+                || targets != [TargetRequirement::Player]
+                || !ctx.current_ability.is_some_and(|ability| {
+                    ability.event == "resolve" && ability.active_zone == "stack"
+                        && ability.effects.len() == 1 && ability.modes.is_empty()
+                        && ability.has_capability("token.creation.fixed_distributed")
+                })
+            {
+                return Err(err("token recipient exclusion requires a resolving spell and one player target"));
+            }
+            RecipientRef::AllPlayersExceptTarget { slot: 0 }
         }
         _ => unreachable!(),
     };
 
     for key in map.keys() {
-        let allowed = if controller_and_target_opponent {
+        let allowed = if controller_and_target_opponent || except_target {
             matches!(
                 key.as_str(),
                 "op" | "controller" | "scope" | "target" | "token"
@@ -477,7 +574,7 @@ pub(crate) fn lower_create_distributed_tokens(
                 "create_distributed_tokens (scope=controller_and_target_opponent) requires exactly one OpponentPlayer or Player target",
             ));
         }
-    } else if !targets.is_empty() {
+    } else if !except_target && !targets.is_empty() {
         return Err(err(format!(
             "create_distributed_tokens (scope={scope}) does not accept targets"
         )));
@@ -516,6 +613,9 @@ pub(crate) fn lower_create_distributed_tokens(
         .cloned()
         .ok_or_else(|| err("create_distributed_tokens inner token missing `quantity`"))?;
 
+    if except_target && (qty_val.as_u64() != Some(1) || tapped || attacking || cleanup.is_some()) {
+        return Err(err("token recipient exclusion requires exactly one ordinary token for each other player"));
+    }
     let (op, token_def) = if qty_val.is_object() {
         if controller_and_target_opponent {
             return Err(err(
@@ -807,6 +907,67 @@ mod tests {
     }
 
     #[test]
+    fn announced_copy_batch_preserves_the_distinct_retained_opponent_group() {
+        let (record, mut program) = test_record_program("resolve", "stack", vec![
+            "token.creation.announced_opponent_copy_batch", "token.creation.current_battlefield_copy_batch",
+            "token.creation.fixed_copy", "target.set.one_per_player", "target.revalidate_resolution",
+        ]);
+        let effect = json!({"op":"create_token_batch","controller":"$controller","copy_batch":{
+            "kind":"announced_opponent_creatures","schema_version":2
+        }});
+        program.abilities[0].effects = vec![effect.clone()];
+        program.abilities[0].target_schema = Some(json!({
+            "categories":["permanent"], "zones":["battlefield"], "types_any":["creature"],
+            "controller_relation":"opponent", "distinct_controllers":true, "retain_controller":true,
+            "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"}
+        }));
+        let check = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(ability).unwrap().for_instruction(0);
+            let groups = crate::lowering::targets::lower_target_groups(&ctx, ability.target_schema.as_ref().unwrap())?;
+            crate::lowering::instructions::lower_instruction_with_groups(&ctx, &ability.effects[0], &[], &groups, &mut vec![])
+        };
+        assert_eq!(check(&program).unwrap(), Operation::CreateTokenCopyBatch {
+            subjects: TokenCopyBatchSubjects::AnnouncedOpposingCreatures,
+        });
+        program.abilities[0].target_schema.as_mut().unwrap()["retain_controller"] = json!(false);
+        assert!(check(&program).is_err());
+    }
+
+    #[test]
+    fn controlled_token_copy_batches_keep_their_exact_selector_and_authority() {
+        for (kind, version, event, zone, subjects) in [
+            ("controller_tokens", 1, "resolve", "stack", TokenCopyBatchSubjects::Tokens),
+            ("controller_creature_tokens", 6, "activate", "battlefield", TokenCopyBatchSubjects::CreatureTokens),
+            ("controller_nontoken_creatures", 1, "resolve", "stack", TokenCopyBatchSubjects::NontokenCreaturesWithoutLegendary),
+        ] {
+            let node = json!({"op": "create_token_batch", "controller": "$controller",
+                "copy_batch": {"kind": kind, "schema_version": version}});
+            let (record, mut program) = test_record_program(event, zone,
+                vec!["token.creation.current_battlefield_copy_batch", "token.creation.fixed_copy"]);
+            program.abilities[0].effects = vec![node.clone()];
+            let check = |program: &CardProgram, node: &Value, targets: &[TargetRequirement]| {
+                let ctx = LoweringContext::new(&record, program, 6)
+                    .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+                lower_create_token_batch(&ctx, node.as_object().unwrap(), targets, &mut vec![])
+            };
+            assert_eq!(check(&program, &node, &[]).unwrap(),
+                Operation::CreateTokenCopyBatch { subjects });
+            assert!(check(&program, &node, &[TargetRequirement::Creature]).is_err());
+            for (field, value) in [("/controller", json!("$opponent")),
+                ("/copy_batch/schema_version", json!(99))] {
+                let mut malformed = node.clone();
+                *malformed.pointer_mut(field).unwrap() = value;
+                program.abilities[0].effects = vec![malformed.clone()];
+                assert!(check(&program, &malformed, &[]).is_err());
+            }
+            program.abilities[0].effects = vec![node.clone()];
+            program.abilities[0].active_zone = "graveyard".into();
+            assert!(check(&program, &node, &[]).is_err());
+        }
+    }
+
+    #[test]
     fn create_token_batch_lowers_mixed_creatures_and_predefined_tokens() {
         let (record, program) = test_record_program(
             "resolve",
@@ -951,7 +1112,7 @@ mod tests {
         let copy_batch = json!({
             "op": "create_token_batch",
             "controller": "$controller",
-            "copy_batch": { "kind": "controller_tokens", "schema_version": 1 }
+            "copy_batch": { "kind": "opposing_permanent_pair", "schema_version": 10 }
         });
         let msg =
             lower_create_token_batch(&ctx, copy_batch.as_object().unwrap(), &[], &mut Vec::new())
@@ -984,7 +1145,7 @@ mod tests {
         )
         .unwrap_err()
         .message;
-        assert!(msg.contains("SourceEntryX"));
+        assert!(msg.contains("source_entry_x"));
     }
 
     #[test]
@@ -1527,7 +1688,7 @@ mod tests {
         );
 
         // Death by Dragons (each_player_except_target)
-        let dragon = json!({
+        let mut dragon = json!({
             "op": "create_distributed_tokens",
             "controller": "$controller",
             "scope": "each_player_except_target",
@@ -1547,16 +1708,38 @@ mod tests {
                 }
             }
         });
-        assert!(
-            lower_create_distributed_tokens(
-                &ctx,
-                dragon.as_object().unwrap(),
-                &[TargetRequirement::Player],
-                &mut derivs,
-            )
-            .unwrap_err()
-            .message
-            .contains("AllPlayersExceptTarget")
+        assert!(lower_create_distributed_tokens(
+            &ctx, dragon.as_object().unwrap(), &[TargetRequirement::Player], &mut derivs,
+        ).is_err());
+        let (rec, mut prog) = test_record_program(
+            "resolve",
+            "stack",
+            vec![
+                "combat.block.flying",
+                "target.revalidate_resolution",
+                "token.creation.fixed_definition",
+                "token.creation.fixed_distributed",
+            ],
         );
+        prog.abilities[0].effects = vec![dragon.clone()];
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(matches!(lower_create_distributed_tokens(
+            &ctx, dragon.as_object().unwrap(), &[TargetRequirement::Player], &mut derivs,
+        ).unwrap(), Operation::CreateToken {
+            count: 1, recipient: Some(RecipientRef::AllPlayersExceptTarget { slot: 0 }), ..
+        }));
+        let mut missing_definition = prog.clone();
+        missing_definition.abilities[0].capability_dependencies
+            .retain(|capability| capability != "token.creation.fixed_definition");
+        let missing_ctx = LoweringContext::new(&rec, &missing_definition, 6)
+            .for_ability(&missing_definition.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_create_distributed_tokens(
+            &missing_ctx, dragon.as_object().unwrap(), &[TargetRequirement::Player], &mut derivs,
+        ).unwrap_err().message.contains("token.creation.fixed_definition"));
+        dragon["target"] = json!("$target.1");
+        assert!(lower_create_distributed_tokens(
+            &ctx, dragon.as_object().unwrap(), &[TargetRequirement::Player], &mut derivs,
+        ).is_err());
     }
 }

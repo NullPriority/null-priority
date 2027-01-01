@@ -1162,22 +1162,27 @@ def _source_any_damage_spec(material_line, *, card_name):
 def _transform_into_spec(material_line, *, card_name):
     if " transforms into " not in material_line.casefold():
         return None
+    # Consume the entire printed face name before the event result separator.
+    result_name = rf"{re.escape(card_name)}|[^,]+?" if card_name and "," in card_name else r"[^,]+?"
     match = re.fullmatch(
         r"(?:When|Whenever) (?P<subject>.+?) (?P<entry>enters or )?"
-        r"transforms into (?P<result>[^,]+?)(?P<death> or dies)?, (?P<body>.+)",
+        rf"transforms into (?P<result>{result_name})(?P<death> or dies)?, (?P<body>.+)",
         material_line, re.I,
     )
     if match is None:
         return None
+    from ..rules.source_references import source_self_permanent_type
     from ..rules.transform_capability_shapes import PERMANENT_TRANSFORM_CAPABILITY_ID
     from ..transform_timestamp_model import TRANSFORM_EVENT
 
     result = match["result"]
     companion = match["entry"] or match["death"]
-    if match["subject"].casefold() == "this permanent" or _source_subject(match["subject"], card_name=card_name):
-        if (match["entry"] and match["death"]
-                or re.match(r"a(?:n)?\s|any\s", result, re.I)
-                or re.search(r"\bor\b", result, re.I)):
+    if source_self_permanent_type(match["subject"]) or _source_subject(match["subject"], card_name=card_name):
+        if match["entry"] and match["death"]:
+            return None
+        if card_name and result.casefold() == card_name.casefold():
+            result = card_name
+        elif re.match(r"a(?:n)?\s|any\s", result, re.I) or re.search(r"\bor\b", result, re.I):
             return None
         source = _eq("card", _SRC_REF)
         condition = _all_conditions(source, _eq("transformed_name", result))

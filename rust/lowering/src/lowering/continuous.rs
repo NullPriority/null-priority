@@ -28,9 +28,11 @@ mod query;
 pub(crate) mod grants;
 pub(crate) mod attachment;
 mod anthem;
+mod banding;
 mod declarations;
 pub(super) use declarations::lower_attack_permission;
 mod conditionals;
+pub(super) mod conditional_flash;
 mod graveyard;
 pub(crate) mod land_type;
 pub(crate) mod printed_keywords;
@@ -232,6 +234,43 @@ pub(super) fn lower_player_and_permanent_hexproof(
     use _np_rules_native::game::artifacts::continuous::RecipientBinding;
     use _np_rules_native::game::state::Zone;
     let invalid = || LoweringError::native("unsupported controller and permanent hexproof pair");
+    if ability.template_id() == Some("controller-turn-player-and-source-hexproof-v1") {
+        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        use serde_json::json;
+        ctx.require_version(6, "controller's turn hexproof")?;
+        require_static_shell(ability, EVENT_EVALUATE)?;
+        common::require_capabilities(ability, &[
+            "target.player.static_hexproof_shroud", "target.protection.hexproof_permanent",
+            "continuous.characteristics.fixed_public_state", CAP_KEYWORD_GRANT,
+        ])?;
+        let condition = json!({"amount":null,"counter_name":null,"kind":"controller_turn","schema_version":1});
+        if ability.handlers.as_slice() != [
+            json!({"event":EVENT_EVALUATE,"handler_id":"ability.static.controller-turn-player-hexproof.v1",
+                "keyword":"hexproof","schema_version":1,"source_condition":condition.clone()}),
+            json!({"event":EVENT_EVALUATE,"handler_id":"continuous.characteristics.fixed-public-state.v1",
+                "modifier":{"add_abilities":["Hexproof"],"power":0,"toughness":0},"schema_version":1,
+                "source_condition":condition,"target":{"exclude_source":false,"kind":"source",
+                    "predicate":null,"target_controller":null,"types_all":[]}}),
+        ] {
+            return Err(invalid());
+        }
+        let grant = common::build_envelope(
+            ctx,
+            common::source_object_recipient(),
+            _np_rules_native::game::layers::Modifier {
+                keywords: vec![Keyword::Hexproof], ..Default::default()
+            },
+            common::ContinuousQualifiers {
+                condition: Some(PublicCondition::ControllerTurn), ..Default::default()
+            },
+        )?;
+        return Ok(Some((
+            AbilityKind::ControllerPlayerTargetProtection {
+                protection: PlayerTargetProtection::HexproofDuringControllerTurn,
+            },
+            vec![grant],
+        )));
+    }
     let base = ObjectPredicate {
         zones: vec![Zone::Battlefield], controller:ControllerRelation::ContextController,
         ..Default::default()
@@ -385,6 +424,9 @@ pub fn lower_continuous(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if let Some(binding) = super::chosen_entry_type::lower(ctx, ability, false)? {
+        return Ok(Some(binding));
+    }
     if let [handler] = ability.handlers.as_slice()
         && handler.get("handler_id").and_then(Value::as_str) == Some("rule.player.match-outcome-restriction.v1")
     {
@@ -404,6 +446,9 @@ pub fn lower_continuous(
             _ => Err(LoweringError::native("unsupported match outcome restriction")),
         };
     }
+    if let Some(kind) = grants::enchanted_equipment::lower(ctx, ability)? {
+        return Ok(Some(kind));
+    }
     for handler in &ability.handlers {
         let grants_assignment = handler.get("modifier")
             .and_then(|m| m.get("add_ability_fragments")).and_then(Value::as_array)
@@ -418,6 +463,9 @@ pub fn lower_continuous(
         {
             return Err(LoweringError::native("unsupported as-unblocked grant frame"));
         }
+    }
+    if ability.handlers.iter().any(crate::lowering::enlist::is_static_handler) {
+        return crate::lowering::enlist::lower_static(ctx, ability).map(Some);
     }
     if ability.event == EVENT_TOKEN_CREATE {
         return lower_token_creation_replacement(ctx, ability).map(Some);
@@ -547,6 +595,9 @@ pub fn lower_continuous(
 
     if ability.event != EVENT_EVALUATE {
         return Ok(None);
+    }
+    if let Some(kind) = conditional_flash::lower_keyword(ctx, ability)? {
+        return Ok(Some(kind));
     }
     if ability.active_zone == "graveyard" {
         return graveyard::lower_graveyard_continuous(ctx, ability).map(Some);
@@ -810,7 +861,7 @@ pub fn lower_continuous(
             lower_chosen_anthem(ctx, ability, handler).map(Some)
         }
         (HANDLER_UNLIMITED_HAND_SIZE, 1) if ctx.schema_version >= 5 => {
-            lower_unlimited_hand_size(ability, handler).map(Some)
+            lower_unlimited_hand_size(ctx.schema_version, ability, handler).map(Some)
         }
         ("rule.cleanup.fixed-hand-size-setting.v1", 1) => {
             use _np_rules_native::game::artifacts::EntryRule;
@@ -1135,6 +1186,16 @@ pub fn lower_continuous(
             rule.validate()
                 .map_err(|err| LoweringError::native(err.to_string()))?;
             Ok(Some(AbilityKind::TargetProhibition { rule }))
+        }
+        ("ability.static.opponent-venture-limit.v1", 1) if ctx.schema_version >= 6 => {
+            has_exact_keys(handler, &["event", "handler_id", "schema_version"],
+                "opponent venture limit")?;
+            if !ability.has_capability("variant.dungeon.venture_restriction")
+                || ability.active_zone != "battlefield"
+            {
+                return Err(LoweringError::native("opponent venture limit requires a battlefield static source"));
+            }
+            Ok(Some(AbilityKind::OpponentVentureLimit))
         }
         (
             static_effects::prohibitions_static_ascend_init::HANDLER_CONTROLLER_PLAYER_TARGET_PROTECTION_V1,
@@ -2082,6 +2143,23 @@ mod player_target_protection_tests {
             })],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn opponent_venture_limit_requires_exact_handler_and_capability() {
+        let (record, program) = test_ctx();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = make_ability("hexproof");
+        ability.handlers = vec![json!({
+            "event": EVENT_EVALUATE, "schema_version": 1,
+            "handler_id": "ability.static.opponent-venture-limit.v1"
+        })];
+        assert!(lower_continuous(&ctx, &ability).is_err());
+        ability.capability_dependencies = vec!["variant.dungeon.venture_restriction".into()];
+        assert_eq!(lower_continuous(&ctx, &ability).unwrap(), Some(AbilityKind::OpponentVentureLimit));
+        assert!(lower_continuous(&LoweringContext::new(&record, &program, 5), &ability).is_err());
+        ability.handlers[0]["count"] = json!(2);
+        assert!(lower_continuous(&ctx, &ability).is_err());
     }
 
     #[test]

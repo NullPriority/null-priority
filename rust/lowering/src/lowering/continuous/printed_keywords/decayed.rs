@@ -801,11 +801,10 @@ fn is_afflict_ability(ability: &AbilityDefinition) -> bool {
         })
 }
 
-/// Returns `true` when `activation` encodes a closed CR 702.49 hand Ninjutsu stack
-/// activation (`HandOwner`, `Priority`, `Stack`, returning another controlled
-/// unblocked attacking creature to its owner's hand, with no extra source/resource costs).
-fn is_hand_ninjutsu_activation(
+/// A CR 702.49 stack activation with the exact access and return payment.
+fn is_ninjutsu_keyword_activation(
     activation: &_np_rules_native::game::artifacts::activation::ActivationSpec,
+    access: ActivationAccess,
 ) -> bool {
     use _np_rules_native::game::artifacts::activation::ActivationResult;
     use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
@@ -817,7 +816,7 @@ fn is_hand_ninjutsu_activation(
     };
     use _np_rules_native::game::state::Zone;
 
-    if activation.access != ActivationAccess::HandOwner
+    if activation.access != access
         || activation.timing != ActivationTiming::Priority
         || activation.result != ActivationResult::Stack
         || activation.spend_restriction.is_some()
@@ -1074,22 +1073,40 @@ pub(crate) fn reconcile_verified_op_keywords(
     {
         actual_keywords.insert("earthbend".to_string());
     }
-    if expected_keywords.contains("ninjutsu")
-        && abilities.iter().any(|a| {
-            matches!(
-                &a.kind,
-                AbilityKind::Activated { activation } if is_hand_ninjutsu_activation(activation)
-            ) && ability_contains_op(a, &|op| matches!(op, Operation::NinjutsuEntry))
-        })
-    {
-        actual_keywords.insert("ninjutsu".to_string());
+    for (label, access) in [
+        ("ninjutsu", ActivationAccess::HandOwner),
+        ("commander ninjutsu", ActivationAccess::HandOrCommandOwner),
+    ] {
+        if expected_keywords.contains(label) && abilities.iter().any(|a| {
+            matches!(&a.kind, AbilityKind::Activated { activation }
+                if is_ninjutsu_keyword_activation(activation, access))
+                && a.instructions == [Operation::NinjutsuEntry]
+                && a.targets.is_empty() && a.target_groups.is_empty() && a.modes.is_empty()
+        }) {
+            actual_keywords.insert(label.to_string());
+        }
     }
     if expected_keywords.contains("station") && abilities.iter().any(is_station_ability) {
         actual_keywords.insert("station".to_string());
+        for ability in abilities {
+            let AbilityKind::QualifiedContinuous { modifier } = &ability.kind else { continue };
+            let Some(station) = &modifier.station_symbols else { continue };
+            for keyword in station.symbols.iter().flat_map(|symbol| &symbol.keywords) {
+                let label = keyword.label().to_ascii_lowercase();
+                if expected_keywords.contains(&label) {
+                    actual_keywords.insert(label);
+                }
+            }
+        }
     }
-    // Venture still lacks room triggers and deferred completion. Discover
-    // still grants a turn-long permission instead of casting on resolution.
-    // Neither operation proves printed keyword closure.
+    // Venture still lacks complete room admission. Discover has an immediate
+    // child-cast route on the exact terminal parent accepted by native admission.
+    if expected_keywords.contains("discover")
+        && abilities.iter().any(|ability| ability.instructions.len().checked_sub(1)
+            .is_some_and(|index| ability.is_terminal_discover(index)))
+    {
+        actual_keywords.insert("discover".to_owned());
+    }
     if expected_keywords.contains("waterbend")
         && abilities.iter().any(|ability| matches!(
             &ability.kind, AbilityKind::Activated { activation }
@@ -1097,6 +1114,9 @@ pub(crate) fn reconcile_verified_op_keywords(
         ))
     {
         actual_keywords.insert("waterbend".to_owned());
+    }
+    if expected_keywords.contains("enlist") && crate::lowering::enlist::has_compiled_pair(abilities) {
+        actual_keywords.insert("enlist".to_owned());
     }
     if expected_keywords.contains("exert")
         && (has_paired_exert_as_attacks(abilities)
@@ -1931,6 +1951,19 @@ mod tests {
         );
         assert!(act_nj_ok.contains("ninjutsu"));
 
+        let expected_commander: BTreeSet<String> = ["commander ninjutsu".to_string()].into_iter().collect();
+        let mut closure = BTreeSet::new();
+        let hand = make_nj_ab(make_ninjutsu_activation(
+            ActivationAccess::HandOwner, false, Some(CombatStateFilter::UnblockedAttacking),
+        ), Operation::NinjutsuEntry);
+        reconcile_verified_op_keywords(&expected_commander, &[hand], &mut closure);
+        assert!(closure.is_empty());
+        let command = make_nj_ab(make_ninjutsu_activation(
+            ActivationAccess::HandOrCommandOwner, false, Some(CombatStateFilter::UnblockedAttacking),
+        ), Operation::NinjutsuEntry);
+        reconcile_verified_op_keywords(&expected_commander, &[command], &mut closure);
+        assert_eq!(closure, expected_commander);
+
         // Missing Ninjutsu activation fails closed even with Operation::NinjutsuEntry.
         let mut act_nj_no_act = BTreeSet::new();
         reconcile_verified_op_keywords(
@@ -2277,17 +2310,19 @@ mod tests {
 
         // --- discover (Discover and ShuffleTargetIntoLibraryThenOwnerDiscovers) ---
         let exp_disc: BTreeSet<String> = ["discover".to_string()].into_iter().collect();
+        let op = Operation::Discover { amount: AmountExpr::Fixed(4) };
+        let mut actual = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_disc, &[make_spell("discover", vec![op.clone()])], &mut actual,
+        );
+        assert!(actual.contains("discover"));
         for partial in [
-            Operation::Discover {
-                amount: AmountExpr::Fixed(4),
-            },
-            Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target: 0 },
+            vec![op, Operation::Draw { amount: 1 }],
+            vec![Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target: 0 }],
         ] {
             let mut actual = BTreeSet::new();
             reconcile_verified_op_keywords(
-                &exp_disc,
-                &[make_spell("discover", vec![partial])],
-                &mut actual,
+                &exp_disc, &[make_spell("discover", partial)], &mut actual,
             );
             assert!(!actual.contains("discover"));
         }

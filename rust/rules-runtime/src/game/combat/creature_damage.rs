@@ -28,6 +28,7 @@ pub enum PowerDamageParticipant {
     Source,
     EachCreature,
     EachOtherCreature,
+    Itself,
 }
 
 /// Live, phased-in battlefield creatures in deterministic `state.battlefield()` order.
@@ -95,6 +96,70 @@ pub fn prepare_creature_damage(
     };
     let read = CharacteristicRead::new(state, catalog);
     prepare_pair(&read, striker, other, mode)
+}
+
+/// CR 120.1 and 608.2h: each live creature deals its own current power to itself.
+pub(crate) fn prepare_simultaneous_self_damage(
+    state: &State,
+    catalog: &Catalog,
+) -> Result<Vec<DamageProposal>, Error> {
+    let read = CharacteristicRead::new(state, catalog);
+    let mut proposals = Vec::new();
+    for card in state.battlefield() {
+        let object = card.reference();
+        if let Some(fighter) = live_fighter(&read, object)? {
+            proposals.extend(proposal(
+                &read, &fighter, DamageTarget::Object(object), nonnegative_power(&fighter)?,
+            )?);
+        }
+    }
+    Ok(proposals)
+}
+
+/// Preserve the identity and current power of one live creature for every hit.
+pub(crate) fn prepare_power_sweep(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    spell_controller: crate::game::state::SeatId,
+) -> Result<Vec<DamageProposal>, Error> {
+    let read = CharacteristicRead::new(state, catalog);
+    let Some(facts) = live_fighter(&read, source)? else {
+        return Ok(Vec::new());
+    };
+    if facts.controller != spell_controller {
+        return Ok(Vec::new());
+    }
+    let power = nonnegative_power(&facts)?;
+    let mut proposals = Vec::new();
+    for card in state.battlefield() {
+        let other = card.reference();
+        if other != source && live_fighter(&read, other)?.is_some() {
+            proposals.extend(proposal(&read, &facts, DamageTarget::Object(other), power)?);
+        }
+    }
+    for player in state.live_seats().filter(|&seat| seat != spell_controller) {
+        proposals.extend(proposal(&read, &facts, DamageTarget::Player(player), power)?);
+    }
+    Ok(proposals)
+}
+
+/// Each creature is a separate source even when several share a controller.
+pub(crate) fn prepare_creature_controller_hits(
+    state: &State,
+    catalog: &Catalog,
+    amount: u32,
+) -> Result<Vec<DamageProposal>, Error> {
+    let read = CharacteristicRead::new(state, catalog);
+    let mut proposals = Vec::new();
+    for card in state.battlefield() {
+        if let Some(source) = live_fighter(&read, card.reference())?
+            && state.player(source.controller)?.in_game
+        {
+            proposals.extend(proposal(&read, &source, DamageTarget::Player(source.controller), amount)?);
+        }
+    }
+    Ok(proposals)
 }
 
 /// Prepare selected pairings as one simultaneous damage cohort. Effects owns

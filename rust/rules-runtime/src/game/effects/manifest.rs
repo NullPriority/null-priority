@@ -107,33 +107,35 @@ pub(crate) fn execute_manifest_top(
     manifest_library_card(state, catalog, top, controller, cause)
 }
 
-/// CR 701.58 (Manifest Dread): Look at the top two cards of `owner`'s library.
-/// Manifest the card selected by `choose_index` (`0` = top card, `1` = second
-/// card from top, clamped to available cards) under `controller`'s control, then
-/// put any remaining looked-at card into `owner`'s graveyard.
-pub(crate) fn execute_manifest_dread(
+/// Commit Manifest Dread from the exact inspected private library prefix.
+pub(super) fn execute_manifest_dread(
     state: &mut State,
     catalog: &Catalog,
-    owner: SeatId,
-    controller: SeatId,
-    choose_index: usize,
+    actor: SeatId,
+    domain: &crate::game::state::PrivateDomain,
+    selected: Option<ObjectRef>,
     cause: Option<EventId>,
 ) -> Result<ManifestDreadResult, Error> {
-    let lib = state.objects_in(owner, Zone::Library);
-    let mut top_cards = Vec::with_capacity(2);
-    for id in lib.iter().rev().take(2) {
-        if let Some(card) = state.card(*id) {
-            top_cards.push(card.reference());
-        }
+    use crate::game::state::PrivateZoneScope;
+    if domain.actor() != actor || domain.owner() != actor
+        || domain.scope() != (PrivateZoneScope::LibraryTop { requested: 2 })
+        || domain.subjects().len() > 2
+    {
+        return Err(invalid_state("manifest dread requires its controller's exact top-two domain"));
     }
-    if top_cards.is_empty() {
-        return Ok(ManifestDreadResult::default());
+    let Some(chosen) = selected else {
+        state.validate_private_selection(domain, &[]).map_err(invalid_state)?;
+        return if domain.subjects().is_empty() { Ok(ManifestDreadResult::default()) }
+            else { Err(invalid_state("manifest dread requires one inspected card")) };
+    };
+    state.validate_private_selection(domain, &[chosen]).map_err(invalid_state)?;
+    if domain.subjects().len() == 2
+        && !domain.subjects().iter().all(|card| state.library_known_to(actor, *card))
+    {
+        return Err(invalid_state("manifest dread lost the controller's private look"));
     }
-    let chosen_idx = choose_index.min(top_cards.len() - 1);
-    let chosen = top_cards.remove(chosen_idx);
-    let manifested = manifest_library_card(
-        state, catalog, chosen, controller, cause,
-    )?;
+    let manifested = manifest_library_card(state, catalog, chosen, actor, cause)?;
+    let top_cards = domain.subjects().iter().copied().filter(|card| *card != chosen);
     let mut graveyarded = Vec::new();
     for rest in top_cards {
         let proposal = ZoneProposal::for_object(state, rest, Zone::Graveyard, None)
@@ -164,6 +166,36 @@ pub(crate) fn execute_manifest_dread(
         manifested,
         graveyarded,
     })
+}
+
+/// Apply an authored follow-up after the complete keyword action. The placement
+/// is attributed to the controller and linked to the precise manifest receipt.
+pub(super) fn place_manifest_result_counters(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    result: ManifestResult,
+    count: u32,
+) -> Result<(), Error> {
+    if count == 0 {
+        return Err(invalid_state("manifest result count must be positive"));
+    }
+    if !state.object(result.arrival).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+        return Ok(());
+    }
+    let prepared = events::prepare_resolved_counters_with_actor(
+        state,
+        vec![events::ResolvedCounterLeg {
+            object: result.arrival,
+            counter: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+            direction: events::CounterDirection::Place,
+            amount: count,
+            cause: Some(result.manifest_event),
+        }],
+        Some(actor),
+    ).map_err(invalid_state)?;
+    events::commit_counters_with_catalog(state, catalog, prepared).map_err(invalid_state)?;
+    Ok(())
 }
 
 /// CR 701.34a / CR 303.4 / CR 611.2b: Turn `source` (if still a live
@@ -525,7 +557,8 @@ mod tests {
     fn manifest_dread_empty_library_is_noop() {
         let catalog = test_catalog();
         let mut state = test_state(&catalog, &[]);
-        let res = execute_manifest_dread(&mut state, &catalog, CASTER, CASTER, 0, None).unwrap();
+        let domain = state.inspect_private_domain(CASTER, CASTER, PrivateZoneScope::LibraryTop { requested: 2 }).unwrap();
+        let res = execute_manifest_dread(&mut state, &catalog, CASTER, &domain, None, None).unwrap();
         assert_eq!(res, ManifestDreadResult::default());
         assert!(state.objects_in(CASTER, Zone::Battlefield).is_empty());
         assert!(state.objects_in(CASTER, Zone::Graveyard).is_empty());
@@ -535,7 +568,9 @@ mod tests {
     fn manifest_dread_single_card_manifests_without_graveyard() {
         let catalog = test_catalog();
         let mut state = test_state(&catalog, &[CARD_A_ID]);
-        let res = execute_manifest_dread(&mut state, &catalog, CASTER, CASTER, 1, None).unwrap();
+        let domain = state.inspect_private_domain(CASTER, CASTER, PrivateZoneScope::LibraryTop { requested: 2 }).unwrap();
+        assert!(execute_manifest_dread(&mut state, &catalog, CASTER, &domain, None, None).is_err());
+        let res = execute_manifest_dread(&mut state, &catalog, CASTER, &domain, Some(domain.subjects()[0]), None).unwrap();
         let manifested = res.manifested.expect("single card must be manifested");
         assert!(res.graveyarded.is_empty());
         assert!(state.objects_in(CASTER, Zone::Library).is_empty());
@@ -547,6 +582,29 @@ mod tests {
         assert!(card.known_to.contains(&CASTER));
         assert!(!card.known_to.contains(&OPPONENT));
         assert!(card.revealed_to.is_empty());
+    }
+
+    #[test]
+    fn manifest_dread_counters_follow_the_chosen_face_down_arrival() {
+        let catalog = test_catalog();
+        let mut state = test_state(&catalog, &[CARD_B_ID, CARD_A_ID]);
+        let domain = state.inspect_private_domain(CASTER, CASTER, PrivateZoneScope::LibraryTop { requested: 2 }).unwrap();
+        let chosen = domain.subjects()[1];
+        assert!(execute_manifest_dread(&mut state, &catalog, CASTER, &domain, Some(chosen), None).is_err());
+        state.begin_scry_knowledge(CASTER, 2, domain.subjects()).unwrap();
+        let dread = execute_manifest_dread(&mut state, &catalog, CASTER, &domain, Some(chosen), None).unwrap();
+        let manifested = dread.manifested.unwrap();
+        let other = dread.graveyarded[0];
+        assert!(!state.has_plus_one_counter(manifested.arrival));
+        assert!(place_manifest_result_counters(&mut state, &catalog, CASTER, manifested, 0).is_err());
+        assert!(!state.has_plus_one_counter(manifested.arrival));
+        place_manifest_result_counters(&mut state, &catalog, CASTER, manifested, 3).unwrap();
+        let facts = crate::game::layers::current_characteristics(&state, &catalog, manifested.arrival)
+            .unwrap().unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(5), Some(5)));
+        assert!(!state.has_plus_one_counter(other));
+        let card = state.object(manifested.arrival).unwrap();
+        assert!(!card.known_to.contains(&OPPONENT));
     }
 
     #[test]
@@ -576,9 +634,13 @@ mod tests {
             assert!(state.validate_private_selection(&domain, &[top]).is_ok());
             assert!(state.validate_private_selection(&domain, &[top, top]).is_err());
 
-            let res =
-                execute_manifest_dread(&mut state, &catalog, CASTER, CASTER, choice_index, None)
-                    .unwrap();
+            let outside = state.card(state.objects_in(CASTER, Zone::Library)[0]).unwrap().reference();
+            assert!(execute_manifest_dread(&mut state, &catalog, OPPONENT, &domain, Some(top), None).is_err());
+            assert!(execute_manifest_dread(&mut state, &catalog, CASTER, &domain, Some(outside), None).is_err());
+            assert_eq!(state.objects_in(CASTER, Zone::Library).len(), 3);
+            let chosen = domain.subjects()[choice_index];
+            let res = execute_manifest_dread(&mut state, &catalog, CASTER, &domain, Some(chosen), None)
+                .unwrap();
             let manifested = res.manifested.expect("chosen card must be manifested");
             assert_eq!(res.graveyarded.len(), 1);
             assert_eq!(state.face_down_form(manifested.arrival), Some(FaceDownForm::Manifest));

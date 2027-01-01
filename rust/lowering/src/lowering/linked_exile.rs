@@ -19,7 +19,7 @@
 //! - `"$source.zone_object"` -> [`LinkedExileSubject::SourceObject`] (requires empty targets,
 //!   non-spell source, and non-`source_departure` timing)
 //!
-//! Out-of-scope shapes (`same_name_scope`, `public_end_step_scope`,
+//! Out-of-scope shapes (`public_end_step_scope`,
 //! non-target `batch_departure_scope` such as `all_lands` / `other_controlled_permanents`,
 //! `announced_opponents`, `opponent_monarch`,
 //! `owner_next_end_step`, `controller_next_end_step`, `next_combat`, non-empty
@@ -27,6 +27,7 @@
 //! `$controller`, `$event.permanent_object`, and mismatched `spec.schema_version`) fail closed
 //! with explicit diagnostics.
 
+pub(super) mod cohorts;
 pub(crate) mod assimilation;
 pub(crate) mod death_copy;
 pub(crate) mod hideaway;
@@ -40,7 +41,9 @@ use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::CardType;
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::{LinkedEntryCounter, LinkedExileSubject, Operation};
+use _np_rules_native::game::artifacts::instruction::{
+    LinkedBattlefieldSet, LinkedEntryCounter, LinkedExileSubject, Operation, SameNameExileScope,
+};
 use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
 
 use super::context::{LoweringContext, LoweringResult, err};
@@ -60,11 +63,11 @@ const OPTIONAL_SPEC_KEYS: &[&str] = &[
     "batch_departure_scope",
     "destination",
     "fading_scope",
+    "same_name_scope",
     "transformed",
 ];
 
 const FORBIDDEN_SPEC_KEYS: &[(&str, &str)] = &[
-    ("same_name_scope", "same_name_scope"),
     ("public_end_step_scope", "public_end_step_scope"),
     ("announced_opponents", "announced_opponents"),
 ];
@@ -254,6 +257,256 @@ pub(super) fn is_paired_source_departure_return(prev: &Value, curr: &Value) -> b
     prev_timing == Some("source_departure") && curr_timing == Some("source_departure")
 }
 
+pub(super) fn lower_post_return_subtype_counter(
+    ctx: &LoweringContext<'_>,
+    ability: &super::input::AbilityIR,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Vec<Operation>>> {
+    if ability.template_id() != Some("linked-return-subtype-counter-v1") {
+        return Ok(None);
+    }
+    use _np_rules_native::game::artifacts::instruction::CounterKind;
+
+    let invalid = || err("invalid linked post-return subtype-counter clause");
+    if ctx.schema_version != 6 || ability.event != "resolve" || ability.active_zone != "stack"
+        || !ability.has_capability("zone.linked_exile_return.post_return_subtype_counter")
+        || !matches!(targets, [target] if LinkedExileSubject::matches_controlled_creature(target))
+    {
+        return Err(invalid());
+    }
+    let [exile, ret, counter] = &ability.effects[..] else { return Err(invalid()) };
+    let binding = exile.get("binding_id").and_then(Value::as_str)
+        .filter(|binding| !binding.is_empty()).ok_or_else(invalid)?;
+    let spec = serde_json::json!({
+        "controller": "owner", "entry_counters": [], "keywords": [],
+        "schema_version": 17, "tapped": false, "timing": "immediate",
+    });
+    let phase = |phase| serde_json::json!({
+        "op": "linked_exile_return", "binding_id": binding, "phase": phase, "spec": spec,
+    });
+    let mut expected_exile = phase("exile");
+    expected_exile["cards"] = serde_json::json!("$targets");
+    if *exile != expected_exile || *ret != phase("return") || *counter != phase("post_return_counter") {
+        return Err(invalid());
+    }
+    Ok(Some(vec![
+        Operation::LinkedExileSetup {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            subject: LinkedExileSubject::Targets { slots: vec![0] },
+        },
+        Operation::ReturnLinkedExiledWithSubtypeCounter {
+            subtype: "spirit".into(),
+            counter: LinkedEntryCounter { kind: CounterKind::PlusOnePlusOne, count: 1 },
+        },
+    ]))
+}
+
+fn lower_damage_source_blink(
+    ability: &super::input::AbilityIR,
+    map: &Map<String, Value>,
+    spec: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let binding = req_str(map, "binding_id", "combat damage source blink")?;
+    let ret = serde_json::json!({
+        "op": "linked_exile_return", "binding_id": binding, "phase": "return", "spec": spec,
+    });
+    let exact_spec = serde_json::json!({
+        "controller": "owner", "entry_counters": [], "keywords": [],
+        "schema_version": 1, "tapped": false, "timing": "immediate",
+    });
+    let expected_optional = serde_json::json!({
+        "op": "offer_optional_effect", "player": "$controller", "effects": [map, ret],
+    });
+    if !targets.is_empty() || ability.target_schema.is_some()
+        || ability.event != "damage.dealt" || ability.active_zone != "battlefield"
+        || ability.template_id() != Some("fixed-typed-effect-public-damage-trigger-v1")
+        || !ability.has_capability("trigger.event.normalized_damage")
+        || !ability.has_capability("zone.linked_exile_return.fixed")
+        || exact_spec.as_object() != Some(spec)
+        || ability.effects != [expected_optional]
+    {
+        return Err(err("unsupported exact combat damage source blink"));
+    }
+    Ok(Operation::LinkedExileSetup {
+        lifetime: ExileLinkLifetime::LinkedSourceEffect,
+        subject: LinkedExileSubject::CombatDamageSource,
+    })
+}
+
+fn lower_same_name_exile(
+    ctx: &LoweringContext<'_>,
+    exile: &Map<String, Value>,
+    spec: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let ability = ctx.current_ability.ok_or_else(|| err("same-name exile requires source entry"))?;
+    let scope = match req_str(spec, "same_name_scope", "same-name exile")? {
+        "opponents" => SameNameExileScope::Opponents,
+        "anchor_controller" => SameNameExileScope::AnchorController,
+        _ => return Err(err("unsupported same-name exile scope")),
+    };
+    let binding = req_str(exile, "binding_id", "same-name exile")?;
+    let ret = serde_json::json!({
+        "op": "linked_exile_return", "binding_id": binding, "phase": "return", "spec": spec,
+    });
+    if spec.len() != 7
+        || req_u16(spec, "schema_version", "same-name exile")? != 5
+        || req_str(spec, "timing", "same-name exile")? != "source_departure"
+        || req_str(spec, "controller", "same-name exile")? != "owner"
+        || req_bool(spec, "tapped", "same-name exile")?
+        || req_str(exile, "cards", "same-name exile")? != "$targets"
+        || ability.event != "permanent.enter.self"
+        || ability.active_zone != "battlefield"
+        || ability.template_id() != Some("conditional-source-same-name-exile-v1")
+        || !ability.has_capability("zone.exile_until_source_departure.same_name_public_set")
+        || !matches!(targets, [anchor] if LinkedExileSubject::matches_same_name_anchor(anchor))
+        || !matches!(&ability.effects[..], [first, last] if first.as_object() == Some(exile) && last == &ret)
+    {
+        return Err(err("unsupported same_name_scope source-departure clause"));
+    }
+    req_empty_array(spec, "entry_counters", "same-name exile")?;
+    req_empty_array(spec, "keywords", "same-name exile")?;
+    Ok(Operation::LinkedExileSetup {
+        lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+        subject: LinkedExileSubject::SameNameNonlands { scope },
+    })
+}
+
+fn validate_battlefield_link_pair(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    spec: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<()> {
+    let ability = ctx.current_ability.ok_or_else(|| err("linked battlefield set requires a source ability"))?;
+    let scope = req_str(spec, "batch_departure_scope", "linked battlefield set")?;
+    if !targets.is_empty() {
+        return Err(err("linked exile `batch_departure_scope` battlefield sets cannot announce targets"));
+    }
+    let phase = req_str(map, "phase", "linked battlefield set")?;
+    let entry = phase == "exile";
+    let (event, companion_event) = if entry {
+        ("permanent.enter.self", "permanent.leave.self")
+    } else {
+        ("permanent.leave.self", "permanent.enter.self")
+    };
+    let (template, companion_template) = if entry {
+        ("linked-batch-exile-v1", "linked-ability-owner-return-v1")
+    } else {
+        ("linked-ability-owner-return-v1", "linked-batch-exile-v1")
+    };
+    let check_event = |a: &super::input::AbilityIR, event: &str, template: &str| {
+        a.event == event
+            && a.active_zone == "battlefield"
+            && a.template_id() == Some(template)
+            && a.effects.len() == 1
+            && a.target_schema.is_none()
+            && a.resolved_face_id() == ability.resolved_face_id()
+    };
+    validate_spec_keys(spec)?;
+    let tapped = req_bool(spec, "tapped", "linked battlefield set")?;
+    if !matches!(phase, "exile" | "return")
+        || !matches!(scope, "all_lands" | "other_controlled_permanents")
+        || spec.len() != 7
+        || req_u16(spec, "schema_version", "linked battlefield set")? != 7
+        || req_str(spec, "timing", "linked battlefield set")? != "linked_ability"
+        || req_str(spec, "controller", "linked battlefield set")? != "owner"
+        || tapped != (scope == "all_lands")
+        || !check_event(ability, event, template)
+    {
+        return Err(err("unsupported linked exile `batch_departure_scope` battlefield-set envelope"));
+    }
+    req_empty_array(spec, "entry_counters", "linked battlefield set")?;
+    req_empty_array(spec, "keywords", "linked battlefield set")?;
+
+    let binding = req_str(map, "binding_id", "linked battlefield set")?;
+    let mut matching = ctx.program.abilities.iter().filter(|candidate| {
+        check_event(candidate, companion_event, companion_template)
+            && candidate.effects.first().and_then(Value::as_object).is_some_and(|effect| {
+                effect.len() == if entry { 4 } else { 5 }
+                    && effect.get("op").and_then(Value::as_str) == Some("linked_exile_return")
+                    && effect.get("phase").and_then(Value::as_str) == Some(if entry { "return" } else { "exile" })
+                    && effect.get("binding_id").and_then(Value::as_str) == Some(binding)
+                    && effect.get("spec").and_then(Value::as_object) == Some(spec)
+                    && (entry || effect.get("cards").and_then(Value::as_str) == Some("$targets"))
+            })
+    });
+    if binding.is_empty() || matching.next().is_none() || matching.next().is_some()
+        || ctx.program.abilities.iter().flat_map(|candidate| &candidate.effects).filter(|effect| {
+            effect.get("op").and_then(Value::as_str) == Some("linked_exile_return")
+        }).count() != 2
+    {
+        return Err(err("linked exile `batch_departure_scope` requires one unambiguous source pair"));
+    }
+    Ok(())
+}
+
+fn validate_front_face_return_pair(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    spec: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<()> {
+    let ability = ctx.current_ability.ok_or_else(|| err("front-face blink requires a source ability"))?;
+    let phase = req_str(map, "phase", "front-face blink")?;
+    let binding = req_str(map, "binding_id", "front-face blink")?;
+    validate_spec_keys(spec)?;
+    req_empty_array(spec, "entry_counters", "front-face blink")?;
+    req_empty_array(spec, "keywords", "front-face blink")?;
+    if !targets.is_empty()
+        || binding.is_empty()
+        || !matches!(phase, "exile" | "return")
+        || spec.len() != 6
+        || req_str(spec, "timing", "front-face blink")? != "immediate"
+        || req_str(spec, "controller", "front-face blink")? != "actor"
+        || req_bool(spec, "tapped", "front-face blink")?
+        || ability.active_zone != "battlefield"
+        || !ability.template_id().is_some_and(|template| template.starts_with("ordinary-saga-chapter-"))
+    {
+        return Err(err("invalid saga front-face blink envelope"));
+    }
+    let expected_exile = serde_json::json!({
+        "op": "linked_exile_return", "phase": "exile", "cards": "$source.zone_object",
+        "binding_id": binding, "spec": spec,
+    });
+    let expected_return = serde_json::json!({
+        "op": "linked_exile_return", "phase": "return", "binding_id": binding, "spec": spec,
+    });
+    if !ability.effects.windows(2).any(|pair| pair[0] == expected_exile && pair[1] == expected_return)
+        || (phase == "exile" && expected_exile.as_object() != Some(map))
+        || (phase == "return" && expected_return.as_object() != Some(map))
+    {
+        return Err(err("front-face blink must have an adjacent matching exile and return"));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_extended_linked_return(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    spec: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<()> {
+    if spec.contains_key("same_name_scope") {
+        return Err(err("same-name linked exile requires the source-departure companion"));
+    }
+    match spec.get("batch_departure_scope") {
+        Some(scope) if matches!(scope.as_str(), Some("all_lands" | "other_controlled_permanents")) => {
+            require_exact_keys(map, &["op", "phase", "binding_id", "spec"], "linked battlefield return")?;
+            validate_battlefield_link_pair(ctx, map, spec, targets)?;
+        }
+        Some(scope) if scope.as_str() != Some("two_target_lands") => {
+            return Err(err("unsupported linked exile departure scope"));
+        }
+        _ => {}
+    }
+    if spec.get("schema_version").and_then(Value::as_u64) == Some(21) {
+        validate_front_face_return_pair(ctx, map, spec, targets)?;
+    }
+    Ok(())
+}
+
 /// Lower a `linked_exile_return (phase: exile)` effect node into
 /// [`Operation::LinkedExileSetup`].
 pub(super) fn lower_linked_exile_setup(
@@ -297,6 +550,27 @@ pub(super) fn lower_linked_exile_setup(
         .and_then(Value::as_object)
         .ok_or_else(|| err("linked_exile_return (phase: exile) `spec` must be an object"))?;
     validate_spec_keys(spec)?;
+    if req_str(map, "cards", "linked exile setup")? == "$event.permanent_object" {
+        return lower_damage_source_blink(ability, map, spec, targets);
+    }
+    if spec.contains_key("same_name_scope") {
+        return lower_same_name_exile(ctx, map, spec, targets);
+    }
+    let set_selection = match spec.get("batch_departure_scope").and_then(Value::as_str) {
+        Some("all_lands") => Some(LinkedBattlefieldSet::AllLands),
+        Some("other_controlled_permanents") => Some(LinkedBattlefieldSet::OtherControlledPermanents),
+        _ => None,
+    };
+    if let Some(selection) = set_selection {
+        validate_battlefield_link_pair(ctx, map, spec, targets)?;
+        if req_str(map, "cards", "linked battlefield set")? != "$targets" {
+            return Err(err("linked battlefield set has unexpected cards binding"));
+        }
+        return Ok(Operation::LinkedExileSetup {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            subject: LinkedExileSubject::BattlefieldSet { selection },
+        });
+    }
 
     let fading_scope = match spec.get("fading_scope") {
         None => None,
@@ -400,7 +674,9 @@ pub(super) fn lower_linked_exile_setup(
     }
 
     let spec_schema_version = req_u16(spec, "schema_version", "linked_exile_return spec")?;
-    if spec_schema_version != expected_schema_version {
+    if spec_schema_version == 21 {
+        validate_front_face_return_pair(ctx, map, spec, targets)?;
+    } else if spec_schema_version != expected_schema_version {
         return Err(err(format!(
             "linked_exile_return (phase: exile) {}timing `{timing}` requires spec.schema_version {expected_schema_version}, got {spec_schema_version}",
             if transformed {
@@ -651,6 +927,185 @@ mod tests {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
+
+    #[test]
+    fn optional_combat_damage_blink_binds_the_event_source_without_targets() {
+        let spec = json!({
+            "controller": "owner", "entry_counters": [], "keywords": [],
+            "schema_version": 1, "tapped": false, "timing": "immediate",
+        });
+        let exile = exile_node("blink:damage", "$event.permanent_object", spec.clone());
+        let ret = json!({
+            "op": "linked_exile_return", "phase": "return", "binding_id": "blink:damage", "spec": spec,
+        });
+        let (record, mut program) = make_ctx_data("damage.dealt", "battlefield", vec![json!({
+            "op":"offer_optional_effect", "player":"$controller", "effects":[exile.clone(), ret],
+        })]);
+        program.abilities[0].provenance["template_id"] = json!("fixed-typed-effect-public-damage-trigger-v1");
+        program.abilities[0].capability_dependencies = vec![
+            "trigger.event.normalized_damage".into(), "zone.linked_exile_return.fixed".into(),
+        ];
+        let lower = |program: &CardProgram, targets: &[TargetRequirement]| {
+            let mut ctx = LoweringContext::new(&record, program, 6);
+            ctx.current_ability = Some(&program.abilities[0]);
+            lower_linked_exile_setup(&ctx, exile.as_object().unwrap(), targets, &mut Vec::new())
+        };
+        assert_eq!(lower(&program, &[]).unwrap(), Operation::LinkedExileSetup {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect, subject: LinkedExileSubject::CombatDamageSource,
+        });
+        assert!(lower(&program, &[TargetRequirement::Creature]).is_err());
+        program.abilities[0].effects[0]["effects"][1]["spec"]["controller"] = json!("actor");
+        assert!(lower(&program, &[]).is_err());
+    }
+
+    #[test]
+    fn post_return_counter_requires_the_exact_ordered_source_triplet() {
+        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        let spec = json!({
+            "controller": "owner", "entry_counters": [], "keywords": [], "schema_version": 17,
+            "tapped": false, "timing": "immediate",
+        });
+        let nodes = vec![
+            exile_node("blink:post", "$targets", spec.clone()),
+            json!({"op":"linked_exile_return", "phase":"return", "binding_id":"blink:post", "spec":spec}),
+            json!({"op":"linked_exile_return", "phase":"post_return_counter", "binding_id":"blink:post", "spec":spec}),
+        ];
+        let (record, mut program) = make_ctx_data("resolve", "stack", nodes);
+        program.abilities[0].provenance["template_id"] = json!("linked-return-subtype-counter-v1");
+        program.abilities[0].capability_dependencies.push("zone.linked_exile_return.post_return_subtype_counter".into());
+        let target = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            controller: ControllerRelation::ContextController, ..Default::default()
+        }};
+        let lower = |program: &CardProgram, target: TargetRequirement| lower_post_return_subtype_counter(
+            &LoweringContext::new(&record, program, 6), &program.abilities[0], &[target],
+        );
+        let operations = lower(&program, target.clone()).unwrap().unwrap();
+        assert!(matches!(&operations[..], [
+            Operation::LinkedExileSetup { .. },
+            Operation::ReturnLinkedExiledWithSubtypeCounter { subtype, counter },
+        ] if subtype == "spirit" && counter.count == 1));
+        assert!(lower(&program, TargetRequirement::Creature).is_err());
+        program.abilities[0].effects.swap(1, 2);
+        assert!(lower(&program, target).is_err());
+    }
+
+    #[test]
+    fn linked_same_name_requires_exact_opponent_nonland_and_matching_return() {
+        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        let target = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_none: vec![CardType::Land],
+            controller: ControllerRelation::Opponent,
+            ..ObjectPredicate::default()
+        }};
+        for (raw, expected) in [
+            ("opponents", SameNameExileScope::Opponents),
+            ("anchor_controller", SameNameExileScope::AnchorController),
+        ] {
+            let spec = json!({
+                "controller": "owner", "entry_counters": [], "keywords": [],
+                "schema_version": 5, "tapped": false, "timing": "source_departure",
+                "same_name_scope": raw,
+            });
+            let exile = exile_node("blink:pair", "$targets", spec.clone());
+            let ret = json!({
+                "op": "linked_exile_return", "phase": "return", "binding_id": "blink:pair",
+                "spec": spec,
+            });
+            let (record, mut program) =
+                make_ctx_data("permanent.enter.self", "battlefield", vec![exile.clone(), ret]);
+            program.abilities[0].provenance["template_id"] = json!("conditional-source-same-name-exile-v1");
+            program.abilities[0].capability_dependencies.push("zone.exile_until_source_departure.same_name_public_set".into());
+            let lower = |program: &CardProgram, target: TargetRequirement| {
+                let mut ctx = LoweringContext::new(&record, program, 6);
+                ctx.current_ability = Some(&program.abilities[0]);
+                lower_linked_exile_setup(&ctx, exile.as_object().unwrap(), &[target], &mut Vec::new())
+            };
+            assert_eq!(lower(&program, target.clone()).unwrap(), Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+                subject: LinkedExileSubject::SameNameNonlands { scope: expected },
+            });
+            assert!(lower(&program, TargetRequirement::Creature).is_err());
+            program.abilities[0].effects[1]["spec"]["tapped"] = json!(true);
+            assert!(lower(&program, target.clone()).is_err());
+        }
+    }
+
+    #[test]
+    fn front_face_saga_blink_requires_matching_adjacent_pair() {
+        let spec = json!({
+            "controller": "actor", "entry_counters": [], "keywords": [],
+            "schema_version": 21, "tapped": false, "timing": "immediate",
+        });
+        let exile = json!({
+            "op": "linked_exile_return", "phase": "exile", "binding_id": "blink:test",
+            "cards": "$source.zone_object", "spec": spec,
+        });
+        let ret = json!({
+            "op": "linked_exile_return", "phase": "return", "binding_id": "blink:test",
+            "spec": spec,
+        });
+        let (record, mut program) = make_ctx_data("saga.chapter", "battlefield", vec![exile.clone(), ret.clone()]);
+        program.abilities[0].provenance["template_id"] = json!("ordinary-saga-chapter-3-v1");
+        let lower = |program: &CardProgram, index: usize| {
+            let mut ctx = LoweringContext::new(&record, program, 6);
+            ctx.current_ability = Some(&program.abilities[0]);
+            ctx.current_instruction_index = Some(index);
+            super::super::instructions::lower_instruction(&ctx, &program.abilities[0].effects[index], &[])
+        };
+        assert!(matches!(lower(&program, 0).unwrap(), Operation::LinkedExileSetup {
+            subject: LinkedExileSubject::SourceObject, ..
+        }));
+        assert!(matches!(lower(&program, 1).unwrap(), Operation::ReturnLinkedExiled {
+            transformed: false, delayed_next_end_step: false, ..
+        }));
+        program.abilities[0].effects[1]["binding_id"] = json!("blink:unrelated");
+        assert!(lower(&program, 0).is_err());
+        assert!(lower(&program, 1).is_err());
+    }
+
+    #[test]
+    fn linked_battlefield_set_checks_the_departure_companion_and_subject() {
+        let spec = json!({
+            "batch_departure_scope": "all_lands", "controller": "owner", "entry_counters": [],
+            "keywords": [], "schema_version": 7, "tapped": true, "timing": "linked_ability",
+        });
+        let exile = json!({
+            "op": "linked_exile_return", "phase": "exile", "binding_id": "linked:pair",
+            "cards": "$targets", "spec": spec,
+        });
+        let companion = json!({
+            "op": "linked_exile_return", "phase": "return", "binding_id": "linked:pair",
+            "spec": spec,
+        });
+        let (record, mut program) = make_ctx_data("permanent.enter.self", "battlefield", vec![exile.clone()]);
+        program.abilities[0].provenance["template_id"] = json!("linked-batch-exile-v1");
+        let departure = AbilityIR {
+            event: "permanent.leave.self".into(),
+            active_zone: "battlefield".into(),
+            face_id: Some("front".into()),
+            effects: vec![companion.clone()],
+            provenance: json!({"template_id": "linked-ability-owner-return-v1"}),
+            ..AbilityIR::default()
+        };
+        program.abilities.push(departure);
+        let lower = |program: &CardProgram, targets: &[TargetRequirement]| {
+            let mut ctx = LoweringContext::new(&record, program, 6);
+            ctx.current_ability = Some(&program.abilities[0]);
+            lower_linked_exile_setup(&ctx, exile.as_object().unwrap(), targets, &mut Vec::new())
+        };
+        assert_eq!(lower(&program, &[]).unwrap(), Operation::LinkedExileSetup {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            subject: LinkedExileSubject::BattlefieldSet { selection: LinkedBattlefieldSet::AllLands },
+        });
+        assert!(lower(&program, &[land_target()]).is_err());
+        program.abilities[1].effects[0]["binding_id"] = json!("linked:other");
+        assert!(lower(&program, &[]).is_err());
+        program.abilities[1].effects[0] = companion;
+        program.abilities[1].effects[0]["spec"]["tapped"] = json!(false);
+        assert!(lower(&program, &[]).is_err());
+    }
 
     fn land_target() -> TargetRequirement {
         TargetRequirement::Object {

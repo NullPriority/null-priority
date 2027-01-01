@@ -11,7 +11,7 @@
 //! `schema_version: 3` non-attached chosen-color riders such as `Caged Sun` and
 //! `Gauntlet of Power`), without card-name dispatch.
 //!
-//! Unsupported riders (generic `permanent`/`creature`/`nonland` subjects, `produced_color`
+//! Unsupported riders (unqualified `permanent` and `nonland` subjects, other `produced_color`
 //! filters, `schema_version: 4` descriptors, `requires_monarch: true` riders such as
 //! `Regal Behemoth`, non-basic `subtypes_any`, any-color non-chosen output on v3, dynamic
 //! amounts, `fixed_alternative`, or spending restrictions) fail closed with explicit
@@ -25,7 +25,7 @@ use super::context::{
 };
 use super::input::AbilityIR;
 use _np_rules_native::game::artifacts::mana_rider::{
-    ImmediateManaRider, ManaRiderScope, ManaRiderSubject, TriggeredManaOutput,
+    ControllerTapManaFilter, ImmediateManaRider, ManaRiderScope, ManaRiderSubject, TriggeredManaOutput,
 };
 use _np_rules_native::game::artifacts::{AbilityKind, ManaBundle, ManaColor};
 
@@ -171,7 +171,14 @@ fn lower_fixed_bundle_rider(
         }
     };
     let subject_name = exact_str(&binding["subject"], "mana_rider.subject")?;
-    let subject = parse_rider_subject(subject_name, schema_version)?;
+    let fixed_tap_filter = match subject_name {
+        "creature" if binding["produced_color"].is_null() => Some(ControllerTapManaFilter::Creature),
+        "land creature" if binding["produced_color"].is_null() => Some(ControllerTapManaFilter::LandCreature),
+        "permanent" if binding["produced_color"].as_str() == Some("C") => Some(
+            ControllerTapManaFilter::PermanentProducingColor { color: ManaColor::Colorless },
+        ),
+        _ => None,
+    };
     let basic_only = match binding.get("basic_only") {
         None => false,
         Some(value) => {
@@ -184,7 +191,7 @@ fn lower_fixed_bundle_rider(
             flag
         }
     };
-    if !binding["produced_color"].is_null() {
+    if !binding["produced_color"].is_null() && fixed_tap_filter.is_none() {
         return Err(LoweringError::native(
             "fixed attached-land mana rider does not support a produced_color filter",
         ));
@@ -226,6 +233,15 @@ fn lower_fixed_bundle_rider(
         let amount = positive_i32_bound(raw_amount, "immediate mana rider amount")?;
         bundle[index] = amount;
     }
+    if let Some(filter) = fixed_tap_filter {
+        if schema_version < 6 || scope != ManaRiderScope::Controller || basic_only || snow_amount > 0 {
+            return Err(LoweringError::native(
+                "qualified fixed mana rider requires the controller's V6 paid tap",
+            ));
+        }
+        return Ok(ImmediateManaRider::ControllerTapFixedMana { filter, bundle });
+    }
+    let subject = parse_rider_subject(subject_name, schema_version)?;
     if scope == ManaRiderScope::Attached {
         Ok(ImmediateManaRider::AttachedLand {
             fixed_bundle: bundle,
@@ -593,6 +609,32 @@ mod tests {
         let program = CardProgram::default();
         let ctx = LoweringContext::new(&record, &program, schema_version);
         lower_mana_rider(&ctx, ability)
+    }
+
+    #[test]
+    fn fixed_tap_riders_preserve_subject_and_produced_color_qualifiers() {
+        for (subject, produced_color, output, filter, bundle) in [
+            ("creature", Value::Null, json!({"G":1}), ControllerTapManaFilter::Creature, [0,0,0,0,1,0]),
+            ("land creature", Value::Null, json!({"G":1}), ControllerTapManaFilter::LandCreature, [0,0,0,0,1,0]),
+            ("permanent", json!("C"), json!({"C":1}),
+                ControllerTapManaFilter::PermanentProducingColor { color: ManaColor::Colorless }, [0,0,0,0,0,1]),
+        ] {
+            let descriptor = json!({"schema_version":1,"scope":"controller",
+                "subject":subject,"produced_color":produced_color,"output":output});
+            let ability = make_rider_ability(descriptor.clone());
+            assert_eq!(run_lower(6, &ability).unwrap(), Some(AbilityKind::ImmediateManaRider {
+                rider: ImmediateManaRider::ControllerTapFixedMana { filter, bundle },
+            }));
+            assert!(run_lower(5, &ability).is_err());
+            for (key, value) in [
+                ("scope", json!("any")), ("produced_color", json!("G")),
+                ("basic_only", json!(true)), ("output", json!({"G":0})),
+            ] {
+                let mut invalid = descriptor.clone();
+                invalid[key] = value;
+                assert!(run_lower(6, &make_rider_ability(invalid)).is_err(), "{key}");
+            }
+        }
     }
 
     #[test]

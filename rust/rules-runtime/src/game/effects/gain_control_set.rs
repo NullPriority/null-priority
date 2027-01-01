@@ -94,17 +94,18 @@ pub(super) fn execute(
     execute_control_set(state, catalog, entry, predicate, duration, untap, haste, untap_before_control, false)
 }
 
-pub(super) fn restore_creatures(
+pub(super) fn restore_to_owners(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
+    required_type: Option<crate::game::artifacts::CardType>,
 ) -> Result<EffectProgress, Error> {
-    let creatures = ObjectPredicate {
+    let permanents = ObjectPredicate {
         zones: vec![Zone::Battlefield],
-        types_all: vec![crate::game::artifacts::CardType::Creature],
+        types_all: required_type.into_iter().collect(),
         ..ObjectPredicate::default()
     };
-    execute_control_set(state, catalog, entry, &creatures, Duration::ZoneObject, false, false, false, true)
+    execute_control_set(state, catalog, entry, &permanents, Duration::ZoneObject, false, false, false, true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -719,7 +720,9 @@ mod tests {
         let artifact = ref_of(&state, A, ARTIFACT);
         let phased = ref_of(&state, B, GIANT);
         state.object_mut(phased).unwrap().phased_out = true;
-        assert!(completed_changed(restore_creatures(&mut state, &catalog, &stack_entry(10, A)).unwrap()));
+        assert!(completed_changed(restore_to_owners(
+            &mut state, &catalog, &stack_entry(10, A), Some(CardType::Creature),
+        ).unwrap()));
         assert_eq!(state.object(bear).unwrap().controller, A);
         assert!(state.object(bear).unwrap().tapped);
         assert_eq!(state.object(dragon).unwrap().controller, B);
@@ -729,6 +732,27 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].timestamp, rows[1].timestamp);
         gain_control::validate_control_journal(&state, &catalog, &state.control_effects).unwrap();
+    }
+
+    #[test]
+    fn all_permanent_restoration_includes_nontarget_artifacts_and_preserves_phased_custody() {
+        let catalog = base_catalog();
+        let mut state = state_with(&catalog, vec![
+            bf_card(BEAR, A, B, true), bf_card(ARTIFACT, B, A, false),
+            bf_card(GIANT, B, A, false),
+        ]);
+        let bear = ref_of(&state, B, BEAR);
+        let artifact = ref_of(&state, A, ARTIFACT);
+        let phased = ref_of(&state, A, GIANT);
+        state.object_mut(phased).unwrap().phased_out = true;
+        assert!(completed_changed(restore_to_owners(&mut state, &catalog, &stack_entry(10, A), None).unwrap()));
+        assert_eq!(state.object(bear).unwrap().controller, A);
+        assert!(state.object(bear).unwrap().tapped);
+        assert_eq!(state.object(artifact).unwrap().controller, B);
+        assert_eq!(state.object(phased).unwrap().controller, A);
+        let rows: Vec<_> = state.control_effects.iter().filter(|row| !row.is_origin()).collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].timestamp, rows[1].timestamp);
     }
 
     #[test]

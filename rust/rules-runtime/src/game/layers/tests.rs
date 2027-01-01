@@ -264,6 +264,66 @@ fn growth(catalog: &Catalog) -> Modifier {
 }
 
 #[test]
+fn transformed_face_uses_its_live_defined_stats_with_the_same_occurrence() {
+    use crate::game::artifacts::{CardFaceDefinition, CardLayout, fixture_catalog_v6};
+    use crate::game::state::FaceState;
+
+    let mut source = card(BEARS, "Militia", CardType::Creature, ManaColor::White, 1, 1);
+    source.layout = CardLayout::Transform;
+    source.power = Some(2);
+    source.toughness = Some(2);
+    let quantity = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature], ..Default::default()
+        },
+        reduction: QueryReduction::Count,
+    };
+    let abilities = [EffectiveStat::Power, EffectiveStat::Toughness].into_iter().map(|characteristic| {
+        let mut ability = source.abilities[0].clone();
+        let axis = if characteristic == EffectiveStat::Power { "power" } else { "toughness" };
+        ability.id = format!("{BEARS}:static:back:n1:{axis}");
+        ability.kind = AbilityKind::StatDefinition {
+            definition: DefinedStat { characteristic, quantity: quantity.clone(), offset: 0 },
+        };
+        ability
+    }).collect();
+    source.secondary_face = Some(CardFaceDefinition {
+        face_id: "back".into(), name: "Cult Leader".into(), card_types: vec![CardType::Creature],
+        legendary: false, basic: false, snow: false, world: false, subtypes: vec![],
+        power: None, toughness: None, loyalty: None, defense: None,
+        keywords: vec![], colors: vec![ManaColor::White], mana_cost: None, aura_enchant: None,
+        saga_final_chapter: None, abilities,
+    });
+    let mut helper = card(DRAKE, "Cultist", CardType::Creature, ManaColor::White, 1, 1);
+    helper.power = Some(1);
+    helper.toughness = Some(1);
+    let catalog = fixture_catalog_v6(vec![source, helper]).unwrap();
+    let fixture = Fixture {
+        game_id: "back-defined-stats".into(), seed: 19, first_player: A, config: GameConfig::default(),
+        players: ["A","B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+        cards: [(BEARS, A, Zone::Battlefield), (DRAKE, A, Zone::Hand), (DRAKE, B, Zone::Battlefield)]
+            .into_iter().map(|(definition, owner, zone)| FixtureCard {
+                definition: definition.into(), owner, controller: owner, zone, tapped: false, commander: false,
+            }).collect(),
+    };
+    let mut state = State::from_fixture(&catalog, fixture).unwrap();
+    let source = state.battlefield().find(|card| card.definition == BEARS).unwrap().reference();
+    let helper = state.cards().find(|card| card.definition == DRAKE && card.owner == A).unwrap().reference();
+    assert_eq!(stats(&state, &catalog, source), (2, 2));
+    assert_eq!(state.transform_object(&catalog, source).unwrap(), FaceState::Back);
+    assert_eq!(state.object(source).unwrap().reference(), source);
+    assert_eq!(stats(&state, &catalog, source), (1, 1));
+    state.move_object(helper, Zone::Battlefield, Some(A)).unwrap();
+    assert_eq!(stats(&state, &catalog, source), (2, 2));
+    state.add_counters(source, "+1/+1", 1).unwrap();
+    assert_eq!(stats(&state, &catalog, source), (3, 3));
+    assert_eq!(state.transform_object(&catalog, source).unwrap(), FaceState::Front);
+    assert_eq!(stats(&state, &catalog, source), (3, 3));
+}
+
+#[test]
 fn double_stat_counter_and_zone_keyword_follow_incarnation() {
     let (catalog, mut state) = setup();
     let bears = permanent(&state, BEARS);
@@ -513,10 +573,12 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
         added_card_types: Vec::new(),
         added_subtypes: Vec::new(),
         replaced_creature_type: None,
+        creature_subtype_set: None,
         replaced_basic_land_type: None,
         base_power: None,
         base_toughness: None,
         set_colors: None,
+        add_color: None,
         retain_types: false,
         retain_creature_subtypes: false,
         remove_all_abilities: false,
@@ -545,10 +607,12 @@ fn timed_modifier_wire_rejects_unsupported_protection_grant() {
         added_card_types: Vec::new(),
         added_subtypes: Vec::new(),
         replaced_creature_type: None,
+        creature_subtype_set: None,
         replaced_basic_land_type: None,
         base_power: None,
         base_toughness: None,
         set_colors: None,
+        add_color: None,
         retain_types: false,
         retain_creature_subtypes: false,
         remove_all_abilities: false,
@@ -600,10 +664,12 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
         added_card_types: Vec::new(),
         added_subtypes: Vec::new(),
         replaced_creature_type: None,
+        creature_subtype_set: None,
         replaced_basic_land_type: None,
         base_power: None,
         base_toughness: None,
         set_colors: None,
+        add_color: None,
         retain_types: false,
         retain_creature_subtypes: false,
         remove_all_abilities: false,
@@ -617,6 +683,70 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
         validate_journal(&state, &catalog).unwrap_err().code,
         ErrorCode::InvalidState
     );
+}
+
+#[test]
+fn controller_hand_base_stats_freeze_the_count_and_the_cohort() {
+    use crate::game::artifacts::fixture_catalog_v6;
+    let mut creature=card(BEARS,"recipient",CardType::Creature,ManaColor::Green,1,1);
+    creature.power=Some(4);
+    creature.toughness=Some(4);
+    let mut opponent=card(DRAKE,"opponent",CardType::Creature,ManaColor::Blue,1,1);
+    opponent.power=Some(3);
+    opponent.toughness=Some(3);
+    let catalog=fixture_catalog_v6(vec![creature,opponent]).unwrap();
+    let mut fixture=fixture();
+    fixture.cards.retain(|card|card.definition==BEARS||card.definition==DRAKE);
+    fixture.cards.extend((0..2).map(|_|FixtureCard{
+        definition:BEARS.into(),owner:A,controller:A,zone:Zone::Hand,tapped:false,commander:false,
+    }));
+    let mut state=State::from_fixture(&catalog,fixture).unwrap();
+    let recipient=permanent(&state,BEARS);
+    let foe=permanent(&state,DRAKE);
+    assert!(set_controller_creature_bases_to_hand_size(&mut state,&catalog,A).unwrap());
+    assert_eq!(stats(&state,&catalog,recipient),(2,2));
+    assert_eq!(stats(&state,&catalog,foe),(3,3));
+    let late=state.card(state.objects_in(A,Zone::Hand)[0]).unwrap().reference();
+    let late=state.move_object(late,Zone::Battlefield,Some(A)).unwrap();
+    assert_eq!(stats(&state,&catalog,recipient),(2,2));
+    assert_eq!(stats(&state,&catalog,late),(4,4));
+    expire_end_of_turn(&mut state);
+    assert_eq!(stats(&state,&catalog,recipient),(4,4));
+}
+
+#[test]
+fn subtype_set_timestamps_preserve_equipment_and_modifier_snapshot() {
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::instruction::CreatureSubtypeSet;
+    let mut creature = card(BEARS, "test creature", CardType::Creature, ManaColor::Green, 1, 1);
+    creature.card_types.push(CardType::Artifact);
+    creature.subtypes = vec!["bear".into(), "equipment".into()];
+    creature.power = Some(3);
+    creature.toughness = Some(3);
+    let mut other = card(DRAKE, "bystander", CardType::Creature, ManaColor::Blue, 1, 1);
+    other.power = Some(2);
+    other.toughness = Some(2);
+    let catalog = fixture_catalog_v6(vec![creature,other]).unwrap();
+    let mut fixture = fixture();
+    fixture.cards.retain(|card| card.definition == BEARS || card.definition == DRAKE);
+    let mut state = State::from_fixture(&catalog,fixture).unwrap();
+    let target = permanent(&state,BEARS);
+    let bystander = permanent(&state,DRAKE);
+    let read = |state:&State,object| current_characteristics(state,&catalog,object).unwrap().unwrap();
+    add_creature_subtype_set_until_end_of_turn(&mut state,&catalog,&[target],CreatureSubtypeSet::All,Some([2,0])).unwrap();
+    assert!(read(&state,target).all_creature_types);
+    assert!(!read(&state,bystander).all_creature_types);
+    add_creature_subtype_set_until_end_of_turn(&mut state,&catalog,&[target],CreatureSubtypeSet::None,None).unwrap();
+    assert!(!read(&state,target).all_creature_types);
+    assert_eq!(read(&state,target).subtypes,vec!["equipment"]);
+    assert_eq!(read(&state,target).power,Some(5));
+    set_creature_type_until_end_of_turn(&mut state,&catalog,&[target],"elf".to_owned()).unwrap();
+    assert!(read(&state,target).subtypes.contains(&"elf".to_owned()));
+    assert!(read(&state,target).subtypes.contains(&"equipment".to_owned()));
+    validate_journal(&state,&catalog).unwrap();
+    expire_end_of_turn(&mut state);
+    assert!(read(&state,target).subtypes.contains(&"bear".to_owned()));
+    assert_eq!(read(&state,target).power,Some(3));
 }
 
 fn set_fixture() -> (Catalog, State) {
@@ -1236,6 +1366,75 @@ fn live_definitions_deduplicate_land_names_and_add_zones_without_crossing_contro
     assert_eq!(stats(&state,&catalog,subject),(1,2));
     state.move_object(grave, Zone::Exile, None).unwrap();
     assert_eq!(stats(&state,&catalog,subject),(1,1));
+}
+
+#[test]
+fn characteristic_definition_live_life_mana_and_named_counters_read_current_game() {
+    use crate::game::artifacts::instruction::CounterKind;
+    use crate::game::artifacts::{fixture_ability, fixture_catalog_v6};
+
+    let battlefield = |ty, exclude_source| ObjectPredicate {
+        controller: ControllerRelation::ContextController,
+        zones: vec![Zone::Battlefield],
+        types_all: vec![ty],
+        exclude_source,
+        ..Default::default()
+    };
+    let life = QueryQuantity {
+        domain: QueryDomain::ControllerLifeTotal,
+        predicate: ObjectPredicate::default(),
+        reduction: QueryReduction::Count,
+    };
+    let mana = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: battlefield(CardType::Creature, true),
+        reduction: QueryReduction::SumManaValue,
+    };
+    let counters = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: battlefield(CardType::Land, false),
+        reduction: QueryReduction::NamedCounterTotal(CounterKind::PlusOnePlusOne),
+    };
+
+    for (quantity, first, next) in [(life, 40, 33), (mana, 3, 0), (counters, 0, 2)] {
+        let mut subject = card(ADELINE, "Live characteristic fixture", CardType::Creature, ManaColor::Green, 4, 1);
+        for characteristic in [EffectiveStat::Power, EffectiveStat::Toughness] {
+            subject.abilities.push(fixture_ability(
+                format!("{ADELINE}:live:{characteristic:?}"),
+                AbilityKind::StatDefinition { definition: DefinedStat {
+                    characteristic, quantity: quantity.clone(), offset: 0,
+                } },
+                vec![], vec![],
+            ));
+        }
+        let mut definitions = witness_cards();
+        definitions.push(subject);
+        let bear = definitions.iter_mut().find(|card| card.id == BEARS).unwrap();
+        bear.mana_cost = Some(ManaCost {generic: 3, colored: [0; 6]});
+        let catalog = fixture_catalog_v6(definitions).unwrap();
+        let mut setup = fixture();
+        setup.cards.retain(|card| card.definition != ANTHEM);
+        setup.cards.push(FixtureCard {
+            definition: ADELINE.into(), owner: A, controller: A, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        });
+        let mut state = State::from_fixture(&catalog, setup).unwrap();
+        let source = permanent(&state, ADELINE);
+        assert_eq!(stats(&state, &catalog, source), (first, first));
+        state.add_life(A, -7).unwrap();
+        state.add_life(B, -13).unwrap();
+        let bear = permanent(&state, BEARS);
+        state.change_control(bear, B).unwrap();
+        let land = permanent(&state, FOREST);
+        state.add_counters(land, "+1/+1", 2).unwrap();
+        state.add_counters(land, "charge", 4).unwrap();
+        assert_eq!(stats(&state, &catalog, source), (next, next));
+        if quantity.domain == QueryDomain::ControllerLifeTotal {
+            let exile = state.move_object(source, Zone::Exile, None).unwrap();
+            let facts = current_characteristics(&state, &catalog, exile).unwrap().unwrap();
+            assert_eq!((facts.power, facts.toughness), (Some(33), Some(33)));
+        }
+    }
 }
 
 fn equipment_count() -> QueryQuantity {
@@ -2775,6 +2974,31 @@ fn native_real_atlas_and_idol_require_live_controller_conditions() {
         card.controller == A && card.kind == crate::game::state::ObjectKind::Token
     }));
     assert!(!has_offer(&game, &draw_with_idol));
+}
+
+#[test]
+fn added_color_obeys_layer_five_timestamps_and_falls_off_at_cleanup() {
+    use crate::game::artifacts::fixture_catalog_v6;
+    let mut bear=card(BEARS,"Color specimen",CardType::Creature,ManaColor::Green,1,1);
+    bear.power=Some(2);
+    bear.toughness=Some(2);
+    let catalog=fixture_catalog_v6(vec![bear]).unwrap();
+    let mut fixture=fixture();
+    fixture.cards.retain(|row|row.definition==BEARS);
+    let mut state=State::from_fixture(&catalog,fixture).unwrap();
+    let subject=permanent(&state,BEARS);
+    let colors=|state:&State|current_characteristics(state,&catalog,subject).unwrap().unwrap().colors;
+    add_permanent_color_until_end_of_turn(&mut state,&catalog,subject,ManaColor::Blue).unwrap();
+    assert_eq!(colors(&state),vec![ManaColor::Green,ManaColor::Blue]);
+    set_source_characteristics_until_end_of_turn(&mut state,&catalog,subject,
+        None,None,None,Some(Vec::new()),None,Vec::new(),false,false,false).unwrap();
+    assert!(colors(&state).is_empty());
+    add_permanent_color_until_end_of_turn(&mut state,&catalog,subject,ManaColor::Red).unwrap();
+    assert_eq!(colors(&state),vec![ManaColor::Red]);
+    validate_journal(&state,&catalog).unwrap();
+    expire_end_of_turn(&mut state);
+    assert_eq!(colors(&state),vec![ManaColor::Green]);
+    assert!(add_permanent_color_until_end_of_turn(&mut state,&catalog,subject,ManaColor::Colorless).is_err());
 }
 
 #[test]

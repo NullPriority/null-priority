@@ -791,11 +791,31 @@ fn restricted_tiers(player: &Player) -> Result<RestrictedManaTiers, StateError> 
             Some(
                 ManaSpendRestriction::AbilityAny
                 | ManaSpendRestriction::AbilityTypesAny(_)
+                | ManaSpendRestriction::BattlefieldAbilityTypesAny(_)
                 | ManaSpendRestriction::KickedSpellOnly
                 | ManaSpendRestriction::SpellSubtypesAny(_)
+                | ManaSpendRestriction::CreatureSpellSubtype(_)
                 | ManaSpendRestriction::AbilitySubtypesAny(_)
                 | ManaSpendRestriction::ChosenMonocoloredSpell
+                | ManaSpendRestriction::ChosenCreatureType(_)
+                | ManaSpendRestriction::BoundCreatureType { .. }
+                | ManaSpendRestriction::LegendarySpellUncounterable
+                | ManaSpendRestriction::InstantOrSorceryUncounterable
+                | ManaSpendRestriction::FaceUpPermanent
+                | ManaSpendRestriction::FaceDownCastOrCreatureFaceUp
+                | ManaSpendRestriction::EquipmentSpellOrEquip
+                | ManaSpendRestriction::ColorlessEldraziSpellOrAbility
+                | ManaSpendRestriction::SpellManaValueAtLeastFiveOrPrintedX
                 | ManaSpendRestriction::MonocoloredSpellOfColor(_)
+                | ManaSpendRestriction::SpellTypesNone(_)
+                | ManaSpendRestriction::LegendarySpell
+                | ManaSpendRestriction::ColorlessSpell
+                | ManaSpendRestriction::MulticoloredSpell
+                | ManaSpendRestriction::DevoidSpell
+                | ManaSpendRestriction::SpellFromZone(_)
+                | ManaSpendRestriction::SpellNotFromHand
+                | ManaSpendRestriction::SpellOwnedByAnother
+                | ManaSpendRestriction::ProhibitSpellFromHand
                 | ManaSpendRestriction::AnyOf(_),
             ) => &mut tiers.any_of,
             None => continue,

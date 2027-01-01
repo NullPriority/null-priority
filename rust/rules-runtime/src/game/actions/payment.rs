@@ -110,12 +110,13 @@ impl Price {
     }
 
     /// Apply spending authority only after all cost increases, additional
-    /// costs and reductions. Snow and explicit colorless pips stay exact.
+    /// costs and reductions. Snow stays exact, and any-color keeps explicit colorless pips.
     pub(super) fn spending_demand(mut self, scope: SpendScope) -> Self {
-        if matches!(scope, SpendScope::ExiledSpellAnyColor(_)) {
+        let any_type = matches!(scope, SpendScope::ExiledSpellAnyType(_));
+        if any_type || matches!(scope, SpendScope::ExiledSpellAnyColor(_)) {
             self.generic = self.generic.max(0);
             for color in ManaColor::ALL {
-                if color != ManaColor::Colorless {
+                if any_type || color != ManaColor::Colorless {
                     self.generic = self.generic.saturating_add(self.fixed[color.index()]);
                     self.fixed[color.index()] = 0;
                 }
@@ -177,6 +178,17 @@ impl Price {
             *pip = pip.saturating_add(change);
         }
         self
+    }
+
+    pub(super) fn reduce_offering(mut self, credit: ManaCost) -> Self {
+        let mut generic = i64::from(credit.generic);
+        for (pip, reduction) in self.fixed.iter_mut().zip(credit.colored) {
+            let available = i64::from(reduction);
+            let matched = available.min((*pip).max(0));
+            *pip -= matched;
+            generic += available - matched;
+        }
+        self.reduce_generic(generic)
     }
 
     pub(super) fn reduce_generic(self, reduction: i64) -> Self {

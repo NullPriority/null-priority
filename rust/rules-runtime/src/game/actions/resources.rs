@@ -6,7 +6,7 @@ use crate::game::wire::{Error, ErrorCode};
 use crate::mana_search::Pool;
 use crate::mana_solver::SolverDemand;
 
-/// Compact `u16` bit for a `CardType` (9 closed variants including `Kindred`).
+/// Compact `u16` bit for a `CardType` (10 closed variants including `Dungeon`).
 pub(super) const fn card_type_bit(kind: CardType) -> u16 {
     match kind {
         CardType::Land => 1 << 0,
@@ -18,6 +18,7 @@ pub(super) const fn card_type_bit(kind: CardType) -> u16 {
         CardType::Planeswalker => 1 << 6,
         CardType::Battle => 1 << 7,
         CardType::Kindred => 1 << 8,
+        CardType::Dungeon => 1 << 9,
     }
 }
 
@@ -49,12 +50,37 @@ pub(super) const fn zone_bit(zone: Zone) -> u8 {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) enum SpendPurpose {
+    SpecialAction,
     Spell,
     ActivatedAbility,
     ResolutionPayment,
 }
 
 const MAX_SPELL_SUBTYPES: usize = 8;
+const CREATURE_TYPE_WORDS: usize = crate::game::effects::CREATURE_SUBTYPES.len().div_ceil(64);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+struct CreatureTypes([u64; CREATURE_TYPE_WORDS]);
+
+impl CreatureTypes {
+    const EMPTY: Self = Self([0; CREATURE_TYPE_WORDS]);
+    const ALL: Self = Self([u64::MAX; CREATURE_TYPE_WORDS]);
+
+    fn index(subtype: &str) -> Option<usize> {
+        let subtype = subtype.trim().to_ascii_lowercase();
+        crate::game::effects::CREATURE_SUBTYPES.binary_search(&subtype.as_str()).ok()
+    }
+
+    fn insert(&mut self, subtype: &str) {
+        if let Some(index) = Self::index(subtype) {
+            self.0[index / 64] |= 1u64 << (index % 64);
+        }
+    }
+
+    fn contains(&self, subtype: &str) -> bool {
+        Self::index(subtype).is_some_and(|index| self.0[index / 64] & (1u64 << (index % 64)) != 0)
+    }
+}
 
 /// Deterministic 64-bit FNV-1a hash of a trimmed ASCII-lowercased subtype name.
 fn normalized_subtype_hash(subtype: &str) -> u64 {
@@ -76,8 +102,24 @@ pub(super) struct SpendContext {
     pub origin_zone: Option<u8>,
     pub requires_snow: bool,
     pub is_kicked: bool,
+    spell_identity: Option<SpellSpendIdentity>,
+    face_up_creature: Option<bool>,
+    is_equip_ability: bool,
+    ability_source_colors_known: bool,
+    has_equipment_subtype: bool,
+    creature_types: CreatureTypes,
     pub subtype_count: u8,
     pub subtype_hashes: [u64; MAX_SPELL_SUBTYPES],
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+struct SpellSpendIdentity {
+    legendary: bool,
+    has_devoid: bool,
+    owned_by_caster: bool,
+    facedown: bool,
+    mana_value_at_least_five: bool,
+    printed_x: bool,
 }
 
 impl SpendContext {
@@ -88,6 +130,12 @@ impl SpendContext {
         origin_zone: None,
         requires_snow: false,
         is_kicked: false,
+        spell_identity: None,
+        face_up_creature: None,
+        is_equip_ability: false,
+        ability_source_colors_known: false,
+        has_equipment_subtype: false,
+        creature_types: CreatureTypes::EMPTY,
         subtype_count: 0,
         subtype_hashes: [0; MAX_SPELL_SUBTYPES],
     };
@@ -99,8 +147,19 @@ impl SpendContext {
         origin_zone: None,
         requires_snow: false,
         is_kicked: false,
+        spell_identity: None,
+        face_up_creature: None,
+        is_equip_ability: false,
+        ability_source_colors_known: false,
+        has_equipment_subtype: false,
+        creature_types: CreatureTypes::EMPTY,
         subtype_count: 0,
         subtype_hashes: [0; MAX_SPELL_SUBTYPES],
+    };
+
+    pub(super) const SPECIAL_ACTION: Self = Self {
+        purpose: SpendPurpose::SpecialAction,
+        ..Self::RESOLUTION
     };
 
     pub(super) const RESOLUTION: Self = Self {
@@ -110,6 +169,12 @@ impl SpendContext {
         origin_zone: None,
         requires_snow: false,
         is_kicked: false,
+        spell_identity: None,
+        face_up_creature: None,
+        is_equip_ability: false,
+        ability_source_colors_known: false,
+        has_equipment_subtype: false,
+        creature_types: CreatureTypes::EMPTY,
         subtype_count: 0,
         subtype_hashes: [0; MAX_SPELL_SUBTYPES],
     };
@@ -129,6 +194,12 @@ impl SpendContext {
             origin_zone: Some(zone_bit(origin)),
             requires_snow,
             is_kicked: false,
+            spell_identity: None,
+            face_up_creature: None,
+            is_equip_ability: false,
+            ability_source_colors_known: false,
+            has_equipment_subtype: false,
+            creature_types: CreatureTypes::EMPTY,
             subtype_count: 0,
             subtype_hashes: [0; MAX_SPELL_SUBTYPES],
         }
@@ -145,13 +216,75 @@ impl SpendContext {
             origin_zone: None,
             requires_snow: false,
             is_kicked: false,
+            spell_identity: None,
+            face_up_creature: None,
+            is_equip_ability: false,
+            ability_source_colors_known: false,
+            has_equipment_subtype: false,
+            creature_types: CreatureTypes::EMPTY,
             subtype_count: 0,
             subtype_hashes: [0; MAX_SPELL_SUBTYPES],
         }
     }
 
+    pub(super) fn with_activation_zone(mut self, zone: Zone) -> Self {
+        self.origin_zone = Some(zone_bit(zone));
+        self
+    }
+
+    pub(super) fn with_spell_identity(
+        mut self,
+        legendary: bool,
+        has_devoid: bool,
+        owned_by_caster: bool,
+    ) -> Self {
+        self.spell_identity = Some(SpellSpendIdentity {
+            legendary, has_devoid, owned_by_caster,
+            facedown: false, mana_value_at_least_five: false, printed_x: false,
+        });
+        self
+    }
+
+    pub(super) fn with_prospective_cast(
+        mut self,
+        face_down: bool,
+        mana_value: Option<u32>,
+        printed_x: bool,
+    ) -> Self {
+        if let Some(identity) = self.spell_identity.as_mut() {
+            identity.facedown = face_down;
+            identity.mana_value_at_least_five = !face_down && mana_value.is_some_and(|n| n >= 5);
+            identity.printed_x = !face_down && printed_x;
+        }
+        self
+    }
+
+    pub(super) fn for_turn_face_up(is_creature: bool) -> Self {
+        Self { face_up_creature: Some(is_creature), ..Self::SPECIAL_ACTION }
+    }
+
+    pub(super) fn with_activation_spend_facts(
+        mut self,
+        colors: Option<&[ManaColor]>,
+        is_equip: bool,
+    ) -> Self {
+        self.ability_source_colors_known = colors.is_some();
+        if let Some(colors) = colors {
+            self.colors = colors.iter().copied().fold(0, |mask, color| mask | mana_color_bit(color));
+        }
+        self.is_equip_ability = is_equip;
+        self
+    }
+
     pub(super) const fn with_kicked(mut self, is_kicked: bool) -> Self {
         self.is_kicked = is_kicked;
+        self
+    }
+
+    pub(super) fn with_all_creature_types(mut self, all_types: bool) -> Self {
+        if all_types {
+            self.creature_types = CreatureTypes::ALL;
+        }
         self
     }
 
@@ -162,6 +295,8 @@ impl SpendContext {
         let mut count = 0usize;
         let mut hashes = [0u64; MAX_SPELL_SUBTYPES];
         for subtype in subtypes {
+            self.creature_types.insert(subtype);
+            self.has_equipment_subtype |= subtype.eq_ignore_ascii_case("equipment");
             if subtype.trim().is_empty() {
                 continue;
             }
@@ -170,7 +305,7 @@ impl SpendContext {
                 continue;
             }
             if count == MAX_SPELL_SUBTYPES {
-                break;
+                continue;
             }
             hashes[count] = hash;
             count += 1;
@@ -228,27 +363,100 @@ impl SpendContext {
                     .fold(0u16, |acc, kind| acc | card_type_bit(kind));
                 self.permits(ManaSpendRule::SpellTypesAny(mask))
             }
+            ManaSpendRestriction::SpellTypesNone(types) => {
+                self.spell_identity.is_some()
+                    && matches!(self.purpose, SpendPurpose::Spell)
+                    && !types.iter().any(|kind| self.card_types & card_type_bit(*kind) != 0)
+            }
+            ManaSpendRestriction::LegendarySpell => matches!(self.purpose, SpendPurpose::Spell)
+                && self.spell_identity
+                .is_some_and(|facts| facts.legendary),
+            ManaSpendRestriction::ColorlessSpell => matches!(self.purpose, SpendPurpose::Spell)
+                && self.spell_identity.is_some()
+                && (self.colors & 0b1_1111) == 0,
+            ManaSpendRestriction::MulticoloredSpell => matches!(self.purpose, SpendPurpose::Spell)
+                && self.spell_identity.is_some()
+                && (self.colors & 0b1_1111).count_ones() >= 2,
+            ManaSpendRestriction::DevoidSpell => matches!(self.purpose, SpendPurpose::Spell)
+                && self.spell_identity
+                .is_some_and(|facts| facts.has_devoid),
+            ManaSpendRestriction::SpellFromZone(zone @ (Zone::Graveyard | Zone::Exile)) =>
+                self.permits(ManaSpendRule::CastFromZonesAny(zone_bit(*zone))),
+            ManaSpendRestriction::SpellFromZone(_) => false,
+            ManaSpendRestriction::SpellNotFromHand =>
+                matches!(self.purpose, SpendPurpose::Spell)
+                    && self.origin_zone.is_some_and(|zone| zone != zone_bit(Zone::Hand)),
+            ManaSpendRestriction::SpellOwnedByAnother => matches!(self.purpose, SpendPurpose::Spell)
+                && self.spell_identity
+                .is_some_and(|facts| !facts.owned_by_caster),
+            ManaSpendRestriction::ProhibitSpellFromHand =>
+                !matches!(self.purpose, SpendPurpose::Spell)
+                    || self.origin_zone.is_some_and(|zone| zone != zone_bit(Zone::Hand)),
             ManaSpendRestriction::AbilityAny => {
                 self.permits(ManaSpendRule::ActivatedAbilityOnly)
             }
-            ManaSpendRestriction::AbilityTypesAny(types) => {
-                if !matches!(self.purpose, SpendPurpose::ActivatedAbility) || types.is_empty() {
-                    return false;
-                }
-                let mask = types
-                    .iter()
-                    .copied()
-                    .fold(0u16, |acc, kind| acc | card_type_bit(kind));
-                (self.card_types & mask) != 0
+            ManaSpendRestriction::AbilityTypesAny(types)
+            | ManaSpendRestriction::BattlefieldAbilityTypesAny(types) => {
+                matches!(self.purpose, SpendPurpose::ActivatedAbility)
+                    && (!matches!(restriction, ManaSpendRestriction::BattlefieldAbilityTypesAny(_))
+                        || self.origin_zone == Some(zone_bit(Zone::Battlefield)))
+                    && types.iter().any(|kind| self.card_types & card_type_bit(*kind) != 0)
             }
             ManaSpendRestriction::KickedSpellOnly => self.allows_kicked_only(),
+            ManaSpendRestriction::CreatureSpellSubtype(subtype) =>
+                self.allows_creature_only() && self.creature_types.contains(subtype),
             ManaSpendRestriction::SpellSubtypesAny(subtypes) => {
                 self.allows_spell_subtypes_any(subtypes)
             }
             ManaSpendRestriction::AbilitySubtypesAny(subtypes) => {
                 self.allows_ability_subtypes_any(subtypes)
             }
-            ManaSpendRestriction::ChosenMonocoloredSpell => false,
+            ManaSpendRestriction::ChosenMonocoloredSpell | ManaSpendRestriction::ChosenCreatureType(_) => false,
+            ManaSpendRestriction::BoundCreatureType { rule, subtype } => {
+                use crate::game::artifacts::activation::ChosenCreatureTypeSpend as Rule;
+                let named = subtype.as_ref().is_some_and(|name| self.creature_types.contains(name));
+                let spell = matches!(self.purpose, SpendPurpose::Spell);
+                let ability = matches!(self.purpose, SpendPurpose::ActivatedAbility);
+                match rule {
+                    Rule::CreatureSpell | Rule::CreatureSpellUncounterable =>
+                        self.allows_creature_only() && named,
+                    Rule::CreatureSpellOrAbility =>
+                        named && (self.allows_creature_only() || (ability
+                            && self.origin_zone == Some(zone_bit(Zone::Battlefield))
+                            && (self.card_types & card_type_bit(CardType::Creature)) != 0)),
+                    Rule::SpellOrAbility => named && (spell || ability),
+                    Rule::CreatureSpellOrLegendaryCreature =>
+                        self.allows_creature_only()
+                            && (named || self.spell_identity.is_some_and(|facts| facts.legendary)),
+                }
+            }
+            ManaSpendRestriction::LegendarySpellUncounterable =>
+                self.permits_restriction(&ManaSpendRestriction::LegendarySpell),
+            ManaSpendRestriction::InstantOrSorceryUncounterable => true,
+            ManaSpendRestriction::FaceUpPermanent =>
+                matches!(self.purpose, SpendPurpose::SpecialAction) && self.face_up_creature.is_some(),
+            ManaSpendRestriction::FaceDownCastOrCreatureFaceUp =>
+                match self.purpose {
+                    SpendPurpose::Spell => self.spell_identity.is_some_and(|facts| facts.facedown),
+                    SpendPurpose::SpecialAction => self.face_up_creature == Some(true),
+                    _ => false,
+                },
+            ManaSpendRestriction::EquipmentSpellOrEquip =>
+                match self.purpose {
+                    SpendPurpose::Spell => self.has_equipment_subtype
+                        && (self.card_types & card_type_bit(CardType::Artifact)) != 0,
+                    SpendPurpose::ActivatedAbility => self.is_equip_ability,
+                    _ => false,
+                },
+            ManaSpendRestriction::ColorlessEldraziSpellOrAbility =>
+                (match self.purpose {
+                    SpendPurpose::Spell => self.spell_identity.is_some(),
+                    SpendPurpose::ActivatedAbility => self.ability_source_colors_known,
+                    _ => false,
+                }) && (self.colors & 0b1_1111) == 0 && self.creature_types.contains("eldrazi"),
+            ManaSpendRestriction::SpellManaValueAtLeastFiveOrPrintedX =>
+                matches!(self.purpose, SpendPurpose::Spell)
+                    && self.spell_identity.is_some_and(|facts| facts.mana_value_at_least_five || facts.printed_x),
             ManaSpendRestriction::MonocoloredSpellOfColor(color) => {
                 matches!(self.purpose, SpendPurpose::Spell)
                     && *color != ManaColor::Colorless
@@ -310,19 +518,44 @@ impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
                     .fold(0u16, |acc, kind| acc | card_type_bit(kind)),
             )),
             ManaSpendRestriction::AbilityAny => Ok(Self::ActivatedAbilityOnly),
-            ManaSpendRestriction::AbilityTypesAny(_) => Err(
+            ManaSpendRestriction::SpellFromZone(zone @ (Zone::Graveyard | Zone::Exile)) => {
+                Ok(Self::CastFromZonesAny(zone_bit(*zone)))
+            }
+            ManaSpendRestriction::SpellTypesNone(_)
+            | ManaSpendRestriction::LegendarySpell
+            | ManaSpendRestriction::ColorlessSpell
+            | ManaSpendRestriction::MulticoloredSpell
+            | ManaSpendRestriction::DevoidSpell
+            | ManaSpendRestriction::SpellFromZone(_)
+            | ManaSpendRestriction::SpellNotFromHand
+            | ManaSpendRestriction::SpellOwnedByAnother
+            | ManaSpendRestriction::ProhibitSpellFromHand
+            | ManaSpendRestriction::FaceUpPermanent
+            | ManaSpendRestriction::FaceDownCastOrCreatureFaceUp
+            | ManaSpendRestriction::EquipmentSpellOrEquip
+            | ManaSpendRestriction::ColorlessEldraziSpellOrAbility
+            | ManaSpendRestriction::SpellManaValueAtLeastFiveOrPrintedX => Err(
+                "restriction needs a complete prospective spell spend context",
+            ),
+            ManaSpendRestriction::AbilityTypesAny(_)
+            | ManaSpendRestriction::BattlefieldAbilityTypesAny(_) => Err(
                 "AbilityTypesAny mana restriction is not representable in Copy ManaSpendRule",
             ),
             ManaSpendRestriction::KickedSpellOnly => Err(
                 "KickedSpellOnly mana restriction is not representable in Copy ManaSpendRule",
             ),
-            ManaSpendRestriction::SpellSubtypesAny(_) => Err(
+            ManaSpendRestriction::SpellSubtypesAny(_)
+            | ManaSpendRestriction::CreatureSpellSubtype(_) => Err(
                 "SpellSubtypesAny mana restriction is not representable in Copy ManaSpendRule",
             ),
             ManaSpendRestriction::AbilitySubtypesAny(_) => Err(
                 "AbilitySubtypesAny mana restriction is not representable in Copy ManaSpendRule",
             ),
-            ManaSpendRestriction::ChosenMonocoloredSpell => Err(
+            ManaSpendRestriction::ChosenCreatureType(_)
+            | ManaSpendRestriction::BoundCreatureType { .. }
+            | ManaSpendRestriction::LegendarySpellUncounterable
+            | ManaSpendRestriction::InstantOrSorceryUncounterable
+            | ManaSpendRestriction::ChosenMonocoloredSpell => Err(
                 "ChosenMonocoloredSpell mana restriction is not representable in Copy ManaSpendRule",
             ),
             ManaSpendRestriction::MonocoloredSpellOfColor(_) => Err(
@@ -349,14 +582,25 @@ pub(super) enum SpendScope {
     Other,
     Context(SpendContext),
     ExiledSpellAnyColor(SpendContext),
+    ExiledSpellAnyType(SpendContext),
 }
 
 impl SpendScope {
+    pub(super) fn with_kicked(self, paid: bool) -> Self {
+        match self {
+            Self::Context(ctx) => Self::Context(ctx.with_kicked(paid)),
+            Self::ExiledSpellAnyColor(ctx) => Self::ExiledSpellAnyColor(ctx.with_kicked(paid)),
+            Self::ExiledSpellAnyType(ctx) => Self::ExiledSpellAnyType(ctx.with_kicked(paid)),
+            _ => self,
+        }
+    }
+
+
     pub(super) const fn context(self) -> SpendContext {
         match self {
             Self::CreatureSpell => SpendContext::CREATURE_SPELL,
             Self::Other => SpendContext::OTHER,
-            Self::Context(ctx) | Self::ExiledSpellAnyColor(ctx) => ctx,
+            Self::Context(ctx) | Self::ExiledSpellAnyColor(ctx) | Self::ExiledSpellAnyType(ctx) => ctx,
         }
     }
 
@@ -792,6 +1036,118 @@ mod tests {
     const GREEN_UNIT: ManaBundle = [0, 0, 0, 0, 1, 0];
     const GREEN_I64: Pool = [0, 0, 0, 0, 1, 0];
     const SIMIC: ManaBundle = [0, 1, 0, 0, 1, 0];
+
+    #[test]
+    fn restricted_spend_uses_frozen_cast_form_and_exact_ability_kind() {
+        use ManaSpendRestriction::*;
+        let source = SpendContext::activated_ability([CardType::Creature])
+            .with_subtypes(["Eldrazi"]).with_activation_spend_facts(Some(&[]), false);
+        let green = source.with_activation_spend_facts(Some(&[ManaColor::Green]), false);
+        let spell = SpendContext::spell([CardType::Creature], [], Zone::Hand, false)
+            .with_spell_identity(false, false, true);
+        let facedown = spell.with_prospective_cast(true, Some(7), true);
+        let x = spell.with_prospective_cast(false, Some(1), true);
+        let five = spell.with_prospective_cast(false, Some(5), false);
+        let four = spell.with_prospective_cast(false, Some(4), false);
+        let equipment = SpendContext::spell([CardType::Artifact], [], Zone::Hand, false)
+            .with_subtypes(["Equipment"]);
+        let equip = SpendContext::activated_ability([CardType::Artifact])
+            .with_activation_spend_facts(Some(&[]), true);
+        assert!(facedown.permits_restriction(&FaceDownCastOrCreatureFaceUp));
+        assert!(!facedown.permits_restriction(&SpellManaValueAtLeastFiveOrPrintedX));
+        assert!(x.permits_restriction(&SpellManaValueAtLeastFiveOrPrintedX));
+        assert!(five.permits_restriction(&SpellManaValueAtLeastFiveOrPrintedX));
+        assert!(!four.permits_restriction(&SpellManaValueAtLeastFiveOrPrintedX));
+        assert!(!spell.permits_restriction(&FaceDownCastOrCreatureFaceUp));
+        assert!(SpendContext::for_turn_face_up(true).permits_restriction(&FaceDownCastOrCreatureFaceUp));
+        assert!(!SpendContext::for_turn_face_up(false).permits_restriction(&FaceDownCastOrCreatureFaceUp));
+        assert!(SpendContext::for_turn_face_up(false).permits_restriction(&FaceUpPermanent));
+        assert!(!SpendContext::SPECIAL_ACTION.permits_restriction(&FaceUpPermanent));
+        assert!(equipment.permits_restriction(&EquipmentSpellOrEquip));
+        assert!(equip.permits_restriction(&EquipmentSpellOrEquip));
+        assert!(!SpendContext::activated_ability([CardType::Artifact]).with_subtypes(["Equipment"])
+            .permits_restriction(&EquipmentSpellOrEquip));
+        assert!(source.permits_restriction(&ColorlessEldraziSpellOrAbility));
+        assert!(!green.permits_restriction(&ColorlessEldraziSpellOrAbility));
+        assert!(!spell.permits_restriction(&ColorlessEldraziSpellOrAbility));
+        assert!(spell.with_subtypes(["Eldrazi"]).permits_restriction(&ColorlessEldraziSpellOrAbility));
+    }
+
+    #[test]
+    fn bound_creature_spend_uses_chosen_subtype_and_the_correct_action_role() {
+        use crate::game::artifacts::activation::ChosenCreatureTypeSpend as Rule;
+        let actor_spell = SpendContext::spell([CardType::Creature], [], Zone::Hand, false)
+            .with_spell_identity(false, false, true).with_subtypes(["Wizard"]);
+        let kindred_spell = SpendContext::spell([CardType::Kindred, CardType::Instant], [], Zone::Hand, false)
+            .with_spell_identity(false, false, true).with_subtypes(["Wizard"]);
+        let cycling = SpendContext::activated_ability([CardType::Creature])
+            .with_activation_zone(Zone::Hand).with_subtypes(["Wizard"]);
+        let permanent = cycling.with_activation_zone(Zone::Battlefield);
+        let bound = |rule| ManaSpendRestriction::BoundCreatureType { rule, subtype: Some("wizard".into()) };
+        assert!(actor_spell.permits_restriction(&bound(Rule::CreatureSpellUncounterable)));
+        assert!(!actor_spell.permits_restriction(&ManaSpendRestriction::ChosenCreatureType(Rule::CreatureSpell)));
+        assert!(!kindred_spell.permits_restriction(&bound(Rule::CreatureSpell)));
+        assert!(kindred_spell.permits_restriction(&bound(Rule::SpellOrAbility)));
+        assert!(!cycling.permits_restriction(&bound(Rule::CreatureSpellOrAbility)));
+        assert!(cycling.permits_restriction(&bound(Rule::SpellOrAbility)));
+        assert!(permanent.permits_restriction(&bound(Rule::CreatureSpellOrAbility)));
+        assert!(!actor_spell.permits_restriction(&ManaSpendRestriction::BoundCreatureType {
+            rule: Rule::CreatureSpell, subtype: None,
+        }));
+        assert!(actor_spell.with_spell_identity(true, false, true)
+            .permits_restriction(&ManaSpendRestriction::BoundCreatureType {
+                rule: Rule::CreatureSpellOrLegendaryCreature, subtype: None,
+            }));
+    }
+
+    #[test]
+    fn spell_spend_authority_requires_the_exact_prospective_identity() {
+        use ManaSpendRestriction::*;
+        let front = SpendContext::spell([CardType::Creature], [ManaColor::Green],
+            Zone::Hand, false).with_spell_identity(true, false, true);
+        let grave = SpendContext::spell([CardType::Artifact], [],
+            Zone::Graveyard, false).with_spell_identity(false, false, false);
+        let exile = SpendContext::spell([CardType::Sorcery], [ManaColor::Blue, ManaColor::Red],
+            Zone::Exile, false).with_spell_identity(false, false, true);
+        let devoid = grave.with_spell_identity(false, true, false);
+        let dragon = CreatureSpellSubtype("dragon".into());
+        let changeling = front.with_all_creature_types(true);
+        let typed_dragon = front.with_subtypes([
+            "Angel", "Antelope", "Bear", "Cat", "Dog", "Elf", "Fish", "Goblin", "Dragon",
+        ]);
+        assert!(changeling.permits_restriction(&dragon));
+        assert!(typed_dragon.permits_restriction(&dragon));
+        assert!(!grave.with_subtypes(["Dragon"]).permits_restriction(&dragon));
+        assert!(!front.with_subtypes(["Dragonfly"]).permits_restriction(&dragon));
+        assert!(CreatureSpellSubtype("impossible".into()).validate().is_err());
+        assert!(front.permits_restriction(&LegendarySpell));
+        assert!(!grave.permits_restriction(&LegendarySpell));
+        assert!(grave.permits_restriction(&ColorlessSpell));
+        assert!(!grave.permits_restriction(&DevoidSpell));
+        assert!(devoid.permits_restriction(&DevoidSpell));
+        assert!(exile.permits_restriction(&MulticoloredSpell));
+        assert!(!front.permits_restriction(&MulticoloredSpell));
+        assert!(grave.permits_restriction(&SpellFromZone(Zone::Graveyard)));
+        assert!(!exile.permits_restriction(&SpellFromZone(Zone::Graveyard)));
+        assert!(!exile.permits_restriction(&SpellOwnedByAnother));
+        assert!(grave.permits_restriction(&SpellOwnedByAnother));
+        assert!(exile.permits_restriction(&SpellTypesNone(vec![CardType::Creature])));
+        assert!(!front.permits_restriction(&ProhibitSpellFromHand));
+        assert!(grave.permits_restriction(&ProhibitSpellFromHand));
+        assert!(SpendContext::OTHER.permits_restriction(&ProhibitSpellFromHand));
+        assert!(!SpendContext::OTHER.permits_restriction(&ColorlessSpell));
+        assert!(!SpendContext::CREATURE_SPELL.permits_restriction(&SpellNotFromHand));
+        let creature_activation = SpendContext::activated_ability([CardType::Creature]);
+        let restricted = BattlefieldAbilityTypesAny(vec![CardType::Creature]);
+        assert!(creature_activation.with_activation_zone(Zone::Battlefield)
+            .permits_restriction(&restricted));
+        assert!(!creature_activation.with_activation_zone(Zone::Graveyard)
+            .permits_restriction(&restricted));
+        assert!(!front.permits_restriction(&KickedSpellOnly));
+        assert!(front.with_kicked(true).permits_restriction(&KickedSpellOnly));
+        assert!(SpellFromZone(Zone::Hand).validate().is_err());
+        assert!(SpellTypesNone(vec![]).validate().is_err());
+    }
 
     #[test]
     fn same_color_mana_preserves_scope_snow_and_reserve_for_funding_steps() {

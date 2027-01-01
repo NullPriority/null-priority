@@ -76,6 +76,33 @@ pub(super) fn limits_permit_with_permissions(
     Ok(requirements.limits_permit(uses, your_turn, in_combat, sorcery_timing))
 }
 
+pub(super) fn extra_boast_permitted(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    card: &Card,
+    ability: &AbilityId,
+    requirements: &ActivationRequirements,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 || !requirements.boast || actor != state.active_player()
+        || card.controller != actor || state.activation_uses_this_turn(card.reference(), ability) != 1
+    {
+        return Ok(false);
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    if !read.current(card.reference())?.is_some_and(|facts| facts.has_type(CardType::Creature)) {
+        return Ok(false);
+    }
+    for source in state.battlefield().filter(|permanent| permanent.controller == actor && !permanent.phased_out && !permanent.face_down) {
+        if active_source_abilities(&read, source.reference())?.is_some_and(|active| {
+            active.programs.iter().any(|program| matches!(program.kind, AbilityKind::AllowControlledCreatureBoastTwice))
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn is_live_equipment(facts: &crate::game::layers::CharacteristicFacts) -> bool {
     facts.zone == Zone::Battlefield
         && facts.has_type(CardType::Artifact)
@@ -409,27 +436,28 @@ pub(super) fn activation_ban_blocks(
     Ok(subject_matches)
 }
 
-/// Returns `true` if any live battlefield permanent with an active
-/// `AbilityKind::AttachedActivationRule` is attached to `source` and blocks an
-/// activation with the given mana/loyalty classification.
-pub(super) fn attached_activation_rule_blocks(
+/// Check active battlefield prohibitions using the actual activating player.
+/// The source's controller may differ for a public activation.
+pub(super) fn activation_rule_blocks(
     state: &State,
     catalog: &Catalog,
+    actor: SeatId,
     source: ObjectRef,
     is_mana_ability: bool,
     is_loyalty_ability: bool,
+    is_cycling_ability: bool,
 ) -> Result<bool, Error> {
     let source_card = state.object(source)?;
     let read = CharacteristicRead::new(state, catalog);
     let candidate = ActivationBanCandidate {
-        actor: source_card.controller,
+        actor,
         active_player: state.active_player(),
         source,
         source_controller: source_card.controller,
         source_name: None,
         is_mana_ability,
         is_loyalty_ability,
-        is_cycling_ability: false,
+        is_cycling_ability,
     };
     let opponent_rule = ActivationBanRule {
         scope: ActivationBanScope::All,
@@ -450,10 +478,43 @@ pub(super) fn attached_activation_rule_blocks(
             continue;
         };
         for ability in abilities.programs {
+            if let AbilityKind::PlayerActivationBan { scope } = &ability.kind {
+                use crate::game::artifacts::PlayerActivationBanScope;
+                let blocked = match scope {
+                    PlayerActivationBanScope::Cycling => candidate.is_cycling_ability,
+                    PlayerActivationBanScope::DuringOtherPlayersTurn => candidate.actor != candidate.active_player,
+                };
+                if blocked {
+                    return Ok(true);
+                }
+                continue;
+            }
             if matches!(ability.kind, AbilityKind::ProhibitArtifactActivations) {
                 if source_card.zone == Zone::Battlefield
                     && read.current(source)?.is_some_and(|facts| facts.has_type(CardType::Artifact))
                 {
+                    return Ok(true);
+                }
+                continue;
+            }
+            if let AbilityKind::BattlefieldActivationBan { types_any, scope, opponents_only } = &ability.kind {
+                use crate::game::artifacts::BattlefieldActivationBanScope;
+                let rule = ActivationBanRule {
+                    scope: match scope {
+                        BattlefieldActivationBanScope::All => ActivationBanScope::All,
+                        BattlefieldActivationBanScope::Nonmana => ActivationBanScope::Nonmana,
+                        BattlefieldActivationBanScope::Loyalty => ActivationBanScope::Loyalty,
+                    },
+                    controller_relation: if *opponents_only {
+                        ActivationBanControllerRelation::SourceOpponents
+                    } else {
+                        ActivationBanControllerRelation::Any
+                    },
+                    subject_relation: ActivationBanSubjectRelation::Query,
+                    predicate_types_any: types_any.clone(),
+                    player_restriction: None,
+                };
+                if activation_ban_blocks(state, catalog, permanent, None, &rule, &candidate)? {
                     return Ok(true);
                 }
                 continue;
@@ -482,6 +543,17 @@ pub(super) fn attached_activation_rule_blocks(
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+fn attached_activation_rule_blocks(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    mana: bool,
+    loyalty: bool,
+) -> Result<bool, Error> {
+    activation_rule_blocks(state, catalog, state.object(source)?.controller, source, mana, loyalty, false)
 }
 
 #[cfg(test)]
@@ -1120,8 +1192,37 @@ mod tests {
         ban.abilities.push(crate::game::artifacts::fixture_ability(
             &format!("{static_id}:static:ban"), AbilityKind::ProhibitArtifactActivations, vec![], vec![],
         ));
+        use crate::game::artifacts::BattlefieldActivationBanScope;
+        let query_id = "00000000-0000-0000-0000-000000000108";
+        use crate::game::artifacts::PlayerActivationBanScope;
+        let turn_id = "00000000-0000-0000-0000-000000000109";
+        let cycling_id = "00000000-0000-0000-0000-00000000010a";
+        let boast_id = "00000000-0000-0000-0000-00000000010b";
+        let mut boast = make_perm_def(boast_id, "Fixture Boast permission", vec![CardType::Artifact]);
+        boast.abilities.push(crate::game::artifacts::fixture_ability(
+            &format!("{boast_id}:static:allow"), AbilityKind::AllowControlledCreatureBoastTwice, vec![], vec![],
+        ));
+        let player_ban_def = |id: &str, scope| {
+            let mut def = make_perm_def(id, "Fixture actor prohibition", vec![CardType::Artifact]);
+            def.abilities.push(crate::game::artifacts::fixture_ability(
+                &format!("{id}:static:ban"), AbilityKind::PlayerActivationBan { scope }, vec![], vec![],
+            ));
+            def
+        };
+        let mut query = make_perm_def(query_id, "Fixture query prohibition", vec![CardType::Artifact]);
+        query.abilities.push(crate::game::artifacts::fixture_ability(
+            &format!("{query_id}:static:ban"), AbilityKind::BattlefieldActivationBan {
+                types_any:vec![CardType::Creature],
+                scope:BattlefieldActivationBanScope::Nonmana,
+                opponents_only:true,
+            }, vec![], vec![],
+        ));
         let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
             ban,
+            query,
+            boast,
+            player_ban_def(turn_id, PlayerActivationBanScope::DuringOtherPlayersTurn),
+            player_ban_def(cycling_id, PlayerActivationBanScope::Cycling),
             make_perm_def(target_id, "Fixture Target", vec![CardType::Creature]),
             make_perm_def(other_id, "Fixture Other", vec![CardType::Creature]),
             make_aura_def(all_aura_id, "All Ban Aura", AttachedActivationScope::All),
@@ -1159,6 +1260,57 @@ mod tests {
         }
         state.object_mut(source).unwrap().phased_out = true;
         assert!(!attached_activation_rule_blocks(&state, &catalog, source, true, false).unwrap());
+        let query_source = state.insert_card(FixtureCard {
+            definition: query_id.into(), owner: SeatId(1), controller: SeatId(1),
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        assert!(attached_activation_rule_blocks(&state, &catalog, creature, false, false).unwrap());
+        assert!(!attached_activation_rule_blocks(&state, &catalog, creature, true, false).unwrap());
+        assert!(!attached_activation_rule_blocks(&state, &catalog, query_source, false, false).unwrap());
+        state.object_mut(creature).unwrap().controller = SeatId(1);
+        assert!(!attached_activation_rule_blocks(&state, &catalog, creature, false, false).unwrap());
+        state.object_mut(creature).unwrap().controller = SeatId(0);
+        state.object_mut(query_source).unwrap().phased_out = true;
+        assert!(!attached_activation_rule_blocks(&state, &catalog, creature, false, false).unwrap());
+        let place_player_ban = |state: &mut State, definition: &str| state.insert_card(FixtureCard {
+            definition: definition.into(), owner: SeatId(0), controller: SeatId(0),
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        let turn_rule = place_player_ban(&mut state, turn_id);
+        assert!(activation_rule_blocks(&state, &catalog, SeatId(1), creature, true, false, false).unwrap());
+        assert!(!activation_rule_blocks(&state, &catalog, SeatId(0), creature, true, false, false).unwrap());
+        state.object_mut(turn_rule).unwrap().phased_out = true;
+        assert!(!activation_rule_blocks(&state, &catalog, SeatId(1), creature, true, false, false).unwrap());
+
+        place_player_ban(&mut state, cycling_id);
+        let hand_card = state.insert_card(FixtureCard {
+            definition: target_id.into(), owner: SeatId(1), controller: SeatId(1), zone: Zone::Hand,
+            tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        assert!(activation_rule_blocks(&state, &catalog, SeatId(1), hand_card, false, false, true).unwrap());
+        assert!(!activation_rule_blocks(&state, &catalog, SeatId(1), hand_card, false, false, false).unwrap());
+
+        state.scheduler.turn.number = 1;
+        let boost = place_player_ban(&mut state, boast_id);
+        let ability = "fixture:boast".into();
+        let reqs = ActivationRequirements {
+            boast: true,
+            condition: Some(crate::game::artifacts::quantity::PublicCondition::SourceAttackedThisTurn),
+            limit: Some(ActivationUseLimit::OncePerTurn),
+            ..Default::default()
+        };
+        assert!(!extra_boast_permitted(&state, &catalog, SeatId(0), state.object(creature).unwrap(), &ability, &reqs).unwrap());
+        state.record_activation_use(creature, &ability).unwrap();
+        assert!(extra_boast_permitted(&state, &catalog, SeatId(0), state.object(creature).unwrap(), &ability, &reqs).unwrap());
+        let ordinary = ActivationRequirements { boast: false, ..reqs.clone() };
+        assert!(!extra_boast_permitted(&state, &catalog, SeatId(0), state.object(creature).unwrap(), &ability, &ordinary).unwrap());
+        state.object_mut(boost).unwrap().phased_out = true;
+        assert!(!extra_boast_permitted(&state, &catalog, SeatId(0), state.object(creature).unwrap(), &ability, &reqs).unwrap());
+        state.object_mut(boost).unwrap().phased_out = false;
+        assert!(state.record_activation_use(creature, &ability).is_err());
+        assert_eq!(state.record_activation_use_with_limit(creature, &ability, 2).unwrap(), 2);
+        assert!(!extra_boast_permitted(&state, &catalog, SeatId(0), state.object(creature).unwrap(), &ability, &reqs).unwrap());
+
         let cases = [
             (all_aura_id, true, true, true),
             (nonmana_aura_id, false, true, true),

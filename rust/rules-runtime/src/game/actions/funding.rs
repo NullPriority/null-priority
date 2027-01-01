@@ -150,23 +150,33 @@ impl FundingStep {
         catalog: &Catalog,
         actor: SeatId,
         paid_input: Option<ManaBundle>,
-    ) -> ManaProductionProposal {
-        let paid_tap = state
-            .object(self.source)
-            .ok()
-            .filter(|card| state.synthetic_token_form(card.reference()).is_none())
-            .and_then(|card| definition(catalog, card).ok())
-            .and_then(|def| {
-                def.abilities
-                    .iter()
-                    .find(|ability| ability.id == self.ability)
-            })
-            .and_then(|ability| match &ability.kind {
-                AbilityKind::Activated { activation } => Some(activation),
-                _ => None,
-            })
-            .map_or(true, |spec| spec.cost.tap_source);
-        self.proposal_with_tap(actor, paid_input, paid_tap)
+    ) -> Result<ManaProductionProposal, Error> {
+        let invalid = || Error::new(ErrorCode::InvalidState, "Funding step lost its live mana ability");
+        let card = state.object(self.source)?;
+        if state.synthetic_token_form(card.reference()).is_some() {
+            return Err(invalid());
+        }
+        let printed = definition(catalog, card)?;
+        let synthesized;
+        let ability = if let Some(ability) = printed
+            .live_programs(card)
+            .iter()
+            .find(|ability| ability.id == self.ability)
+        {
+            ability
+        } else {
+            let frame = CharacteristicRead::new(state, catalog);
+            synthesized = activation::synthesized_intrinsic_mana_ability(&frame, card, &self.ability)?
+                .ok_or_else(invalid)?;
+            &synthesized
+        };
+        let AbilityKind::Activated { activation } = &ability.kind else {
+            return Err(invalid());
+        };
+        if !matches!(activation.result, ActivationResult::Mana(_)) {
+            return Err(invalid());
+        }
+        Ok(self.proposal_with_tap(actor, paid_input, activation.cost.tap_source))
     }
 
     pub(super) fn proposal(
@@ -186,7 +196,7 @@ impl FundingStep {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct FundingGroup {
     pub source: ObjectRef,
     pub modes: Vec<FundingStep>,
@@ -210,7 +220,7 @@ pub(super) fn discover(
         let source = card.reference();
         let mut modes = Vec::new();
         let intrinsic = activation::synthesized_intrinsic_mana_abilities(&frame, card)?;
-        for ability in definition.abilities.iter().chain(intrinsic.iter()) {
+        for ability in definition.live_programs(card).iter().chain(intrinsic.iter()) {
             let AbilityKind::Activated { activation: spec } = &ability.kind else {
                 continue;
             };
@@ -280,7 +290,7 @@ pub(super) fn discover(
                 let production = prepare_mana_production(
                     state,
                     catalog,
-                    &step.proposal_for_catalog(state, catalog, player.id, None),
+                    &step.proposal_for_catalog(state, catalog, player.id, None)?,
                     &BTreeSet::new(),
                 )
                 .map_err(Error::from)?;

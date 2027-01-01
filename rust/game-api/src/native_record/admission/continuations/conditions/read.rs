@@ -348,7 +348,17 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
         | InterveningCondition::AnyOpponentHasEmptyHand
         | InterveningCondition::ControllerPutCounterOnCreatureThisTurn
         | InterveningCondition::SourceRenowned
+        | InterveningCondition::ToSolveEmptyHand
+        | InterveningCondition::CaseSolved
         | InterveningCondition::SourceInZone { .. } => return Ok(()),
+        InterveningCondition::OtherEnteredLandSubtypeCount { subtype, minimum } => {
+            if subtype.is_empty() || !subtype.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                || *minimum <= 0
+            {
+                return Err(unsupported("conditions.intervening: invalid other-land entry condition"));
+            }
+            return Ok(());
+        }
         InterveningCondition::SourceHasTypes { types_all, .. } => {
             if types_all.is_empty() {
                 return Err(unsupported(
@@ -390,7 +400,7 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
             return Ok(());
         }
         InterveningCondition::RavenousEntry | InterveningCondition::TributeUnpaid
-        | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceGiftPromised => return Ok(()),
+        | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceEvoked | InterveningCondition::SourceGiftPromised => return Ok(()),
         InterveningCondition::SourceEntryDeclaredCastCost { instance_ids } => {
             if instance_ids.is_empty() || instance_ids.iter().any(|id| id.is_empty()) {
                 return Err(unsupported(
@@ -463,7 +473,17 @@ pub(crate) fn evaluate_restored_public_condition(
 ) -> io::Result<bool> {
     validate_public_condition(condition)?;
     match condition {
+        PublicCondition::Not { condition } => evaluate_restored_public_condition(
+            condition, admitted, card_facts, source_id, recipient_id,
+            controller_created_token_this_turn,
+        ).map(|holds| !holds),
         // These conditions require live history or per-seat facts absent from this record.
+        PublicCondition::AnyHandCountAtMost { .. } => Err(unsupported(
+            "conditions.public.any_hand_count_at_most",
+        )),
+        PublicCondition::OpponentGraveyardCountAtLeast { .. } => Err(unsupported(
+            "conditions.public.opponent_graveyard_count_at_least",
+        )),
         PublicCondition::ControllerCompletedDungeon => Err(unsupported(
             "conditions.public.controller_completed_dungeon",
         )),
@@ -639,6 +659,15 @@ pub(crate) fn evaluate_restored_public_condition(
         PublicCondition::OpponentLifeAtMost { .. } => {
             Err(unsupported("conditions.public.opponent_life_at_most"))
         }
+        PublicCondition::AllPlayersLifeAtMost { .. } => {
+            Err(unsupported("conditions.public.all_players_life_at_most"))
+        }
+        PublicCondition::ControllerGraveyardReceivedPermanentTypeThisTurn { .. } => Err(unsupported(
+            "conditions.public.controller_graveyard_received_permanent_type_this_turn",
+        )),
+        PublicCondition::ControllerControlsGreatestCreatureStat { .. } => Err(unsupported(
+            "conditions.public.controller_controls_greatest_creature_stat",
+        )),
         PublicCondition::ControllerAttackedThisTurn => {
             Err(unsupported("conditions.public.controller_attacked_this_turn"))
         }
@@ -737,6 +766,9 @@ pub(crate) fn evaluate_restored_public_condition(
         )),
         PublicCondition::ArtifactSubtypeSacrificedThisTurn { .. } => Err(unsupported(
             "conditions.public.artifact_subtype_sacrificed_this_turn",
+        )),
+        PublicCondition::ControllerAtOrBelowHalfStartingLife => Err(unsupported(
+            "conditions.public.controller_at_or_below_half_starting_life",
         )),
         PublicCondition::ControllerBelowStartingLife => Err(unsupported(
             "conditions.public.controller_below_starting_life",
@@ -1050,6 +1082,7 @@ const fn card_type_wire(card_type: CardType) -> &'static str {
         CardType::Planeswalker => "planeswalker",
         CardType::Battle => "battle",
         CardType::Kindred => "kindred",
+        CardType::Dungeon => "dungeon",
     }
 }
 

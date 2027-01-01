@@ -28,10 +28,42 @@ pub(crate) fn extra_turn_beneficiary(
     entry: &StackEntry,
     authored: &InstructionPath,
 ) -> Result<Option<SeatId>, Error> {
-    let Operation::ExtraTurn { recipient } = path::operation_at(catalog, entry, authored)? else {
-        return Err(invalid_state("extra turn has no exact authored operation"));
-    };
-    beneficiary(state, entry, recipient, "extra turn")
+    match path::operation_at(catalog, entry, authored)? {
+        Operation::ExtraTurn { recipient: RecipientRef::AnnouncedPlayerSet { group:0 } } => {
+            let [target @ Target::Player { seat }] = bindings::bound_target_group(entry,0)?
+            else { return Err(invalid_state("extra turn lost its sole announced player")); };
+            let legal = crate::game::actions::target_is_legal(state,catalog,bindings::target_context(entry),
+                &crate::game::artifacts::TargetRequirement::Player,target)?;
+            Ok(legal.then_some(*seat))
+        }
+        Operation::ExtraTurn { recipient } => beneficiary(state, entry, recipient, "extra turn"),
+        Operation::ExtraTurnIfOpponentCastColor { color } => {
+            let Some(player) = beneficiary(state, entry, &RecipientRef::Controller, "extra turn")?
+            else { return Ok(None); };
+            Ok(opponent_cast_color_this_turn(state, player, *color)?.then_some(player))
+        }
+        _ => Err(invalid_state("extra turn has no exact authored operation")),
+    }
+}
+
+fn opponent_cast_color_this_turn(
+    state: &State,
+    controller: SeatId,
+    color: crate::game::artifacts::ManaColor,
+) -> Result<bool, Error> {
+    use crate::game::events::EventKind;
+    let mut matched = false;
+    for row in super::amounts::current_turn_events(state)? {
+        let EventKind::SpellCast { seat, source, facts, .. } = &row.kind else { continue; };
+        if *seat == controller {
+            continue;
+        }
+        let facts = facts.as_ref().filter(|facts| {
+            facts.reference == *source && facts.controller == *seat
+        }).ok_or_else(|| invalid_state("opposing spell cast lacks its committed color facts"))?;
+        matched |= facts.colors.contains(&color);
+    }
+    Ok(matched)
 }
 
 pub(crate) fn turn_skip_beneficiary(
@@ -70,6 +102,35 @@ pub(crate) fn turn_skip_plan(
     Ok(players.into_iter().next().map(|player| (player, count)))
 }
 
+pub(in crate::game::effects) fn is_targeted_untap_skip_and_tap(
+    ability: &crate::game::artifacts::AbilityDefinition,
+    targets: &[crate::game::artifacts::TargetRequirement],
+    groups: &[crate::game::artifacts::action_targets::TargetGroup],
+    instructions: &[Operation],
+) -> bool {
+    use crate::game::artifacts::{AbilityKind, TriggerEvent};
+    use crate::game::artifacts::action_targets::TargetGroup;
+    use crate::game::artifacts::instruction::TurnSkipScope;
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Timing, ZoneTiming};
+    use crate::game::scheduler::SkippableBoundary;
+
+    !ability.has_mode_shape() && targets.is_empty()
+        && groups == TargetGroup::player_and_permanents_for_untap_skip()
+        && matches!(&ability.kind, AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) }
+            if subscription.source == SourceRoster::Battlefield && subscription.cardinality == Cardinality::EachMember
+                && subscription.limit.is_none() && subscription.intervening.is_none()
+                && matches!(&subscription.timing, Timing::Zone {
+                    transition: ZoneTiming::Dies, subject: SubjectRelation::Source, ..
+                }))
+        && matches!(instructions, [
+            Operation::ScheduleTurnSkip {
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                boundary: SkippableBoundary::UntapStep, count: 1, scope: TurnSkipScope::Next,
+            },
+            Operation::TapAnnouncedPermanentsOfTargetPlayer,
+        ])
+}
+
 pub(crate) fn turn_skip_request(
     state: &State,
     catalog: &Catalog,
@@ -105,6 +166,12 @@ pub(crate) fn turn_skip_request(
         RecipientRef::Opponents | RecipientRef::ContextPlayer => {
             bindings::bound_player_set(state, entry, recipient)?
         }
+        RecipientRef::AnnouncedTarget { slot: 0 }
+            if super::resolution_ability(catalog, entry)?.is_some_and(|ability|
+                is_targeted_untap_skip_and_tap(ability, &ability.targets, &ability.target_groups, &ability.instructions)) =>
+        {
+            super::batch::bound_player(state, catalog, entry, recipient)?.into_iter().collect()
+        }
         _ => beneficiary(state, entry, recipient, "turn skip")?
             .into_iter()
             .collect(),
@@ -113,6 +180,30 @@ pub(crate) fn turn_skip_request(
         return Ok(None);
     }
     Ok(Some((players, boundary, count, scope)))
+}
+
+/// Apply only the separately announced permanent roles still controlled by the named player.
+pub(super) fn tap_target_player_announced_permanents(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<bool, Error> {
+    use crate::game::events::{self, CommittedTapCause};
+    use crate::game::wire::Target;
+    let [Target::Player { seat }] = bindings::bound_target_group(entry, 0)? else {
+        return Err(invalid_state("grouped tap lost its announced target player"));
+    };
+    let group = bindings::bound_target_group(entry, 1)?;
+    let mut objects = Vec::with_capacity(group.len());
+    for slot in 1..=group.len() {
+        let Some(object) = bindings::legal_target_object(state, catalog, entry, slot)? else {
+            continue;
+        };
+        if state.object(object).is_ok_and(|card| card.controller == *seat) {
+            objects.push(object);
+        }
+    }
+    events::commit_ordinary_taps(state, catalog, &objects, true, CommittedTapCause::Effect)
+        .map(|events| !events.is_empty())
+        .map_err(|error| super::effect_error(entry, error))
 }
 
 /// Build the deterministic CR 721.1 end-the-turn plan for the currently

@@ -1,6 +1,7 @@
 //! Protection, granted-ability fragment, opponent keyword prohibition, and `EquipGrant` lowering.
 
 pub(crate) mod activated;
+pub(crate) mod enchanted_equipment;
 pub(crate) mod protection;
 
 use serde_json::{Map, Value};
@@ -232,15 +233,20 @@ pub(super) fn lower_protection_quality(fragment: &Value) -> LoweringResult<Prote
     .as_object()
     .ok_or_else(|| LoweringError::native("protection fragment value must be an object"))?;
 
-    // Attachment legality may ignore only this grant from this incarnation.
-    // Ordinary protection would remove the Aura; suppressing the entire
-    // quality would also suppress grants from other sources.
-    if value.get("schema_version").and_then(Value::as_u64) == Some(3)
-        && value.contains_key("exempt_aura_incarnation")
-    {
-        return Err(LoweringError::native(
-            "protection requires an incarnation-bound Aura exemption for attachment legality",
-        ));
+    if value.get("schema_version").and_then(Value::as_u64) == Some(3) {
+        if value.len() != 4 || value.get("exempt_aura_incarnation").and_then(Value::as_str) != Some("$source") {
+            return Err(LoweringError::native("Aura exception requires its exact source incarnation"));
+        }
+        return match (
+            value.get("quality_kind").and_then(Value::as_str),
+            value.get("quality").and_then(Value::as_str),
+        ) {
+            (Some("color"), Some(color)) => Ok(ProtectionQuality::AttachedSourceFixedColor(
+                parse_non_colorless_color(color, "Aura protection color")?,
+            )),
+            (Some("card_type"), Some("enchantment")) => Ok(ProtectionQuality::AttachedSourceEnchantment),
+            _ => Err(LoweringError::native("unsupported fixed Aura protection exception quality")),
+        };
     }
 
     if value.len() == 3
@@ -355,17 +361,16 @@ pub(super) fn lower_granted_ability_fragment(fragment: &Value) -> LoweringResult
                         && obj["life_payment"].is_null()
                         && obj["discard_cards"].as_u64() == Some(1)
                     {
-                        return Err(LoweringError::native(
-                            "discard ward requires an authored grant and a scheduled discard-payment trigger",
-                        ));
+                        GrantedAbility::WardDiscardOne
+                    } else {
+                        if !obj["generic_cost"].is_null()
+                            || exact_u64(&obj["discard_cards"], "ward.discard_cards")? != 0
+                        {
+                            return Err(LoweringError::native("unsupported ward v2 payment shape"));
+                        }
+                        let life = exact_u32(&obj["life_payment"], "ward.life_payment")?;
+                        GrantedAbility::WardLife { life }
                     }
-                    if !obj["generic_cost"].is_null()
-                        || exact_u64(&obj["discard_cards"], "ward.discard_cards")? != 0
-                    {
-                        return Err(LoweringError::native("unsupported ward v2 payment shape"));
-                    }
-                    let life = exact_u32(&obj["life_payment"], "ward.life_payment")?;
-                    GrantedAbility::WardLife { life }
                 }
                 3 => {
                     let obj = has_exact_keys(
@@ -373,10 +378,31 @@ pub(super) fn lower_granted_ability_fragment(fragment: &Value) -> LoweringResult
                         &["schema_version", "sacrifice_scope"],
                         "ward v3 fragment",
                     )?;
-                    if exact_str(&obj["sacrifice_scope"], "ward.sacrifice_scope")? != "permanent" {
-                        return Err(LoweringError::native("unsupported ward v3 sacrifice scope"));
+                    use _np_rules_native::game::artifacts::continuous::WardSacrificeScope;
+                    let scope = match exact_str(&obj["sacrifice_scope"], "ward.sacrifice_scope")? {
+                        "permanent" => return Ok(GrantedAbility::WardSacrificePermanent),
+                        "creature" => WardSacrificeScope::Creature,
+                        "food_artifact" => WardSacrificeScope::FoodArtifact,
+                        "permanent_with_positive_mana_value" => WardSacrificeScope::PositiveManaValue,
+                        "three_nonland_permanents" => WardSacrificeScope::ThreeNonlandPermanents,
+                        _ => return Err(LoweringError::native("unsupported ward v3 sacrifice scope")),
+                    };
+                    GrantedAbility::WardSacrifice { scope }
+                }
+                10 => {
+                    let fields = has_exact_keys(val, &["schema_version","collect_evidence_amount"], "ward v10 fragment")?;
+                    let minimum = exact_u32(&fields["collect_evidence_amount"], "ward.collect_evidence_amount")?;
+                    GrantedAbility::WardCollectEvidence { minimum: u16::try_from(minimum)
+                        .map_err(|_| LoweringError::native("ward evidence amount exceeds its bound"))? }
+                }
+                13 => {
+                    let fields = has_exact_keys(val, &["schema_version","discard_cards","generic_cost"], "ward v13 fragment")?;
+                    if exact_u64(&fields["discard_cards"], "ward.discard_cards")? != 1 {
+                        return Err(LoweringError::native("alternative Ward requires discarding one card"));
                     }
-                    GrantedAbility::WardSacrificePermanent
+                    let generic = exact_u32(&fields["generic_cost"], "ward.generic_cost")?;
+                    GrantedAbility::WardDiscardOrGeneric { generic: u16::try_from(generic)
+                        .map_err(|_| LoweringError::native("ward generic alternative exceeds its bound"))? }
                 }
                 _ => {
                     return Err(LoweringError::native(format!(
@@ -775,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn protection_v3_aura_exemption_stays_fail_closed_and_v2_predicate_lowers() {
+    fn protection_v3_aura_exemption_requires_the_exact_source_and_quality() {
         let prot_v3 = json!({
             "kind": "protection",
             "value": {
@@ -792,8 +818,19 @@ mod tests {
             let mut exempt = prot_v3.clone();
             exempt["value"]["quality_kind"] = json!(kind);
             exempt["value"]["quality"] = json!(quality);
-            let error = lower_protection_quality(&exempt).unwrap_err();
-            assert!(error.to_string().contains("incarnation-bound Aura exemption"));
+            let actual = lower_protection_quality(&exempt).unwrap();
+            let expected = if kind == "color" {
+                ProtectionQuality::AttachedSourceFixedColor(
+                    parse_non_colorless_color(quality, "test Aura color").unwrap())
+            } else {
+                ProtectionQuality::AttachedSourceEnchantment
+            };
+            assert_eq!(actual, expected);
+            // This marker remains inadmissible as ordinary protection.
+            assert!(actual.validate().is_err());
+            let mut unexpected = exempt.clone();
+            unexpected["value"]["extra"] = json!(true);
+            assert!(lower_protection_quality(&unexpected).is_err());
             exempt["value"]["exempt_aura_incarnation"] = json!("$target.0");
             assert!(lower_protection_quality(&exempt).is_err());
             exempt["value"].as_object_mut().unwrap().remove("exempt_aura_incarnation");
@@ -909,8 +946,10 @@ mod tests {
 
         let mut discard = v2_discard.clone();
         discard["value"]["life_payment"] = Value::Null;
-        assert!(lower_granted_ability_fragment(&discard).unwrap_err()
-            .to_string().contains("scheduled discard-payment trigger"));
+        assert_eq!(lower_granted_ability_fragment(&discard).unwrap(), GrantedAbility::WardDiscardOne);
+        discard["value"]["discard_cards"] = json!(2);
+        assert!(lower_granted_ability_fragment(&discard).is_err());
+        discard["value"]["discard_cards"] = json!(1);
         discard["value"]["life_payment"] = json!(2);
         assert!(lower_granted_ability_fragment(&discard).is_err());
 
@@ -929,11 +968,22 @@ mod tests {
             "kind": "ward",
             "value": { "schema_version": 3, "sacrifice_scope": "creature" }
         });
-        let err = lower_granted_ability_fragment(&v3_creature).unwrap_err();
-        assert_eq!(err.to_string(), "unsupported ward v3 sacrifice scope");
-        let mut positive_mv = v3_creature;
-        positive_mv["value"]["sacrifice_scope"] = json!("permanent_with_positive_mana_value");
-        assert!(lower_granted_ability_fragment(&positive_mv).is_err());
+        use _np_rules_native::game::artifacts::continuous::WardSacrificeScope;
+        let mut ward = v3_creature;
+        for (scope, expected) in [
+            ("creature", WardSacrificeScope::Creature),
+            ("food_artifact", WardSacrificeScope::FoodArtifact),
+            ("permanent_with_positive_mana_value", WardSacrificeScope::PositiveManaValue),
+            ("three_nonland_permanents", WardSacrificeScope::ThreeNonlandPermanents),
+        ] {
+            ward["value"]["sacrifice_scope"] = json!(scope);
+            assert_eq!(
+                lower_granted_ability_fragment(&ward).unwrap(),
+                GrantedAbility::WardSacrifice { scope: expected },
+            );
+        }
+        ward["value"]["sacrifice_scope"] = json!("land");
+        assert!(lower_granted_ability_fragment(&ward).is_err());
     }
 
     #[test]

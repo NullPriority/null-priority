@@ -60,6 +60,10 @@ pub(crate) fn lower_grant_owned_graveyard_turn_play(
     let grant = match (spec.schema_version, ability.event.as_str(), ability.active_zone.as_str()) {
         (1, "resolve", "stack") if exile_instead && cost.is_none_or(Value::is_null)
             && ability.destination.as_deref() == Some("graveyard") => CastPermissionGrant::OwnedGraveyardTurnWithExile,
+        (2, crate::lowering::layouts_extra::EVENT_ROOM_DOOR_UNLOCKED, "battlefield")
+            if exile_instead && ability.has_capability("casting.permission.own_room_door_graveyard_cast_with_exile")
+                && crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
+                    => CastPermissionGrant::OwnedGraveyardCastTurnWithExile,
         (3, "activate", "battlefield") if exile_instead
             && ability.has_capability("casting.permission.activated_self_exile_graveyard_until_cleanup")
             && cost.is_some_and(|c| c["tap_source"] == true && c["exile_source"] == true

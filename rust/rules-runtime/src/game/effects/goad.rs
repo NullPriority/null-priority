@@ -173,6 +173,47 @@ pub(crate) struct DetainTracker {
     entries: Vec<DetainDesignation>,
 }
 
+pub(super) fn detain_opposing_nonlands(
+    state: &mut State, catalog: &crate::game::artifacts::Catalog, entry: &super::StackEntry,
+    maximum_mana_value: u16,
+) -> Result<super::EffectProgress, crate::game::wire::Error> {
+    use crate::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use crate::game::artifacts::object_predicate::ManaValueFilter;
+    let detainer = entry.object.controller;
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield], controller: ControllerRelation::Opponent,
+        types_none: vec![CardType::Land],
+        mana_value: Some(ManaValueFilter::AtMost(u32::from(maximum_mana_value))),
+        ..Default::default()
+    };
+    let mut subjects = Vec::new();
+    let context = crate::game::layers::MatchContext { controller: detainer, source: entry.object.source };
+    for card in state.battlefield().filter(|card| !card.phased_out) {
+        if read.current(card.reference())?.is_some_and(|facts|
+            crate::game::layers::matches(&facts, &predicate, context))
+        {
+            subjects.push(card.reference());
+        }
+    }
+    let Some(expires_at_turn) = state.player(detainer).ok().filter(|player| player.in_game)
+        .and_then(|player| player.turns_begun.checked_add(1))
+    else {
+        return Err(super::invalid_state("detain set has no live controller or expiration"));
+    };
+    for permanent in &subjects {
+        if !state.detain_designations.iter().any(|existing|
+            existing.permanent == *permanent && existing.detainer == detainer
+                && existing.expires_at_turn == expires_at_turn)
+        {
+            state.detain_designations.push(DetainDesignation {
+                permanent: *permanent, detainer, expires_at_turn, created: super::cause(entry),
+            });
+        }
+    }
+    Ok(super::completed(!subjects.is_empty()))
+}
+
 impl DetainTracker {
     pub(crate) fn new() -> Self {
         Self::default()

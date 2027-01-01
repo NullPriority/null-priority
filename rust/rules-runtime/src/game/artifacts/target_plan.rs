@@ -1,6 +1,10 @@
 //! Shared multi-target slot planning and validation limits for authored programs.
 
-use super::instruction::{ControlTarget, CopySpecOrigin, ExchangePermanentRef, LinkedExileSubject};
+use super::instruction::{
+    ControlTarget, CopySpecOrigin, CounterTargetDestination, ExchangePermanentRef, LinkedExileSubject,
+};
+use super::library::{LibraryInstruction, MillPlayer};
+use super::quantity::{AmountExpr, BoundAmountRef};
 use super::{Operation, RecipientRef, TargetRequirement};
 
 const MAX_MULTI_TARGET_DEPTH: u8 = 1;
@@ -145,7 +149,7 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
         return Some(2);
     }
     instructions.iter().find_map(|operation| match operation {
-        Operation::AttachTargetEquipment { to_source: false } => Some(2),
+        Operation::AttachTargetEquipment { to_source: false } | Operation::AttachTargetAuraOrEquipment => Some(2),
         Operation::ReanimateTargets { targets: slots, .. }
         | Operation::ExileTargets { targets: slots }
         | Operation::ReturnToHandTargets { targets: slots }
@@ -249,6 +253,21 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
     })
 }
 
+/// The final permanent clause of a counterspell uses its own announced target.
+pub(crate) fn counter_then_permanent_clause(instructions: &[Operation]) -> bool {
+    matches!(instructions,
+        [
+            Operation::CounterStackTarget { target: 0, destination: CounterTargetDestination::Graveyard },
+            Operation::ReturnToHand { target: 1 },
+        ] | [
+            Operation::CounterStackTarget { target: 0, destination: CounterTargetDestination::Graveyard },
+            Operation::Draw { amount: 1 },
+            Operation::Library { instruction: LibraryInstruction::Mill { count: 3, player: MillPlayer::Controller } },
+            Operation::UntapTarget { target: 1 },
+        ]
+    )
+}
+
 /// Returns the maximum number of declared target slots permitted for a V6+
 /// instruction body that uses an admitted multi-target plan.
 pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Option<usize> {
@@ -271,6 +290,12 @@ pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Op
             regeneration: super::recipient::RegenerationPolicy::Allowed,
         }},
         Operation::PlaceCountersOnTargetPlayerSet { target: 1, .. },
+    ]) {
+        return Some(2);
+    }
+    if counter_then_permanent_clause(instructions) || matches!(instructions, [
+        Operation::DamageAmount { target: 0, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) },
+        Operation::DrawForAmount { target: 1, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) },
     ]) {
         return Some(2);
     }

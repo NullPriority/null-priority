@@ -743,7 +743,7 @@ fn hand_candidates(
         if read
             .current(reference)?
             .as_ref()
-            .is_some_and(|facts| predicate_matches(facts, predicate, context))
+            .is_some_and(|facts| crate::game::layers::matches_with_state(state, catalog, card, facts, predicate, context))
         {
             candidates.push(reference);
         }
@@ -1678,6 +1678,46 @@ mod tests {
     }
 
     #[test]
+    fn targeted_life_offer_replays_declined_private_hand_only_for_the_payer() {
+        let payer = RecipientRef::AnnouncedTarget { slot: 0 };
+        let cost = OptionalPaymentCost::PayLife { amount: 7 };
+        let else_body = vec![Operation::DiscardHands { players: payer.clone(), random_count: None }];
+        let catalog = fixture_catalog_v6(vec![
+            fixture_card(SOURCE_ID, "Tax Source", vec![CardType::Enchantment],
+                Some((vec![TargetRequirement::Player], vec![Operation::OfferOptionalPayment {
+                    payer: payer.clone(), cost: cost.clone(), mandatory: false,
+                    then_body: Vec::new(), else_body: else_body.clone(),
+                }]))),
+            fixture_card(CREATURE_ID, "Hand Card", vec![CardType::Creature], None),
+        ]).unwrap();
+        let cards = [CONTROLLER, OPPONENT].map(|seat| FixtureCard {
+            definition: CREATURE_ID.into(), owner: seat, controller: seat,
+            zone: Zone::Hand, tapped: false, commander: false,
+        });
+        let (mut state, source) = setup_state(&catalog, 40, 40, cards.into());
+        let entry = sample_entry(source, vec![Target::Player { seat: OPPONENT }]);
+        state.scheduler.stack.push(entry.clone());
+        let request = OptionalPaymentRequest::prepare(&state, &entry, InstructionPath::flat(0).unwrap(),
+            &payer, &cost, &[], &else_body, false).unwrap().unwrap();
+        let before = serde_json::to_vec(&state).unwrap();
+        assert!(request.clone().resume(&mut state, &catalog, &entry, CONTROLLER,
+            &answer_selection(DECLINE)).is_err());
+        assert_eq!(serde_json::to_vec(&state).unwrap(), before);
+
+        let restored_request: OptionalPaymentRequest =
+            serde_json::from_slice(&serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut replay = state.clone();
+        request.resume(&mut state, &catalog, &entry, OPPONENT, &answer_selection(DECLINE)).unwrap();
+        restored_request.resume(&mut replay, &catalog, &entry, OPPONENT,
+            &answer_selection(DECLINE)).unwrap();
+        assert_eq!(serde_json::to_vec(&state).unwrap(), serde_json::to_vec(&replay).unwrap());
+        assert_eq!(state.objects_in(CONTROLLER, Zone::Hand).len(), 1);
+        assert!(state.objects_in(OPPONENT, Zone::Hand).is_empty());
+        assert_eq!(state.objects_in(OPPONENT, Zone::Graveyard).len(), 1);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 40);
+    }
+
+    #[test]
     fn wrong_actor_rejected_without_mutating() {
         let payer_ref = RecipientRef::AnnouncedTarget { slot: 0 };
         let cost = OptionalPaymentCost::PayLife { amount: 2 };
@@ -2308,6 +2348,61 @@ mod tests {
         ));
         assert_eq!(declined_state.player(CONTROLLER).unwrap().life, 40);
         assert!(declined_state.object(declined_source).is_err());
+    }
+
+    #[test]
+    fn source_tap_maintenance_keeps_source_incarnation_across_reply() {
+        let payer = RecipientRef::Controller;
+        let cost = OptionalPaymentCost::PayLife { amount: 2 };
+        let else_body = vec![Operation::SetPublicTapState {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                is_source: true,
+                ..ObjectPredicate::default()
+            },
+            tapped: true,
+            exclude_source: false,
+            target_player: None,
+        }];
+        let op = Operation::OfferOptionalPayment {
+            payer: payer.clone(),
+            cost: cost.clone(),
+            then_body: Vec::new(),
+            else_body: else_body.clone(),
+            mandatory: false,
+        };
+        let catalog = fixture_catalog_v6(vec![fixture_card(
+            SOURCE_ID, "Life Maintenance", vec![CardType::Creature],
+            Some((Vec::new(), vec![op])),
+        )]).unwrap();
+        for (answer, life, tapped) in [(PAY, 38, false), (DECLINE, 40, true)] {
+            let other = FixtureCard {
+                definition: SOURCE_ID.into(),
+                owner: OPPONENT,
+                controller: OPPONENT,
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            };
+            let (mut state, source) = setup_state(&catalog, 40, 40, vec![other]);
+            let entry = sample_entry(source, Vec::new());
+            state.scheduler.stack.push(entry.clone());
+            let request = OptionalPaymentRequest::prepare(
+                &state, &entry, InstructionPath::flat(0).unwrap(),
+                &payer, &cost, &[], &else_body, false,
+            ).unwrap().unwrap();
+            let request: OptionalPaymentRequest = serde_json::from_slice(
+                &serde_json::to_vec(&request).unwrap()
+            ).unwrap();
+            let before = state.clone();
+            assert!(request.clone().resume(&mut state, &catalog, &entry, OPPONENT, &answer_selection(answer)).is_err());
+            assert_eq!(state, before);
+            request.resume(&mut state, &catalog, &entry, CONTROLLER, &answer_selection(answer)).unwrap();
+            assert_eq!(state.player(CONTROLLER).unwrap().life, life);
+            assert_eq!(state.object(source).unwrap().tapped, tapped);
+            let other = state.objects_in(OPPONENT, Zone::Battlefield)[0];
+            assert!(!state.card(other).unwrap().tapped);
+        }
     }
 
     #[test]

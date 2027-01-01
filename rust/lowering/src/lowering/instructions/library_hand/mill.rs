@@ -104,6 +104,57 @@ fn parse_mill_player_slot_ref(
     .flatten()
 }
 
+pub(super) fn lower_tap_subject_mill(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let ability = crate::lowering::instructions::helpers::require_ability(ctx)?;
+    let attached = ability.event == "permanent.tap";
+    let condition = if attached {
+        serde_json::json!({"field":"source_attachment_target_ref","op":"eq","value":"$context.card"})
+    } else {
+        serde_json::json!({"all":[]})
+    };
+    let count = if attached { 3 } else { 1 };
+    if ctx.schema_version < 6 || !targets.is_empty() || ability.target_schema.is_some()
+        || !ability.modes.is_empty() || ctx.has_instruction_children() || ability.active_zone != "battlefield"
+        || ability.effects.as_slice() != [Value::Object(map.clone())]
+        || ability.event_condition.as_ref() != Some(&condition)
+        || !["resolution.target_controller_information", "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action", "zone.mill.fixed"].iter().all(|cap| ctx.has_capability(cap))
+        || (attached && !crate::lowering::attachments::is_aura_face(ctx))
+        || !super::exact_keys(map, &["op", "player", "count"])
+        || str_field(map, "op") != Some("mill") || map["count"].as_u64() != Some(u64::from(count))
+    {
+        return Err(err("tap-subject mill requires one pinned public tap and controller result"));
+    }
+    Ok(Operation::Library {
+        instruction: LibraryInstruction::Mill { count, player: MillPlayer::TapSubjectController },
+    })
+}
+
+pub(super) fn lower_blocked_defending_mill(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let ability = crate::lowering::instructions::helpers::require_ability(ctx)?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ability.target_schema.is_some()
+        || !ability.modes.is_empty() || ctx.has_instruction_children()
+        || ability.effects.as_slice() != [Value::Object(map.clone())]
+        || ability.event_condition.as_ref() != Some(&serde_json::json!({
+            "field":"card","op":"eq","value":"$source.ref"
+        }))
+        || !["trigger.effect.fixed_event", "trigger.event.normalized_public_action",
+            "zone.mill.event_recipient", "zone.mill.fixed"].iter().all(|cap| ctx.has_capability(cap))
+        || !super::exact_keys(map, &["op", "player", "count"])
+        || str_field(map, "op") != Some("mill")
+    {
+        return Err(err("blocked defending mill requires the source's actual combat occurrence"));
+    }
+    let count = as_positive_u16(&map["count"]).ok_or_else(|| err("invalid blocking mill count"))?;
+    Ok(Operation::Library {
+        instruction: LibraryInstruction::Mill { count, player: MillPlayer::DefendingPlayer },
+    })
+}
+
 pub(crate) fn lower_mill_target_group(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -668,6 +719,28 @@ mod tests {
     use super::*;
     use super::super::top_order::tests::make_ctx_data;
     use serde_json::json;
+
+    #[test]
+    fn mill_on_source_untap_accepts_fixed_opponents_and_rejects_unbound_receipt() {
+        let effect = json!({"op":"mill","scope":"controller_opponents","count":1});
+        let (record, mut program) = make_ctx_data(
+            "permanent.untap", "battlefield", vec!["zone.mill.fixed"], vec![effect.clone()],
+        );
+        let ability = &mut program.abilities[0];
+        ability.coverage.push("current_ability_fragment_required".into());
+        ability.event_condition = Some(json!({"field":"card","op":"eq","value":"$source.ref"}));
+        let lower = |program: &crate::lowering::input::CardProgram, version| {
+            let base = LoweringContext::new(&record, program, version);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_mill(&ctx, effect.as_object().unwrap(), &[], &mut vec![])
+        };
+        assert_eq!(lower(&program, 6).unwrap(), Operation::Library {
+            instruction: LibraryInstruction::Mill { count: 1, player: MillPlayer::Opponents },
+        });
+        assert!(lower(&program, 5).is_err());
+        program.abilities[0].event_condition = Some(json!({"all":[]}));
+        assert!(lower(&program, 6).is_err());
+    }
 
     #[test]
     fn mill_allows_targeted_spell_with_all_active_scope_and_rejects_followup() {

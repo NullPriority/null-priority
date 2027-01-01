@@ -337,7 +337,7 @@ fn draw_cards(
         let draft = match events::prepare_draw_one(state, catalog, actor, op_cause)
             .map_err(|error| effect_error(entry, error))?
         {
-            DrawProgress::Empty => break,
+            DrawProgress::Prohibited | DrawProgress::Empty => break,
             DrawProgress::Zone(ZoneProgress::Complete(draft)) => draft,
             DrawProgress::Zone(ZoneProgress::Awaiting(_)) => {
                 return Err(invalid_state(

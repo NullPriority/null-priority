@@ -108,7 +108,21 @@ pub(super) fn visit(
             "Duration work requires an exact departed turn boundary",
         ));
     }
-    Err(unavailable())
+    if extra.is_some() || !crate::game::layers::has_dungeon_turn_change(state, owner)
+        || state.scheduler.turn_agenda.as_ref().is_none_or(|agenda| agenda.has_owner_grants(owner))
+    {
+        return Err(unavailable());
+    }
+    let turn_sequence = turn(state).number;
+    let event = events::emit(
+        state,
+        EventKind::Scheduler(SchedulerEvent::DepartedTurnVisited {
+            owner, turn: turn_sequence, extra: None, next_normal, skipped: None,
+        }),
+    )?;
+    DepartedTurnBoundary { owner, turn_sequence, event, extra: None }.validate(state)?;
+    crate::game::layers::expire_dungeon_turn_changes(state, owner);
+    Ok(())
 }
 
 fn unavailable() -> Error {

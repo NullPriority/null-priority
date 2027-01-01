@@ -962,6 +962,64 @@ pub(super) fn crew_activation(
     Ok((threshold, requirements))
 }
 
+const ENERGY_UNEARTH: &str = "ability.activated.unearth.v2";
+
+fn energy_unearth_activation(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    authority: &Value,
+    catalog: &Value,
+) -> LoweringResult<AbilityKind> {
+    let reject = || LoweringError::native("energy Unearth requires its exact owner-zone price");
+    if ctx.schema_version < 6 || ability.event != "activate" || ability.active_zone != "graveyard"
+        || ![UNEARTH_CAPABILITY, "activation.energy.fixed_payment", "activation.unearth.energy_payment"]
+            .iter().all(|capability| ability.has_capability(capability))
+        || ability.effects != [json!({"op":"unearth","action":"return"})]
+        || ability.target_schema.is_some()
+        || !ability.modes.is_empty()
+    {
+        return Err(reject());
+    }
+    let body = parse_handler_envelope(authority, ENERGY_UNEARTH, 2, Some(true), "energy Unearth")?;
+    let (raw, meta, mana, flags, mut expected) =
+        parse_catalog_context(ctx, ability, catalog, "energy Unearth")?;
+    let amount = raw.get("energy_payment").and_then(Value::as_u64)
+        .and_then(|amount| u32::try_from(amount).ok()).filter(|amount| *amount > 0)
+        .ok_or_else(reject)?;
+    let base = if let Some(face) = ctx.face { &face.oracle_text } else { &ctx.record.oracle_text };
+    let literal = base.lines().nth(meta.line_index as usize).map(str::trim).ok_or_else(reject)?;
+    let printed_cost = literal.strip_prefix("Unearth—").or_else(|| literal.strip_prefix("Unearth — "))
+        .and_then(|text| text.split_once(" (").map(|(cost, _)| cost).or(Some(text)))
+        .and_then(|text| text.strip_suffix('.').or(Some(text)));
+    let printed_amount = meta.cost_text.strip_prefix("Pay ").and_then(|text| text.strip_suffix(" {E}"))
+        .and_then(|number| number.parse::<u32>().ok().or_else(|| {
+            ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+                .iter().position(|word| *word == number).map(|index| index as u32 + 1)
+        }));
+    let expected_spec = json!({
+        "ability_id":meta.ability_id, "line_index":meta.line_index, "oracle_line":meta.oracle_line,
+        "cost_text":meta.cost_text,"energy_payment":amount,"schema_version":2
+    });
+    let mut expected_price = expected_cost_schema(&mana_cost_to_json(mana), &meta.cost_text,
+        false, false, false, false, 0, None, None, None, None, None, None);
+    expected_price["energy_payment"] = json!(amount);
+    expected.insert("zones".into(), json!(["graveyard"]));
+    expected.insert("energy_payment".into(), json!(amount));
+    if mana_is_nonzero(mana) || flags.tap_source || flags.sacrifice_source || flags.mana_ability
+        || !flags.sorcery_speed || printed_cost != Some(meta.cost_text.as_str())
+        || literal != meta.oracle_line || printed_amount != Some(amount)
+        || expected_spec.as_object() != Some(body)
+        || ability.cost_schema.as_ref() != Some(&expected_price)
+        || !catalog_matches(catalog, Value::Object(expected))
+    {
+        return Err(reject());
+    }
+    let mut cost = base_cost(mana, false, false);
+    cost.energy_payment = amount;
+    stack_activation_for_version(ctx.schema_version, ActivationAccess::GraveyardOwner,
+        ActivationTiming::Sorcery, cost, ActivationRequirements::default(), None)
+}
+
 fn unearth_activation(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1334,6 +1392,8 @@ pub(super) fn try_non_battlefield_access(
         }
         if catalogs.len() == 1 && authorities.len() == 1 {
             match handler_id(authorities[0]) {
+                Some(ENERGY_UNEARTH) =>
+                    return energy_unearth_activation(ctx, ability, authorities[0], catalogs[0]).map(Some),
                 Some(UNEARTH) => {
                     let catalog = catalogs[0];
                     let (_raw, _meta, _mana, flags, mut expected) =
@@ -1884,6 +1944,81 @@ mod tests {
         ab.effects[0]["amount"]["coefficient"] = json!(1);
         ab.handlers[0]["ability"]["discard_source"] = json!(false);
         assert!(lower(&ab).is_err());
+    }
+
+    #[test]
+    fn channel_announced_x_is_shared_between_hand_activation_and_payment() {
+        let mana = ManaCost { generic: 0, colored: [0, 1, 0, 0, 0, 0] };
+        let mut ab = reinforce_fixture(1, mana, "{X}{U}", 1);
+        ab.handlers.remove(0);
+        ab.handlers[0]["ability"]["announced_x_symbols"] = json!(1);
+        ab.cost_schema.as_mut().unwrap()["announced_x_symbols"] = json!(1);
+        ab.effects = vec![json!({
+            "op":"apply_source_characteristics_until_end_of_turn", "announced_target_count": true,
+            "cards":"$targets","keywords":["Flying"],"power":0,"toughness":0,"schema_version":6,
+            "maximum_targets":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}
+        })];
+        ab.capability_dependencies = [
+            "activation.mana_cost.announced_x", "activation.mana_cost.announced_x_source_discard",
+            "activation.source_zone_change.fixed", "quantity_expression.declared_effect_amount",
+        ].into_iter().map(str::to_owned).collect();
+        let raw = &mut ab.handlers[0]["ability"];
+        raw["cost_text"] = json!("{X}{U}, Discard this card");
+        raw["oracle_line"] = json!("Channel — {X}{U}, Discard this card: X target creatures gain flying until end of turn.");
+        raw["effect_text"] = json!("X target creatures gain flying until end of turn.");
+        ab.cost_schema.as_mut().unwrap()["text"] = raw["cost_text"].clone();
+        let (record, program) = test_ctx("Creature", vec![ab.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let supplemental = crate::lowering::activations::lower_object_costs(&ctx, &ab).unwrap().unwrap();
+        assert_eq!(supplemental.x_units, 1);
+        let Some(AbilityKind::Activated { activation }) = try_non_battlefield_access(&ctx, &ab).unwrap() else {
+            panic!("expected hand-owner Channel activation");
+        };
+        assert_eq!(activation.access, ActivationAccess::HandOwner);
+        assert!(activation.cost.discard_source);
+        assert_eq!(activation.cost.mana, mana);
+        let schema = json!({"categories":["permanent"],"count_parameter":{
+            "parameter":"x","schema_version":1,"selection":"exact"},
+            "types_any":["creature"],"zones":["battlefield"]});
+        let mut modifier = ab.clone();
+        modifier.target_schema = Some(schema.clone());
+        modifier.handlers[0]["ability"]["target_schema"] = schema.clone();
+        modifier.capability_dependencies.extend([
+            "continuous.resolution.fixed_characteristics_until_end_of_turn".into(),
+            "continuous.resolution.fixed_target_characteristic_set".into(),
+            "target.revalidate_resolution".into(),
+            "target.cardinality.mana_announced_x".into(),
+        ]);
+        let bound = ctx.for_ability(&modifier).unwrap().for_instruction(0);
+        let groups = crate::lowering::targets::lower_target_groups(&bound,&schema).unwrap();
+        assert!(matches!(crate::lowering::instructions::lower_instruction_with_groups(
+            &bound, &modifier.effects[0], &[], &groups, &mut vec![]).unwrap(),
+            _np_rules_native::game::artifacts::Operation::ModifyAnnouncedCreatures { .. }));
+        let mut damage = ab.clone();
+        damage.target_schema = None;
+        damage.handlers[0]["ability"]["target_schema"] = Value::Null;
+        damage.capability_dependencies.extend([
+            "damage.batch.fixed_set".into(), "damage.amount.positive".into(),
+            "damage.source.stack_current_or_lki".into(), "damage.result.multitype_permanent".into(),
+        ]);
+        damage.effects = vec![json!({"op":"damage_fixed_set","source":"$source","amount":{
+            "kind":"cast_x_effect_amount","schema_version":1,"coefficient":1},
+            "groups":[{"kind":"permanents","controller_relation":"any","target_controller":null,
+                "query":{"zones":["battlefield"],"types_all":["creature"],"keywords_all":["flying"]}}]})];
+        let bound = ctx.for_ability(&damage).unwrap().for_instruction(0);
+        assert!(matches!(crate::lowering::instructions::lower_instruction_with_groups(
+            &bound, &damage.effects[0], &[], &[], &mut vec![]).unwrap(),
+            _np_rules_native::game::artifacts::Operation::DamageBatch { .. }));
+        for mutation in 0..4 {
+            let mut bad = ab.clone();
+            match mutation {
+                0 => bad.handlers[0]["ability"]["announced_x_symbols"] = json!(2),
+                1 => bad.handlers[0]["ability"]["oracle_line"] = json!("Channel — {U}, Discard this card: X target creatures gain flying until end of turn."),
+                2 => bad.handlers[0]["ability"]["mana"]["U"] = json!(2),
+                _ => { bad.capability_dependencies.pop(); }
+            }
+            assert!(crate::lowering::activations::lower_object_costs(&ctx, &bad).is_err());
+        }
     }
 
     #[test]

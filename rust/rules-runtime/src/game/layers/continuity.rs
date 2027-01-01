@@ -121,12 +121,14 @@ pub fn source_continuity_holds(
         | Duration::UntilEndOfGame
         | Duration::UntilNextTurn
         | Duration::UntilControllerNextTurn { .. }
+        | Duration::DungeonRoomUntilControllerNextTurn { .. }
         | Duration::UntilPlayersNextTurn { .. }
         | Duration::UntilEndOfNextTurn
         | Duration::UntilRecipientControllerUntap
         | Duration::UntilControlChange
         | Duration::ZoneObject
-        | Duration::UntilUnattached => Err(Error::new(
+        | Duration::UntilUnattached
+        | Duration::UntilBoundSourceUntaps { .. } => Err(Error::new(
             ErrorCode::InvalidState,
             "duration is not governed by source continuity",
         )),

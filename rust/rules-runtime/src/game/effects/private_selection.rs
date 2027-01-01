@@ -16,7 +16,7 @@ use crate::game::artifacts::private_selection::{
 };
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::{
-    CardDefinition, CardType, Catalog, ObjectPredicate, Operation, RecipientRef,
+    CardDefinition, CardType, Catalog, ManaColor, ObjectPredicate, Operation, RecipientRef,
 };
 use crate::game::scheduler::{StackEntry, replies};
 use crate::game::state::{
@@ -107,12 +107,15 @@ fn is_executable_library_selection(selection: &LibrarySelection) -> bool {
         && (selection.is_closed()
             || matches!(
                 selection,
-                LibrarySelection::TopToHandAndRest { .. }
+                LibrarySelection::OrderTopByPaidX
+                    | LibrarySelection::TopToHandAndRest { .. }
                     | LibrarySelection::TopFilteredToHandAndRest { .. }
                     | LibrarySelection::TopAllMatchingToHandAndRest { .. }
                     | LibrarySelection::TopOptionalSlotsToHandAndRest { .. }
                     | LibrarySelection::TopToHandAndTop { .. }
                     | LibrarySelection::TopLandTapped | LibrarySelection::TopLand
+                    | LibrarySelection::TopLandTappedOtherwiseHand
+                    | LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard
                     | LibrarySelection::TopOptionalGraveyard { .. }
                     | LibrarySelection::SearchLibrary { .. }
                     | LibrarySelection::SearchTargetedLibrary { .. }
@@ -184,6 +187,9 @@ impl PrivateOperand {
 
     fn scope(&self) -> PrivateZoneScope {
         match self {
+            Self::Library(LibrarySelection::OrderTopByPaidX) => PrivateZoneScope::LibraryTop {
+                requested: 0,
+            },
             Self::Library(LibrarySelection::OrderTop { count }) => PrivateZoneScope::LibraryTop {
                 requested: usize::from(*count),
             },
@@ -215,7 +221,10 @@ impl PrivateOperand {
                     requested: usize::from(*look),
                 }
             }
-            Self::Library(LibrarySelection::TopLandTapped | LibrarySelection::TopLand) => PrivateZoneScope::LibraryTop { requested: 1 },
+            Self::Library(LibrarySelection::TopLandTapped | LibrarySelection::TopLand
+                | LibrarySelection::TopLandTappedOtherwiseHand
+                | LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard) =>
+                PrivateZoneScope::LibraryTop { requested: 1 },
             Self::Library(LibrarySelection::TopOptionalGraveyard { look_count, .. }) => {
                 PrivateZoneScope::LibraryTop {
                     requested: usize::from(*look_count),
@@ -246,7 +255,11 @@ impl PrivateOperand {
             }) => {
                 let cap = resolved_max.unwrap_or(*max_count);
                 let maximum = eligible.min(usize::from(cap));
-                let minimum = if filter.is_empty() { maximum } else { 0 };
+                let minimum = if filter.is_empty() || matches!(filter.search_rule,
+                    Some(LibrarySearchRule::UnrestrictedFindBeforeRandomDiscard))
+                {
+                    maximum
+                } else { 0 };
                 (minimum, maximum, *ordered)
             }
             Self::Library(LibrarySelection::SearchTargetedLibrary {
@@ -380,6 +393,14 @@ pub(super) fn matches_library_card_filter(
     announced_x: Option<u32>,
     discarded_mana_value: Option<u32>,
 ) -> bool {
+    if filter.minimum_color_count.is_some_and(|minimum| {
+        let colors: BTreeSet<_> = definition.colors.iter().copied()
+            .filter(|color| *color != crate::game::artifacts::ManaColor::Colorless)
+            .collect();
+        colors.len() < usize::from(minimum)
+    }) {
+        return false;
+    }
     if !filter
         .types_all
         .iter()
@@ -637,6 +658,12 @@ fn effective_scope(
             }
         }
     }
+    if matches!(operand, PrivateOperand::Library(LibrarySelection::OrderTopByPaidX)) {
+        let announced = super::bindings::paid_announced_x(catalog, entry)?;
+        let requested = usize::try_from(announced)
+            .map_err(|_| invalid_state("paid library order count exceeds platform usize"))?;
+        return Ok(PrivateZoneScope::LibraryTop { requested });
+    }
     if let PrivateOperand::VariableSelection { look_count, .. } = operand {
         let resolved = super::amounts::magnitude(state, catalog, entry, look_count)?;
         let requested = usize::try_from(resolved)
@@ -672,7 +699,7 @@ impl PrivateChoice {
         entry: &StackEntry,
         path: InstructionPath,
     ) -> Result<Self, Error> {
-        let operand = PrivateOperand::of(path::operation_at(catalog, entry, &path)?)
+        let operand = PrivateOperand::of(private_operation_at(state, catalog, entry, &path)?)
             .ok_or_else(|| invalid_state("private selection has no authored operand"))?;
         if !entry.targets_checked {
             return Err(invalid_state(
@@ -748,7 +775,7 @@ impl PrivateChoice {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<(), Error> {
-        let actual = PrivateOperand::of(path::operation_at(catalog, entry, &self.path)?);
+        let actual = PrivateOperand::of(private_operation_at(state, catalog, entry, &self.path)?);
         let scope_ok = if matches!(&self.operand, PrivateOperand::VariableSelection { .. }) {
             // The dynamic look count is frozen at resolution begin time; keep
             // the captured LibraryTop window unchanged across resume/replay.
@@ -788,6 +815,18 @@ impl PrivateChoice {
             return Err(invalid_state(
                 "private selection changed its source, actor, or authored scope",
             ));
+        }
+        if matches!(&self.operand, PrivateOperand::Library(LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard))
+            && let [top] = self.domain.subjects()
+        {
+            let found = crate::game::events::journal(state).iter().any(|row| {
+                row.cause == super::cause(entry) && matches!(row.kind, crate::game::events::EventKind::LibraryTopRevealed {
+                    owner, object, ..
+                } if owner == self.domain.owner() && object == *top)
+            });
+            if !found {
+                return Err(invalid_state("optional graveyard lost the exact public reveal receipt"));
+            }
         }
         self.check_subjects(state, entry, &[])
     }
@@ -852,6 +891,36 @@ impl PrivateChoice {
                 }
             }
         }
+        if let Some(rule @ (LibrarySearchRule::PairedForestAndPlains
+            | LibrarySearchRule::TwoBasicLandsWithSharedType
+            | LibrarySearchRule::CreatureCohortManaValueAtMostSix)) = self.search_rule()
+        {
+            let facts = selected.iter().map(|&object| {
+                crate::game::layers::current_characteristics(state, catalog, object)?
+                    .ok_or_else(|| invalid_state("library outcome lacks exact selected characteristics"))
+            }).collect::<Result<Vec<_>, Error>>()?;
+            let accepted = match rule {
+                LibrarySearchRule::PairedForestAndPlains => {
+                    crate::paired_land_search::paired_land_search_roles(facts.into_iter().map(|fact| {
+                        (fact.reference.id.0.to_string(), fact.subtypes.into_iter()
+                            .map(|name| name.to_ascii_lowercase()).collect())
+                    }).collect()).1
+                }
+                LibrarySearchRule::TwoBasicLandsWithSharedType => match facts.as_slice() {
+                    [] | [_] => true,
+                    [a, b] => crate::game::layers::share_land_type(a, b),
+                    _ => false,
+                },
+                LibrarySearchRule::CreatureCohortManaValueAtMostSix => {
+                    facts.iter().try_fold(0u32, |total, fact| total.checked_add(fact.mana_value?))
+                        .is_some_and(|total| total <= 6)
+                }
+                _ => unreachable!("closed search cohort"),
+            };
+            if !accepted {
+                return Err(Error::new(ErrorCode::InvalidSelection, "selected library cards violate the authored cohort constraint"));
+            }
+        }
         if let PrivateOperand::Hand(hand) = &self.operand
             && hand.is_collection()
         {
@@ -871,7 +940,14 @@ impl PrivateChoice {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<Vec<ObjectRef>, Error> {
-        if matches!(self.operand, PrivateOperand::Library(LibrarySelection::TopLandTapped | LibrarySelection::TopLand)) {
+        if matches!(&self.operand, PrivateOperand::Library(LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard)) {
+            let [top] = self.domain.subjects() else { return Ok(Vec::new()) };
+            let facts = crate::game::layers::current_characteristics(state, catalog, *top)?
+                .ok_or_else(|| invalid_state("revealed top card lost its characteristics"))?;
+            return Ok(if facts.has_type(CardType::Creature) { Vec::new() } else { vec![*top] });
+        }
+        if matches!(self.operand, PrivateOperand::Library(LibrarySelection::TopLandTapped
+            | LibrarySelection::TopLand | LibrarySelection::TopLandTappedOtherwiseHand)) {
             let mut eligible = Vec::new();
             for reference in self.presentation_subjects() {
                 if crate::game::layers::current_characteristics(state, catalog, reference)?
@@ -1033,11 +1109,49 @@ impl PrivateChoice {
             },
             _ => None,
         };
+        let public_mana_value_bound = match self.search_rule() {
+            Some(LibrarySearchRule::ManaValueByControlledLands) => Some(i64::from(
+                crate::game::layers::count_controlled_type(state, catalog, self.actor(), CardType::Land)?
+            )),
+            Some(LibrarySearchRule::ManaValueByBlackDevotion) => Some(
+                crate::game::layers::count_devotion(state, catalog, self.actor(), &[ManaColor::Black])?
+                    .ok_or_else(|| invalid_state("devotion search lacks its live controller"))?
+            ),
+            _ => None,
+        };
+        let shared_colors = if matches!(self.search_rule(), Some(LibrarySearchRule::ColorSharedWithLegendaryCreature)) {
+            let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+            let mut colors = Vec::new();
+            for card in state.battlefield().filter(|card| card.controller == self.actor() && !card.phased_out) {
+                if let Some(facts) = frame.current(card.reference())?
+                    && facts.legendary && facts.has_type(CardType::Creature)
+                {
+                    colors.extend(facts.colors);
+                }
+            }
+            Some(colors)
+        } else {
+            None
+        };
+        let paid_facts = if self.search_rule().is_some_and(|rule| rule.paid_sacrifice_type().is_some()) {
+            let (_, receipt) = super::amounts::paid_sacrifice_receipt(
+                state, catalog, entry, crate::game::artifacts::cost::CostSlotId(0),
+            )?;
+            Some(receipt.effective().ok_or_else(|| invalid_state("search lacks authenticated sacrifice characteristics"))?)
+        } else {
+            None
+        };
         let mut candidates = Vec::new();
         for reference in self.presentation_subjects() {
             let card = state
                 .object(reference)
                 .map_err(|error| effect_error(entry, error))?;
+            // A hand-to-battlefield card choice cannot select a token pending SBA cleanup.
+            if matches!(self.operand, PrivateOperand::Hand(HandSelection::PutCard { .. }))
+                && card.kind.is_token()
+            {
+                continue;
+            }
             let definition = catalog.card(&card.definition).ok_or_else(|| {
                 invalid_state("private selection lacks its authorized immutable card facts")
             })?;
@@ -1062,6 +1176,36 @@ impl PrivateChoice {
                 }
                 let facts = crate::game::layers::current_characteristics(state, catalog, reference)?
                     .ok_or_else(|| invalid_state("library candidate lacks current characteristics"))?;
+                if public_mana_value_bound.is_some_and(|bound|
+                    facts.mana_value.is_none_or(|value| i64::from(value) > bound))
+                    || shared_colors.as_ref().is_some_and(|colors|
+                        !facts.colors.iter().any(|color| colors.contains(color)))
+                {
+                    continue;
+                }
+                if let Some(paid) = paid_facts {
+                    let mv = paid.mana_value.ok_or_else(|| invalid_state("search sacrifice lacks sealed mana value"))?;
+                    let bound = mv.checked_add(if matches!(rule, LibrarySearchRule::PaidCreatureManaValueAtMostTwoMore) { 2 } else { 1 })
+                        .ok_or_else(|| invalid_state("search mana value overflow"))?;
+                    let eligible = facts.mana_value.is_some_and(|value| {
+                        if matches!(rule, LibrarySearchRule::PaidCreatureManaValueAtMostTwoMore) {
+                            value <= bound
+                        } else {
+                            value == bound
+                        }
+                    });
+                    let shared = !matches!(rule, LibrarySearchRule::PaidCreatureNextManaValue { shared_type:true })
+                        || crate::game::layers::share_creature_type(paid, &facts);
+                    if matches && eligible && shared {
+                        candidates.push(reference);
+                    }
+                    continue;
+                }
+                if matches!(rule, LibrarySearchRule::CreatureCohortManaValueAtMostSix)
+                    && facts.mana_value.is_none_or(|value| value > 6)
+                {
+                    continue;
+                }
                 if (matches || (dragon && facts.all_creature_types))
                     && qualified_library_result(rule, definition, &facts.name, facts.power, facts.toughness)
                 {
@@ -1212,6 +1356,23 @@ impl PrivateChoice {
     fn checked_plan(
         &self, state: &State, catalog: &Catalog, selected: Vec<ObjectRef>,
     ) -> Result<AcceptedPrivateChoice, Error> {
+        if matches!(&self.operand, PrivateOperand::Library(LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard)) {
+            let [top] = self.domain.subjects() else {
+                return Err(invalid_state("top creature choice requires one revealed card"));
+            };
+            let facts = crate::game::layers::current_characteristics(state, catalog, *top)?
+                .ok_or_else(|| invalid_state("top creature choice lost its revealed card"))?;
+            let placement = match (facts.has_type(CardType::Creature), selected.as_slice()) {
+                (true, []) => Some(Placement::Hand),
+                (false, []) => None,
+                (false, [card]) if card == top => Some(Placement::Graveyard),
+                _ => return Err(Error::new(ErrorCode::InvalidSelection, "only the revealed noncreature may go to the graveyard")),
+            };
+            return Ok(AcceptedPrivateChoice::SelectTop {
+                chosen: placement.map(|placement| ChosenMove { object: *top, placement, reveal: false }),
+                put_bottom: Vec::new(),
+            });
+        }
         let mut plan = self.plan(selected)?;
         let Some(rule @ (LibrarySearchRule::LandTappedOtherwiseCreatureToHand
             | LibrarySearchRule::BasicPlainsTappedIfBehind
@@ -1238,7 +1399,7 @@ impl PrivateChoice {
             reveal,
         };
         match &self.operand {
-            PrivateOperand::Library(LibrarySelection::OrderTop { .. }) => {
+            PrivateOperand::Library(LibrarySelection::OrderTop { .. } | LibrarySelection::OrderTopByPaidX) => {
                 Ok(AcceptedPrivateChoice::OrderedTop(selected))
             }
             PrivateOperand::Library(LibrarySelection::TopToHand { look }) => {
@@ -1464,6 +1625,19 @@ impl PrivateChoice {
                     put_graveyard,
                 })
             }
+            PrivateOperand::Library(LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard) =>
+                Err(invalid_state("public top creature plan requires current characteristics")),
+            PrivateOperand::Library(LibrarySelection::TopLandTappedOtherwiseHand) => {
+                let [top] = self.domain.subjects() else {
+                    return Err(invalid_state("top land choice has lost its exact single-card window"));
+                };
+                let move_card = match selected.as_slice() {
+                    [] => chosen(*top, Placement::Hand, false),
+                    [reference] if reference == top => chosen(*top, Placement::BattlefieldTapped, false),
+                    _ => return Err(Error::new(ErrorCode::InvalidSelection, "top land selection is outside its look")),
+                };
+                Ok(AcceptedPrivateChoice::SelectTop { chosen: Some(move_card), put_bottom: Vec::new() })
+            }
             PrivateOperand::Library(LibrarySelection::TopLandTapped | LibrarySelection::TopLand) => {
                 if selected.len() > 1 || selected.iter().any(|card| !self.domain.subjects().contains(card)) {
                     return Err(Error::new(ErrorCode::InvalidSelection, "land outside inspected top"));
@@ -1612,6 +1786,11 @@ impl PrivateChoice {
                         .map(|object| chosen(object, placement, false))
                         .collect(),
                 ))
+            }
+            PrivateOperand::Hand(HandSelection::BottomThenDraw { .. }) => {
+                Ok(AcceptedPrivateChoice::Hand(selected.into_iter().rev()
+                    .map(|object| chosen(object, Placement::LibraryBottom, false))
+                    .collect()))
             }
             PrivateOperand::Hand(HandSelection::PutCardBack { count, shuffle }) => {
                 let cards = crate::game::artifacts::private_selection::plan_put_to_library_top(
@@ -1862,6 +2041,15 @@ impl PrivateChoice {
     }
 
     pub(super) fn expose_look(&self, state: &mut State, entry: &StackEntry) -> Result<(), Error> {
+        if matches!(&self.operand, PrivateOperand::Library(LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard)) {
+            let revealed = crate::game::events::reveal_public_library_top_caused(
+                state, self.domain.owner(), super::cause(entry),
+            ).map_err(|error| effect_error(entry, error))?;
+            if revealed.as_ref().map(|receipt| receipt.object()) != self.domain.subjects().first().copied() {
+                return Err(invalid_state("revealed card differs from the inspected top"));
+            }
+            return Ok(());
+        }
         if !is_library_search_operand(&self.operand)
             && let PrivateZoneScope::LibraryTop { requested } = self.domain.scope()
         {
@@ -1918,7 +2106,18 @@ impl PrivateChoice {
     /// when a restriction prevents looking at the library altogether.
     pub(super) fn requires_prohibited_shuffle(&self) -> bool {
         if let PrivateOperand::Library(selection) = &self.operand {
+            if self.search_rule().is_some_and(|rule| rule.paid_sacrifice_type().is_some()
+                || matches!(rule, LibrarySearchRule::BasicLandTappedThenUntapIfFour
+                    | LibrarySearchRule::PairedForestAndPlains | LibrarySearchRule::TwoBasicLandsWithSharedType
+                    | LibrarySearchRule::CreatureCohortManaValueAtMostSix
+                    | LibrarySearchRule::ManaValueByControlledLands | LibrarySearchRule::ManaValueByBlackDevotion
+                    | LibrarySearchRule::ColorSharedWithLegendaryCreature))
+            {
+                return true;
+            }
             if selection.is_opponent_battlefield_search() || matches!(selection,
+                LibrarySelection::SearchTargetedLibrary { destination: LibrarySearchDestination::LibraryTop, .. }
+            ) || matches!(selection,
                 LibrarySelection::SearchLibrary { filter, max_count, destination, .. }
                     if filter.mana_value_at_most_announced_x
                         || (*max_count == u16::MAX && *destination == LibrarySearchDestination::Exile)
@@ -1938,7 +2137,8 @@ impl PrivateChoice {
     ) -> Result<super::EffectProgress, Error> {
         use crate::game::events;
         self.validate(state, catalog, entry)?;
-        if !self.requires_prohibited_shuffle()
+        if (!self.requires_prohibited_shuffle()
+            && !super::source_sacrifice_search_payload(state, catalog, entry)?)
             || self.needs_choice(state, catalog, entry)?
             || !self.domain.subjects().is_empty()
         {
@@ -1957,7 +2157,10 @@ impl PrivateChoice {
     }
 
     pub(super) fn has_nonempty_variable_window(&self) -> bool {
-        matches!(self.operand, PrivateOperand::VariableSelection { .. })
+        matches!(self.operand,
+            PrivateOperand::VariableSelection { .. }
+            | PrivateOperand::Library(LibrarySelection::TopLandTappedOtherwiseHand
+                | LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard))
             && !self.domain.subjects().is_empty()
     }
 
@@ -1971,14 +2174,14 @@ impl PrivateChoice {
     ) -> Result<super::EffectProgress, Error> {
         use crate::game::events;
         self.validate(state, catalog, entry)?;
-        if !matches!(self.operand, PrivateOperand::VariableSelection { .. })
+        if !self.has_nonempty_variable_window()
             || !self.eligible(state, catalog, entry)?.is_empty()
         {
             return Err(invalid_state(
                 "empty remainder commit requires an unmatched variable selection window",
             ));
         }
-        let plan = self.plan(Vec::new())?;
+        let plan = self.checked_plan(state, catalog, Vec::new())?;
         let (proposals, options, revealed) =
             plan.zone_proposals(state, entry, self.domain.owner(), self.actor())?;
         events::publish_selected_library_reveal(
@@ -2009,9 +2212,26 @@ impl PrivateChoice {
             return Ok(super::completed(false));
         }
         let selected = self.read_selection(state, catalog, entry, selection)?;
-        if let PrivateOperand::Library(LibrarySelection::SearchLibrary {
-            destination: LibrarySearchDestination::LibraryTop, ordered: true, reveal, ..
-        }) = &self.operand
+        if selected.is_empty()
+            && matches!(&self.operand, PrivateOperand::Library(LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard))
+            && !self.eligible(state, catalog, entry)?.is_empty()
+        {
+            // The noncreature was publicly revealed already. Declining keeps it
+            // as the same top object and creates no zone or ordering event.
+            return Ok(super::completed(false));
+        }
+        if selected.is_empty()
+            && let PrivateOperand::Hand(HandSelection::BottomThenDraw { draw_offset, .. }) = self.operand
+        {
+            return super::draws::start(state, catalog, entry, self.actor(), u32::from(draw_offset));
+        }
+        if let PrivateOperand::Library(
+            LibrarySelection::SearchLibrary {
+                destination: LibrarySearchDestination::LibraryTop, ordered: true, reveal, ..
+            } | LibrarySelection::SearchTargetedLibrary {
+                destination: LibrarySearchDestination::LibraryTop, reveal, ..
+            },
+        ) = &self.operand
         {
             let owner = self.domain.owner();
             let cause = super::cause(entry);
@@ -2072,8 +2292,7 @@ impl PrivateChoice {
                     .map_err(|error| effect_error(entry, error))?;
             }
         }
-        let (proposals, options, mut revealed) =
-            plan.zone_proposals(state, entry, self.domain.owner(), self.actor())?;
+        let (proposals, options, mut revealed) = self.checked_zone_proposals(state, entry, &plan)?;
         if matches!(self.operand, PrivateOperand::VariableSelection {
             selected_destination: VariableSelectedDestination::LibraryTop,
             selected_reveal: true, public_reveal: false, ..
@@ -2098,6 +2317,25 @@ impl PrivateChoice {
         self.complete_move(state, catalog, entry, selected, plan, progress, approval)
     }
 
+    fn checked_zone_proposals(
+        &self,
+        state: &State,
+        entry: &StackEntry,
+        plan: &AcceptedPrivateChoice,
+    ) -> Result<(Vec<crate::game::events::ZoneProposal>, crate::game::events::ZoneOptions, Vec<ObjectRef>), Error> {
+        let (proposals, mut options, revealed) =
+            plan.zone_proposals(state, entry, self.domain.owner(), self.actor())?;
+        if matches!(self.search_rule(), Some(LibrarySearchRule::PaidCreatureNextManaValueWithCounter)) {
+            options.entry_counters.extend(proposals.iter().map(|proposal| crate::game::events::ConditionalEntryCounter {
+                object: proposal.object,
+                kind: crate::game::artifacts::CounterKind::PlusOnePlusOne,
+                count: 1,
+                required_type: None,
+            }));
+        }
+        Ok((proposals, options, revealed))
+    }
+
     fn complete_move(
         self,
         state: &mut State,
@@ -2115,10 +2353,7 @@ impl PrivateChoice {
                 let resolved_approval = match approval {
                     Some(receipt) => Some(receipt),
                     None if selected.is_empty()
-                        && matches!(
-                            self.operand,
-                            PrivateOperand::VariableSelection { .. }
-                        ) =>
+                        && self.has_nonempty_variable_window() =>
                     {
                         None
                     }
@@ -2282,12 +2517,13 @@ impl PrivateChoice {
             }
         }
         if matches!(plan, AcceptedPrivateChoice::Search(_)) {
+            let defer_shuffle = matches!(self.search_rule(), Some(LibrarySearchRule::UnrestrictedFindBeforeRandomDiscard));
             let shuffle_before_placement = matches!(
                 &self.operand,
                 PrivateOperand::Library(LibrarySelection::SearchLibrary { destination, .. })
                     if destination.shuffles_before_placement()
             );
-            if shuffle_before_placement {
+            if shuffle_before_placement || defer_shuffle {
                 events::publish_library_result(
                     state,
                     catalog,
@@ -2299,7 +2535,7 @@ impl PrivateChoice {
                             moved: u32::try_from(arrivals.len()).map_err(|_| {
                                 invalid_state("search result exceeds its checked bound")
                             })?,
-                            shuffled: true,
+                            shuffled: !defer_shuffle,
                         },
                         cause: super::cause(entry),
                     },
@@ -2316,6 +2552,14 @@ impl PrivateChoice {
                 )?;
             }
         }
+        if matches!(self.search_rule(), Some(LibrarySearchRule::BasicLandTappedThenUntapIfFour))
+            && crate::game::layers::count_controlled_type(state, catalog, self.actor(), CardType::Land)? >= 4
+            && let [arrival] = arrivals.as_slice()
+            && arrival.destination == Zone::Battlefield
+        {
+            events::commit_ordinary_tap(state, catalog, arrival.object, false, events::CommittedTapCause::Effect)
+                .map_err(|error| effect_error(entry, error))?;
+        }
         if is_discard {
             events::publish_effect_discard(
                 state,
@@ -2326,6 +2570,13 @@ impl PrivateChoice {
                 super::cause(entry),
             )
             .map_err(|error| effect_error(entry, error))?;
+        }
+        if let PrivateOperand::Hand(HandSelection::BottomThenDraw { draw_offset, .. }) = self.operand {
+            let moved = arrivals.iter().filter(|arrival| arrival.destination == Zone::Library).count();
+            let moved = u32::try_from(moved).map_err(|_| invalid_state("hand redraw movement overflow"))?;
+            let draws = moved.checked_add(u32::from(draw_offset))
+                .ok_or_else(|| invalid_state("hand redraw amount overflow"))?;
+            return super::draws::start(state, catalog, entry, owner, draws);
         }
         if let Some((token, previous, nonland)) = recruit {
             let [arrival] = arrivals.as_slice() else {
@@ -2451,10 +2702,8 @@ impl PrivateMove {
                 approval.validate_effect_objects(state, entry, self.request.path(), &self.selected)?;
             }
             None if self.selected.is_empty()
-                && matches!(
-                    self.request.operand,
-                    PrivateOperand::VariableSelection { .. }
-                ) => {}
+                && self.request.has_nonempty_variable_window()
+                && self.request.eligible(state, catalog, entry)?.is_empty() => {}
             None => {
                 return Err(invalid_state(
                     "held private movement has no consumed private selection",
@@ -2476,8 +2725,7 @@ impl PrivateMove {
         self.request.check_subjects(state, entry, &self.selected)?;
         self.request.validate_collection(state, catalog, &self.selected)?;
         let plan = self.request.checked_plan(state, catalog, self.selected.clone())?;
-        let (proposals, options, _) =
-            plan.zone_proposals(state, entry, self.request.domain.owner(), self.request.actor())?;
+        let (proposals, options, _) = self.request.checked_zone_proposals(state, entry, &plan)?;
         if proposals != self.continuation.proposals() || &options != self.continuation.options() {
             return Err(invalid_state(
                 "held private movement changed its checked proposals or entry mode",
@@ -2510,13 +2758,53 @@ impl PrivateMove {
     }
 }
 
+pub(super) fn hand_redraw_player(
+    state: &State, entry: &StackEntry, event_player: bool,
+) -> Result<Option<SeatId>, Error> {
+    use crate::game::{events, scheduler};
+
+    let seat = if event_player {
+        let events::TriggerContext::ActualStep { event, .. } = entry.trigger_context else {
+            return Err(invalid_state("hand redraw needs its draw-step occurrence"));
+        };
+        if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
+            return Err(invalid_state("hand redraw lost its exact draw-step receipt"));
+        }
+        match events::event_at(state, event).map(|row| &row.kind) {
+            Some(events::EventKind::Scheduler(scheduler::SchedulerEvent::StepBegan {
+                active, step: scheduler::Step::Draw,
+            })) => *active,
+            _ => return Err(invalid_state("hand redraw occurrence is not a draw step")),
+        }
+    } else {
+        entry.object.controller
+    };
+    Ok(state.player(seat)?.in_game.then_some(seat))
+}
+
+fn private_operation_at<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    entry: &'a StackEntry,
+    instruction: &InstructionPath,
+) -> Result<&'a Operation, Error> {
+    if !entry.reflexive_body.is_empty()
+        && super::source_sacrifice_search_payload(state, catalog, entry)?
+    {
+        return super::reflexive_operation_at(entry, instruction);
+    }
+    path::operation_at(catalog, entry, instruction)
+}
+
 fn private_actor(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
     path: &InstructionPath,
 ) -> Result<Option<SeatId>, Error> {
-    match path::operation_at(catalog, entry, path)? {
+    match private_operation_at(state, catalog, entry, path)? {
+        Operation::SelectFromHand { instruction: HandSelection::BottomThenDraw { event_player, .. } } =>
+            return hand_redraw_player(state, entry, *event_player),
         Operation::Library {
             instruction: LibraryInstruction::SearchTargetControllerBasic { slot, .. },
         } => {
@@ -2582,6 +2870,8 @@ pub(crate) struct ApnapChoice {
 pub(crate) struct ApnapMove {
     request: ApnapChoice,
     continuation: crate::game::events::ZoneContinuation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sacrifice_receipt: Option<crate::game::events::EventId>,
 }
 
 pub(crate) struct AuthorizedApnapPrompt {
@@ -2614,7 +2904,8 @@ fn apnap_destination(action: ApnapAction) -> Result<Zone, Error> {
         | ApnapAction::KeepThreeSacrificeRest
         | ApnapAction::SacrificeUnlessPay { .. }
         | ApnapAction::KeepCreaturesByPower { .. }
-        | ApnapAction::SacrificeGreatestManaValue => Zone::Graveyard,
+        | ApnapAction::SacrificeGreatestManaValue
+        | ApnapAction::FirstLandSacrificeTopSource => Zone::Graveyard,
         ApnapAction::LibraryTop => Zone::Library,
         ApnapAction::Exile | ApnapAction::ExileGreatestManaValue => Zone::Exile,
         ApnapAction::ReturnToHand => Zone::Hand,
@@ -2766,6 +3057,18 @@ fn apnap_eligible_for(
                 .is_some_and(|facts| facts.controller == seat && facts.has_type(CardType::Creature))
             {
                 eligible.push(reference);
+            }
+        }
+        return Ok(eligible);
+    }
+    if selection.action == ApnapAction::FirstLandSacrificeTopSource {
+        let mut eligible = Vec::new();
+        for card in state.battlefield().filter(|card| !card.phased_out) {
+            let object = card.reference();
+            if crate::game::layers::current_characteristics(state, catalog, object)?
+                .is_some_and(|facts| facts.controller == seat && facts.has_type(CardType::Land))
+            {
+                eligible.push(object);
             }
         }
         return Ok(eligible);
@@ -3063,7 +3366,7 @@ impl ApnapChoice {
         &self.path
     }
 
-    fn validate_common(
+    fn validate_anchor(
         &self,
         state: &State,
         catalog: &Catalog,
@@ -3097,6 +3400,12 @@ impl ApnapChoice {
                 "APNAP selection cursor exceeds its seat list",
             ));
         }
+        Ok(())
+    }
+
+    fn validate_common(&self, state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<(), Error> {
+        self.validate_anchor(state, catalog, entry)?;
+        let selection = &self.selection;
         if matches!(self.selection.action, ApnapAction::KeepCreaturesByPower { .. }) {
             let parent = super::cause(entry).ok_or_else(|| invalid_state("keep choices lack a spell announcement"))?;
             let receipts = crate::game::events::events_after(state, parent).iter().filter_map(|event| {
@@ -3214,7 +3523,10 @@ impl ApnapChoice {
         let expected_active = self.order.get(self.cursor).copied().ok_or_else(|| {
             invalid_state("APNAP selection cursor is past the ordered seat list")
         })?;
-        if self.active != expected_active || self.chosen.len() != self.cursor {
+        if self.active != expected_active || self.chosen.len() != self.cursor
+            || (self.selection.action == ApnapAction::FirstLandSacrificeTopSource
+                && self.chosen.iter().any(|choice| !choice.selected.is_empty()))
+        {
             return Err(invalid_state(
                 "APNAP selection active seat does not match its pending cursor",
             ));
@@ -3449,6 +3761,9 @@ impl ApnapChoice {
             selected,
         });
         self.cursor += 1;
+        if self.first_land_sacrificer().is_some() {
+            return self.finish_commit(state, catalog, entry, None);
+        }
         if let ApnapAction::SacrificeUnlessPay {generic} = self.selection.action
             && let Some(&next) = self.order.get(self.cursor)
         {
@@ -3492,6 +3807,63 @@ impl ApnapChoice {
         self.finish_commit(state, catalog, entry, None)
     }
 
+    fn first_land_sacrificer(&self) -> Option<(SeatId, ObjectRef)> {
+        if self.selection.action != ApnapAction::FirstLandSacrificeTopSource
+            || self.cursor != self.chosen.len() || self.mana.is_some()
+        {
+            return None;
+        }
+        let (last, declined) = self.chosen.split_last()?;
+        let [land] = last.selected.as_slice() else { return None };
+        (self.order.get(self.cursor - 1) == Some(&last.seat)
+            && self.active == last.seat
+            && self.order.iter().zip(declined).all(|(seat, choice)| {
+                *seat == choice.seat && choice.selected.is_empty()
+            })).then_some((last.seat, *land))
+    }
+
+    fn source_top_proposal(
+        state: &State,
+        entry: &StackEntry,
+    ) -> Result<Option<(crate::game::events::ZoneProposal, crate::game::events::ZoneOptions)>, Error> {
+        use crate::game::events::{LibraryPlacement, ZoneOptions, ZoneProposal};
+        use crate::game::state::LibraryPosition;
+        let Some(object) = super::bindings::live_battlefield_source(state, entry) else {
+            return Ok(None);
+        };
+        let proposal = ZoneProposal::for_object(state, object, Zone::Library, None)
+            .map_err(|error| effect_error(entry, error))?;
+        let options = ZoneOptions {
+            library_positions: vec![LibraryPlacement { object, position: LibraryPosition::Top }],
+            cause: entry.public_announcement,
+            ..ZoneOptions::default()
+        };
+        Ok(Some((proposal, options)))
+    }
+
+    fn finish_source_top(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        receipt: crate::game::events::EventId,
+        progress: crate::game::events::ZoneProgress,
+    ) -> Result<ApnapStep, Error> {
+        use crate::game::events::{self, ZoneProgress};
+        match progress {
+            ZoneProgress::Complete(draft) => {
+                events::commit_zone_change_with_demands(state, catalog, draft, std::collections::BTreeMap::new())
+                    .map_err(|error| effect_error(entry, error))?;
+                Ok(ApnapStep::Complete(true))
+            }
+            ZoneProgress::Awaiting(continuation) => Ok(ApnapStep::AwaitingMove(ApnapMove {
+                request: self,
+                continuation,
+                sacrifice_receipt: Some(receipt),
+            })),
+        }
+    }
+
     fn build_commit_batch(
         &self,
         state: &State,
@@ -3522,6 +3894,7 @@ impl ApnapChoice {
                 | ApnapAction::ExileGreatestManaValue
                 | ApnapAction::KeepThreeSacrificeRest
                 | ApnapAction::SacrificeUnlessPay { .. }
+                | ApnapAction::FirstLandSacrificeTopSource
                 | ApnapAction::Exile
         );
         let mut proposals = Vec::new();
@@ -3572,10 +3945,12 @@ impl ApnapChoice {
                 }
             }
         }
-        let options = ZoneOptions {
-            cause: super::cause(entry),
-            ..ZoneOptions::default()
+        let cause = if self.selection.action == ApnapAction::FirstLandSacrificeTopSource {
+            Some(entry.public_announcement.ok_or_else(|| invalid_state("land sacrifice lacks its trigger placement"))?)
+        } else {
+            super::cause(entry)
         };
+        let options = ZoneOptions { cause, ..ZoneOptions::default() };
         Ok((proposals, owners, options, demands))
     }
 
@@ -3700,6 +4075,7 @@ impl ApnapChoice {
                 return Ok(ApnapStep::AwaitingMove(ApnapMove {
                     request: self,
                     continuation,
+                    sacrifice_receipt: None,
                 }));
             }
         };
@@ -3714,12 +4090,24 @@ impl ApnapChoice {
         }
         let arrivals = if matches!(self.selection.action,
             ApnapAction::KeepThreeSacrificeRest | ApnapAction::Sacrifice | ApnapAction::SacrificeOrLoseFour | ApnapAction::SacrificeGreatestPower { .. }
-                | ApnapAction::SacrificeGreatestManaValue | ApnapAction::SacrificeForLife { .. })
+                | ApnapAction::SacrificeGreatestManaValue | ApnapAction::SacrificeForLife { .. }
+                | ApnapAction::FirstLandSacrificeTopSource)
         {
             events::commit_effect_sacrifices(state, catalog, draft, demands)
         } else {
             events::commit_zone_change_with_demands(state, catalog, draft, demands)
         }.map_err(|error| effect_error(entry, error))?;
+        if self.selection.action == ApnapAction::FirstLandSacrificeTopSource {
+            let [arrival] = arrivals.as_slice() else {
+                return Err(invalid_state("first sacrifice requires one committed land move"));
+            };
+            let Some((proposal, options)) = Self::source_top_proposal(state, entry)? else {
+                return Ok(ApnapStep::Complete(true));
+            };
+            let progress = events::prepare_zone_with_options(state, catalog, vec![proposal], options)
+                .map_err(|error| effect_error(entry, error))?;
+            return self.finish_source_top(state, catalog, entry, arrival.event, progress);
+        }
         if let ApnapAction::SacrificeForLife { target_gains, .. } = self.selection.action {
             let ([arrival], [choice]) = (arrivals.as_slice(), self.chosen.as_slice()) else {
                 return Err(invalid_state("sacrifice life requires one committed departure"));
@@ -3817,15 +4205,39 @@ impl ApnapMove {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<(), Error> {
-        self.request.validate_common(state, catalog, entry)?;
-        if self.request.cursor != self.request.order.len()
-            || self.request.chosen.len() != self.request.order.len()
-        {
-            return Err(invalid_state(
-                "held APNAP movement has not collected every seat choice",
-            ));
-        }
-        let (proposals, _, options, _) = self.request.build_commit_batch(state, catalog, entry)?;
+        use crate::game::events::{self, EventKind};
+        let (proposals, options) = if let Some(receipt) = self.sacrifice_receipt {
+            self.request.validate_anchor(state, catalog, entry)?;
+            let (actor, land) = self.request.first_land_sacrificer()
+                .ok_or_else(|| invalid_state("source move lacks the first accepting player"))?;
+            let event = events::event_at(state, receipt)
+                .ok_or_else(|| invalid_state("source move lacks its sacrifice event"))?;
+            if entry.public_announcement.is_none_or(|cause| cause >= receipt || event.cause != Some(cause))
+                || !matches!(&event.kind, EventKind::ZoneChanged {
+                    from: Some(from), origin: Zone::Battlefield, details: Some(details), ..
+                } if *from == land && details.sacrificed && details.before.as_ref().is_some_and(
+                    |facts| facts.controller == actor && facts.has_type(CardType::Land)
+                ))
+            {
+                return Err(invalid_state("source move changed its sacrifice receipt"));
+            }
+            let (proposal, options) = ApnapChoice::source_top_proposal(state, entry)?
+                .ok_or_else(|| invalid_state("source move lost its original battlefield object"))?;
+            (vec![proposal], options)
+        } else {
+            self.request.validate_common(state, catalog, entry)?;
+            let ready = if self.request.selection.action == ApnapAction::FirstLandSacrificeTopSource {
+                self.request.first_land_sacrificer().is_some()
+            } else {
+                self.request.cursor == self.request.order.len()
+                    && self.request.chosen.len() == self.request.order.len()
+            };
+            if !ready {
+                return Err(invalid_state("held APNAP movement has not collected the required choices"));
+            }
+            let (proposals, _, options, _) = self.request.build_commit_batch(state, catalog, entry)?;
+            (proposals, options)
+        };
         if proposals != self.continuation.proposals() || &options != self.continuation.options() {
             return Err(invalid_state(
                 "held APNAP movement changed its checked proposals or options",
@@ -3842,11 +4254,15 @@ impl ApnapMove {
         entry: &StackEntry,
         selected: crate::game::events::ZoneSelection,
     ) -> Result<ApnapStep, Error> {
+        self.validate(state, catalog, entry)?;
         let progress =
             crate::game::events::resume_zone_change(state, catalog, self.continuation, selected)
                 .map_err(|error| effect_error(entry, error))?;
-        self.request
-            .finish_commit(state, catalog, entry, Some(progress))
+        if let Some(receipt) = self.sacrifice_receipt {
+            self.request.finish_source_top(state, catalog, entry, receipt, progress)
+        } else {
+            self.request.finish_commit(state, catalog, entry, Some(progress))
+        }
     }
 }
 
@@ -6196,6 +6612,50 @@ mod tests {
         let subjects = domain.subjects().to_vec();
         assert_eq!(subjects.len(), 4);
 
+        // Keep one of the three privately inspected cards. Handle the decline
+        // as an explicit empty selection, which sends the entire prefix away.
+        {
+            let domain = state.inspect_private_domain(
+                owner, owner, PrivateZoneScope::LibraryTop { requested: 3 },
+            ).unwrap();
+            let seen = domain.subjects().to_vec();
+            let request = PrivateChoice {
+                stack: entry.id,
+                path: InstructionPath::flat(0).unwrap(),
+                operand: PrivateOperand::VariableSelection {
+                    look_count: AmountExpr::Fixed(3),
+                    minimum: 0,
+                    maximum: LibrarySelectionMax::Fixed(1),
+                    predicate_groups: Vec::new(),
+                    selection_policy: VariableSelectionPolicy::UpToAny,
+                    selected_destination: VariableSelectedDestination::LibraryTop,
+                    entry_tapped: false,
+                    public_reveal: false,
+                    selected_reveal: false,
+                    remainder_destination: LibraryRestDestination::Graveyard,
+                    remainder_order: RemainderOrder::Chosen,
+                },
+                domain,
+                resolved_max_count: None,
+            };
+            assert_eq!(request.eligible(&state, &catalog, &entry).unwrap().len(), 3);
+            assert!(request.check_subjects(&state, &entry, &[subjects[3]]).is_err());
+            assert!(request.plan(vec![seen[0], seen[0]]).is_err());
+            let kept = request.plan(vec![seen[1]]).unwrap();
+            let AcceptedPrivateChoice::SelectTopAndRest { keep_top, put_graveyard, .. } = &kept
+                else { panic!("expected a library parcel"); };
+            assert_eq!(*keep_top, vec![seen[1]]);
+            assert_eq!(put_graveyard.iter().map(|item| item.object).collect::<Vec<_>>(),
+                vec![seen[0], seen[2]]);
+            let (_, _, reveals) = kept.zone_proposals(&state, &entry, owner, owner).unwrap();
+            assert!(reveals.is_empty());
+            let decline = request.plan(vec![]).unwrap();
+            let AcceptedPrivateChoice::SelectTopAndRest { keep_top, put_graveyard, .. } = decline
+                else { panic!("expected a library parcel"); };
+            assert!(keep_top.is_empty());
+            assert_eq!(put_graveyard.len(), 3);
+        }
+
         // The opponent grants no general access. The exact typed search alone
         // authorizes an unordered private inspection by the spell controller.
         {
@@ -6482,6 +6942,23 @@ mod tests {
         assert_eq!(moves.len(), 1);
         assert!(options.enters_tapped.is_empty() && revealed.is_empty());
         assert!(normal_land.plan(vec![top, top]).is_err());
+        let land_or_hand = PrivateChoice {
+            operand: PrivateOperand::Library(LibrarySelection::TopLandTappedOtherwiseHand),
+            ..normal_land
+        };
+        for (selected, destination, tapped) in [
+            (vec![], Zone::Hand, false),
+            (vec![top], Zone::Battlefield, true),
+        ] {
+            let plan = land_or_hand.plan(selected).unwrap();
+            let (moves, options, revealed) =
+                plan.zone_proposals(&state, &entry, owner, owner).unwrap();
+            assert_eq!(moves.len(), 1);
+            assert_eq!(moves[0].destination, destination);
+            assert_eq!(!options.enters_tapped.is_empty(), tapped);
+            assert!(revealed.is_empty());
+        }
+        assert!(land_or_hand.plan(vec![top, top]).is_err());
 
         // 5. VariableSelection freezes window, preserves private look, and rejects out-of-window / duplicate picks.
         let var_operand = PrivateOperand::VariableSelection {

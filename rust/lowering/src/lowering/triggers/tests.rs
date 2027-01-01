@@ -2310,6 +2310,7 @@ fn wave4_face_up_sacrificed_leave_gy_magecraft_and_evolve() {
                         ..ObjectPredicate::default()
                     },
                     active_player_only: true,
+                    destination: None,
                 },
                 cardinality: Cardinality::EachMember,
                 limit: None,
@@ -3967,6 +3968,7 @@ fn spell_cast_observed_lowers_heroic_and_caster_spell_number_as_v6_fallback() {
                 spell_number_min: None,
                 off_turn: false,
                 caster_not_active_player: false,
+                caster_is_active_player: false,
                 own_turn: false,
             },
         }
@@ -3996,6 +3998,7 @@ fn spell_cast_observed_lowers_heroic_and_caster_spell_number_as_v6_fallback() {
                 spell_number_min: None,
                 off_turn: false,
                 caster_not_active_player: false,
+                caster_is_active_player: false,
                 own_turn: false,
             },
         }
@@ -4024,6 +4027,7 @@ fn spell_cast_observed_lowers_heroic_and_caster_spell_number_as_v6_fallback() {
                 spell_number_min: None,
                 off_turn: true,
                 caster_not_active_player: false,
+                caster_is_active_player: false,
                 own_turn: false,
             },
         }
@@ -4046,6 +4050,7 @@ fn spell_cast_observed_lowers_heroic_and_caster_spell_number_as_v6_fallback() {
                 spell_number_min: None,
                 off_turn: false,
                 caster_not_active_player: false,
+                caster_is_active_player: false,
                 own_turn: false,
             },
         }
@@ -4073,6 +4078,7 @@ fn spell_cast_observed_lowers_heroic_and_caster_spell_number_as_v6_fallback() {
                 spell_number_min: None,
                 off_turn: false,
                 caster_not_active_player: false,
+                caster_is_active_player: false,
                 own_turn: false,
             },
         }
@@ -4101,6 +4107,7 @@ fn spell_cast_observed_lowers_heroic_and_caster_spell_number_as_v6_fallback() {
                 spell_number_min: None,
                 off_turn: true,
                 caster_not_active_player: false,
+                caster_is_active_player: false,
                 own_turn: false,
             },
         }
@@ -4494,6 +4501,7 @@ fn wave7m_off_turn_spell_cast_graft_and_is_source_any_of_lower_and_fail_closed()
                 spell_number_min: None,
                 off_turn: true,
                 caster_not_active_player: false,
+                caster_is_active_player: false,
                 own_turn: false,
             },
         }

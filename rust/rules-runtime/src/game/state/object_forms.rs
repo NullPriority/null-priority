@@ -851,6 +851,7 @@ impl State {
         for (update, continuity) in plan {
             if update.expected.is_none() && update.after.is_some() {
                 self.forget_soulbond_member(update.object);
+                crate::game::layers::expire_tapped_source_modifiers(self, update.object);
             }
             let card = self
                 .object_mut(update.object)
@@ -940,15 +941,44 @@ impl State {
     /// Return the active face of a face-up occurrence (`None` if unknown or face down).
     pub fn face_state(&self, occurrence: ObjectRef) -> Option<FaceState> {
         let card = self.object(occurrence).ok()?;
-        (!card.face_down).then_some(card.face_state)
+        (!card.face_down).then_some(card.face_state())
     }
 
     pub fn is_transformed(&self, occurrence: ObjectRef) -> bool {
-        self.face_state(occurrence) == Some(FaceState::Back)
+        self.object(occurrence).is_ok_and(|card| {
+            !card.face_down && card.face_state == FaceState::Back
+                && card.transformed_timestamp.is_some()
+        })
     }
 
     pub fn transformed_timestamp(&self, occurrence: ObjectRef) -> Option<u64> {
         self.object(occurrence).ok()?.transformed_timestamp
+    }
+
+    /// CR 710: change the status of this permanent once, without moving it.
+    pub(crate) fn flip_permanent(
+        &mut self,
+        catalog: &Catalog,
+        occurrence: ObjectRef,
+    ) -> Result<bool, StateError> {
+        if catalog.schema_version() < 6 {
+            return Err(StateError::Unsupported("flipping requires catalog schema v6"));
+        }
+        let Ok(card) = self.object(occurrence) else {
+            return Ok(false);
+        };
+        if card.zone != Zone::Battlefield || card.phased_out || card.face_down || card.flipped {
+            return Ok(false);
+        }
+        if card.face_state != FaceState::Front || card.transformed_timestamp.is_some()
+            || !catalog.card(&card.definition).is_some_and(|definition| {
+                definition.layout == CardLayout::Flip && definition.secondary_face.is_some()
+            }) {
+            return Ok(false);
+        }
+        self.object_mut(occurrence)?.flipped = true;
+        self.reconcile_soulbond(catalog)?;
+        Ok(true)
     }
 
     /// CR 701.27 / 712.18: transform a present face-up permanent between `Front`
@@ -968,10 +998,10 @@ impl State {
             occurrence,
             "transform requires a phased-in battlefield permanent",
         )?;
-        if card.face_down || card.kind == ObjectKind::Copy {
-            return Err(StateError::InvalidMutation(
-                "face-down permanents and non-token copies cannot transform",
-            ));
+        if card.face_down || card.kind == ObjectKind::Copy
+            || catalog.card(&card.definition).is_some_and(|definition| definition.layout == CardLayout::Flip)
+        {
+            return Err(StateError::InvalidMutation("permanent cannot transform"));
         }
         let next_face = card.face_state.toggled();
         let stamp = self.next_timestamp()?;
@@ -1056,11 +1086,83 @@ impl State {
         Ok(())
     }
 
+    /// Install a selected face on the new stack or modal permanent incarnation
+    /// before any observer sees the zone arrival.
+    pub(crate) fn install_declared_back_face(
+        &mut self,
+        catalog: &Catalog,
+        arrival: ObjectRef,
+        destination: Zone,
+    ) -> Result<(), StateError> {
+        let object = self.object(arrival)?;
+        let definition = catalog.card(&object.definition)
+            .ok_or(StateError::InvalidMutation("selected face has no registered definition"))?;
+        let allowed = match destination {
+            Zone::Stack => definition.layout.allows_back_face_on_stack()
+                && (definition.layout != CardLayout::Prepare || object.kind == ObjectKind::Copy),
+            Zone::Battlefield => definition.layout.allows_non_transformed_back_on_battlefield(),
+            _ => false,
+        };
+        if catalog.schema_version() < 6 || !allowed || definition.secondary_face.is_none()
+            || object.zone != destination || object.face_down
+            || !(object.kind.is_card()
+                || (object.kind == ObjectKind::Copy && object.copied_token_form.is_some()))
+            || object.face_state != FaceState::Front || object.transformed_timestamp.is_some()
+        {
+            return Err(StateError::InvalidMutation("invalid selected face arrival"));
+        }
+        self.object_mut(arrival)?.face_state = FaceState::Back;
+        Ok(())
+    }
+
+    pub(crate) fn install_room_entry(
+        &mut self, catalog: &Catalog, object: ObjectRef, initial: Option<RoomDoor>,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(object)?;
+        if card.zone != Zone::Battlefield || card.face_down || card.unlocked_doors.is_some() {
+            return Err(StateError::InvalidMutation("invalid Room battlefield arrival"));
+        }
+        let definition = catalog.card(&card.definition)
+            .ok_or(StateError::InvalidMutation("Room definition is missing"))?;
+        let names = definition.printed_room_faces()
+            .ok_or(StateError::InvalidMutation("Room definition is not a shared-type split"))?;
+        card.unlocked_doors = Some(SharedTypeDoors::with_initial_door(
+            names.map(str::to_owned), initial, true,
+        )?);
+        Ok(())
+    }
+
+    pub(crate) fn unlock_room_door(
+        &mut self, object: ObjectRef, actor: SeatId, door: RoomDoor,
+    ) -> Result<RoomDoorTransition, StateError> {
+        let card = self.object_mut(object)?;
+        if card.zone != Zone::Battlefield || card.face_down || card.phased_out || card.controller != actor {
+            return Err(StateError::InvalidMutation("Room unlock requires a live controlled Room"));
+        }
+        let doors = card.unlocked_doors.as_mut()
+            .ok_or(StateError::InvalidMutation("Room unlock lacks its shared-type state"))?;
+        if doors.is_unlocked(door) {
+            return Err(StateError::InvalidMutation("Room door is already unlocked"));
+        }
+        Ok(doors.unlock_door(door))
+    }
+
     pub(super) fn validate_face_state(
         &self,
         catalog: &Catalog,
         card: &Card,
     ) -> Result<(), StateError> {
+        if card.flipped {
+            if catalog.schema_version() >= 6 && card.zone == Zone::Battlefield
+                && card.face_state == FaceState::Front && card.transformed_timestamp.is_none()
+                && catalog.card(&card.definition).is_some_and(|definition| {
+                    definition.layout == CardLayout::Flip && definition.secondary_face.is_some()
+                })
+            {
+                return Ok(());
+            }
+            return Err(StateError::InvalidSnapshot("invalid flipped permanent status"));
+        }
         if card.face_state == FaceState::Front && card.transformed_timestamp.is_none() {
             return Ok(());
         }
@@ -1069,27 +1171,30 @@ impl State {
                 "transforming double-faced objects require catalog schema v6 or newer",
             ));
         }
-        if card.face_down || card.kind == ObjectKind::Copy {
-            return Err(StateError::InvalidSnapshot(
-                "invalid transformed face state scope",
-            ));
+        if card.face_down {
+            return Err(StateError::InvalidSnapshot("invalid transformed face state scope"));
         }
         if card.face_state == FaceState::Back && card.transformed_timestamp.is_none() {
-            let layout = catalog.card(&card.definition).map(|def| def.layout);
+            let layout = catalog.card(&card.definition)
+                .filter(|def| def.secondary_face.is_some())
+                .map(|def| def.layout);
             let allowed = match card.zone {
                 // CR 712.11: ModalDfc back face may enter/exist on battlefield without transform.
                 Zone::Battlefield => {
                     layout.is_some_and(CardLayout::allows_non_transformed_back_on_battlefield)
                 }
                 // CR 712.11 / CR 715.3b: ModalDfc and Adventure back faces may exist on stack.
-                Zone::Stack => layout.is_some_and(CardLayout::allows_back_face_on_stack),
+                Zone::Stack => layout.is_some_and(|layout| layout.allows_back_face_on_stack()
+                    && (layout != CardLayout::Prepare || card.kind == ObjectKind::Copy)),
                 _ => false,
             };
-            if allowed {
+            if allowed && (card.kind.is_card()
+                || (card.kind == ObjectKind::Copy && card.copied_token_form.is_some()))
+            {
                 return Ok(());
             }
         }
-        if card.zone != Zone::Battlefield {
+        if card.zone != Zone::Battlefield || card.kind == ObjectKind::Copy {
             return Err(StateError::InvalidSnapshot(
                 "invalid transformed face state scope",
             ));
@@ -1472,6 +1577,12 @@ impl State {
                 "non-token copy requires a non-token definition valid for the target zone",
             ));
         }
+        let back = definition.live_secondary_face(source_card).is_some();
+        if back && !(zone == Zone::Stack && source_card.zone == Zone::Stack
+            && definition.layout.allows_back_face_on_stack())
+        {
+            return Err(StateError::Unsupported("copying this active secondary permanent needs its copiable face"));
+        }
         let form = CopiedTokenForm {
             definition: source_card.definition.clone(),
             source,
@@ -1480,14 +1591,38 @@ impl State {
         };
         let occurrence = self.insert_copy(form.definition.clone(), owner, controller, zone, tapped)?;
         self.object_mut(occurrence)?.copied_token_form = Some(form);
+        if back {
+            self.install_declared_back_face(catalog, occurrence, Zone::Stack)?;
+        }
         Ok(occurrence)
+    }
+
+    /// Stage a castable copy in exile inside one resolving choice transaction.
+    pub(crate) fn create_cipher_copy(
+        &mut self, actor: SeatId, original: ObjectRef,
+    ) -> Result<ObjectRef, StateError> {
+        self.require_live_seat(actor, "Cipher caster left the game")?;
+        let card = self.object(original)?;
+        if card.zone != Zone::Exile || card.face_down || card.kind != ObjectKind::Card {
+            return Err(StateError::InvalidMutation("Cipher may copy only its face-up card in exile"));
+        }
+        let definition = card.definition.clone();
+        let copy = self.insert_card(super::FixtureCard {
+            definition: definition.clone(), owner: actor, controller: actor, zone: Zone::Exile,
+            tapped: false, commander: false,
+        }, ObjectKind::Copy)?;
+        self.object_mut(copy)?.copied_token_form = Some(CopiedTokenForm {
+            definition, source: original, additional_type: None, exception: None,
+        });
+        Ok(copy)
     }
 
     /// Return the persisted `FaceDownForm` for a battlefield face-down occurrence,
     /// defaulting legacy `face_down == true && face_down_form.is_none()` to `Manifest`.
     pub fn face_down_form(&self, occurrence: ObjectRef) -> Option<FaceDownForm> {
         let card = self.object(occurrence).ok()?;
-        (card.face_down && card.zone == Zone::Battlefield)
+        (card.face_down && (card.zone == Zone::Battlefield
+            || card.zone == Zone::Stack && card.face_down_form == Some(FaceDownForm::Disguise)))
             .then_some(card.face_down_form.unwrap_or(FaceDownForm::Manifest))
     }
 
@@ -1530,6 +1665,22 @@ impl State {
         }
         let definition = face_down_definition(catalog, card)?;
         FaceDownMetadata::from_definition(form, definition, turn_face_up_cost)
+    }
+
+    pub(crate) fn install_disguised_stack_face(
+        &mut self,
+        arrival: ObjectRef,
+        actor: SeatId,
+    ) -> Result<(), StateError> {
+        let card = self.object_mut(arrival)?;
+        if card.zone != Zone::Stack || card.controller != actor {
+            return Err(StateError::InvalidMutation("Disguise cast lost its stack arrival"));
+        }
+        card.face_down = true;
+        card.face_down_form = Some(FaceDownForm::Disguise);
+        card.known_to = BTreeSet::from([actor]);
+        card.revealed_to.clear();
+        Ok(())
     }
 
     /// Install a non-manifest face-down form (Morph, Disguise, Cloak, or Megamorph)
@@ -1737,6 +1888,93 @@ impl State {
         self.reconcile_soulbond(catalog).map(|_| form)
     }
 
+    /// CR 701.34b uses the underlying card, not the face-down permanent's
+    /// 2/2 characteristics. The printed price has to be fully representable.
+    pub(crate) fn face_up_special_action_price(
+        &self,
+        catalog: &Catalog,
+        actor: SeatId,
+        reference: ObjectRef,
+    ) -> Option<ManaCost> {
+        if self.face_down_form(reference) != Some(FaceDownForm::Disguise) {
+            return self.manifest_turn_price(catalog, actor, reference);
+        }
+        let card = self.object(reference).ok()?;
+        let definition = catalog.card(&card.definition)?;
+        let price = crate::game::actions::disguise::turn_price(definition)?;
+        let metadata = FaceDownMetadata::from_definition(FaceDownForm::Disguise, definition, Some(price)).ok()?;
+        self.validate_face_down_turn_face_up(
+            catalog, actor, reference, FaceDownForm::Disguise, Some(&metadata),
+        ).ok()?;
+        crate::game::actions::disguise::arrival(self, reference)?;
+        Some(price)
+    }
+
+    pub(crate) fn turn_disguise_face_up(
+        &mut self,
+        catalog: &Catalog,
+        actor: SeatId,
+        reference: ObjectRef,
+    ) -> Result<(), crate::game::wire::Error> {
+        let invalid = || crate::game::wire::Error::new(
+            crate::game::wire::ErrorCode::IllegalAction, "Disguised permanent cannot turn face up",
+        );
+        let price = self.face_up_special_action_price(catalog, actor, reference).ok_or_else(invalid)?;
+        let definition = catalog.card(&self.object(reference)?.definition).ok_or_else(invalid)?;
+        let metadata = FaceDownMetadata::from_definition(FaceDownForm::Disguise, definition, Some(price))?;
+        self.turn_face_down_face_up(catalog, actor, reference, Some(&metadata))?;
+        if !crate::game::layers::current_characteristics(self, catalog, reference)?
+            .is_some_and(|facts| facts.has_type(CardType::Creature))
+        {
+            crate::game::combat::remove_from_combat(self, reference)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn manifest_turn_price(
+        &self,
+        catalog: &Catalog,
+        actor: SeatId,
+        reference: ObjectRef,
+    ) -> Option<ManaCost> {
+        let card = self.object(reference).ok()?;
+        if !crate::game::actions::uses_native_mana_receipts(self)
+            || self.face_down_form(reference) != Some(FaceDownForm::Manifest)
+            || card.kind != ObjectKind::Card
+            || !card.known_to.contains(&actor)
+            || !self.manifest_receipt_matches(card, card.manifest_arrival?, None)
+        {
+            return None;
+        }
+        self.validate_face_down_turn_face_up(
+            catalog, actor, reference, FaceDownForm::Manifest, None,
+        ).ok()?;
+        Self::printed_manifest_price(catalog, card)
+    }
+
+    pub(crate) fn printed_manifest_price(catalog: &Catalog, card: &Card) -> Option<ManaCost> {
+        let definition = catalog.card(&card.definition)?;
+        if catalog.schema_version() < 6
+            || !matches!(definition.layout, CardLayout::Single | CardLayout::Transform
+                | CardLayout::ModalDfc | CardLayout::Adventure)
+            || !FaceDownForm::Manifest.can_turn_face_up_with_mana_cost(definition)
+            || definition.abilities.iter().any(|ability| {
+                matches!(ability.kind, crate::game::artifacts::AbilityKind::Spell)
+                    // X is zero off the stack. Never silently discard special symbols.
+                    && ability.costs.as_ref().and_then(|spec| spec.extended_mana.as_ref())
+                        .is_some_and(|price| !price.symbols.is_empty())
+            })
+        {
+            return None;
+        }
+        definition.mana_cost
+    }
+
+    pub(crate) fn manifest_origin(&self, reference: ObjectRef) -> Option<EventId> {
+        let card = self.object(reference).ok()?;
+        card.manifest_arrival.filter(|id| self.manifest_receipt_matches(card, *id, None))
+    }
+
     /// The authorized special action pays the printed cost before this call.
     /// Turning a permanent face up does not change its zone or incarnation.
     pub(crate) fn turn_manifest_face_up(
@@ -1776,6 +2014,63 @@ impl State {
         self.reconcile_soulbond(catalog).map(|_| ())
     }
 
+    /// Revalidate payment and the retained private-zone to battlefield receipt.
+    /// A later zone change or change of controller does not invalidate
+    /// a historical turn, and a prior incarnation cannot pay for a new one.
+    pub(super) fn validate_manifest_turns(&self, catalog: &Catalog) -> Result<(), StateError> {
+        let invalid = || StateError::InvalidSnapshot("invalid paid manifest turn");
+        let mut seen = BTreeSet::new();
+        for row in events::journal(self) {
+            let EventKind::TurnedFaceUp { permanent, controller, facts, spent, .. } = &row.kind else {
+                continue;
+            };
+            let card = self.card(permanent.id).ok_or_else(invalid)?;
+            let origin = row.cause.ok_or_else(invalid)?;
+            if crate::game::actions::disguise::arrival(self, *permanent) == Some(origin) {
+                if !seen.insert(*permanent)
+                    || !crate::game::actions::disguise::validate_turn_receipt(
+                        self, catalog, row.id, *permanent, *controller, facts, spent,
+                    )
+                {
+                    return Err(invalid());
+                }
+                continue;
+            }
+            let price = Self::printed_manifest_price(catalog, card).ok_or_else(invalid)?;
+            if !crate::game::actions::uses_native_mana_receipts(self)
+                || !seen.insert(*permanent)
+                || !self.recognized_incarnation(*permanent)
+                || self.player(*controller).is_err()
+                || facts.reference != *permanent
+                || facts.zone != Zone::Battlefield || facts.controller != *controller
+                || origin >= row.id
+                || !self.manifest_receipt_for(*permanent, card.owner, origin, None)
+                || !events::exact_mana_cost_payment(spent, &price)
+                || !events::historical_battlefield_control(self, row.id, *permanent, *controller)
+                || (card.reference() == *permanent
+                    && (card.face_down || card.manifest_arrival != Some(origin)))
+            {
+                return Err(invalid());
+            }
+        }
+        for card in self.battlefield() {
+            let printed_price = catalog.card(&card.definition).and_then(crate::game::actions::disguise::turn_price);
+            let disguised = printed_price.is_some()
+                && crate::game::actions::disguise::arrival(self, card.reference()).is_some();
+            if disguised && card.face_down &&
+                (card.face_down_form != Some(FaceDownForm::Disguise)
+                    || card.turn_face_up_cost != printed_price)
+            {
+                return Err(invalid());
+            }
+            if (card.manifest_arrival.is_some() || disguised)
+                && !card.face_down && !seen.contains(&card.reference()) {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_face_down_form(
         &self,
         catalog: &Catalog,
@@ -1792,6 +2087,33 @@ impl State {
             return Err(StateError::Unsupported(
                 "face-down occurrences require catalog schema v6 or newer",
             ));
+        }
+        // Foretell is a private exile orientation rather than a permanent form.
+        // The exact action and zone receipts are checked by validate_hand_special_exiles.
+        if card.zone == Zone::Exile && card.kind == ObjectKind::Card && card.face_down
+            && card.face_down_form.is_none() && card.turn_face_up_cost.is_none()
+            && card.manifest_arrival.is_none() && card.face_state == FaceState::Front
+            && card.known_to.iter().copied().eq([card.owner]) && card.revealed_to.is_empty()
+            && self.exile_designation(card.reference()).is_some_and(|designation|
+                designation.kind == super::ExileDesignationKind::Foretell
+                    && designation.actor == card.owner && designation.action_event.is_some())
+        {
+            return Ok(());
+        }
+        if card.zone == Zone::Stack
+            && card.kind == ObjectKind::Card
+            && card.face_down && !card.phased_out
+            && card.known_to.iter().copied().eq([card.controller])
+            && card.revealed_to.is_empty()
+            && card.face_down_form == Some(FaceDownForm::Disguise)
+            && card.turn_face_up_cost.is_none()
+            && card.manifest_arrival.is_none()
+            && catalog.card(&card.definition).and_then(crate::game::actions::disguise::turn_price).is_some()
+            && crate::game::scheduler::stack(self).iter().any(|entry|
+                entry.object.source == Some(card.reference())
+                && crate::game::actions::disguise::is_disguised_spell(entry))
+        {
+            return Ok(());
         }
         if card.zone != Zone::Battlefield || card.kind != ObjectKind::Card {
             return Err(StateError::InvalidSnapshot(
@@ -1845,21 +2167,32 @@ impl State {
     }
 
     fn manifest_receipt_matches(&self, card: &Card, id: EventId, initial: Option<SeatId>) -> bool {
+        self.manifest_receipt_for(card.reference(), card.owner, id, initial)
+    }
+
+    fn manifest_receipt_for(&self, reference: ObjectRef, owner: SeatId, id: EventId, initial: Option<SeatId>) -> bool {
         let Some(fact) = events::event_at(self, id) else {
             return false;
         };
         let EventKind::ObjectManifested { object, controller } = fact.kind else {
             return false;
         };
-        if object != card.reference()
+        if object != reference || controller != owner
             || initial.is_some_and(|seat| seat != controller)
             || self.player(controller).is_err()
         {
             return false;
         }
-        matches!(fact.cause.and_then(|id| events::event_at(self, id)).map(|event| &event.kind),
-            Some(EventKind::ZoneChanged { origin: Zone::Library | Zone::Hand, to: Some(arrival), destination: Zone::Battlefield, .. })
-                if *arrival == object)
+        let Some(move_event) = fact.cause.filter(|parent| *parent < id)
+            .and_then(|parent| events::event_at(self, parent)) else {
+            return false;
+        };
+        matches!(&move_event.kind, EventKind::ZoneChanged {
+            from: None, origin: Zone::Library | Zone::Hand, to: Some(arrival),
+            destination: Zone::Battlefield, entry: Some(entry), details: Some(details),
+        } if *arrival == object && entry.reference == object && entry.zone == Zone::Battlefield
+            && entry.controller == controller && details.mana_value == Some(0)
+            && details.matches_participants_if_known(owner, controller))
     }
 
     pub(super) fn valid_synthetic_form(
@@ -2073,6 +2406,62 @@ mod tests {
         state
             .move_object(hand, Zone::Battlefield, Some(owner))
             .unwrap()
+    }
+
+    #[test]
+    fn flip_uses_the_back_face_once_and_resets_for_a_new_incarnation() {
+        use crate::game::artifacts::CardFaceDefinition;
+        let id = "10000000-0000-0000-0000-000000000014";
+        let other_id = "10000000-0000-0000-0000-000000000015";
+        let mut definition = creature_def(id);
+        definition.layout = CardLayout::Flip;
+        definition.secondary_face = Some(CardFaceDefinition {
+            face_id: "Flipped Form".into(),
+            name: "Flipped Form".into(),
+            card_types: vec![CardType::Creature],
+            legendary: true,
+            basic: false,
+            snow: false,
+            world: false,
+            subtypes: vec!["spirit".into()],
+            power: Some(4),
+            toughness: Some(3),
+            loyalty: None,
+            defense: None,
+            keywords: vec![crate::game::artifacts::Keyword::Trample],
+            colors: vec![],
+            mana_cost: None,
+            aura_enchant: None,
+            saga_final_chapter: None,
+            abilities: vec![],
+        });
+        let catalog = fixture_catalog_v6(vec![definition, creature_def(other_id)]).unwrap();
+        let mut state = super::super::tests::match_state(1114, 2);
+        let player = SeatId(0);
+        let source = fresh_bf_card(&mut state, player, id);
+        let other = fresh_bf_card(&mut state, player, other_id);
+        assert!(!state.flip_permanent(&catalog, other).unwrap());
+        assert_eq!(state.face_state(source), Some(FaceState::Front));
+        assert!(state.flip_permanent(&catalog, source).unwrap());
+        assert_eq!(state.face_state(source), Some(FaceState::Back));
+        assert!(!state.is_transformed(source));
+        assert!(!state.flip_permanent(&catalog, source).unwrap());
+        assert!(state.transform_object(&catalog, source).is_err());
+        let facts = crate::game::layers::current_characteristics(&state, &catalog, source)
+            .unwrap().unwrap();
+        assert_eq!(facts.power, Some(4));
+        assert_eq!(facts.toughness, Some(3));
+        assert!(facts.legendary);
+        assert_eq!(facts.colors, vec![ManaColor::Green]);
+        let encoded = serde_json::to_string(state.object(source).unwrap()).unwrap();
+        let decoded: Card = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.face_state(), FaceState::Back);
+        assert!(state.validate_face_state(&catalog, &decoded).is_ok());
+        let hand = state.move_object(source, Zone::Hand, None).unwrap();
+        let returned = state.move_object(hand, Zone::Battlefield, Some(player)).unwrap();
+        assert!(!state.flip_permanent(&catalog, source).unwrap());
+        assert_eq!(state.face_state(returned), Some(FaceState::Front));
+        assert!(state.flip_permanent(&catalog, returned).unwrap());
     }
 
     #[test]

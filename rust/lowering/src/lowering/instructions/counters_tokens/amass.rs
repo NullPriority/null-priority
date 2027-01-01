@@ -5,10 +5,11 @@ use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
+use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, require_v6};
-use crate::lowering::quantities::lower_amount;
+use crate::lowering::costs::announced_x::parse_announced_x_activation_cost;
+use crate::lowering::quantities::{counter_amount::contains_announced_x, lower_amount};
 
 use super::support::require_exact_keys;
 
@@ -25,7 +26,7 @@ use super::support::require_exact_keys;
 pub(crate) fn lower_amass(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "amass")?;
@@ -60,13 +61,25 @@ pub(crate) fn lower_amass(
         lowered
             .validate()
             .map_err(|e| err(format!("invalid amass `amount`: {e}")))?;
-        let is_spell = ctx
-            .current_ability
-            .is_some_and(|ab| ab.event == "resolve" && ab.active_zone == "stack");
-        if !is_spell && crate::lowering::quantities::counter_amount::contains_announced_x(&lowered) {
-            return Err(err(
-                "amass `AnnouncedX` amount is only permitted on resolving spells",
-            ));
+        if contains_announced_x(&lowered)
+            && !ctx.current_ability.is_some_and(|ability| {
+                if ability.event == "resolve" && ability.active_zone == "stack" {
+                    return true;
+                }
+                ability.event == "activate"
+                    && ability.active_zone == "battlefield"
+                    && ability.has_capability("activation.mana_cost.announced_x")
+                    && ability.has_capability("quantity_expression.declared_effect_amount")
+                    && ability.effects.len() == 1
+                    && ability.modes.is_empty()
+                    && targets.is_empty()
+                    && lowered == AmountExpr::Captured(BoundAmountRef::AnnouncedX)
+                    && ability.cost_schema.as_ref().and_then(Value::as_object)
+                        .and_then(|cost| parse_announced_x_activation_cost(ctx.schema_version, cost).ok())
+                        .is_some_and(|cost| cost.announced_x_symbols > 0)
+            })
+        {
+            return Err(err("amass AnnouncedX requires its own paid activation or spell price"));
         }
         lowered
     } else {

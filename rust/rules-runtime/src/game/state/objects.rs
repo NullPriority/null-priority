@@ -442,6 +442,7 @@ impl State {
             turn_face_up_cost: None,
             manifest_arrival: None,
             face_state: super::FaceState::Front,
+            flipped: false,
             transformed_timestamp: None,
             saga_final_chapter: None,
             copied_token_form: None,
@@ -460,6 +461,7 @@ impl State {
             known_to,
             revealed_to,
             attached_to: None,
+            bestow_form: None,
             attachment_timestamp: None,
             attachment_effect: None,
             last_activation_turn: None,
@@ -474,7 +476,7 @@ impl State {
             registered_copy: None,
             attachments: Default::default(),
             has_left_battlefield: false,
-            prepared: false,
+            prepared: Default::default(),
             prototyped: false,
             legacy_identity: None,
         };
@@ -578,7 +580,7 @@ impl State {
         arrival: ObjectRef,
         destination: Zone,
     ) -> bool {
-        matches!(destination, Zone::Graveyard | Zone::Exile)
+        matches!(destination, Zone::Graveyard | Zone::Exile | Zone::Command)
             && self.object(arrival).is_ok_and(|card| {
                 card.zone == destination
                     && card.kind == ObjectKind::Card
@@ -966,6 +968,7 @@ impl State {
         card.manifest_arrival = None;
         card.face_state = super::FaceState::Front;
         card.transformed_timestamp = None;
+        card.flipped = false;
         card.saga_final_chapter = None;
         card.last_activation_turn = None;
         card.last_exerted_turn = None;
@@ -984,6 +987,7 @@ impl State {
         card.goad_designations.clear();
         card.suspected = false;
         card.permanent_statuses = Default::default();
+        card.prepared = Default::default();
         card.world_supertype_timestamp = None;
         card.phasing_record = None;
         card.source_continuity = None;
@@ -1209,6 +1213,9 @@ impl State {
         let card = self.object_mut(reference)?;
         card.tapped = tapped;
         card.source_continuity = continuity;
+        if !tapped {
+            super::super::layers::expire_tapped_source_modifiers(self, reference);
+        }
         Ok(())
     }
 
@@ -1642,10 +1649,15 @@ impl State {
         self.validate_library_knowledge()?;
         self.validate_library_top_disclosures()?;
         self.validate_play_permissions()?;
+        crate::game::actions::validate_hand_special_exiles(self, catalog)?;
         self.validate_exile_links(catalog)?;
         self.validate_player_counters()?;
         self.validate_emblems()?;
         self.validate_dungeon_state()?;
+        crate::game::events::initiative::validate_history(self, catalog)
+            .map_err(|_| StateError::InvalidSnapshot("initiative history or trigger changed"))?;
+        crate::game::effects::dungeon::rooms::validate_history(catalog, self)
+            .map_err(|_| StateError::InvalidSnapshot("dungeon history or command source changed"))?;
         match (self.rules_profile().edition(), self.spell_name_ledger()) {
             (super::RulesEdition::Established | super::RulesEdition::VerifiedStockV3, None) => {}
             (super::RulesEdition::StateAuthority, Some(ledger)) if ledger.has_cast_history() => {
@@ -1710,12 +1722,15 @@ impl State {
             .and_then(|()| self.events.validate_timing(self.turn_sequence()))
             .and_then(|()| crate::game::events::validate_turn_occurrences(self))
             .and_then(|()| crate::game::events::validate_regeneration_targets(self))
-            .and_then(|()| crate::game::events::validate_event_time(self))
+            .and_then(|()| crate::game::events::validate_event_time(self, catalog))
+            .and_then(|()| crate::game::effects::spell_grants::validate_journal(self, catalog))
             .map_err(|_| StateError::InvalidSnapshot("invalid event state"))?;
         super::super::layers::validate_journal(self, catalog)
             .map_err(|_| StateError::InvalidSnapshot("invalid continuous journal"))?;
         super::super::effects::validate_control_journal(self, catalog, &self.control_effects)
             .map_err(|_| StateError::InvalidSnapshot("invalid control journal"))?;
+        self.validate_manifest_turns(catalog)?;
+        crate::game::actions::disguise::validate_reveals(self, catalog)?;
         self.validate_retained_soulbond(catalog)?;
         let mut labels = BTreeSet::new();
         let mut indexed = BTreeSet::new();
@@ -1912,6 +1927,10 @@ impl State {
             self.validate_phasing_and_continuity(card)?;
             self.validate_goad_designations(card)?;
             self.validate_permanent_status_state(card)?;
+            if card.permanent_statuses().case_solved && !crate::game::effects::cases::is_printed_case(definition) {
+                return Err(StateError::InvalidSnapshot("solved designation has no registered Case"));
+            }
+            self.validate_prepared_state(catalog, card)?;
             if card.battle_protector.is_some_and(|seat| {
                 catalog.schema_version() < 6
                     || card.zone != Zone::Battlefield
@@ -1927,19 +1946,34 @@ impl State {
             }
             self.validate_face_down_form(catalog, card)?;
             self.validate_face_state(catalog, card)?;
-            if let Some(doors) = card.unlocked_doors.as_ref() {
-                if card.zone != Zone::Battlefield {
-                    return Err(StateError::InvalidSnapshot(
-                        "shared-type Room door state is only valid on the battlefield",
-                    ));
-                }
-                doors.validate()?;
+            let room_faces = (card.zone == Zone::Battlefield && !card.face_down)
+                .then(|| definition.printed_room_faces()).flatten();
+            match (&card.unlocked_doors, room_faces) {
+                (Some(doors), Some(faces)) if doors.printed
+                    && doors.faces.iter().map(String::as_str).eq(faces) => doors.validate()?,
+                (None, None) => {}
+                _ => return Err(StateError::InvalidSnapshot(
+                    "Room door state differs from the live registered faces",
+                )),
             }
             self.validate_saga_state(catalog, card, definition)?;
             let enchant = definition.aura_enchant.as_ref();
+            if card.bestow_form.is_some() && (catalog.schema_version() < 6
+                || super::super::artifacts::attachment::bestow_enchant(definition).is_none()
+                || card.face_down
+                || match card.zone {
+                    Zone::Stack => card.attached_to.is_some(),
+                    Zone::Battlefield => !card.is_bestowed()
+                        || !matches!(card.attached_to, Some(super::AttachmentTarget::Object(_))),
+                    _ => true,
+                })
+            {
+                return Err(StateError::InvalidSnapshot("bestowed form has no exact source or attachment"));
+            }
             self.validate_object_links(
                 card,
-                enchant.is_some_and(|enchant| enchant.predicate.is_some())
+                card.is_bestowed()
+                    || enchant.is_some_and(|enchant| enchant.predicate.is_some())
                     || definition
                         .subtypes
                         .iter()
@@ -2040,7 +2074,10 @@ impl State {
                     || !card.untap_locks_while_source_tapped.is_empty()
                     || card.marked_damage != 0
                     || card.deathtouch_damage
-                    || !card.counters.is_empty())
+                    || card.counters.keys().any(|name| {
+                        crate::game::artifacts::CounterKind::for_name(name)
+                            .is_none_or(|counter| !self.counter_subject_is_live(card, counter))
+                    }))
             {
                 return Err(StateError::InvalidSnapshot(
                     "permanent state outside battlefield",

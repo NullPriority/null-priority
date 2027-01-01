@@ -2,11 +2,49 @@
 
 use serde::{Deserialize, Serialize};
 
+mod fixed_alternate;
+pub use fixed_alternate::FixedAlternatePayment;
+pub(crate) use fixed_alternate::bound_fixed_alternate;
+
 use super::cost::{ExtendedManaCost, ObjectCost, SpecialManaSymbol};
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
 use super::{CardType, Keyword, ManaColor, ManaCost};
 use crate::game::state::Zone;
+
+/// Cast-time scope of a controller's active battlefield Cascade grant.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CascadeGrant {
+    Commander,
+    Subtype { subtype: String },
+    HandTypes { types: Vec<CardType> },
+    ManaValue { minimum: u32 },
+    ColorlessHand { minimum: u32, instances: u16 },
+    FirstSpell,
+    FirstFromExile,
+    FirstTreasureFunded,
+}
+
+impl CascadeGrant {
+    pub const fn instances(&self) -> u16 {
+        match self {
+            Self::ColorlessHand { instances, .. } => *instances,
+            _ => 1,
+        }
+    }
+
+    pub fn validate(&self) -> bool {
+        match self {
+            Self::Subtype { subtype } => crate::game::effects::CREATURE_SUBTYPES.binary_search(&subtype.as_str()).is_ok(),
+            Self::HandTypes { types } => matches!(types.as_slice(),
+                [CardType::Instant, CardType::Sorcery] | [CardType::Enchantment]),
+            Self::ManaValue { minimum } => *minimum > 0,
+            Self::ColorlessHand { minimum, instances } => *minimum > 0 && *instances == 2,
+            Self::Commander | Self::FirstSpell | Self::FirstFromExile | Self::FirstTreasureFunded => true,
+        }
+    }
+}
 
 /// Public eligibility predicate for fixed-mana alternative spell costs.
 #[derive(Clone, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -36,6 +74,7 @@ pub enum AlternativeCastCondition {
     OpponentGainedLife,
     OpponentDrewThree,
     OpponentCastThreeSpells,
+    OpponentCastBlueSpell,
     OpponentCreatureArrivals,
     OpponentLandArrivals,
     DamagedByTwoCreatures,
@@ -59,6 +98,7 @@ impl AlternativeCastCondition {
                 | Self::OpponentGainedLife
                 | Self::OpponentDrewThree
                 | Self::OpponentCastThreeSpells
+                | Self::OpponentCastBlueSpell
                 | Self::OpponentCreatureArrivals
                 | Self::DamagedByTwoCreatures
                 | Self::OpponentGraveyardArrivals
@@ -120,6 +160,7 @@ impl AlternativeCastCondition {
             | Self::OpponentGainedLife
             | Self::OpponentDrewThree
             | Self::OpponentCastThreeSpells
+            | Self::OpponentCastBlueSpell
             | Self::OpponentCreatureArrivals
             | Self::DamagedByTwoCreatures
             | Self::OpponentGraveyardArrivals
@@ -460,6 +501,7 @@ pub enum CastPermission {
         #[serde(default, skip_serializing_if = "is_zero")]
         life_payment: u32,
     },
+    CommanderFlashback { mana: ManaCost },
     Escape {
         mana: ManaCost,
         exile_other_count: u16,
@@ -489,6 +531,10 @@ pub enum CastPermission {
     },
     Warp {
         mana: ManaCost,
+    },
+    Miracle {
+        mana: ManaCost,
+        x_units: u8,
     },
     Suspend {
         mana: ManaCost,
@@ -603,6 +649,10 @@ pub enum CastPermission {
         #[serde(default)]
         condition: AlternativeCastCondition,
     },
+    AlternativeFixedPayment {
+        condition: AlternativeCastCondition,
+        payment: FixedAlternatePayment,
+    },
     AlternateCostWithObjectCost {
         mana: ManaCost,
         object_cost: SelectedCost,
@@ -657,6 +707,37 @@ pub enum CastRestriction {
 }
 
 /// Only stable, controller-scoped, public counts have a cast-time owner.
+/// Exact stable public predicates admitted for a spell that gains Flash itself.
+pub fn conditional_flash_keyword_supported(condition: &super::quantity::PublicCondition) -> bool {
+    use super::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryReduction, TurnMetric, ZoneScope};
+    let PublicCondition::QuantityAtLeast { subject: ConditionSubject::Source, quantity, minimum } = condition
+        else { return false };
+    match (&quantity.domain, quantity.reduction, *minimum) {
+        (QueryDomain::Battlefield, QueryReduction::Count, 1) => {
+            let [subtype] = quantity.predicate.subtypes_all.as_slice() else { return false };
+            let types_all = if super::land_type_override::is_land_subtype_token(subtype) {
+                vec![CardType::Land]
+            } else {
+                Vec::new()
+            };
+            quantity.predicate == ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all,
+                subtypes_all: vec![subtype.clone()],
+                ..ObjectPredicate::default()
+            }
+        }
+        (QueryDomain::TurnHistory(TurnMetric::CommittedCrime { scope: ZoneScope::Controller }),
+            QueryReduction::Count, 1) => quantity.predicate == ObjectPredicate::default(),
+        (QueryDomain::Graveyard { scope: ZoneScope::Controller }, QueryReduction::DistinctManaValues, 5) =>
+            quantity.predicate == ObjectPredicate {
+                zones: vec![Zone::Graveyard], token: Some(false), ..ObjectPredicate::default()
+            },
+        _ => false,
+    }
+}
+
 fn validate_cast_condition(
     condition: &super::quantity::PublicCondition,
     flash: bool,
@@ -665,6 +746,9 @@ fn validate_cast_condition(
         ConditionSubject, PublicCondition, QueryDomain, QueryReduction, TurnMetric, ZoneScope,
     };
     condition.validate_stable().map_err(|_| "invalid public cast condition")?;
+    if flash && conditional_flash_keyword_supported(condition) {
+        return Ok(());
+    }
     let PublicCondition::QuantityAtLeast {
         subject: ConditionSubject::Source, quantity, minimum,
     } = condition else {
@@ -685,7 +769,7 @@ fn validate_cast_condition(
                 && *predicate == ObjectPredicate {
                     colors_any: predicate.colors_any.clone(), ..base.clone()
                 })
-                || (flash && *minimum == 1 && predicate.subtypes_all.len() == 1
+                || (*minimum == 1 && predicate.subtypes_all.len() == 1
                     && *predicate == ObjectPredicate {
                         subtypes_all: predicate.subtypes_all.clone(), ..base.clone()
                     })
@@ -746,6 +830,7 @@ impl CastPermission {
     pub fn alternate_mana_cost(&self) -> Option<ManaCost> {
         match self {
             Self::Flashback { mana, .. }
+            | Self::CommanderFlashback { mana }
             | Self::Escape { mana, .. }
             | Self::Evoke { mana, .. }
             | Self::Sneak { mana }
@@ -753,9 +838,9 @@ impl CastPermission {
             | Self::Madness { mana }
             | Self::Spectacle { mana }
             | Self::Foretell { mana }
-            | Self::Plot { mana }
             | Self::Warp { mana }
             | Self::Suspend { mana, .. }
+            | Self::Miracle { mana, .. }
             | Self::Dash { mana }
             | Self::Blitz { mana }
             | Self::Emerge { mana, .. }
@@ -772,6 +857,9 @@ impl CastPermission {
             | Self::EvokeHandExile { mana, .. }
             | Self::AlternativeFixedMana { mana, .. }
             | Self::AlternateCostWithObjectCost { mana, .. } => Some(*mana),
+            Self::AlternativeFixedPayment { .. } => Some(ManaCost { generic: 0, colored: [0; 6] }),
+            // The printed Plot price is paid for the hand special action.
+            Self::Plot { .. } => Some(ManaCost { generic: 0, colored: [0; 6] }),
             Self::BattlefieldAltCostGrant {
                 mana,
                 without_mana_cost: false,
@@ -839,6 +927,23 @@ impl CastPermission {
         }
     }
 
+    /// Prices wired to the ordinary cast declaration and its exact receipt.
+    pub fn buyback_live_price(&self) -> Option<(ManaCost, &[BuybackAdditionalCost])> {
+        use BuybackAdditionalCost::{LifePayment, RandomDiscard, Selected};
+        use super::selected_cost::{PayerAccess, SelectedOperation};
+        let Self::Buyback { mana, additional_costs } = self else { return None };
+        match additional_costs.as_slice() {
+            [] | [LifePayment { .. }] | [LifePayment { .. }, RandomDiscard { count: 1 }] => {}
+            [Selected { term }] if matches!((term.operation, term.access),
+                (SelectedOperation::Sacrifice, PayerAccess::ControlledBattlefield)
+                    | (SelectedOperation::Discard, PayerAccess::OwnHand)) => {}
+            _ => return None,
+        }
+        additional_costs.iter().all(|cost| cost.validate().is_ok()
+            && !matches!(cost, LifePayment { amount } if *amount > i32::MAX as u32))
+            .then_some((*mana, additional_costs.as_slice()))
+    }
+
     /// True when this `Buyback` permission carries any nonmana additional cost.
     pub fn has_nonmana_buyback_cost(&self) -> bool {
         !self.buyback_additional_costs().is_empty()
@@ -900,9 +1005,14 @@ impl CastPermission {
     pub fn cast_method(&self) -> Option<CastMethod> {
         match self {
             Self::GraveyardDiscard { .. } => Some(CastMethod::GraveyardDiscard),
-            Self::Flashback { .. } => Some(CastMethod::Flashback),
+            Self::JumpStart => Some(CastMethod::JumpStart),
+            Self::Aftermath => Some(CastMethod::Aftermath),
+            Self::Harmonize { .. } => Some(CastMethod::Harmonize),
+            Self::Offering { .. } => Some(CastMethod::Offering),
+            Self::Sneak { .. } => Some(CastMethod::Sneak),
+            Self::Flashback { .. } | Self::CommanderFlashback { .. } => Some(CastMethod::Flashback),
             Self::Escape { .. } => Some(CastMethod::Escape),
-            Self::Evoke { .. } => Some(CastMethod::Evoke),
+            Self::Evoke { .. } | Self::EvokeHandExile { .. } => Some(CastMethod::Evoke),
             Self::Bestow { .. } => Some(CastMethod::Bestow),
             Self::Madness { .. } => Some(CastMethod::Madness),
             Self::Spectacle { .. } => Some(CastMethod::Spectacle),
@@ -912,7 +1022,8 @@ impl CastPermission {
             Self::AlternateCostWithObjectCost { .. } if self.web_slinging_term().is_some() => {
                 Some(CastMethod::WebSlinging)
             }
-            Self::AlternativeFixedMana { .. } => Some(CastMethod::AlternativeFixedMana),
+            Self::AlternativeFixedMana { .. } | Self::AlternativeFixedPayment { .. } =>
+                Some(CastMethod::AlternativeFixedMana),
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
             | Self::ClassicFlashCleanup
@@ -921,13 +1032,12 @@ impl CastPermission {
             | Self::CommanderTargetFlash
             | Self::CannotBeCountered
             | Self::Suspend { .. }
+            | Self::Miracle { .. }
             | Self::Buyback { .. }
             | Self::Dash { .. }
             | Self::Blitz { .. }
             | Self::Retrace
-            | Self::JumpStart
             | Self::Rebound
-            | Self::Aftermath
             | Self::Mayhem { .. }
             | Self::Convoke
             | Self::Delve
@@ -942,11 +1052,8 @@ impl CastPermission {
             | Self::Prototype { .. }
             | Self::Mutate { .. }
             | Self::BeamMeUp { .. }
-            | Self::Harmonize { .. }
-            | Self::Offering { .. }
             | Self::Disturb { .. }
             | Self::Impending { .. }
-            | Self::EvokeHandExile { .. }
             | Self::SourceOnceOwnTurn { .. }
             | Self::BattlefieldAltCostGrant { .. }
             | Self::PlayFromTopOfLibrary { .. }
@@ -956,8 +1063,7 @@ impl CastPermission {
             | Self::GraveyardIf { .. }
             | Self::GraveyardAfterDifferentNameDeath
             | Self::PrintedPublicZones { .. }
-            | Self::RestrictedWindow { .. }
-            | Self::Sneak { .. } => None,
+            | Self::RestrictedWindow { .. } => None,
         }
     }
 
@@ -969,6 +1075,7 @@ impl CastPermission {
                 | Self::GraveyardAfterDifferentNameDeath
                 | Self::GraveyardDiscard { .. }
                 | Self::Flashback { .. }
+                | Self::CommanderFlashback { .. }
                 | Self::Escape { .. }
                 | Self::Retrace
                 | Self::JumpStart
@@ -988,6 +1095,7 @@ impl CastPermission {
                 | Self::Foretell { .. }
                 | Self::Plot { .. }
                 | Self::Suspend { .. }
+                | Self::Miracle { .. }
                 | Self::Rebound
                 | Self::CastFromExile { .. }
                 | Self::BattlefieldAltCostGrant {
@@ -1035,6 +1143,7 @@ impl CastPermission {
             self,
             Self::Evoke { .. }
                 | Self::EvokeHandExile { .. }
+                | Self::Offering { .. }
                 | Self::Impending { .. }
                 | Self::Sneak { .. }
                 | Self::Bestow { .. }
@@ -1046,6 +1155,7 @@ impl CastPermission {
                 | Self::Prototype { .. }
                 | Self::Mutate { .. }
                 | Self::AlternativeFixedMana { .. }
+                | Self::AlternativeFixedPayment { .. }
                 | Self::AlternateCostWithObjectCost { .. }
         )
     }
@@ -1061,7 +1171,7 @@ impl CastPermission {
     pub const fn is_exile_on_resolution_or_leave(&self) -> bool {
         matches!(
             self,
-            Self::Flashback { .. }
+            Self::Flashback { .. } | Self::CommanderFlashback { .. }
                 | Self::JumpStart
                 | Self::Aftermath
                 | Self::Harmonize { .. }
@@ -1087,6 +1197,7 @@ impl CastPermission {
         match self {
             Self::Spectacle { .. } => Some(AlternativeCastCondition::OpponentLostLife),
             Self::AlternativeFixedMana { condition, .. }
+            | Self::AlternativeFixedPayment { condition, .. }
             | Self::AlternateCostWithObjectCost { condition, .. } => Some(condition.clone()),
             _ => None,
         }
@@ -1136,7 +1247,7 @@ impl CastPermission {
     pub const fn keyword_name(&self) -> Option<&'static str> {
         match self {
             Self::PrintedFlash => Some("flash"),
-            Self::Flashback { .. } => Some("flashback"),
+            Self::Flashback { .. } | Self::CommanderFlashback { .. } => Some("flashback"),
             Self::Escape { .. } => Some("escape"),
             Self::Evoke { .. } => Some("evoke"),
             Self::Sneak { .. } => Some("sneak"),
@@ -1147,6 +1258,7 @@ impl CastPermission {
             Self::Plot { .. } => Some("plot"),
             Self::Warp { .. } => Some("warp"),
             Self::Suspend { .. } => Some("suspend"),
+            Self::Miracle { .. } => Some("miracle"),
             Self::Buyback { .. } => Some("buyback"),
             Self::Dash { .. } => Some("dash"),
             Self::Blitz { .. } => Some("blitz"),
@@ -1184,6 +1296,7 @@ impl CastPermission {
             | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
             | Self::AlternativeFixedMana { .. }
+            | Self::AlternativeFixedPayment { .. }
             | Self::AlternateCostWithObjectCost { .. }
             | Self::GraveyardDiscard { .. }
             | Self::FlashIf { .. }
@@ -1203,6 +1316,7 @@ impl CastPermission {
             Self::PlayFromTopOfLibrary { .. } => zone == Zone::Library,
             Self::GraveyardDiscard { .. }
             | Self::Flashback { .. }
+            | Self::CommanderFlashback { .. }
             | Self::Escape { .. }
             | Self::Retrace
             | Self::JumpStart
@@ -1228,6 +1342,7 @@ impl CastPermission {
             | Self::Foretell { .. }
             | Self::Plot { .. }
             | Self::Suspend { .. }
+            | Self::Miracle { .. }
             | Self::CastFromExile { .. } => zone == Zone::Exile,
             Self::Rebound => matches!(zone, Zone::Hand | Zone::Exile),
             Self::PrintedFlash
@@ -1261,6 +1376,7 @@ impl CastPermission {
             | Self::Mutate { .. }
             | Self::Offering { .. }
             | Self::AlternativeFixedMana { .. }
+            | Self::AlternativeFixedPayment { .. }
             | Self::AlternateCostWithObjectCost { .. }
             | Self::RestrictedWindow { .. } => zone == Zone::Hand,
         }
@@ -1276,6 +1392,7 @@ impl CastPermission {
             | Self::GraveyardAfterDifferentNameDeath => true,
             Self::GraveyardDiscard { .. } => true,
             Self::Flashback { life_payment, .. } => *life_payment > 0,
+            Self::CommanderFlashback { .. } => true,
             Self::FlashWithCondition { .. }
             | Self::ClassicFlashCleanup
             | Self::ManaSurchargeFlash { .. }
@@ -1291,6 +1408,7 @@ impl CastPermission {
             | Self::Plot { .. }
             | Self::Warp { .. }
             | Self::Suspend { .. }
+            | Self::Miracle { .. }
             | Self::Buyback { .. }
             | Self::Dash { .. }
             | Self::Blitz { .. }
@@ -1322,6 +1440,7 @@ impl CastPermission {
             | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
             | Self::AlternativeFixedMana { .. }
+            | Self::AlternativeFixedPayment { .. }
             | Self::AlternateCostWithObjectCost { .. }
             | Self::RestrictedWindow { .. } => true,
         }
@@ -1350,6 +1469,7 @@ impl CastPermission {
                 .map_err(|_| {
                     "Escape requires a positive count of other own graveyard cards to exile"
                 }),
+            Self::Miracle { x_units: 2.., .. } => Err("unsupported Miracle X multiplicity"),
             Self::Suspend {
                 time_counters: 0, ..
             } => Err("Suspend requires a positive time counter count"),
@@ -1396,6 +1516,7 @@ impl CastPermission {
             Self::GraveyardDiscard { count: 1 | 2 } => Ok(()),
             Self::GraveyardDiscard { .. } => Err("Graveyard discard requires one or two cards"),
             Self::AlternativeFixedMana { condition, .. } => condition.validate(),
+            Self::AlternativeFixedPayment { condition, payment } => payment.validate(condition),
             Self::CastFromExile { timing, mana }
                 if *timing == ExileCastTiming::MayPlayLand && mana.is_some() =>
             {
@@ -1489,11 +1610,9 @@ impl CastPermission {
                 Ok(())
             }
             Self::Offering { subtype } => {
-                if subtype.is_empty()
-                    || subtype.trim() != subtype
-                    || subtype.to_ascii_lowercase() != *subtype
+                if crate::game::effects::CREATURE_SUBTYPES.binary_search(&subtype.as_str()).is_err()
                 {
-                    return Err("Offering subtype must be a non-empty trimmed lowercase string");
+                    return Err("Offering requires a canonical creature subtype");
                 }
                 Ok(())
             }
@@ -1610,6 +1729,7 @@ impl CastPermission {
             | Self::CommanderTargetFlash
             | Self::CannotBeCountered
             | Self::Flashback { .. }
+            | Self::CommanderFlashback { .. }
             | Self::Sneak { .. }
             | Self::Bestow { .. }
             | Self::Madness { .. }
@@ -1618,6 +1738,7 @@ impl CastPermission {
             | Self::Plot { .. }
             | Self::Warp { .. }
             | Self::Suspend { .. }
+            | Self::Miracle { .. }
             | Self::Impending { .. }
             | Self::Dash { .. }
             | Self::Blitz { .. }
@@ -1682,13 +1803,133 @@ pub enum CastMethod {
     Spectacle,
     Foretell,
     Plot,
+    Disguise,
     Warp,
     AlternativeFixedMana,
     WebSlinging,
     GraveyardDiscard,
+    JumpStart,
+    Aftermath,
+    Harmonize,
+    Offering,
+    Sneak,
     WithoutManaCost,
+    LibraryTopLife,
     Overload,
     Cleave,
+}
+
+/// CR 702.74a. This is a normal, mandatory self-entry trigger.
+pub fn evoke_entry_subscription() -> crate::game::events::Subscription {
+    use crate::game::events::{
+        Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription,
+        Timing, ZoneTiming,
+    };
+    Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Zone {
+            transition: ZoneTiming::Enter,
+            subject: SubjectRelation::Source,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..Default::default()
+            },
+            token: None,
+            mana_value_at_most: None,
+            equipped: None,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: Some(InterveningCondition::SourceEvoked),
+    }
+}
+
+/// A legacy permission alone cannot safely authorize a cast without its
+/// paired battlefield trigger. The cast method identifies one exact price.
+pub(crate) fn bound_evoke_permission(
+    definition: &super::CardDefinition,
+) -> Option<&CastPermission> {
+    if definition.secondary_face.is_some() || !definition.has_type(CardType::Creature) {
+        return None;
+    }
+    let mut prices = definition.abilities.iter().filter_map(|ability| match &ability.kind {
+        super::AbilityKind::CastPermission { permission }
+            if permission.cast_method() == Some(CastMethod::Evoke) => Some((ability, permission)),
+        _ => None,
+    });
+    let (carrier, permission) = prices.next()?;
+    let price_supported = match permission {
+        CastPermission::Evoke { extended_mana: None, .. } => true,
+        CastPermission::EvokeHandExile { mana, exile_hand_color } => {
+            mana.generic == 0 && mana.colored == [0; 6] && *exile_hand_color != ManaColor::Colorless
+                && definition.spell_ability().is_some_and(|ability| ability.costs.is_none())
+        }
+        _ => false,
+    };
+    if !price_supported || prices.next().is_some() {
+        return None;
+    }
+    let trigger_id = format!("{}:evoke-entry", carrier.id);
+    let trigger = definition.abilities.iter().find(|ability| ability.id == trigger_id)?;
+    let has_exact_trigger = matches!(
+        &trigger.kind,
+        super::AbilityKind::Triggered { event: super::TriggerEvent::Subscription(subscription) }
+            if *subscription == evoke_entry_subscription()
+    ) && trigger.targets.is_empty()
+        && trigger.target_groups.is_empty()
+        && trigger.costs.is_none()
+        && !trigger.has_mode_shape()
+        && trigger.instructions == [super::Operation::SacrificeSourceByCurrentController];
+    has_exact_trigger.then_some(permission)
+}
+
+/// One Offering price on the normal front face. Its selected payment is
+/// attached to the spell program only for this cast route.
+pub(crate) fn offering_subtype(definition: &super::CardDefinition) -> Option<&str> {
+    if definition.secondary_face.is_some() || !definition.has_type(CardType::Creature)
+        || definition.spell_ability().is_none_or(|spell| spell.costs.is_some())
+        || definition.mana_cost.is_none()
+    {
+        return None;
+    }
+    let mut terms = definition.abilities.iter().filter_map(|ability| match &ability.kind {
+        super::AbilityKind::CastPermission {
+            permission: CastPermission::Offering { subtype },
+        } => Some(subtype.as_str()),
+        _ => None,
+    });
+    let subtype = terms.next()?;
+    (terms.next().is_none()
+        && crate::game::effects::CREATURE_SUBTYPES.binary_search(&subtype).is_ok()).then_some(subtype)
+}
+
+impl super::CardDefinition {
+    pub(crate) fn harmonize_terms(&self) -> Option<(ManaCost, bool)> {
+        if self.layout != super::CardLayout::Single || self.secondary_face.is_some()
+            || !(self.has_type(CardType::Instant) || self.has_type(CardType::Sorcery))
+        {
+            return None;
+        }
+        let spell = self.spell_ability()?;
+        let mut prices = self.abilities.iter().filter_map(|ability| match ability.kind {
+            super::AbilityKind::CastPermission { permission: CastPermission::Harmonize { mana, announced_x } }
+                => Some((mana, announced_x)),
+            _ => None,
+        });
+        let (mana, announced_x) = prices.next()?;
+        let expected = super::cost::CostSpec { x_units: u16::from(u8::from(announced_x)), ..Default::default() };
+        let empty = super::cost::CostSpec::default();
+        (prices.next().is_none() && spell.costs.as_ref().unwrap_or(&empty) == &expected)
+            .then_some((mana, announced_x))
+    }
+
+    pub(crate) fn valid_jump_start_source(&self) -> bool {
+        self.layout == super::CardLayout::Single
+            && self.secondary_face.is_none()
+            && self.mana_cost.is_some()
+            && (self.has_type(super::CardType::Instant) || self.has_type(super::CardType::Sorcery))
+            && self.spell_ability().is_some_and(|spell| spell.costs.is_none())
+    }
 }
 
 /// Use the same method-specific spell costs for the offer, payment and restore.
@@ -1699,7 +1940,49 @@ pub(crate) fn priced_spell<'a>(
     method: CastMethod,
 ) -> Result<std::borrow::Cow<'a, super::AbilityDefinition>, crate::game::wire::Error> {
     use crate::game::wire::{Error, ErrorCode};
-    if !matches!(method, CastMethod::WebSlinging | CastMethod::GraveyardDiscard) {
+    if method == CastMethod::Bestow {
+        let enchant = super::attachment::bestow_enchant(definition)
+            .filter(|_| definition.spell_ability().is_some_and(|spell| spell.id == ability.id))
+            .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing admitted Bestow spell"))?;
+        let mut bestowed = ability.clone();
+        bestowed.targets.push(enchant.target_requirement());
+        return Ok(std::borrow::Cow::Owned(bestowed));
+    }
+    let invalid = || Error::new(ErrorCode::InvalidState, "Invalid cast payment program");
+    if method == CastMethod::AlternativeFixedMana
+        && definition.abilities.iter().any(|ability| matches!(ability.kind,
+            super::AbilityKind::CastPermission { permission: CastPermission::AlternativeFixedPayment { .. } }))
+    {
+        let (_, payment) = bound_fixed_alternate(definition, ability).ok_or_else(invalid)?;
+        let spec = payment.cost_spec();
+        spec.validate()?;
+        let mut priced = ability.clone();
+        priced.costs = Some(spec);
+        return Ok(std::borrow::Cow::Owned(priced));
+    }
+    let evoke_term = if method == CastMethod::Evoke {
+        match bound_evoke_permission(definition).ok_or_else(invalid)? {
+            CastPermission::Evoke { .. } => return Ok(std::borrow::Cow::Borrowed(ability)),
+            CastPermission::EvokeHandExile { exile_hand_color, .. } => Some(SelectedCost {
+                operation: SelectedOperation::Exile,
+                access: PayerAccess::OwnHand,
+                source_relation: SourceRelation::Another,
+                count: 1,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    colors_all: vec![*exile_hand_color],
+                    ..Default::default()
+                }),
+            }),
+            _ => return Err(invalid()),
+        }
+    } else {
+        None
+    };
+    if !matches!(
+        method,
+        CastMethod::WebSlinging | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Evoke | CastMethod::Offering | CastMethod::Sneak
+    ) {
         return Ok(std::borrow::Cow::Borrowed(ability));
     }
     let mut payments = definition.abilities.iter().filter_map(|ab| match &ab.kind {
@@ -1714,13 +1997,45 @@ pub(crate) fn priced_spell<'a>(
             count: *count,
             predicate: None,
         }),
+        super::AbilityKind::CastPermission {
+            permission: CastPermission::JumpStart,
+        } if method == CastMethod::JumpStart => Some(SelectedCost {
+            operation: SelectedOperation::Discard,
+            access: PayerAccess::OwnHand,
+            source_relation: SourceRelation::Another,
+            count: 1,
+            predicate: None,
+        }),
         _ => None,
     });
-    let invalid = || Error::new(ErrorCode::InvalidState, "Invalid cast payment program");
-    let term = payments.next().ok_or_else(invalid)?;
+    let term = if method == CastMethod::Sneak {
+        crate::game::actions::sneak::printed_price(definition).ok_or_else(invalid)?;
+        SelectedCost {
+            operation: SelectedOperation::ReturnToOwnerHand,
+            access: PayerAccess::ControlledBattlefield,
+            source_relation: SourceRelation::Another,
+            count: 1,
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![super::CardType::Creature],
+                combat_state: Some(super::object_predicate::CombatStateFilter::UnblockedAttacking),
+                ..Default::default()
+            }),
+        }
+    } else if method == CastMethod::Offering {
+        let subtype = offering_subtype(definition).ok_or_else(invalid)?;
+        SelectedCost::sacrifice(1, SourceRelation::Another, Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            subtypes_all: vec![subtype.into()],
+            ..Default::default()
+        }))
+    } else {
+        evoke_term.or_else(|| payments.next()).ok_or_else(invalid)?
+    };
     if payments.next().is_some()
         || definition.secondary_face.is_some()
         || (method == CastMethod::WebSlinging && !definition.has_type(CardType::Creature))
+        || (method == CastMethod::JumpStart && !definition.valid_jump_start_source())
         || !matches!(ability.kind, super::AbilityKind::Spell)
         || definition.spell_ability().is_none_or(|spell| spell.id != ability.id)
         || ability.costs.is_some()
@@ -1743,9 +2058,19 @@ impl CastMethod {
         *self == Self::Printed
     }
 
+    /// A committed cast by these methods replaces every departure from the stack.
+    pub(crate) const fn exiles_on_stack_departure(self) -> bool {
+        matches!(self, Self::Flashback | Self::JumpStart | Self::Aftermath | Self::Harmonize)
+    }
+
+    /// These routes may have an authored variable mana price.
+    pub fn permits_announced_mana_x(self) -> bool {
+        matches!(self, Self::Printed | Self::Harmonize)
+    }
+
     /// True for any printed fixed-mana alternate cost method.
     pub fn is_alternate_mana(&self) -> bool {
-        (self.is_printed_permission_method() && *self != Self::GraveyardDiscard)
+        (self.is_printed_permission_method() && !matches!(*self, Self::GraveyardDiscard | Self::JumpStart | Self::Aftermath | Self::Offering))
             || matches!(*self, Self::Overload | Self::Cleave)
     }
 
@@ -1762,10 +2087,16 @@ impl CastMethod {
                 | Self::Spectacle
                 | Self::Foretell
                 | Self::Plot
+                | Self::Disguise
                 | Self::Warp
                 | Self::AlternativeFixedMana
                 | Self::WebSlinging
                 | Self::GraveyardDiscard
+                | Self::JumpStart
+                | Self::Aftermath
+                | Self::Harmonize
+                | Self::Offering
+                | Self::Sneak
         )
     }
 }
@@ -2189,7 +2520,7 @@ mod tests {
         assert!(sneak.validate().is_ok());
         assert_eq!(sneak.keyword_name(), Some("sneak"));
         assert_eq!(sneak.alternate_mana_cost(), Some(mana(0, [0, 1, 0, 0, 0, 0])));
-        assert_eq!(sneak.cast_method(), None);
+        assert_eq!(sneak.cast_method(), Some(CastMethod::Sneak));
         assert!(sneak.is_hand_alternate_route());
         assert!(sneak.can_cast_from_zone(Zone::Hand));
         assert!(!sneak.can_cast_from_zone(Zone::Graveyard));
@@ -2730,7 +3061,7 @@ mod tests {
             harmonize.alternate_mana_cost(),
             Some(mana(3, [0, 0, 0, 0, 1, 0]))
         );
-        assert_eq!(harmonize.cast_method(), None);
+        assert_eq!(harmonize.cast_method(), Some(CastMethod::Harmonize));
         assert!(harmonize.is_graveyard_permission());
         assert!(harmonize.is_exile_on_resolution_or_leave());
         assert!(harmonize.can_cast_from_zone(Zone::Graveyard));
@@ -2758,7 +3089,8 @@ mod tests {
         assert!(offering.validate().is_ok());
         assert_eq!(offering.keyword_name(), Some("offering"));
         assert_eq!(offering.alternate_mana_cost(), None);
-        assert_eq!(offering.cast_method(), None);
+        assert_eq!(offering.cast_method(), Some(CastMethod::Offering));
+        assert!(offering.is_hand_alternate_route());
         assert!(!offering.is_graveyard_permission());
         assert!(!offering.is_exile_on_resolution_or_leave());
         assert!(offering.can_cast_from_zone(Zone::Hand));
@@ -2861,7 +3193,7 @@ mod tests {
         assert!(evoke_exile.validate().is_ok());
         assert_eq!(evoke_exile.keyword_name(), Some("evoke"));
         assert_eq!(evoke_exile.alternate_mana_cost(), Some(mana(0, [0; 6])));
-        assert_eq!(evoke_exile.cast_method(), None);
+        assert_eq!(evoke_exile.cast_method(), Some(CastMethod::Evoke));
         assert!(evoke_exile.is_hand_alternate_route());
         assert!(evoke_exile.can_cast_from_zone(Zone::Hand));
         assert!(!evoke_exile.can_cast_from_zone(Zone::Exile));

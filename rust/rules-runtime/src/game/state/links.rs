@@ -62,6 +62,12 @@ impl State {
             .or_else(|| self.tombstones.get(&object).map(|last| last.owner))
     }
 
+    /// Retain printed source identity for abilities of objects that have ceased.
+    pub(crate) fn retained_object_definition(&self, object: super::ObjectId) -> Option<&str> {
+        self.card(object).map(|card| card.definition.as_str())
+            .or_else(|| self.tombstones.get(&object).map(|last| last.definition.as_str()))
+    }
+
     /// A row can be historical even when it no longer participates in the game.
     pub fn recognized_incarnation(&self, reference: ObjectRef) -> bool {
         self.card(reference.id)
@@ -148,15 +154,48 @@ impl State {
             self.timestamp
                 .checked_add(1)
                 .ok_or(StateError::Limit("attachment timestamp"))?;
+            let bestow_form = self.object(source)?.bestow_form;
             self.detach_raw(source)?;
             let timestamp = self.next_timestamp()?;
             let attachment = self.object_mut(source)?;
             attachment.attached_to = Some(AttachmentTarget::Object(target));
+            attachment.bestow_form = bestow_form;
             attachment.attachment_timestamp = Some(timestamp);
             attachment.attachment_effect = effect;
             self.object_mut(target)?.attachments.insert(source);
             self.sync_control_effects_on_link_change()?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn install_bestowed_form(
+        &mut self,
+        catalog: &Catalog,
+        source: ObjectRef,
+    ) -> Result<(), StateError> {
+        let card = self.object(source)?;
+        if catalog.schema_version() < 6
+            || card.face_down
+            || !catalog.card(&card.definition).is_some_and(|definition|
+                crate::game::artifacts::attachment::bestow_enchant(definition).is_some())
+            || match card.zone {
+                Zone::Stack => card.attached_to.is_some(),
+                Zone::Battlefield => !matches!(card.attached_to, Some(AttachmentTarget::Object(_))),
+                _ => true,
+            }
+        {
+            return Err(StateError::InvalidMutation("bestowed form requires its spell or attached permanent"));
+        }
+        self.object_mut(source)?.bestow_form = Some(super::BestowForm::Bestowed);
+        Ok(())
+    }
+
+    pub(crate) fn end_bestow_on_stack(&mut self, source: ObjectRef) -> Result<(), StateError> {
+        let card = self.object_mut(source)?;
+        if card.zone != Zone::Stack || !card.is_bestowed() {
+            return Err(StateError::InvalidMutation("ending Bestow requires its exact stack spell"));
+        }
+        card.bestow_form = Some(super::BestowForm::RevertedOnStack);
         Ok(())
     }
 

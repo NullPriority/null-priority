@@ -190,14 +190,7 @@ pub(super) fn execute_shuffle_target_into_library_then_owner_discovers(
         .map_err(|error| effect_error(entry, error))?
         .owner;
     let mana_value = layers::predicates::mana_value_of(state, catalog, object)?.unwrap_or(0);
-    let proposal = ZoneProposal::for_object(state, object, Zone::Library, None)
-        .map_err(|error| effect_error(entry, error))?;
-    let arrival = events::move_zone(state, catalog, proposal)
-        .map_err(|error| effect_error(entry, error))?;
-    let shuffle_cause = Some(arrival.event).or_else(|| cause(entry));
-    events::shuffle_library_for_effect(state, owner, shuffle_cause)
-        .map_err(|error| effect_error(entry, error))?;
-    discover::execute_discover_for_player(state, catalog, entry, owner, mana_value, path)
+    discover::shuffle_then_discover(state, catalog, entry, path, object, owner, mana_value)
 }
 
 /// Collect distinct surviving graveyard creature/planeswalker target incarnations.
@@ -770,7 +763,20 @@ mod tests {
 
     #[test]
     fn zoyowas_justice_shuffles_permanent_and_owner_discovers_lki_mv() {
-        let catalog = test_catalog();
+        let mut spell = card_def(SPELL_ID, vec![CardType::Sorcery], Some(mana(4, 2)),
+            vec![Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target: 0 }]);
+        spell.abilities[0].targets = vec![crate::game::artifacts::TargetRequirement::Object {
+            predicate: crate::game::artifacts::ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Artifact],
+                ..Default::default()
+            },
+        }];
+        let catalog = fixture_catalog_v6(vec![
+            spell,
+            card_def(ARTIFACT_MV2_ID, vec![CardType::Artifact], Some(mana(2, 0)), vec![]),
+            card_def(DISCOVER_HIT_ID, vec![CardType::Sorcery], Some(mana(1, 0)), vec![]),
+            card_def(LAND_ID, vec![CardType::Land], None, vec![]),
+        ]).unwrap();
         let mut state = build_state(
             &catalog,
             11,
@@ -821,6 +827,18 @@ mod tests {
             TriggerContext::default(),
         );
         let path = InstructionPath::flat(0).unwrap();
+        let mut entry = entry;
+        state.scheduler.turn.step = crate::game::scheduler::Step::Upkeep;
+        entry.public_announcement = Some(events::emit(&mut state, EventKind::Scheduler(
+            crate::game::scheduler::SchedulerEvent::StackAdded {
+                stack: entry.id, controller: entry.object.controller,
+                disclosure: Some(crate::game::scheduler::PublicStackAnnouncement {
+                    source: entry.object.source.unwrap(), program: entry.object.program.clone(),
+                    basis: crate::game::scheduler::StackDisclosureBasis::PublicSource,
+                }),
+            }
+        )).unwrap());
+        state.scheduler.stack.push(entry.clone());
         let progress = execute_shuffle_target_into_library_then_owner_discovers(
             &mut state, &catalog, &entry, 0, &path,
         )
@@ -833,8 +851,11 @@ mod tests {
             panic!("expected Discover pending instruction");
         };
         assert_eq!(request.actor(), OPPONENT);
-        assert!(request.allow_non_controller_actor);
+        assert_ne!(request.actor(), entry.object.controller);
         assert_eq!(request.max_mana_value, 2);
+        let mut forged = request.clone();
+        forged.max_mana_value = 3;
+        assert!(forged.validate(&state, &catalog, &entry).is_err());
         let done = discover::resume_discover(
             &mut state,
             &catalog,

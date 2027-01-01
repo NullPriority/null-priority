@@ -1019,6 +1019,14 @@ fn condition_card_facts_reject_self_attach_dangling_and_mismatch_and_intervening
         .expect("opponent has more lands valid");
     validate_intervening_condition(&InterveningCondition::EntrantNameAbsent)
         .expect("entrant name absent valid");
+    validate_intervening_condition(&InterveningCondition::OtherEnteredLandSubtypeCount {
+        subtype: "forest".into(), minimum: 5,
+    }).expect("entrant-relative land count valid");
+    for (subtype, minimum) in [("forest", 0), ("Forest", 5)] {
+        assert!(validate_intervening_condition(&InterveningCondition::OtherEnteredLandSubtypeCount {
+            subtype: subtype.into(), minimum,
+        }).is_err());
+    }
     validate_intervening_condition(&InterveningCondition::SourceInZone {
         zone: Zone::Graveyard,
     })

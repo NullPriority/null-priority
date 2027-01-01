@@ -525,13 +525,16 @@ pub(crate) fn try_lower_w8_mana_condition(
             attachment: None,
             mana_self_damage: None,
             mana_life_gain: None,
+            mana_aftermath: None,
             skip_actor_untap: false,
             class_level_equals: None,
             local_mana_adjustment: None,
             forecast: false,
+            boast: false,
             saddle_threshold: None,
             source_payment: None,
             waterbend: None,
+            pay_mana_of_source_chosen_color: false,
         };
         requirements
             .validate()

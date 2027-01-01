@@ -68,6 +68,13 @@ pub struct CostSpec {
     pub x_min: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kicker: Option<ManaCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicker_life: Option<u32>,
+    /// One selected object payment required only when the spell's Kicker is paid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicker_object: Option<Box<ObjectCost>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_target_mana: Option<PerTargetManaCost>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addons: Vec<RepeatableAddon>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -102,6 +109,21 @@ pub struct CostSpec {
     /// Optional upper bound on the announced value of `X` (CR 107.3a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x_limit: Option<AnnouncedXLimit>,
+}
+
+/// One fixed additional mana price for each announced target after the first.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PerTargetManaCost {
+    pub mana: ManaCost,
+}
+
+impl PerTargetManaCost {
+    pub fn charged_targets(&self, count: usize) -> Result<u32, Error> {
+        u32::try_from(count.saturating_sub(1)).map_err(|_| {
+            Error::new(ErrorCode::InvalidSelection, "Per-target payment count overflows")
+        })
+    }
 }
 
 /// Optional CR 107.3a upper bound on the announced value of `X`.
@@ -1651,7 +1673,7 @@ pub(crate) fn validate_required_colored_mana(
     cost: Option<&CostSpec>,
 ) -> Result<(), Error> {
     let mut required_colored = [0u32; 6];
-    if declaration.kicker_paid {
+    if declaration.kicker_paid && !cost.is_some_and(|spec| spec.kicker_life.is_some()) {
         let Some(kicker) = cost.and_then(|spec| spec.kicker.as_ref()) else {
             return Err(Error::new(
                 ErrorCode::InvalidState,
@@ -1696,7 +1718,42 @@ pub(crate) fn validate_required_colored_mana(
     Ok(())
 }
 
+fn selected_kicker_object_is_supported(term: &SelectedCost) -> bool {
+    use crate::game::artifacts::CardType::{Artifact, Creature, Land};
+    if term.access != PayerAccess::ControlledBattlefield || term.source_relation != SourceRelation::Eligible {
+        return false;
+    }
+    let Some(predicate) = &term.predicate else { return false };
+    let simple = |types_all, types_any| ObjectPredicate { zones: vec![Zone::Battlefield],
+        types_all, types_any, ..ObjectPredicate::default() };
+    match (term.operation, term.count) {
+        (SelectedOperation::Sacrifice | SelectedOperation::ReturnToOwnerHand, 1)
+            if predicate == &simple(vec![Creature], vec![]) => true,
+        (SelectedOperation::Sacrifice, 1) if predicate == &simple(vec![], vec![Artifact, Creature]) => true,
+        (SelectedOperation::Sacrifice, 1 | 2) => predicate == &simple(vec![Land], vec![]),
+        _ => false,
+    }
+}
+
 impl CostSpec {
+    pub fn has_kicker(&self) -> bool {
+        self.kicker.is_some() || self.kicker_life.is_some()
+    }
+
+    pub fn kicked_life_amount(&self, paid: bool) -> u32 {
+        if paid { self.kicker_life.unwrap_or(0) } else { 0 }
+    }
+
+    pub fn validate_per_target_price(&self) -> Result<(), Error> {
+        let Some(price) = &self.per_target_mana else { return Ok(()) };
+        if !mana_cost_is_nonzero(price.mana)
+            || self != &(Self { per_target_mana: Some(price.clone()), ..Default::default() })
+        {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "Per-target mana requires a positive standalone fixed price"));
+        }
+        Ok(())
+    }
+
     /// A single unfiltered, explicitly selected discard from the payer's hand.
     pub fn is_single_hand_discard(&self) -> bool {
         let [ObjectCost::Selected { term }] = self.objects.as_slice() else { return false; };
@@ -1711,10 +1768,33 @@ impl CostSpec {
     }
 
     pub fn validate(&self) -> Result<(), Error> {
+        self.validate_per_target_price()?;
+        if let Some(amount) = self.kicker_life
+            && (amount == 0 || amount > i32::MAX as u32
+                || self != &(Self { kicker_life: Some(amount), ..Default::default() }))
+        {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "Life kicker requires one positive standalone payment"));
+        }
+        if let Some(object) = &self.kicker_object {
+            let closed = matches!(object.as_ref(), ObjectCost::Selected { term }
+                if selected_kicker_object_is_supported(term));
+            if !closed || self.kicker.is_none() || self != &(Self {
+                kicker: self.kicker, kicker_object: Some(object.clone()), ..Default::default()
+            }) {
+                return Err(Error::new(ErrorCode::InvalidArtifact, "Selected kicker requires one standalone object price"));
+            }
+            object.validate(false)?;
+        }
         self.validate_shape(false)
     }
 
     pub fn validate_for_activation(&self) -> Result<(), Error> {
+        if self.kicker_life.is_some() || self.kicker_object.is_some() {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "Nonmana kicker cannot price an activation"));
+        }
+        if self.per_target_mana.is_some() {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "Per-target spell price cannot price an activation"));
+        }
         self.validate_shape(true)
     }
 
@@ -1730,6 +1810,26 @@ impl CostSpec {
 
     pub fn has_life_payment(&self) -> bool {
         self.objects.iter().any(ObjectCost::is_life_payment)
+    }
+
+    /// Exactly one controlled creature is the sole additional cost.
+    pub fn has_fixed_controlled_creature_sacrifice(&self) -> bool {
+        let predicate = ObjectPredicate {
+            zones: vec![crate::game::state::Zone::Battlefield],
+            controller: super::object_predicate::ControllerRelation::ContextController,
+            types_any: vec![super::CardType::Creature],
+            ..Default::default()
+        };
+        *self == Self { objects: vec![ObjectCost::Sacrifice { predicate }], ..Default::default() }
+    }
+
+    pub fn has_announced_x_discard(&self) -> bool {
+        self.announced_x_objects && self.x_units == 0
+            && matches!(self.objects.as_slice(), [ObjectCost::Selected { term }]
+                if term.operation == SelectedOperation::Discard
+                    && term.access == PayerAccess::OwnHand
+                    && term.source_relation == SourceRelation::Another
+                    && term.count == 1)
     }
 
     pub fn has_announced_x_life(&self) -> bool {
@@ -1877,7 +1977,8 @@ impl CostSpec {
         let is_empty = self.objects.is_empty()
             && self.x_units == 0
             && self.random_discard == 0
-            && self.kicker.is_none()
+            && !self.has_kicker()
+            && self.per_target_mana.is_none()
             && self.addons.is_empty()
             && self.payment_modifiers.is_empty()
             && !has_extended_mana
@@ -1904,6 +2005,12 @@ impl CostSpec {
                     unit.predicate.as_ref().is_none_or(|p| p == &creature),
                 (SelectedOperation::Sacrifice, PayerAccess::ControlledBattlefield, SourceRelation::Eligible) =>
                     unit.predicate.as_ref() == Some(&creature),
+                (SelectedOperation::Discard, PayerAccess::OwnHand, SourceRelation::Another) =>
+                    self.x_units == 0 && unit.predicate.as_ref().is_none_or(|p| {
+                        p == &creature || p == &ObjectPredicate {
+                            zones: vec![Zone::Hand], types_all: vec![CardType::Land], ..Default::default()
+                        }
+                    }),
                 _ => false,
             };
             if !legal || activation || self.x_units > 1 || self.kicker.is_some()
@@ -1965,7 +2072,7 @@ impl CostSpec {
                 .iter()
                 .enumerate()
                 .any(|(index, addon)| addon.slot.0 as usize != index || !mana_cost_is_nonzero(addon.mana))
-            || self.kicker.is_some_and(|cost| !mana_cost_is_nonzero(cost))
+            || self.kicker_object.is_none() && self.kicker.is_some_and(|cost| !mana_cost_is_nonzero(cost))
         {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
@@ -2079,7 +2186,8 @@ impl CostSpec {
     }
 
     pub fn requires_v6(&self) -> bool {
-        self.loyalty_x || !self.addons.is_empty()
+        self.per_target_mana.is_some() || self.kicker_life.is_some() || self.kicker_object.is_some()
+            || self.loyalty_x || !self.addons.is_empty()
             || !self.payment_modifiers.is_empty()
             || self
                 .extended_mana
@@ -2129,6 +2237,13 @@ impl CostSpec {
 
     pub fn object(&self, slot: CostSlotId) -> Option<&ObjectCost> {
         self.objects.get(usize::from(slot.0))
+    }
+
+    pub(crate) fn object_with_kicker(&self, slot: CostSlotId, kicked: bool) -> Option<&ObjectCost> {
+        self.object(slot).or_else(|| {
+            (kicked && usize::from(slot.0) == self.objects.len())
+                .then_some(self.kicker_object.as_deref()).flatten()
+        })
     }
 }
 
@@ -2228,6 +2343,9 @@ pub struct CostDeclaration {
     pub cast_method: CastMethod,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub play_permission: Option<PlayPermissionId>,
+    /// Resolution-only authority is distinct from a consumed public play grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution_parent: Option<crate::game::state::StackId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub announced_x: Option<u32>,
     /// Only a verified retained record can carry Y. No current spell grants it.
@@ -2315,7 +2433,7 @@ impl CostDeclaration {
         };
         let authored: Vec<(usize, u16)> = cost
             .into_iter()
-            .flat_map(|spec| spec.objects.iter())
+            .flat_map(|spec| spec.objects.iter().chain(spec.kicker_object.as_deref().filter(|_| self.kicker_paid)))
             .enumerate()
             .flat_map(|(slot, term)| {
                 let count = match (term, self.alternative_option) {
@@ -2405,17 +2523,22 @@ impl CostDeclaration {
                 .eq(authored.iter().copied())
         };
         let mut physical_sources = BTreeSet::new();
-        if (self.cast_method == CastMethod::WithoutManaCost && self.play_permission.is_none())
-            || (matches!(self.cast_method, CastMethod::Flashback | CastMethod::Escape | CastMethod::WebSlinging | CastMethod::GraveyardDiscard)
+        if self.resolution_parent.is_some_and(|id| id.0 == 0
+            || !matches!(self.cast_method, CastMethod::WithoutManaCost | CastMethod::Printed)
+            || self.play_permission.is_some())
+            || (self.cast_method == CastMethod::WithoutManaCost
+                && self.play_permission.is_none()
+                && self.resolution_parent.is_none())
+            || (matches!(self.cast_method, CastMethod::Flashback | CastMethod::Escape | CastMethod::WebSlinging | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize | CastMethod::Offering | CastMethod::Sneak)
                 && self.play_permission.is_some())
-            || (self.cast_method != CastMethod::Printed && self.announced_x.is_some_and(|x| x != 0))
+            || (!self.cast_method.permits_announced_mana_x() && self.announced_x.is_some_and(|x| x != 0))
             || self.announced_y.is_some() && self.announced_x.is_none()
             || self.announced_x.is_some()
                 != cost.is_some_and(|spec| spec.x_units > 0 || spec.loyalty_x || spec.has_announced_x_life() || spec.announced_x_objects)
             || cost.is_some_and(|spec| {
                 spec.x_min > 0 && self.announced_x.is_some_and(|x| x < u32::from(spec.x_min))
             })
-            || self.kicker_paid && !cost.is_some_and(|spec| spec.kicker.is_some())
+            || self.kicker_paid && !cost.is_some_and(CostSpec::has_kicker)
             || self.entwine_paid && !cost.is_some_and(|spec| spec.entwine.is_some())
             || self.gift_recipient.is_some() && !cost.is_some_and(|spec| spec.gift.is_some())
             || self.mode.is_some() && !self.declared_modes.is_empty()
@@ -2699,7 +2822,7 @@ impl KickerEntryCounterSpec {
         if !receipt.declaration.kicker_paid {
             return Ok(0);
         }
-        if !cost.is_some_and(|spec| spec.kicker.is_some()) {
+        if !cost.is_some_and(CostSpec::has_kicker) {
             return Err(Error::new(
                 ErrorCode::InvalidState,
                 "Kicked entry receipt lacks its authored kicker price",
@@ -2760,6 +2883,13 @@ pub struct PaidCostReceipt {
 }
 
 impl PaidCostReceipt {
+    pub(crate) fn total_mana_spent(&self) -> Result<u32, Error> {
+        self.mana_spent.into_iter().try_fold(0u32, |sum, units| {
+            sum.checked_add(units)
+                .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Paid mana total overflow"))
+        })
+    }
+
     /// Distinct WUBRG colors in the actual final committed payment. Concrete
     /// count and colorless mana are retained separately in `mana_spent`.
     pub fn mana_colors_spent(&self) -> impl Iterator<Item = super::ManaColor> + '_ {
@@ -2793,9 +2923,15 @@ impl PaidCostReceipt {
         let mut departures = BTreeSet::new();
         validate_spent_sources(self.mana_spent, &self.spent_sources)?;
         validate_required_colored_mana(self.mana_spent, &self.declaration, cost)?;
+        if cost.is_some_and(|spec| spec.kicker_life.is_some()) {
+            self.validate_life_payment_receipt(cost)?;
+            if self.activation_price.is_some() != self.declaration.kicker_paid {
+                return Err(Error::new(ErrorCode::InvalidState, "Life kicker witness differs from declared payment"));
+            }
+        }
         if self.ability.is_empty()
             || self.default_destination.is_some_and(|zone| {
-                !matches!(zone, Zone::Battlefield | Zone::Graveyard | Zone::Exile)
+                !matches!(zone, Zone::Battlefield | Zone::Graveyard | Zone::Exile | Zone::Hand)
             })
             || self
                 .granted_play
@@ -2836,7 +2972,7 @@ impl PaidCostReceipt {
                 .zip(&self.declaration.objects)
                 .any(|(paid, selected)| {
                     let spec_object = cost
-                        .and_then(|spec| spec.object(selected.slot))
+                        .and_then(|spec| spec.object_with_kicker(selected.slot, self.declaration.kicker_paid))
                         .and_then(|term| match (term, self.declaration.alternative_option) {
                             (ObjectCost::Alternative { options }, Some(idx)) => {
                                 match options.get(usize::from(idx)) {
@@ -2901,7 +3037,9 @@ impl PaidCostReceipt {
     pub fn validate_life_payment_receipt(&self, cost: Option<&CostSpec>) -> Result<u32, Error> {
         let (fixed, announced_x_life_count) = match cost {
             Some(spec) => (
-                spec.checked_life_payment_total()?,
+                spec.checked_life_payment_total()?
+                    .checked_add(spec.kicked_life_amount(self.declaration.kicker_paid))
+                    .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Life kicker total overflows"))?,
                 spec.objects
                     .iter()
                     .filter(|term| matches!(term, ObjectCost::AnnouncedXLife))
@@ -3006,6 +3144,26 @@ impl PaidCostReceipt {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn life_kicker_and_per_target_mana_are_nonempty_only_in_their_exact_spell_shape() {
+        let kicker = CostSpec { kicker_life: Some(3), ..Default::default() };
+        let strive = CostSpec {
+            per_target_mana: Some(PerTargetManaCost { mana: ManaCost {
+                generic: 2, colored: [0, 0, 0, 0, 1, 0],
+            }}),
+            ..Default::default()
+        };
+        for price in [kicker.clone(), strive.clone()] {
+            assert!(price.validate().is_ok());
+            assert!(price.validate_for_activation().is_err());
+            assert!(CostSpec { x_units: 1, ..price }.validate().is_err());
+        }
+        assert!(CostSpec::default().validate().is_err());
+        assert!(CostSpec { kicker_life: Some(0), ..kicker.clone() }.validate().is_err());
+        assert!(CostSpec { per_target_mana: strive.per_target_mana, ..kicker }.validate().is_err());
+    }
+
     use super::*;
     use crate::game::state::ObjectId;
 
@@ -3131,6 +3289,27 @@ mod tests {
             ..escape_decl(vec![])
         };
         assert!(with_perm.validate_for(None).is_err());
+    }
+
+    #[test]
+    fn resolving_cast_requires_one_authority_and_excludes_paid_alternatives() {
+        use crate::game::state::StackId;
+        let mut declaration = CostDeclaration {
+            cast_method: CastMethod::WithoutManaCost,
+            ..Default::default()
+        };
+        assert!(declaration.validate_for(None).is_err());
+        declaration.resolution_parent = Some(StackId(0));
+        assert!(declaration.validate_for(None).is_err());
+        declaration.resolution_parent = Some(StackId(3));
+        declaration.validate_for(None).unwrap();
+        declaration.play_permission = Some(serde_json::from_str::<PlayPermissionId>("1").unwrap());
+        assert!(declaration.validate_for(None).is_err());
+        declaration.play_permission = None;
+        declaration.cast_method = CastMethod::Printed;
+        declaration.validate_for(None).unwrap();
+        declaration.cast_method = CastMethod::Escape;
+        assert!(declaration.validate_for(None).is_err());
     }
 
     #[test]

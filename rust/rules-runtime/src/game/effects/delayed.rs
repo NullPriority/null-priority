@@ -94,7 +94,7 @@ impl CleanupBoundary {
 
     pub(crate) const fn from_token_cleanup(cleanup: TokenCleanup, turn: u64) -> Self {
         match cleanup {
-            TokenCleanup::SacrificeAtEndStep | TokenCleanup::ExileAtEndStep => {
+            TokenCleanup::SacrificeAtEndStep | TokenCleanup::SacrificeCreatedGroupAtEndStep | TokenCleanup::ExileAtEndStep => {
                 Self::EndStep { turn }
             }
             TokenCleanup::SacrificeAtEndOfCombat | TokenCleanup::ExileAtEndOfCombat => {
@@ -153,7 +153,7 @@ pub(crate) enum DelayedCleanupKind {
 impl DelayedCleanupKind {
     pub(crate) const fn from_token_cleanup(cleanup: TokenCleanup) -> Self {
         match cleanup {
-            TokenCleanup::SacrificeAtEndStep => Self::TokenSacrificeAtEndStep,
+            TokenCleanup::SacrificeAtEndStep | TokenCleanup::SacrificeCreatedGroupAtEndStep => Self::TokenSacrificeAtEndStep,
             TokenCleanup::ExileAtEndStep => Self::TokenExileAtEndStep,
             TokenCleanup::SacrificeAtEndOfCombat => Self::TokenSacrificeAtEndOfCombat,
             TokenCleanup::ExileAtEndOfCombat => Self::TokenExileAtEndOfCombat,
@@ -437,6 +437,21 @@ pub(crate) fn schedule_cleanup_for_kind(
     Ok(record)
 }
 
+pub(crate) fn valid_created_token_group(state: &State, spec: &TriggerSpec, cause: EventId, objects: &[ObjectRef]) -> bool {
+    let Some(row) = events::event_at(state, cause) else { return false; };
+    let EventKind::Scheduler(SchedulerEvent::CreatedTokenGroupCleanup { announcement }) = row.kind else { return false; };
+    let Some(creation) = row.cause.and_then(|id| events::event_at(state, id)) else { return false; };
+    let Some(parent) = events::event_at(state, announcement) else { return false; };
+    !objects.is_empty() && announcement < creation.id && creation.id < cause
+        && matches!(&creation.kind, EventKind::TokensCreated { creator, objects: arrived, .. }
+            if *creator == spec.controller && arrived == objects)
+        && matches!(&parent.kind, EventKind::Scheduler(SchedulerEvent::StackAdded {
+            controller, disclosure: Some(disclosure), ..
+        }) if *controller == spec.controller && Some(disclosure.source) == spec.source
+            && disclosure.program.card == spec.card
+            && disclosure.program.ability.as_ref().is_some_and(|id| spec.ability == format!("{id}:delayed:0")))
+}
+
 /// Schedule delayed end-step or end-of-combat cleanup for created tokens
 /// (`CreateToken`, `CreateTokenAmount`, `CreateTokenCopy`).
 pub(crate) fn schedule_token_cleanup(
@@ -448,6 +463,20 @@ pub(crate) fn schedule_token_cleanup(
     cause: EventId,
     spec: Option<TriggerSpec>,
 ) -> Result<ScheduledCleanup, EventError> {
+    if cleanup == TokenCleanup::SacrificeCreatedGroupAtEndStep {
+        let spec = spec.ok_or(EventError::Invalid("token group cleanup requires its trigger"))?;
+        if spec.controller != controller || !valid_created_token_group(state, &spec, cause, objects) {
+            return Err(EventError::Invalid("token group cleanup lost its exact creation"));
+        }
+        validate_cleanup_objects(state, controller, objects, Zone::Battlefield, true, true)?;
+        let turn = state.turn_sequence();
+        let id = events::schedule_registered_trigger(state, catalog, DelayClock::EndStep { turn }, spec, cause,
+            DelayedRegistration { repetition: DelayRepetition::Once, expires_turn: None, referred: objects.to_vec() })?;
+        return Ok(ScheduledCleanup {
+            kind: DelayedCleanupKind::TokenSacrificeAtEndStep, boundary: CleanupBoundary::EndStep { turn },
+            controller, objects: objects.to_vec(), cause, scheduled_trigger: Some(id),
+        });
+    }
     schedule_cleanup_for_kind(
         state,
         catalog,
@@ -707,11 +736,11 @@ impl DelayedTrigger {
                 ))?;
         let created_turn = state.turn_sequence();
         if let Some(source) = spec.source {
-            let card = state.object(source)?;
-            if card.definition != spec.card {
-                return Err(EventError::Invalid(
-                    "delayed source differs from its registered program",
-                ));
+            if !valid_created_token_group(state, &spec, cause, &registration.referred) {
+                let card = state.object(source)?;
+                if card.definition != spec.card {
+                    return Err(EventError::Invalid("delayed source differs from its registered program"));
+                }
             }
         }
         for object in &registration.referred {
@@ -795,6 +824,16 @@ impl DelayedTrigger {
                     && r.repetition == DelayRepetition::Once && r.referred.is_empty()))
         {
             return Err(EventError::Invalid("invalid next-attack registration"));
+        }
+        if let DelayClock::SameTurnSpellCast { turn, caster, scope, maximum_mana_value } = self.clock
+            && scope == NextCastSpellScope::Creature
+            && (caster != self.spec.controller || self.spec.source.is_some() || maximum_mana_value.is_some()
+                || !self.registration.as_ref().is_some_and(|registration|
+                    registration.created_turn == turn && registration.expiration == Some(turn)
+                    && registration.repetition == DelayRepetition::EachBoundary
+                    && registration.referred.is_empty()))
+        {
+            return Err(EventError::Invalid("invalid repeating creature cast delay registration"));
         }
         let Some(registration) = &self.registration else {
             return Ok(());
@@ -886,6 +925,13 @@ impl DelayedTrigger {
         };
         // V6 time index must match the exact step occurrence and active seat.
         if time.step != *step || time.active_player != Some(*active) {
+            return false;
+        }
+        if matches!(events::event_at(state, self.cause).map(|row| &row.kind),
+            Some(EventKind::Scheduler(SchedulerEvent::CreatedTokenGroupCleanup { .. })))
+            && events::events_after(state, registration.created_after).iter().take_while(|row| row.id < boundary)
+                .any(|row| matches!(row.kind, EventKind::Scheduler(SchedulerEvent::StepBegan { step: Step::End, .. })))
+        {
             return false;
         }
         DelayClock::from_step(time.turn_sequence, *active, *step) == Some(clock)
@@ -1083,7 +1129,16 @@ pub(crate) fn prepare_cut(
             let missing_source = due && delay.requires_live_source
                 && !delay.spec.source.is_some_and(|source| state.object(source)
                     .is_ok_and(|card| card.zone == crate::game::state::Zone::Battlefield && !card.phased_out));
-            if missing_source || !controller_active || registration.is_expired(actual) {
+            // Priority can recur during cleanup. A duration of "this turn" is
+            // still active then, until a later turn actually begins.
+            let expiry_boundary = if matches!(delay.clock, DelayClock::SameTurnSpellCast {
+                scope: NextCastSpellScope::Creature, ..
+            }) {
+                ActualBoundary { cleanup: false, ..actual }
+            } else {
+                actual
+            };
+            if missing_source || !controller_active || registration.is_expired(expiry_boundary) {
                 registration.status = DelayStatus::Expired {
                     boundary: actual.event,
                 };
@@ -1127,7 +1182,7 @@ pub(crate) fn prepare_spell_cast_cut(
             && let Some(registration) = &mut updated.registration
             && registration.status == DelayStatus::Waiting
             && cast_event > registration.created_after
-            && registration.last_fired.is_none()
+            && registration.last_fired.is_none_or(|prior| cast_event > prior)
         {
             let controller_active = state.player(delay.spec.controller)?.in_game;
             if !controller_active || turn > watch_turn {
@@ -1141,9 +1196,9 @@ pub(crate) fn prepare_spell_cast_cut(
                     .is_none_or(|max_mv| facts.mana_value.is_some_and(|mv| mv <= max_mv))
             {
                 registration.last_fired = Some(cast_event);
-                registration.status = DelayStatus::Fired {
-                    boundary: cast_event,
-                };
+                if registration.repetition == DelayRepetition::Once {
+                    registration.status = DelayStatus::Fired { boundary: cast_event };
+                }
                 cut.fired.push(updated.clone());
             }
         }

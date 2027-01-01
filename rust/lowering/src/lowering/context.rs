@@ -376,6 +376,11 @@ pub fn keyword_from_name(name: &str) -> Option<Keyword> {
         "intimidate" => Some(Keyword::Intimidate),
         "islandwalk" => Some(Keyword::Islandwalk),
         "legendary_landwalk" => Some(Keyword::LegendaryLandwalk),
+        "nonbasic_landwalk" => Some(Keyword::NonbasicLandwalk),
+        "snow_landwalk" => Some(Keyword::SnowLandwalk),
+        "snow_forestwalk" => Some(Keyword::SnowForestwalk),
+        "snow_swampwalk" => Some(Keyword::SnowSwampwalk),
+        "desertwalk" => Some(Keyword::Desertwalk),
         "melee" => Some(Keyword::Melee),
         "modular" => Some(Keyword::Modular),
         "mountainwalk" => Some(Keyword::Mountainwalk),
@@ -619,6 +624,11 @@ pub(super) fn req_field<'a>(map: &'a Map<String, Value>, key: &str) -> LoweringR
 /// Return true when a JSON object map has exactly the listed keys.
 pub(crate) fn exact_keys(map: &Map<String, Value>, expected: &[&str]) -> bool {
     map.len() == expected.len() && expected.iter().all(|k| map.contains_key(*k))
+}
+
+pub(super) fn is_event_zone(ctx: &LoweringContext<'_>, event: &str, zone: &str) -> bool {
+    ctx.current_ability
+        .is_some_and(|ab| ab.event == event && ab.active_zone == zone)
 }
 
 /// Return true when lowering a resolving spell on the stack.

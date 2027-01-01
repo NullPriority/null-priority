@@ -73,9 +73,24 @@ pub(crate) fn lower_graveyard_transition_hook(
         return Ok(None);
     }
     if ability.event == "card_put_into_exile_from_graveyard" {
-        return Err(LoweringError::native(
-            "card_put_into_exile_from_graveyard requires destination filtering (to_zones: [exile]) on Timing::LeaveGraveyard",
-        ));
+        if ability.active_zone != "battlefield" || condition_opt(ability).is_some()
+            || non_null_opt(&ability.trigger_limit).is_some()
+            || !ability.modes.is_empty() || non_null_opt(&ability.target_schema).is_some()
+            || !ability.has_capability("trigger.graveyard_to_exile_batch_plus_one_counters")
+        {
+            return Ok(None);
+        }
+        return Ok(Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(build_sub(
+                SourceRoster::Battlefield,
+                Timing::LeaveGraveyard {
+                    owner: PlayerRelation::Controller, predicate: graveyard_predicate(),
+                    active_player_only: false, destination: Some(Zone::Exile),
+                },
+                true,
+                None,
+            )?),
+        }));
     }
     let Some(source) = parse_source_roster(&ability.active_zone) else {
         return Ok(None);
@@ -433,6 +448,7 @@ fn lower_leave_graveyard_lookback_subscription(
             owner: owner.unwrap_or(PlayerRelation::Any),
             predicate,
             active_player_only,
+            destination: None,
         },
         aggregate,
         limit,
@@ -519,6 +535,11 @@ impl EnterGraveyardSpec {
         };
         build_sub(self.source_zone, timing, false, None)
     }
+}
+
+pub(crate) fn arrival_is_library_self(schema_version: u16, ability: &AbilityIR) -> bool {
+    parse_enter_graveyard_spec(schema_version, ability)
+        .is_ok_and(|spec| spec.from == EnterGraveyardFrom::Library)
 }
 
 /// Parse an `object.enter_graveyard` self-arrival trigger (e.g. *Kozilek, Butcher of Truth*,
@@ -615,8 +636,6 @@ pub(crate) fn parse_enter_graveyard_spec(
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum PermanentEnterBlocker {
-    /// `entering_face_down eq true` (*Trail of Mystery*, *Kadena, Slinking Sorcerer*).
-    EnteringFaceDown { predicate: ObjectPredicate },
     /// `source_annotation.chosen_creature_type in $context.subtypes` (*Kindred Discovery*).
     ChosenCreatureType {
         event: String,
@@ -633,10 +652,6 @@ pub(crate) enum PermanentEnterBlocker {
 impl PermanentEnterBlocker {
     pub(crate) fn diagnostic(&self) -> String {
         match self {
-            Self::EnteringFaceDown { .. } => {
-                "permanent.enter trigger requires an `entering_face_down` qualifier on Timing::Zone"
-                    .to_string()
-            }
             Self::ChosenCreatureType { event, .. } => format!(
                 "{event} trigger requires dynamic `source_annotation.chosen_creature_type` subtype binding"
             ),
@@ -1007,6 +1022,9 @@ fn lower_enter_branch(
                 return Ok(None);
             }
         } else if let Some(val) = is_atom(clause, "owner", "eq") {
+            if predicate.owner.is_some() {
+                return Ok(None);
+            }
             if val.as_str() == Some("$source.owner") {
                 predicate.owner = Some(SeatRelation::SourceOwner);
             } else if is_source_controller(val) {
@@ -1014,6 +1032,11 @@ fn lower_enter_branch(
             } else {
                 return Ok(None);
             }
+        } else if let Some(val) = is_atom(clause, "owner", "ne") {
+            if predicate.owner.is_some() || !is_source_controller(val) {
+                return Ok(None);
+            }
+            predicate.owner = Some(SeatRelation::Opponent);
         } else if let Some(val) = is_atom(clause, "types", "contains_any") {
             let parsed = parse_card_type_list(val)?;
             if predicate.types_any.is_empty() {
@@ -1103,7 +1126,7 @@ fn lower_enter_branch(
             };
             intervening = Some(guard);
         } else if let Some(val) = is_atom(clause, "entering_face_down", "eq") {
-            if val.as_bool() == Some(true) {
+            if val.as_bool() == Some(true) && !entering_face_down {
                 entering_face_down = true;
             } else {
                 return Ok(None);
@@ -1155,9 +1178,17 @@ fn lower_enter_branch(
     }
 
     if entering_face_down {
-        return Ok(Some(PermanentEnterBranch::Blocked(
-            PermanentEnterBlocker::EnteringFaceDown { predicate },
-        )));
+        let clauses = flatten_all(condition).expect("already parsed conjunction");
+        let expected_len = if predicate.types_any.is_empty() { 2 } else { 3 };
+        if schema_version < 6 || clauses.len() != expected_len || source != SourceRoster::Battlefield
+            || subject != SubjectRelation::Any || token.is_some()
+            || mana_value_at_most.is_some() || from_zone.is_some()
+            || chosen_creature_type || intervening.is_some() || aggregate
+        {
+            return Ok(None);
+        }
+        return build_sub(source, Timing::FaceDownEntry { predicate }, false, limit)
+            .map(PermanentEnterBranch::Ready).map(Some);
     }
     if chosen_creature_type {
         return Ok(Some(PermanentEnterBranch::Blocked(
@@ -2737,13 +2768,34 @@ mod tests {
             other => panic!("expected Syr Konrad Subscriptions(3), got {other:?}"),
         }
 
-        // Rakshasa Vizier fails closed with destination-filter diagnostic.
-        let vizier = make_ability(
+        // Rakshasa Vizier batches only moves from the controller's graveyard into exile.
+        let mut vizier = make_ability(
             "card_put_into_exile_from_graveyard",
             "battlefield",
             Value::Null,
         );
-        assert!(lower_graveyard_transition_hook(6, &vizier).is_err());
+        vizier.effects = vec![json!({
+            "op": "rakshasa_vizier_graveyard_exile_growth", "player": "$controller", "version": 1,
+        })];
+        assert_eq!(lower_graveyard_transition_hook(6, &vizier).unwrap(), None);
+        vizier.capability_dependencies.push("trigger.graveyard_to_exile_batch_plus_one_counters".into());
+        let Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(sub),
+        }) = lower_graveyard_transition_hook(6, &vizier).unwrap()
+        else { panic!("expected the authorized exile cohort") };
+        assert_eq!(sub.cardinality, Cardinality::OneOrMore);
+        assert_eq!(sub.source, SourceRoster::Battlefield);
+        assert!(matches!(sub.timing, Timing::LeaveGraveyard {
+            owner: PlayerRelation::Controller,
+            destination: Some(Zone::Exile),
+            active_player_only: false,
+            predicate,
+        } if predicate == graveyard_predicate()));
+        vizier.event_condition = Some(json!({"field": "destination", "op": "eq", "value": "hand"}));
+        assert_eq!(lower_graveyard_transition_hook(6, &vizier).unwrap(), None);
+        vizier.event_condition = None;
+        vizier.active_zone = "graveyard".into();
+        assert_eq!(lower_graveyard_transition_hook(6, &vizier).unwrap(), None);
 
         // Nihilith (active_zone == "exile") stays closed.
         let nihilith = make_ability(
@@ -2787,7 +2839,7 @@ mod tests {
     }
 
     #[test]
-    fn trail_of_mystery_and_kadena_report_entering_face_down_diagnostic() {
+    fn controlled_face_down_entry_requires_exact_clauses_and_version() {
         let face_down = make_ability(
             "permanent.enter",
             "battlefield",
@@ -2797,8 +2849,20 @@ mod tests {
                 {"field": "types", "op": "contains_any", "value": ["creature"]}
             ]}),
         );
-        let err = lower_permanent_enter_hook(6, &face_down).unwrap_err();
-        assert!(err.to_string().contains("entering_face_down"));
+        assert!(matches!(lower_permanent_enter_hook(6, &face_down).unwrap(),
+            Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::FaceDownEntry { predicate }, ..
+                })
+            }) if predicate.types_any == [CardType::Creature]));
+        assert!(lower_permanent_enter_hook(5, &face_down).unwrap().is_none());
+
+        let mut malformed = face_down.clone();
+        let condition = malformed.event_condition.as_mut().unwrap();
+        condition["all"].as_array_mut().unwrap().push(json!({
+            "field":"entering_face_down", "op":"eq", "value":true
+        }));
+        assert!(lower_permanent_enter_hook(6, &malformed).unwrap().is_none());
     }
 
     #[test]

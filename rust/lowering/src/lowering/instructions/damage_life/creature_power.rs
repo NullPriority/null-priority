@@ -10,6 +10,7 @@ use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::combat::creature_damage::CreatureDamageMode;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, str_field};
+use crate::lowering::instructions::helpers::is_event_zone;
 use crate::lowering::targets::is_creature_target_list;
 
 fn require_exact_keys(op: &str, map: &Map<String, Value>, expected: &[&str]) -> LoweringResult<()> {
@@ -22,6 +23,201 @@ fn require_exact_keys(op: &str, map: &Map<String, Value>, expected: &[&str]) -> 
             expected
         )))
     }
+}
+
+pub(super) fn lower_source_power_damage_to_opposing_caster(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, EffectiveStat, ObjectRead};
+    use _np_rules_native::game::artifacts::RecipientRef;
+
+    let expected = serde_json::json!({
+        "op":"creature_power_damage","kind":"bite","source":"$source",
+        "source_lki":"$context.creature_power_damage_source_lki",
+        "target":"$context.player","target_must_be_creature":false,
+    });
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !crate::lowering::context::is_event_zone(ctx, "spell.cast", "battlefield")
+        || !targets.is_empty() || expected.as_object() != Some(map)
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.target_schema.is_none()
+                && ability.event_condition == Some(serde_json::json!({"all":[
+                    {"field":"controller","op":"ne","value":"$source.controller"},
+                    {"not":{"field":"types","op":"contains_any","value":["creature"]}}
+                ]}))
+                && ability.effects.as_slice() == std::slice::from_ref(&expected)
+        })
+        || ![
+            "damage.amount.positive", "damage.creature_power.fixed_interaction", "damage.result.player_life",
+            "damage.source.stack_current_or_lki", "resolution.event_player.fixed_damage",
+            "resolution.event_player.fixed_result", "trigger.event.normalized_spell_cast",
+        ].iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("source power damage requires the exact trigger for an opponent's noncreature cast"));
+    }
+    Ok(Operation::DamageToAmount {
+        amount: AmountExpr::SourceStat { characteristic: EffectiveStat::Power, read: ObjectRead::CurrentOrDeparture },
+        recipient: RecipientRef::ContextPlayer,
+    })
+}
+
+pub(crate) fn lower_enchanted_fight(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use super::creature_power_power_damage_ext::{
+        CreaturePowerDamageExtSpec, PowerDamageKind, PowerDamageSourceRef, PowerDamageTargetRef,
+        TargetedPowerDamageSpec, parse_creature_power_damage_ext_v6,
+    };
+    use _np_rules_native::game::artifacts::{ControllerRelation, action_targets::{TargetCount, TargetGroupId}};
+    let parsed = parse_creature_power_damage_ext_v6(ctx.schema_version, map)?;
+    if !is_event_zone(ctx, "permanent.enter.self", "battlefield")
+        || !ctx.face.map_or(ctx.record.type_line.as_str(), |face| face.type_line.as_str())
+            .split_whitespace().any(|word| word == "Aura")
+        || ctx.current_mode.is_some()
+        || !matches!(parsed, CreaturePowerDamageExtSpec::Targeted(TargetedPowerDamageSpec {
+            kind: PowerDamageKind::Fight, schema_version: None, source: PowerDamageSourceRef::SourceAttachment(_),
+            source_lki: None, target: PowerDamageTargetRef::Target0, target_must_be_creature: true,
+            recipient_is_original_source: false,
+        }))
+        || ![
+            "damage.amount.positive", "damage.creature_power.fixed_interaction", "damage.result.multitype_permanent",
+            "target.revalidate_resolution", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+        ].iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("enchanted fight requires a single Aura entry trigger and its enchanted creature"));
+    }
+    let opponent_creature = |req: &TargetRequirement| {
+        is_creature_target_list(std::slice::from_ref(req))
+            && matches!(req, TargetRequirement::Object { predicate }
+                if predicate.controller == ControllerRelation::Opponent)
+    };
+    let target = match (targets, groups) {
+        ([req], []) if opponent_creature(req) => Some(0),
+        ([], [group]) if group.id == TargetGroupId(0) && group.count == TargetCount::up_to(1)
+            && group.division.is_none() && group.division_spec.is_none() && opponent_creature(&group.requirement)
+            && !ctx.has_instruction_children() => None,
+        _ => return Err(err("enchanted fight requires exactly one opposed creature role, with its authored cardinality")),
+    };
+    Ok(Operation::FightWithEnchantedCreature { target })
+}
+
+pub(super) fn lower_creature_cohort_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::ControllerRelation;
+    use super::creature_power_power_damage_ext::{
+        CreaturePowerDamageExtSpec, parse_creature_power_damage_ext_v6,
+    };
+    if !crate::lowering::context::is_spell_source(ctx) || ctx.has_instruction_children()
+        || !ctx.has_capability("damage.amount.positive")
+        || !ctx.has_capability("damage.result.player_life")
+    {
+        return Err(err("creature cohort damage requires its resolving spell"));
+    }
+    match parse_creature_power_damage_ext_v6(ctx.schema_version, map)? {
+        CreaturePowerDamageExtSpec::TargetPowerCreaturesAndOpponents { .. }
+            if ctx.current_mode.is_none()
+                && is_creature_target_list(targets)
+                && matches!(targets, [TargetRequirement::Object { predicate }]
+                    if predicate.controller == ControllerRelation::ContextController)
+                && ctx.has_capability("damage.creature_power.targeted_creatures_and_opponents")
+                && ctx.has_capability("damage.batch.fixed_set")
+                && ctx.has_capability("target.revalidate_resolution")
+                && ctx.has_capability("damage.result.multitype_permanent") =>
+            Ok(Operation::TargetPowerToOtherCreaturesAndOpponents { target: 0 }),
+        CreaturePowerDamageExtSpec::ControllerSet { amount, .. } if targets.is_empty()
+            && ctx.has_capability("damage.creature_controller.simultaneous_fixed_set") =>
+            Ok(Operation::CreatureCohortDamageToControllers { amount }),
+        _ => Err(err("creature cohort damage received invalid source or recipient roles")),
+    }
+}
+
+/// The cohort deals each hit to its own source using pre-commit characteristics.
+pub(super) fn lower_simultaneous_creature_self_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use crate::lowering::context::is_spell_source;
+    super::creature_power_power_damage_ext::parse_creature_power_damage_ext_v6(ctx.schema_version, map)?;
+    if !is_spell_source(ctx) || !targets.is_empty() || ctx.has_instruction_children()
+        || ctx.current_mode.is_some()
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map)
+        })
+        || ![
+            "damage.amount.positive",
+            "damage.creature_power.simultaneous_self_set",
+            "damage.result.multitype_permanent",
+        ].iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("self damage cohort requires one untargeted resolving spell"));
+    }
+    Ok(Operation::CreaturePowerDamageBy {
+        source: PowerDamageParticipantRef::EachCreature,
+        recipient: PowerDamageParticipantRef::Itself,
+        mode: CreatureDamageMode::OneSided,
+    })
+}
+
+/// Use the event subject's current power or its exact battlefield departure.
+pub(super) fn lower_occurrence_creature_power_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use super::creature_power_power_damage_ext::{
+        CreaturePowerDamageExtSpec, PowerDamageKind, PowerDamageSourceLki, PowerDamageSourceRef,
+        PowerDamageTargetRef, TargetedPowerDamageSpec, parse_creature_power_damage_ext_v6,
+    };
+    use _np_rules_native::game::artifacts::quantity::{
+        AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
+    };
+
+    let parsed = parse_creature_power_damage_ext_v6(ctx.schema_version, map)?;
+    let Some(ability) = ctx.current_ability else {
+        return Err(err("occurrence power damage requires its triggering ability"));
+    };
+    if ability.active_zone != "battlefield" || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || ability.effects.len() != 1
+        || ability.effects[0].as_object() != Some(map)
+        || !matches!(parsed, CreaturePowerDamageExtSpec::Targeted(TargetedPowerDamageSpec {
+            kind: PowerDamageKind::Bite, schema_version: Some(3),
+            source: PowerDamageSourceRef::ContextCard,
+            source_lki: Some(PowerDamageSourceLki::OccurrencePowerDamageLki),
+            target: PowerDamageTargetRef::Target0, target_must_be_creature: false,
+            recipient_is_original_source: false,
+        }))
+        || ![
+            "damage.amount.positive", "damage.creature_power.fixed_interaction",
+            "damage.result.multitype_permanent", "damage.result.player_life",
+            "damage.source.stack_current_or_lki", "resolution.event_object.fixed_result",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+        ].iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("occurrence power damage requires its exact per-object zone trigger"));
+    }
+    match (ability.event.as_str(), targets) {
+        ("creature.enter" | "permanent.enter", [TargetRequirement::AnyTarget])
+            if ctx.has_capability("target.public.player_or_damageable_permanent") => {}
+        ("creature.dies", [TargetRequirement::PlayerOrPlaneswalker])
+            if ctx.has_capability("target.revalidate_resolution") => {}
+        _ => return Err(err("occurrence power damage received an unsupported target or event")),
+    }
+    Ok(Operation::DamageFromOccurrence {
+        target: 0,
+        amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::Power,
+            read: ObjectRead::CurrentOrDeparture,
+        }),
+    })
 }
 
 /// Standalone `fight` opcode — fails closed (canonical corpus uses
@@ -258,6 +454,136 @@ mod tests {
         let map = effect.as_object().unwrap();
         let mut derivatives = Vec::new();
         handler(&ctx, map, targets, &mut derivatives)
+    }
+
+    #[test]
+    fn enchanted_fight_preserves_its_opposed_role_and_optional_announcement() {
+        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use _np_rules_native::game::state::Zone;
+        let effect = json!({"op":"creature_power_damage","kind":"fight","source":{
+            "kind":"source_attachment","relation":"enchanted_object","required_card_type":"creature",
+            "schema_version":1},"source_lki":null,"target":"$target.0","target_must_be_creature":true});
+        let (mut record, mut program) = make_ctx_data("permanent.enter.self","battlefield",vec![effect.clone()]);
+        record.type_line = "Enchantment — Aura".into();
+        program.faces[0].type_line = record.type_line.clone();
+        program.abilities[0].capability_dependencies = [
+            "damage.amount.positive", "damage.creature_power.fixed_interaction", "damage.result.multitype_permanent",
+            "target.revalidate_resolution", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+        ].into_iter().map(str::to_owned).collect();
+        let ctx = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let opposed = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones:vec![Zone::Battlefield],types_any:vec![CardType::Creature],
+            controller:ControllerRelation::Opponent,..Default::default()
+        }};
+        assert_eq!(lower_enchanted_fight(&ctx,effect.as_object().unwrap(),std::slice::from_ref(&opposed),&[]).unwrap(),
+            Operation::FightWithEnchantedCreature { target:Some(0) });
+        let group=TargetGroup::new(TargetGroupId(0),opposed,TargetCount::up_to(1));
+        assert_eq!(lower_enchanted_fight(&ctx,effect.as_object().unwrap(),&[],&[group]).unwrap(),
+            Operation::FightWithEnchantedCreature { target:None });
+        assert!(lower_enchanted_fight(&ctx,effect.as_object().unwrap(),&[TargetRequirement::Creature],&[]).is_err());
+        let mut wrong=effect;
+        wrong["source"]["relation"]=json!("equipped_object");
+        assert!(lower_enchanted_fight(&ctx,wrong.as_object().unwrap(),&[],&[]).is_err());
+    }
+
+    #[test]
+    fn creature_cohort_damage_binds_distinct_spell_recipient_roles() {
+        use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+        use _np_rules_native::game::state::Zone;
+        let sweep = json!({"kind":"target_power_creatures_and_opponents","op":"creature_power_damage",
+            "schema_version":8,"source":"$target.0"});
+        let (record, mut program) = make_ctx_data("resolve","stack",vec![sweep.clone()]);
+        program.abilities[0].capability_dependencies = [
+            "damage.amount.positive","damage.result.player_life",
+            "damage.creature_power.targeted_creatures_and_opponents","damage.batch.fixed_set",
+            "target.revalidate_resolution","damage.result.multitype_permanent",
+            "damage.creature_controller.simultaneous_fixed_set",
+        ].into_iter().map(str::to_owned).collect();
+        let ctx = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let controlled = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+            controller: ControllerRelation::ContextController, ..Default::default()
+        }};
+        assert_eq!(lower_creature_cohort_damage(&ctx,sweep.as_object().unwrap(),&[controlled]).unwrap(),
+            Operation::TargetPowerToOtherCreaturesAndOpponents { target: 0 });
+        assert!(lower_creature_cohort_damage(&ctx,sweep.as_object().unwrap(),&[TargetRequirement::Creature]).is_err());
+        let each = json!({"kind":"controller_set","op":"creature_power_damage","schema_version":6,"amount":1});
+        assert_eq!(lower_creature_cohort_damage(&ctx,each.as_object().unwrap(),&[]).unwrap(),
+            Operation::CreatureCohortDamageToControllers { amount: 1 });
+        assert!(lower_creature_cohort_damage(&ctx,each.as_object().unwrap(),&[TargetRequirement::Player]).is_err());
+    }
+
+    #[test]
+    fn simultaneous_creature_self_damage_requires_the_exact_untargeted_spell() {
+        let effect = json!({"op":"creature_power_damage","kind":"self_set","schema_version":5});
+        let (record, mut program) = make_ctx_data("resolve", "stack", vec![effect.clone()]);
+        program.abilities[0].capability_dependencies = [
+            "damage.amount.positive",
+            "damage.creature_power.simultaneous_self_set",
+            "damage.result.multitype_permanent",
+        ].into_iter().map(str::to_owned).collect();
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let lower = |value: &Value, targets: &[TargetRequirement]| {
+            super::super::lower_creature_power_damage(
+                &ctx, value.as_object().unwrap(), targets, &mut Vec::new(),
+            )
+        };
+        assert_eq!(lower(&effect, &[]).unwrap(), Operation::CreaturePowerDamageBy {
+            source: PowerDamageParticipantRef::EachCreature,
+            recipient: PowerDamageParticipantRef::Itself,
+            mode: CreatureDamageMode::OneSided,
+        });
+        assert!(lower(&effect, &[TargetRequirement::Creature]).is_err());
+        let mut altered = effect.clone();
+        altered["schema_version"] = json!(6);
+        assert!(lower(&altered, &[]).is_err());
+        altered["schema_version"] = json!(5);
+        altered["source"] = json!("$source");
+        assert!(lower(&altered, &[]).is_err());
+    }
+
+    #[test]
+    fn occurrence_power_damage_seals_zone_role_and_target_category() {
+        use _np_rules_native::game::artifacts::quantity::{
+            AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
+        };
+        let effect = json!({"op":"creature_power_damage","schema_version":3,"kind":"bite",
+            "source":"$context.card","source_lki":"$context.occurrence_power_damage_lki",
+            "target":"$target.0","target_must_be_creature":false});
+        for (event, target, wrong) in [
+            ("creature.enter", TargetRequirement::AnyTarget, TargetRequirement::PlayerOrPlaneswalker),
+            ("creature.dies", TargetRequirement::PlayerOrPlaneswalker, TargetRequirement::AnyTarget),
+        ] {
+            let (record, mut program) = make_ctx_data(event, "battlefield", vec![effect.clone()]);
+            program.abilities[0].capability_dependencies = [
+                "damage.amount.positive", "damage.creature_power.fixed_interaction",
+                "damage.result.multitype_permanent", "damage.result.player_life",
+                "damage.source.stack_current_or_lki", "resolution.event_object.fixed_result",
+                "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+                "target.public.player_or_damageable_permanent", "target.revalidate_resolution",
+            ].into_iter().map(str::to_owned).collect();
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            let lower = |node: &Value, targets: &[TargetRequirement]| {
+                super::super::lower_creature_power_damage(
+                    &ctx, node.as_object().unwrap(), targets, &mut Vec::new(),
+                )
+            };
+            assert_eq!(lower(&effect, std::slice::from_ref(&target)).unwrap(),
+                Operation::DamageFromOccurrence {
+                    target: 0,
+                    amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                        characteristic: PaidObjectCharacteristic::Power,
+                        read: ObjectRead::CurrentOrDeparture,
+                    }),
+                });
+            assert!(lower(&effect, &[wrong]).is_err());
+            let mut bad = effect.clone();
+            bad["source_lki"] = json!("$context.creature_power_damage_source_lki");
+            assert!(lower(&bad, &[target]).is_err());
+        }
     }
 
     #[test]

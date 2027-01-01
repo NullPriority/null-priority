@@ -18,6 +18,111 @@ use crate::game::{
     wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target},
 };
 
+fn increment_each_counter_kind(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    actor: SeatId,
+    cause: Option<events::EventId>,
+    chosen_permanents: Vec<ObjectRef>,
+    chosen_players: Vec<SeatId>,
+) -> Result<bool, Error> {
+    let mut permanent_legs = Vec::new();
+    for object in chosen_permanents {
+        let card = state.object(object)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(invalid_state(
+                "chosen proliferate permanent is no longer present on the battlefield",
+            ));
+        }
+        for (name, &count) in &card.counters {
+            if count == 0 {
+                continue;
+            }
+            let Some(counter) = CounterKind::for_name(name) else {
+                return Err(invalid_state(
+                    "chosen proliferate permanent has an unsupported counter kind",
+                ));
+            };
+            permanent_legs.push(ResolvedCounterLeg {
+                object,
+                counter,
+                direction: CounterDirection::Place,
+                amount: 1,
+                cause,
+            });
+        }
+    }
+
+    let player_transitions = player_counter_transitions(state, chosen_players, false)?;
+
+    // Preflight permanent counter legs before mutating either domain so a
+    // validation/overflow error leaves state untouched.
+    let prepared_permanents = if permanent_legs.is_empty() {
+        None
+    } else {
+        Some(
+            events::prepare_resolved_counters_with_actor(state, permanent_legs, Some(actor))
+                .map_err(|error| effect_error(entry, error))?,
+        )
+    };
+
+    let mut changed = false;
+    if let Some(prepared) = prepared_permanents {
+        let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
+            .map_err(|error| effect_error(entry, error))?;
+        changed |= !receipts.is_empty();
+    }
+    if !player_transitions.is_empty() {
+        state.commit_player_counter_transitions(&player_transitions)?;
+        changed = true;
+    }
+    Ok(changed)
+}
+
+fn player_counter_transitions(
+    state: &State, seats: Vec<SeatId>, double: bool,
+) -> Result<Vec<PlayerCounterTransition>, Error> {
+    let mut transitions = Vec::new();
+    for seat in seats {
+        for (counter, before) in state.all_player_counters(seat)? {
+            if before == 0 {
+                continue;
+            }
+            let additional = if double { before } else { 1 };
+            let after = before.checked_add(additional)
+                .ok_or_else(|| invalid_state("player counter quantity overflow"))?;
+            transitions.push(PlayerCounterTransition { seat, counter, before, after });
+        }
+    }
+    Ok(transitions)
+}
+
+pub(super) fn double_controller_counters(state: &mut State, entry: &StackEntry) -> Result<EffectProgress, Error> {
+    let transitions = player_counter_transitions(state, vec![entry.object.controller], true)?;
+    if transitions.is_empty() {
+        return Ok(completed(false));
+    }
+    state.commit_player_counter_transitions(&transitions)?;
+    Ok(completed(true))
+}
+
+pub(super) fn increment_target_counter_kinds(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target: Target,
+) -> Result<EffectProgress, Error> {
+    let (permanents, players) = match target {
+        Target::Object { object } => (vec![object], Vec::new()),
+        Target::Player { seat } => (Vec::new(), vec![seat]),
+        _ => return Err(invalid_state("counter-kind increment targets a permanent or player")),
+    };
+    Ok(completed(increment_each_counter_kind(
+        state, catalog, entry, entry.object.controller, super::cause(entry), permanents, players,
+    )?))
+}
+
 pub(super) const PROLIFERATE_SLOT: &str = "proliferate_subjects";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -177,73 +282,9 @@ impl ProliferateChoice {
         }
 
         let cause = super::cause(entry).or(if phase { entry.public_announcement } else { None });
-        let mut permanent_legs = Vec::new();
-        for object in chosen_permanents {
-            let card = state.object(object)?;
-            if card.zone != Zone::Battlefield || card.phased_out {
-                return Err(invalid_state(
-                    "chosen proliferate permanent is no longer present on the battlefield",
-                ));
-            }
-            for (name, &count) in &card.counters {
-                if count == 0 {
-                    continue;
-                }
-                let Some(counter) = CounterKind::for_name(name) else {
-                    return Err(invalid_state(
-                        "chosen proliferate permanent has an unsupported counter kind",
-                    ));
-                };
-                permanent_legs.push(ResolvedCounterLeg {
-                    object,
-                    counter,
-                    direction: CounterDirection::Place,
-                    amount: 1,
-                    cause,
-                });
-            }
-        }
-
-        let mut player_transitions = Vec::new();
-        for seat in chosen_players {
-            let counters = state.all_player_counters(seat)?;
-            for (counter, before) in counters {
-                if before == 0 {
-                    continue;
-                }
-                let after = before.checked_add(1).ok_or_else(|| {
-                    invalid_state("player counter overflow during proliferate")
-                })?;
-                player_transitions.push(PlayerCounterTransition {
-                    seat,
-                    counter,
-                    before,
-                    after,
-                });
-            }
-        }
-
-        // Preflight permanent counter legs before mutating either domain so a
-        // validation/overflow error leaves state untouched.
-        let prepared_permanents = if permanent_legs.is_empty() {
-            None
-        } else {
-            Some(
-                events::prepare_resolved_counters_with_actor(state, permanent_legs, Some(actor))
-                    .map_err(|error| effect_error(entry, error))?,
-            )
-        };
-
-        let mut changed = false;
-        if let Some(prepared) = prepared_permanents {
-            let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
-                .map_err(|error| effect_error(entry, error))?;
-            changed |= !receipts.is_empty();
-        }
-        if !player_transitions.is_empty() {
-            state.commit_player_counter_transitions(&player_transitions)?;
-            changed = true;
-        }
+        let changed = increment_each_counter_kind(
+            state, catalog, entry, actor, cause, chosen_permanents, chosen_players,
+        )?;
         if phase {
             let permanents = Self::phase_candidates(state, entry)?;
             if !permanents.is_empty() {
@@ -415,6 +456,33 @@ mod tests {
             },
                 saga_final_chapter: None,
         }
+    }
+
+    #[test]
+    fn targeted_counter_kind_increment_and_controller_doubling_use_existing_kinds() {
+        let (catalog, mut state, entry, own_creature, rival_creature) = setup();
+        state.add_counters(own_creature, "+1/+1", 2).unwrap();
+        state.add_counters(own_creature, "charge", 1).unwrap();
+        state.add_counters(rival_creature, "charge", 1).unwrap();
+        state.add_player_counters(CASTER, &PlayerCounterName::energy(), 2).unwrap();
+        state.add_player_counters(CASTER, &PlayerCounterName::rad(), 1).unwrap();
+        state.add_player_counters(OPPONENT, &PlayerCounterName::energy(), 1).unwrap();
+
+        increment_target_counter_kinds(&mut state,&catalog,&entry,Target::Object { object: own_creature }).unwrap();
+        assert_eq!(state.counter_count(own_creature, "+1/+1").unwrap(), 3);
+        assert_eq!(state.counter_count(own_creature, "charge").unwrap(), 2);
+        assert_eq!(state.counter_count(rival_creature, "charge").unwrap(), 1);
+        increment_target_counter_kinds(&mut state,&catalog,&entry,Target::Player { seat: CASTER }).unwrap();
+        assert_eq!(state.all_player_counters(CASTER).unwrap().get(&PlayerCounterName::energy()), Some(&3));
+        double_controller_counters(&mut state, &entry).unwrap();
+        let own = state.all_player_counters(CASTER).unwrap();
+        assert_eq!(own.get(&PlayerCounterName::energy()), Some(&6));
+        assert_eq!(own.get(&PlayerCounterName::rad()), Some(&4));
+        assert_eq!(state.all_player_counters(OPPONENT).unwrap().get(&PlayerCounterName::energy()), Some(&1));
+        let before = state.clone();
+        assert!(increment_target_counter_kinds(&mut state,&catalog,&entry,
+            Target::Stack { stack: entry.id }).is_err());
+        assert_eq!(state, before);
     }
 
     fn setup() -> (Catalog, State, StackEntry, ObjectRef, ObjectRef) {

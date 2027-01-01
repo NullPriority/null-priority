@@ -7,16 +7,17 @@ use super::payment::{
     solve_complex_mana_pips,
 };
 use super::resources::{SpendContext, SpendScope};
-use super::targets::WardCost;
+use super::targets::{WardCost, collect_ward_trigger_candidates};
 use super::{
     bound_ability_body, bound_group, bound_mode_parts_for_entry, choice_values, live_player,
 };
 use crate::game::artifacts::action_targets::TargetGroupId;
 use crate::game::artifacts::cost::CostSlotId;
-use crate::game::artifacts::{Catalog, ManaColor, ManaCost, Operation, RecipientRef};
+use crate::game::artifacts::continuous::WardSacrificeScope;
+use crate::game::artifacts::{CardType, Catalog, ManaColor, ManaCost, Operation, RecipientRef};
 use crate::game::events::{
     DepartureCause, DepartureDemand, EventId, PaidDepartureKind, ZoneProposal, can_pay_life_with_catalog,
-    damage_source_for_object, departure, move_zones_for_cost, pay_life_with_event,
+    departure, move_zones_for_cost, pay_life_with_event,
     publish_effect_discard,
 };
 use crate::game::scheduler::{StackEntry, stack};
@@ -28,6 +29,9 @@ use std::collections::BTreeSet;
 const ANSWER: &str = "resolution_payment";
 const WARD_ANSWER: &str = "ward_payment";
 const WARD_DISCARD: &str = "ward_discard";
+const WARD_EVIDENCE: &str = "ward_evidence";
+const WARD_PAY_DISCARD: &str = "pay_discard";
+const WARD_PAY_MANA: &str = "pay_mana";
 const WARD_SACRIFICE: &str = "ward_sacrifice";
 const DECLINE: &str = "decline";
 const PAY: &str = "pay";
@@ -550,7 +554,7 @@ fn invalid(detail: &str) -> Error {
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum WardPaymentCost {
+pub enum WardPaymentCost {
     Mana {
         mana: ManaCost,
         #[serde(default)]
@@ -562,7 +566,10 @@ pub(crate) enum WardPaymentCost {
     Discard {
         count: u16,
     },
+    CollectEvidence { minimum: u16 },
+    DiscardOrGeneric { generic: u16 },
     SacrificePermanent,
+    Sacrifice { scope: WardSacrificeScope },
 }
 
 impl From<WardCost> for WardPaymentCost {
@@ -570,13 +577,46 @@ impl From<WardCost> for WardPaymentCost {
         match cost {
             WardCost::Mana(mana) => Self::Mana { mana, snow: 0 },
             WardCost::PayLife(amount) => Self::PayLife { amount },
+            WardCost::CollectEvidence(minimum) => Self::CollectEvidence { minimum },
+            WardCost::DiscardOrGeneric(generic) => Self::DiscardOrGeneric { generic },
             WardCost::Discard(count) => Self::Discard { count },
             WardCost::SacrificePermanent => Self::SacrificePermanent,
+            WardCost::Sacrifice(scope) => Self::Sacrifice { scope },
         }
     }
 }
 
-#[allow(dead_code)]
+/// Trigger conditions captured before costs can change the battlefield.
+pub(crate) struct PreparedWard {
+    pub(crate) source: ObjectRef,
+    pub(crate) controller: SeatId,
+    pub(crate) card: String,
+    pub(crate) cost: WardPaymentCost,
+}
+
+pub(crate) fn prepare_ward_triggers(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    targets: &[Target],
+) -> Result<Vec<PreparedWard>, Error> {
+    if catalog.schema_version() < 6 || !crate::game::events::has_event_time(state) {
+        return Ok(Vec::new());
+    }
+    collect_ward_trigger_candidates(state, catalog, actor, targets)?
+        .into_iter()
+        .map(|ward| {
+            let card = state.object(ward.permanent).map_err(Error::from)?;
+            Ok(PreparedWard {
+                source: ward.permanent,
+                controller: ward.controller,
+                card: card.definition.clone(),
+                cost: ward.cost.into(),
+            })
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WardPaymentRequest {
@@ -594,7 +634,8 @@ pub(crate) enum WardPaymentAnswer {
     PaidMana(ManaPool),
     PaidLife { amount: u32, event: Option<EventId> },
     Discarded { events: Vec<EventId> },
-    Sacrificed { event: EventId },
+    CollectedEvidence { events: Vec<EventId> },
+    Sacrificed { events: Vec<EventId> },
 }
 
 fn ward_answer_slot(payable: bool) -> ChoiceSlot {
@@ -611,13 +652,33 @@ fn ward_answer_slot(payable: bool) -> ChoiceSlot {
     }
 }
 
-fn ward_answer(selection: &Selection) -> Result<Option<Answer>, Error> {
-    match choice_values(selection, WARD_ANSWER) {
-        [] => Ok(None),
-        [ChoiceValue::Option { id }] if id == PAY => Ok(Some(Answer::Pay)),
-        [ChoiceValue::Option { id }] if id == DECLINE => Ok(Some(Answer::Decline)),
-        _ => Err(invalid("Ward accepts one offered payment answer")),
-    }
+enum WardAnswer {
+    Decline,
+    Pay(WardPaymentCost),
+}
+
+fn ward_answer(selection: &Selection, cost: WardPaymentCost) -> Result<Option<WardAnswer>, Error> {
+    let chosen = match choice_values(selection, WARD_ANSWER) {
+        [] => return Ok(None),
+        [ChoiceValue::Option { id }] => id.as_str(),
+        _ => return Err(invalid("Ward accepts one offered payment answer")),
+    };
+    let answer = match (chosen, cost) {
+        (DECLINE, _) => WardAnswer::Decline,
+        (WARD_PAY_MANA, WardPaymentCost::DiscardOrGeneric { generic }) =>
+            WardAnswer::Pay(WardPaymentCost::Mana { mana: ward_alternative_mana(generic), snow: 0 }),
+        (WARD_PAY_DISCARD, WardPaymentCost::DiscardOrGeneric { .. }) =>
+            WardAnswer::Pay(WardPaymentCost::Discard { count: 1 }),
+        (PAY, WardPaymentCost::DiscardOrGeneric { .. }) =>
+            return Err(invalid("Ward payment requires choosing discard or mana")),
+        (PAY, cost) => WardAnswer::Pay(cost),
+        _ => return Err(invalid("Ward accepts one offered payment answer")),
+    };
+    Ok(Some(answer))
+}
+
+fn ward_alternative_mana(generic: u16) -> ManaCost {
+    ManaCost { generic, colored: [0; 6] }
 }
 
 fn ensure_only_ward_answer_slot(selection: &Selection, detail: &str) -> Result<(), Error> {
@@ -640,12 +701,14 @@ fn validate_ward_request(
     if top.object.source != Some(request.ward_source) {
         return Err(invalid("Ward payment names a different ward source"));
     }
-    if !top
-        .object
-        .targets
-        .contains(&Target::Stack { stack: request.target_spell })
+    if !top.targets_checked
+        || top.object.kind != crate::game::scheduler::StackKind::TriggeredAbility
+        || !top.object.targets.is_empty()
+        || top.ward_payment != Some(request.cost)
+        || !matches!(top.trigger_context, crate::game::events::TriggerContext::Ward { against, .. }
+            if against == request.target_spell)
     {
-        return Err(invalid("Ward payment names a different target stack item"));
+        return Err(invalid("Ward payment differs from its resolving occurrence"));
     }
     let Some(target) = lower.iter().find(|entry| entry.id == request.target_spell) else {
         return Err(invalid("Ward target stack item is no longer on the stack"));
@@ -661,6 +724,9 @@ fn validate_ward_request(
                 "Ward life cost requires a positive bounded life amount",
             ));
         }
+        WardPaymentCost::CollectEvidence { minimum: 0 } | WardPaymentCost::DiscardOrGeneric { generic: 0 } => {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "Ward payment must be positive"));
+        }
         WardPaymentCost::Discard { count } if count == 0 => {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
@@ -669,7 +735,7 @@ fn validate_ward_request(
         }
         _ => {}
     }
-    Ok((top.object.program.ability.clone(), top.action_announcement))
+    Ok((top.object.program.ability.clone(), super::super::effects::cause(top)))
 }
 
 fn ward_mana_window<R>(
@@ -696,7 +762,7 @@ fn ward_mana_window<R>(
 }
 
 fn ward_discard_candidates(state: &State, payer: SeatId) -> Vec<ObjectRef> {
-    state
+    let mut candidates: Vec<_> = state
         .objects_in(payer, Zone::Hand)
         .iter()
         .filter_map(|&id| {
@@ -704,19 +770,58 @@ fn ward_discard_candidates(state: &State, payer: SeatId) -> Vec<ObjectRef> {
             (card.zone == Zone::Hand && card.owner == payer && card.known_to.contains(&payer))
                 .then_some(card.reference())
         })
-        .collect()
+        .collect();
+    if state.rules_profile().edition() == crate::game::rules_profile::RulesEdition::StateAuthority {
+        candidates.sort_unstable();
+    }
+    candidates
 }
 
-fn ward_sacrifice_candidates(state: &State, payer: SeatId) -> Vec<ObjectRef> {
-    state
-        .objects_in(payer, Zone::Battlefield)
-        .iter()
-        .filter_map(|&id| {
-            let card = state.card(id)?;
-            (card.zone == Zone::Battlefield && card.controller == payer && !card.phased_out)
-                .then_some(card.reference())
-        })
-        .collect()
+fn ward_sacrifice_candidates(
+    state: &State,
+    catalog: &Catalog,
+    payer: SeatId,
+    cost: WardPaymentCost,
+) -> Result<(u16, Vec<ObjectRef>), Error> {
+    let (count, scope) = match cost {
+        WardPaymentCost::SacrificePermanent => (1, None),
+        WardPaymentCost::Sacrifice { scope } => (scope.count(), Some(scope)),
+        _ => return Err(invalid("Ward cost is not a sacrifice")),
+    };
+    let mut candidates = Vec::new();
+    let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+    for &id in state.objects_in(payer, Zone::Battlefield) {
+        let Some(card) = state.card(id) else { continue };
+        if card.zone != Zone::Battlefield || card.controller != payer || card.phased_out {
+            continue;
+        }
+        let reference = card.reference();
+        let eligible = match (scope, frame.current(reference)?) {
+            (None, _) => true,
+            (Some(WardSacrificeScope::Creature), Some(facts)) => facts.has_type(CardType::Creature),
+            (Some(WardSacrificeScope::FoodArtifact), Some(facts)) => {
+                facts.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case("food"))
+            }
+            (Some(WardSacrificeScope::PositiveManaValue), Some(facts)) => {
+                facts.mana_value.is_some_and(|value| value > 0)
+            }
+            (Some(WardSacrificeScope::ThreeNonlandPermanents), Some(facts)) => !facts.has_type(CardType::Land),
+            (Some(_), None) => false,
+        };
+        if eligible {
+            candidates.push(reference);
+        }
+    }
+    Ok((count, candidates))
+}
+
+fn check_ward_object_slots(selection: &Selection, slot: &str) -> Result<(), Error> {
+    if selection.choices.iter().any(|input| input.slot != WARD_ANSWER && input.slot != slot)
+        || selection.choices.iter().filter(|input| input.slot == slot).count() > 1
+    {
+        return Err(invalid("Ward received an unoffered or repeated payment slot"));
+    }
+    Ok(())
 }
 
 fn read_ward_objects(
@@ -740,6 +845,57 @@ fn read_ward_objects(
             return Err(invalid(detail));
         }
         chosen.push(*object);
+    }
+    Ok(chosen)
+}
+
+fn ward_discard_slot(candidates: Vec<ObjectRef>, count: u16) -> ChoiceSlot {
+    ChoiceSlot {
+        id: WARD_DISCARD.into(), min: count, max: count,
+        options: candidates.into_iter().map(|object| ChoiceValue::CostObject { object }).collect(),
+    }
+}
+
+fn ward_evidence_candidates(
+    state: &State, catalog: &Catalog, payer: SeatId,
+) -> Result<Vec<(ObjectRef, u32)>, Error> {
+    let mut candidates = Vec::new();
+    for &id in state.objects_in(payer, Zone::Graveyard) {
+        let card = state.card(id).ok_or_else(|| invalid("Ward graveyard member disappeared"))?;
+        if card.owner == payer && card.zone == Zone::Graveyard
+            && card.kind == crate::game::state::ObjectKind::Card
+        {
+            let object = card.reference();
+            let mana_value = crate::game::layers::predicates::mana_value_of(state, catalog, object)?
+                .ok_or_else(|| invalid("Ward evidence object lacks a mana value"))?;
+            candidates.push((object, mana_value));
+        }
+    }
+    Ok(candidates)
+}
+
+fn ward_evidence_selection(
+    selection: &Selection,
+    candidates: &[(ObjectRef, u32)],
+    minimum: u16,
+) -> Result<Vec<ObjectRef>, Error> {
+    check_ward_object_slots(selection, WARD_EVIDENCE)?;
+    let mut chosen = Vec::new();
+    let mut total = 0u64;
+    for choice in choice_values(selection, WARD_EVIDENCE) {
+        let ChoiceValue::CostObject { object } = choice else {
+            return Err(invalid("Ward evidence requires cards from the payer's graveyard"));
+        };
+        let mana_value = candidates.iter().find_map(|(candidate, value)| (*candidate == *object).then_some(*value))
+            .ok_or_else(|| invalid("Ward evidence requires cards from the payer's graveyard"))?;
+        if chosen.contains(object) {
+            return Err(invalid("Ward evidence cannot repeat a card"));
+        }
+        total += u64::from(mana_value);
+        chosen.push(*object);
+    }
+    if total < u64::from(minimum) {
+        return Err(invalid("Ward evidence does not meet the minimum total mana value"));
     }
     Ok(chosen)
 }
@@ -769,32 +925,56 @@ pub(crate) fn ward_payment_slots(
             let payable = can_pay_life_with_catalog(state, catalog, request.payer, amount).map_err(Error::from)?;
             Ok(vec![ward_answer_slot(payable)])
         }
+        WardPaymentCost::CollectEvidence { minimum } => {
+            let candidates = ward_evidence_candidates(state, catalog, request.payer)?;
+            let payable = candidates.iter().map(|(_, mv)| u64::from(*mv)).sum::<u64>() >= u64::from(minimum);
+            let mut slots = vec![ward_answer_slot(payable)];
+            if payable {
+                let max = u16::try_from(candidates.len()).map_err(|_| invalid("Ward evidence domain exceeds its bound"))?;
+                slots.push(ChoiceSlot {
+                    id: WARD_EVIDENCE.into(), min: 1, max,
+                    options: candidates.into_iter().map(|(object, _)| ChoiceValue::CostObject { object }).collect(),
+                });
+            }
+            Ok(slots)
+        }
+        WardPaymentCost::DiscardOrGeneric { generic } => {
+            let mut answer = ward_answer_slot(false);
+            let hand = ward_discard_candidates(state, request.payer);
+            let discard = !hand.is_empty();
+            if discard {
+                answer.options.push(ChoiceValue::Option { id: WARD_PAY_DISCARD.into() });
+            }
+            let mana = ward_alternative_mana(generic);
+            ward_mana_window(state, catalog, request, &mana, 0, |payment| {
+                let pay_mana = payment.payable();
+                if pay_mana {
+                    answer.options.push(ChoiceValue::Option { id: WARD_PAY_MANA.into() });
+                }
+                let mut slots = vec![answer];
+                if discard { slots.push(ward_discard_slot(hand, 1)); }
+                if pay_mana { slots.extend(payment.slots()?); }
+                Ok(slots)
+            })
+        }
         WardPaymentCost::Discard { count } => {
             let candidates = ward_discard_candidates(state, request.payer);
             let payable = candidates.len() >= usize::from(count);
             let mut slots = vec![ward_answer_slot(payable)];
             if payable {
-                slots.push(ChoiceSlot {
-                    id: WARD_DISCARD.into(),
-                    min: count,
-                    max: count,
-                    options: candidates
-                        .into_iter()
-                        .map(|object| ChoiceValue::CostObject { object })
-                        .collect(),
-                });
+                slots.push(ward_discard_slot(candidates, count));
             }
             Ok(slots)
         }
-        WardPaymentCost::SacrificePermanent => {
-            let candidates = ward_sacrifice_candidates(state, request.payer);
-            let payable = !candidates.is_empty();
+        WardPaymentCost::SacrificePermanent | WardPaymentCost::Sacrifice { .. } => {
+            let (count, candidates) = ward_sacrifice_candidates(state, catalog, request.payer, request.cost)?;
+            let payable = candidates.len() >= usize::from(count);
             let mut slots = vec![ward_answer_slot(payable)];
             if payable {
                 slots.push(ChoiceSlot {
                     id: WARD_SACRIFICE.into(),
-                    min: 1,
-                    max: 1,
+                    min: count,
+                    max: count,
                     options: candidates
                         .into_iter()
                         .map(|object| ChoiceValue::CostObject { object })
@@ -815,8 +995,8 @@ pub(crate) fn ward_payment_quote(
 ) -> Result<PaymentQuote, Error> {
     validate_ward_request(state, request)?;
     let slots = ward_payment_slots(state, catalog, request)?;
-    match ward_answer(prefix)? {
-        Some(Answer::Decline) => {
+    match ward_answer(prefix, request.cost)? {
+        Some(WardAnswer::Decline) => {
             ensure_only_ward_answer_slot(prefix, "Declining Ward cannot submit a payment")?;
             Ok(PaymentQuote {
                 updates: Vec::new(),
@@ -825,10 +1005,13 @@ pub(crate) fn ward_payment_quote(
                 price: None,
             })
         }
-        Some(Answer::Pay) => match request.cost {
+        Some(WardAnswer::Pay(cost)) => match cost {
             WardPaymentCost::Mana { mana, snow } => {
                 if snow > 0 && catalog.schema_version() < 6 {
                     return Err(invalid("Ward snow payment requires schema version 6"));
+                }
+                if prefix.choices.iter().any(|input| input.slot == WARD_DISCARD) {
+                    return Err(invalid("Ward mana payment cannot also choose a discard"));
                 }
                 ward_mana_window(state, catalog, request, &mana, snow, |payment| {
                     if !payment.payable() {
@@ -852,13 +1035,28 @@ pub(crate) fn ward_payment_quote(
                     price: None,
                 })
             }
+            WardPaymentCost::CollectEvidence { minimum } => {
+                let next: Vec<_> = slots.into_iter().filter(|slot| slot.id == WARD_EVIDENCE).collect();
+                if next.is_empty() {
+                    return Err(invalid("Ward evidence cost cannot be paid"));
+                }
+                check_ward_object_slots(prefix, WARD_EVIDENCE)?;
+                if choice_values(prefix, WARD_EVIDENCE).is_empty() {
+                    return Ok(PaymentQuote { updates:Vec::new(), next, can_finish:false, price:None });
+                }
+                let candidates = ward_evidence_candidates(state, catalog, request.payer)?;
+                ward_evidence_selection(prefix, &candidates, minimum)?;
+                Ok(PaymentQuote { updates:Vec::new(), next:Vec::new(), can_finish:true, price:None })
+            }
+            WardPaymentCost::DiscardOrGeneric { .. } => Err(invalid("Ward alternative was not bound")),
             WardPaymentCost::Discard { count } => {
+                check_ward_object_slots(prefix, WARD_DISCARD)?;
                 let candidates = ward_discard_candidates(state, request.payer);
                 if candidates.len() < usize::from(count) {
                     return Err(invalid("Insufficient cards in hand to pay the Ward discard cost"));
                 }
                 let chosen = choice_values(prefix, WARD_DISCARD);
-                if chosen.len() == usize::from(count) {
+                if !chosen.is_empty() {
                     read_ward_objects(
                         prefix,
                         WARD_DISCARD,
@@ -884,19 +1082,20 @@ pub(crate) fn ward_payment_quote(
                     })
                 }
             }
-            WardPaymentCost::SacrificePermanent => {
-                let candidates = ward_sacrifice_candidates(state, request.payer);
-                if candidates.is_empty() {
-                    return Err(invalid("No permanent available to sacrifice for Ward"));
+            WardPaymentCost::SacrificePermanent | WardPaymentCost::Sacrifice { .. } => {
+                check_ward_object_slots(prefix, WARD_SACRIFICE)?;
+                let (count, candidates) = ward_sacrifice_candidates(state, catalog, request.payer, request.cost)?;
+                if candidates.len() < usize::from(count) {
+                    return Err(invalid("Insufficient qualifying permanents to sacrifice for Ward"));
                 }
                 let chosen = choice_values(prefix, WARD_SACRIFICE);
-                if chosen.len() == 1 {
+                if !chosen.is_empty() {
                     read_ward_objects(
                         prefix,
                         WARD_SACRIFICE,
-                        1,
+                        usize::from(count),
                         &candidates,
-                        "Select one controlled permanent to sacrifice for Ward",
+                        "Select qualifying controlled permanents to sacrifice for Ward",
                     )?;
                     Ok(PaymentQuote {
                         updates: Vec::new(),
@@ -943,15 +1142,18 @@ pub(crate) fn commit_ward_payment(
     selection: &Selection,
 ) -> Result<WardPaymentAnswer, Error> {
     let (ability_opt, cause) = validate_ward_request(state, request)?;
-    match ward_answer(selection)? {
-        Some(Answer::Decline) => {
+    match ward_answer(selection, request.cost)? {
+        Some(WardAnswer::Decline) => {
             ensure_only_ward_answer_slot(selection, "Declining Ward cannot submit a payment")?;
             Ok(WardPaymentAnswer::Declined)
         }
-        Some(Answer::Pay) => match request.cost {
+        Some(WardAnswer::Pay(cost)) => match cost {
             WardPaymentCost::Mana { mana, snow } => {
                 if snow > 0 && catalog.schema_version() < 6 {
                     return Err(invalid("Ward snow payment requires schema version 6"));
+                }
+                if selection.choices.iter().any(|input| input.slot == WARD_DISCARD) {
+                    return Err(invalid("Ward mana payment cannot also choose a discard"));
                 }
                 let plan = ward_mana_window(state, catalog, request, &mana, snow, |payment| {
                     if !payment.payable() {
@@ -971,14 +1173,36 @@ pub(crate) fn commit_ward_payment(
                 if !can_pay_life_with_catalog(state, catalog, request.payer, amount).map_err(Error::from)? {
                     return Err(invalid("Insufficient life to pay the Ward cost"));
                 }
-                let source = damage_source_for_object(state, catalog, request.ward_source)
-                    .map_err(Error::from)?;
+                let source = crate::game::events::damage_source_for_resolution(
+                    state, catalog, request.ward_source, None,
+                ).map_err(Error::from)?;
                 let event =
                     pay_life_with_event(state, catalog, request.payer, amount, source, cause)
                         .map_err(Error::from)?;
                 Ok(WardPaymentAnswer::PaidLife { amount, event })
             }
+            WardPaymentCost::CollectEvidence { minimum } => {
+                let ability = ability_opt.ok_or_else(|| invalid("Ward evidence lacks an ability identifier"))?;
+                let candidates = ward_evidence_candidates(state, catalog, request.payer)?;
+                let chosen = ward_evidence_selection(selection, &candidates, minimum)?;
+                let mut proposals = Vec::with_capacity(chosen.len());
+                for (index, object) in chosen.into_iter().enumerate() {
+                    let occurrence = u16::try_from(index).map_err(|_| invalid("Ward evidence exceeds its bound"))?;
+                    proposals.push((
+                        ZoneProposal::for_object(state, object, Zone::Exile, None).map_err(Error::from)?,
+                        DepartureCause::SelectedPaidCost {
+                            payer:request.payer, ability:ability.clone(), cost_slot:CostSlotId::SOURCE,
+                            occurrence, operation:PaidDepartureKind::Exile,
+                        },
+                        DepartureDemand::default(),
+                    ));
+                }
+                let arrivals = move_zones_for_cost(state, catalog, proposals).map_err(Error::from)?;
+                Ok(WardPaymentAnswer::CollectedEvidence { events: arrivals.into_iter().map(|arrival| arrival.event).collect() })
+            }
+            WardPaymentCost::DiscardOrGeneric { .. } => Err(invalid("Ward alternative was not bound")),
             WardPaymentCost::Discard { count } => {
+                check_ward_object_slots(selection, WARD_DISCARD)?;
                 let ability = ability_opt
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| invalid("Ward discard trigger lacks an ability identifier"))?;
@@ -1026,45 +1250,35 @@ pub(crate) fn commit_ward_payment(
                     events: arrivals.into_iter().map(|arrival| arrival.event).collect(),
                 })
             }
-            WardPaymentCost::SacrificePermanent => {
+            WardPaymentCost::SacrificePermanent | WardPaymentCost::Sacrifice { .. } => {
+                check_ward_object_slots(selection, WARD_SACRIFICE)?;
                 let ability = ability_opt
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| invalid("Ward sacrifice trigger lacks an ability identifier"))?;
-                let candidates = ward_sacrifice_candidates(state, request.payer);
+                let (count, candidates) = ward_sacrifice_candidates(state, catalog, request.payer, request.cost)?;
                 let chosen = read_ward_objects(
-                    selection,
-                    WARD_SACRIFICE,
-                    1,
-                    &candidates,
-                    "Select one controlled permanent to sacrifice for Ward",
+                    selection, WARD_SACRIFICE, usize::from(count), &candidates,
+                    "Select qualifying controlled permanents to sacrifice for Ward",
                 )?;
-                let [object] = chosen.as_slice() else {
-                    return Err(invalid("Select one controlled permanent to sacrifice for Ward"));
-                };
-                let movement = ZoneProposal::for_object(state, *object, Zone::Graveyard, None)
-                    .map_err(Error::from)?;
-                let arrivals = move_zones_for_cost(
-                    state,
-                    catalog,
-                    vec![(
-                        movement,
+                let mut proposals = Vec::with_capacity(chosen.len());
+                for object in chosen {
+                    proposals.push((
+                        ZoneProposal::for_object(state, object, Zone::Graveyard, None).map_err(Error::from)?,
                         DepartureCause::PaidCost {
                             payer: request.payer,
-                            ability,
+                            ability: ability.clone(),
                             cost_slot: CostSlotId::SOURCE,
                             operation: PaidDepartureKind::Sacrifice,
                         },
                         DepartureDemand::default(),
-                    )],
-                )
-                .map_err(Error::from)?;
-                let [arrival] = arrivals.as_slice() else {
-                    return Err(invalid(
-                        "Ward sacrifice did not retain its exact departure receipt",
                     ));
-                };
+                }
+                let arrivals = move_zones_for_cost(state, catalog, proposals).map_err(Error::from)?;
+                if arrivals.len() != usize::from(count) {
+                    return Err(invalid("Ward sacrifice lost a paid departure receipt"));
+                }
                 Ok(WardPaymentAnswer::Sacrificed {
-                    event: arrival.event,
+                    events: arrivals.into_iter().map(|arrival| arrival.event).collect(),
                 })
             }
         },
@@ -1096,7 +1310,15 @@ pub(crate) fn open_ward_payment(
     catalog: &Catalog,
     request: WardPaymentRequest,
 ) -> Result<WardPaymentOffer, Error> {
-    let slots = ward_payment_slots(state, catalog, &request)?;
+    let mut slots = ward_payment_slots(state, catalog, &request)?;
+    // The declaration carries the union of payable branches. Only the
+    // answer is mandatory in every branch. Quoting and committing the
+    // chosen payment still enforce that branch's exact requirements.
+    for slot in &mut slots {
+        if slot.id != WARD_ANSWER {
+            slot.min = 0;
+        }
+    }
     Ok(WardPaymentOffer { request, slots })
 }
 
@@ -1289,7 +1511,7 @@ mod tests {
         });
         state.scheduler.stack.push(StackEntry {
             id: StackId(2),
-            trigger_context: TriggerContext::None,
+            trigger_context: TriggerContext::Ward { against: StackId(1), actor: SeatId(0) },
             trigger_source_damage: None,
             trigger_occurrence: None,
             public_announcement: None,
@@ -1303,7 +1525,7 @@ mod tests {
             trigger_declaration: None,
             counter_target_snapshot: None,
             is_copy: false,
-            ward_payment: None,
+            ward_payment: Some(WardPaymentCost::Mana { mana: ward_two, snow: 0 }),
             reflexive_body: Vec::new(),
             reflexive_paid_x: None,
             object: StackObject {
@@ -1314,7 +1536,7 @@ mod tests {
                     card: CREATURE_ID.into(),
                     ability: Some(format!("{CREATURE_ID}:ward")),
                 },
-                targets: vec![Target::Stack { stack: StackId(1) }],
+                targets: Vec::new(),
             },
             instruction: 0,
             targets_checked: true,

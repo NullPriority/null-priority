@@ -13,12 +13,15 @@ class OwnerControlSpec:
     scope: str
 
     def __post_init__(self):
-        if type(self.scope) is not str or self.scope not in {'creatures','nontoken_permanents'}:
+        if type(self.scope) is not str or self.scope not in {'creatures', 'nontoken_permanents', 'permanents'}:
             raise ValueError('Owner control requires a closed permanent scope')
 
     def predicate(self):
-        return (ObjectQuerySpec(zones=('battlefield',),types_all=('creature',)) if self.scope=='creatures'
-            else ObjectQuerySpec(zones=('battlefield',),token=False))
+        if self.scope == 'creatures':
+            return ObjectQuerySpec(zones=('battlefield',), types_all=('creature',))
+        if self.scope == 'nontoken_permanents':
+            return ObjectQuerySpec(zones=('battlefield',), token=False)
+        return ObjectQuerySpec(zones=('battlefield',))
 
 
 def validate_owner_control_effect(effect,*,allow_reason=False):

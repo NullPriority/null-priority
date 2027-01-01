@@ -1621,6 +1621,9 @@ fn parse_condition_payload(
     // `source_matches_query_preserves_attachment_flags` so they can never be silently dropped.
     if kind == "source_matches_query" {
         if let Some(pred) = map.get("predicate").and_then(Value::as_object) {
+            if pred.get("zones") == Some(&serde_json::json!(["command"])) {
+                return parse_source_matches_query_spec(map, cond_sv);
+            }
             if let Some(state_pred) = pred.get("state_predicate").and_then(Value::as_object) {
                 let has_extra_pred_keys = pred.iter().any(|(key, val)| {
                     !matches!(key.as_str(), "zones" | "state_predicate")
@@ -2537,6 +2540,16 @@ fn parse_source_matches_query_spec(
         ));
     }
     let zone = parse_zone(zones[0])?;
+    if zone == Zone::Command && map["predicate"] == serde_json::json!({
+        "colors_all":[], "colors_any":[], "controller":null, "exclude_ref":null,
+        "excluded_types":[], "include_phased_out":false, "keywords_all":[],
+        "known_to_actor":null, "owner":null, "subtypes_all":[], "supertypes_all":[],
+        "tapped":null, "token":null, "types_all":[], "types_any":[], "zones":["command"]
+    }) {
+        return Ok(StepBeginInterveningSpec::NativeIntervening(
+            InterveningCondition::SourceInZone { zone },
+        ));
+    }
     if zone != Zone::Battlefield {
         return Ok(StepBeginInterveningSpec::Proposed(
             ProposedPublicCondition::SourceInZone { zone },
@@ -3035,6 +3048,50 @@ mod tests {
                 }
                 other => panic!("unexpected classification: {other:?}"),
             }
+        });
+    }
+
+    #[test]
+    fn lowers_exact_command_card_upkeep_zone_guard() {
+        with_ctx(6, |ctx| {
+            let mut ability = make_ability("command", fpsc_wrap(
+                "upkeep",
+                json!({"field":"player","op":"eq","value":"$source.controller"}),
+                json!({
+                    "schema_version":2,"kind":"source_matches_query","amount":null,
+                    "counter_name":null,"quantity":null,"predicate":{
+                        "colors_all":[], "colors_any":[], "controller":null, "exclude_ref":null,
+                        "excluded_types":[], "include_phased_out":false, "keywords_all":[],
+                        "known_to_actor":null, "owner":null, "subtypes_all":[], "supertypes_all":[],
+                        "tapped":null, "token":null, "types_all":[], "types_any":[], "zones":["command"]
+                    }
+                }),
+            ));
+            ability.effects.push(json!({"op":"life","player":"$controller","delta":2}));
+            ability.coverage.extend([
+                "current_ability_fragment_required".into(),
+                "intervening_condition".into(),
+                "fixed_public_state_intervening_condition".into(),
+            ]);
+            ability.capability_dependencies.push("trigger.condition.command_source_upkeep_life".into());
+            let lower = |ability: &crate::lowering::AbilityIR| crate::lowering::triggers::lower_trigger(ctx, ability);
+            assert!(matches!(lower(&ability).unwrap(), Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Command,
+                    timing: Timing::Step {
+                        step: Step::Upkeep, player: StepPlayer::Controller(PlayerRelation::Controller), ..
+                    },
+                    intervening: Some(InterveningCondition::SourceInZone { zone: Zone::Command }),
+                    ..
+                }),
+            })));
+            let mut emblem = ability.clone();
+            emblem.capability_dependencies.push("object.emblem.compiled_abilities".into());
+            assert!(lower(&emblem).unwrap().is_none());
+            // Add a source qualifier. It must not disappear into a zone-only check.
+            ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["predicate"]["types_all"]
+                = json!(["creature"]);
+            assert!(matches!(lower(&ability), Ok(None) | Err(_)));
         });
     }
 

@@ -258,6 +258,7 @@ fn context_player_seat(state: &State, entry: &StackEntry) -> Result<SeatId, Erro
         | TriggerContext::Library { event }
         | TriggerContext::ActualStep { event, .. }
         | TriggerContext::AttachmentChanged { event, .. }
+        | TriggerContext::TurnedFaceUp { event, .. }
         | TriggerContext::ClassLevelChanged { event, .. }
         | TriggerContext::Delayed { event } => {
             let ev = events::event_at(state, *event).ok_or_else(|| {
@@ -281,6 +282,9 @@ fn context_player_seat(state: &State, entry: &StackEntry) -> Result<SeatId, Erro
             }
         }
         TriggerContext::Entry { .. }
+        | TriggerContext::Cascade { .. } | TriggerContext::Cipher { .. }
+        | TriggerContext::Initiative { .. }
+        | TriggerContext::Ward { .. }
         | TriggerContext::BlockPair { .. }
         | TriggerContext::CounterPlaced { .. }
         | TriggerContext::CounterRemoved { .. }
@@ -360,6 +364,7 @@ fn event_context_player(kind: &EventKind) -> Option<SeatId> {
         | EventKind::Cycled { seat, .. }
         | EventKind::Exploited { controller: seat, .. }
         | EventKind::BecameMonstrous { controller: seat, .. }
+        | EventKind::TurnedFaceUp { controller: seat, .. }
         | EventKind::ClassLevelChanged { controller: seat, .. }
         | EventKind::PermanentExerted { controller: seat, .. } => Some(*seat),
         EventKind::ControlChanged { previous, .. } => Some(*previous),
@@ -382,6 +387,51 @@ fn event_context_player(kind: &EventKind) -> Option<SeatId> {
     }
 }
 
+/// Authenticate the exact damaged creature through the cause and the provider's
+/// attachment receipt. Current attachment and control cannot change its identity.
+pub(super) fn attached_damage_recipient(
+    state: &State,
+    entry: &StackEntry,
+    event: events::EventId,
+) -> Result<ObjectRef, Error> {
+    let provider = entry.object.source.ok_or_else(|| invalid_state("attachment trigger lacks its source"))?;
+    if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
+        return Err(invalid_state("attachment trigger lost its damage cause"));
+    }
+    let Some(EventKind::Damage { target: DamageTarget::Object(subject), dealt: 1.., .. }) =
+        events::event_at(state, event).map(|row| &row.kind)
+    else {
+        return Err(invalid_state("attachment trigger lost its damaged creature"));
+    };
+    if !matches!(events::events_after(state, event).first(),
+        Some(events::Event {
+            cause: Some(cause),
+            kind: EventKind::DamageRecipientAttachments { creature, providers },
+            ..
+        }) if *cause == event && creature == subject && providers.contains(&provider))
+    {
+        return Err(invalid_state("attachment trigger lost its committed link"));
+    }
+    Ok(*subject)
+}
+
+/// The original attacker from the trigger's declaration pair or effect-block event.
+pub(super) fn blocked_attacker(state: &State, entry: &StackEntry) -> Result<ObjectRef, Error> {
+    let receipt = entry.trigger_occurrence
+        .ok_or_else(|| invalid_state("blocked result requires its original occurrence"))?;
+    match (entry.trigger_context, events::event_at(state, receipt.cause).map(|row| &row.kind)) {
+        (TriggerContext::BlockPair { event, pair },
+            Some(EventKind::Combat(crate::game::combat::CombatEvent::BlockingPairs { pairs, .. })))
+            if event == receipt.cause =>
+        {
+            pairs.get(pair as usize).map(|row| row.attacker)
+                .ok_or_else(|| invalid_state("blocked result pair index is out of bounds"))
+        }
+        (TriggerContext::None, Some(EventKind::AttackerBecameBlocked { attacker, .. })) => Ok(*attacker),
+        _ => Err(invalid_state("blocked result does not bind its declared or effect-blocked attacker")),
+    }
+}
+
 /// Resolve the controller of the triggering occurrence object
 /// (`RecipientRef::OccurrenceController`, CR 608.2h):
 /// - `TriggerContext::Attack`: attacking creature (`attacker`), falling back to
@@ -390,6 +440,8 @@ fn event_context_player(kind: &EventKind) -> Option<SeatId> {
 ///   to its committed battlefield departure or sealed `blocker_facts`.
 /// - `TriggerContext::Tap`: tapped permanent (`before.reference`), falling back
 ///   to its committed battlefield departure or sealed `before.controller`.
+/// - `TriggerContext::Damage`: exact damaged creature for a committed attachment
+///   trigger, otherwise the exact dealer of combat damage to a player.
 ///
 /// Returns `Ok(None)` when the resolved player has departed from the game;
 /// fails closed with `invalid_state` on unsupported trigger contexts or missing
@@ -453,9 +505,43 @@ pub(super) fn occurrence_controller(
             };
             (before.reference, Some(before.controller))
         }
+        TriggerContext::Damage { event }
+            if matches!(events::event_at(state, *event).map(|row| &row.kind),
+                Some(EventKind::Damage { target: DamageTarget::Object(_), .. })) => {
+            let object = attached_damage_recipient(state, entry, *event)?;
+            let phased_controller = state.object(object).ok()
+                .and_then(|card| card.phasing_record.map(|record| record.return_seat));
+            (object, phased_controller)
+        }
+        TriggerContext::Damage { event } => {
+            if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == *event) {
+                return Err(invalid_state("damage dealer controller requires its occurrence receipt"));
+            }
+            let Some(EventKind::Damage {
+                source: DamageSource { object: Some(object), controller, .. },
+                target: DamageTarget::Player(_),
+                dealt: 1..,
+                combat: true,
+                combat_source: Some(_),
+                ..
+            }) = events::event_at(state, *event).map(|row| &row.kind)
+            else {
+                return Err(invalid_state("damage dealer controller requires committed combat damage to a player"));
+            };
+            if let Ok(card) = state.object(*object)
+                && card.zone == Zone::Battlefield && card.phased_out
+            {
+                let status = card.phasing_record.ok_or_else(|| {
+                    invalid_state("phased-out damage dealer lacks its last-known controller")
+                })?;
+                let player = state.player(status.return_seat).map_err(invalid_state)?;
+                return Ok(player.in_game.then_some(status.return_seat));
+            }
+            (*object, Some(*controller))
+        }
         _ => {
             return Err(invalid_state(
-                "occurrence_controller requires an attack, block-pair, or tap trigger context",
+                "occurrence_controller requires an entry, attack, block-pair, tap, or combat damage trigger context",
             ));
         }
     };
@@ -587,17 +673,34 @@ pub(super) fn bound_player_set(
                 return Err(invalid_state("owner loss requires the original departure"));
             };
             if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
-                || !matches!(events::event_at(state, event).map(|row| &row.kind),
-                    Some(EventKind::ZoneChanged {
-                        origin: Zone::Battlefield, destination: Zone::Graveyard,
-                        from: Some(prior), ..
-                    }) if *prior == subject)
             {
-                return Err(invalid_state("owner loss names another departure"));
+                return Err(invalid_state("owner loss lacks the exact zone occurrence receipt"));
             }
-            // The immutable object owner survives control changes and token cessation.
+            // Immutable ownership survives control changes, zone moves and token cessation.
             let seat = state.retained_object_owner(subject.id)
-                .ok_or_else(|| invalid_state("departing permanent lost its owner"))?;
+                .ok_or_else(|| invalid_state("zone occurrence lost its object owner"))?;
+            let bound = match events::event_at(state, event).map(|row| &row.kind) {
+                Some(EventKind::ZoneChanged {
+                    origin: Zone::Battlefield, destination: Zone::Graveyard,
+                    from: Some(prior), ..
+                }) => *prior == subject,
+                Some(EventKind::ZoneChanged {
+                    origin: Zone::Library, destination: Zone::Graveyard,
+                    from: Some(previous), to: Some(arrival), details: Some(details), ..
+                }) => *arrival == subject && entry.object.source == Some(subject)
+                    && previous.id == arrival.id
+                    && previous.incarnation.checked_add(1) == Some(arrival.incarnation)
+                    && !details.token && seat == actor,
+                Some(EventKind::ZoneChanged {
+                    destination: Zone::Battlefield, to: Some(arrival), entry: Some(facts), ..
+                }) => *arrival == subject && facts.reference == subject
+                    && facts.controller == actor && seat != actor
+                    && !facts.has_type(crate::game::artifacts::CardType::Land),
+                _ => false,
+            };
+            if !bound {
+                return Err(invalid_state("owner loss names another zone occurrence"));
+            }
             Ok(state.player(seat).map_err(invalid_state)?.in_game.then_some(seat).into_iter().collect())
         }
         RecipientRef::OccurrenceController => Ok(occurrence_controller(state, entry)?
@@ -616,10 +719,23 @@ pub(super) fn bound_player_set(
         RecipientRef::BattlefieldControllers { .. } => Err(invalid_state(
             "battlefield controllers recipient requires catalog resolution",
         )),
+        RecipientRef::AllPlayersExceptTarget { slot } => {
+            let Some(target) = current_bound_target(state, entry, usize::from(*slot))? else {
+                return Ok(Vec::new());
+            };
+            let Target::Player { seat } = target else {
+                return Err(invalid_state("token recipient exclusion requires an announced player"));
+            };
+            state.player(seat).map_err(invalid_state)?;
+            Ok(scheduler::apnap_order(state).into_iter().filter(|player| *player != seat).collect())
+        }
         RecipientRef::HandOfTarget { .. }
         | RecipientRef::SharedTargetSet { .. }
         | RecipientRef::Battlefield { .. }
         | RecipientRef::CursesAttachedToController
+        | RecipientRef::BattlefieldSameName { .. }
+        | RecipientRef::BattlefieldControlledByTarget { .. }
+        | RecipientRef::BattlefieldExpandIfKicked { .. }
         | RecipientRef::BattlefieldRelativePower { .. } => Err(invalid_state(
             "recipient binding does not denote a player set",
         )),
@@ -662,6 +778,7 @@ pub(super) fn resolve_recipient(
         | RecipientRef::DeclaredAttack
         | RecipientRef::Opponents
         | RecipientRef::AllPlayers
+        | RecipientRef::AllPlayersExceptTarget { .. }
         | RecipientRef::AnnouncedPlayerSet { .. }
         | RecipientRef::OpponentGroup { .. }
         | RecipientRef::TargetControllers { .. }
@@ -718,7 +835,10 @@ pub(super) fn resolve_recipient(
         }
         RecipientRef::CursesAttachedToController => Ok(curses_on_controller(state, catalog, entry)?
             .into_iter().map(ResolvedRecipient::Object).collect()),
-        RecipientRef::BattlefieldRelativePower { .. } => Err(invalid_state(
+        RecipientRef::BattlefieldSameName { .. }
+        | RecipientRef::BattlefieldControlledByTarget { .. }
+        | RecipientRef::BattlefieldExpandIfKicked { .. }
+        | RecipientRef::BattlefieldRelativePower { .. } => Err(invalid_state(
             "battlefield relative-power recipient binding is not supported in resolve_recipient",
         )),
     }
@@ -783,6 +903,21 @@ fn paid_receipt_matches_frame(
 ) -> bool {
     paid.payer == entry.object.controller
         && entry.object.program.ability.as_deref() == Some(paid.ability.as_str())
+}
+
+/// The battlefield source incarnation which paid this now-resolving activation.
+pub(super) fn paid_tapped_activation_source(entry: &StackEntry) -> Result<ObjectRef, Error> {
+    let source = entry.object.source.ok_or_else(|| invalid_state("activation has no source"))?;
+    if entry.object.kind != StackKind::ActivatedAbility
+        || !entry.paid_cost.as_ref().is_some_and(|paid| {
+            paid.announced_source == source && paid_receipt_matches_frame(paid, entry)
+                && paid.default_destination.is_none() && paid.granted_play.is_none()
+                && paid.source_payment.is_none()
+        })
+    {
+        return Err(invalid_state("activation lacks its exact paid source receipt"));
+    }
+    Ok(source)
 }
 
 fn sealed_damage_matches_source(
@@ -912,14 +1047,42 @@ pub(super) fn event_counter_object(
             | TriggerContext::CounterRemoved { subject, .. } => Some(*subject),
             TriggerContext::AttachmentChanged { attachment, .. } => Some(*attachment),
             TriggerContext::Mutated { permanent, .. }
+            | TriggerContext::TurnedFaceUp { permanent, .. }
             | TriggerContext::ClassLevelChanged { permanent, .. } => Some(*permanent),
             _ => None,
         },
+        EventCounterBinding::TransformedObject => {
+            let receipt = entry.trigger_occurrence?;
+            let discovery = events::event_at(state, receipt.discovery?)?;
+            let EventKind::TriggerDiscovered { occurrence } = &discovery.kind else { return None };
+            if discovery.cause != Some(receipt.cause)
+                || occurrence.id != receipt.id
+                || occurrence.cause != receipt.cause
+                || occurrence.source != entry.object.source
+                || occurrence.controller != entry.object.controller
+                || occurrence.card != entry.object.program.card
+                || Some(&occurrence.ability) != entry.object.program.ability.as_ref()
+            {
+                return None;
+            }
+            let EventKind::PermanentTransformed { after, .. } =
+                &events::event_at(state, receipt.cause)?.kind else { return None };
+            Some(after.reference)
+        }
+        EventCounterBinding::AttachedTappedObject => {
+            let TriggerContext::Tap { event } = entry.trigger_context else { return None; };
+            if entry.trigger_occurrence?.cause != event {
+                return None;
+            }
+            let EventKind::TapChanged { before, tapped: true, .. } = &events::event_at(state, event)?.kind
+                else { return None; };
+            Some(before.reference)
+        }
         EventCounterBinding::DamageRecipientObject => match &entry.trigger_context {
-            TriggerContext::Damage { event } => match &events::event_at(state, *event)?.kind {
+            TriggerContext::Damage { event } if entry.trigger_occurrence?.cause == *event =>
+                match &events::event_at(state, *event)?.kind {
                 EventKind::Damage {
-                    target: DamageTarget::Object(obj),
-                    ..
+                    target: DamageTarget::Object(obj), dealt: 1.., ..
                 } => Some(*obj),
                 _ => None,
             },
@@ -952,6 +1115,38 @@ pub(super) fn validate_tapped_controller_source(entry: &StackEntry) -> Result<()
         ));
     }
     Ok(())
+}
+
+pub(super) fn committed_exact_damage_target(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Option<DamageTarget>, Error> {
+    use crate::game::artifacts::CardType;
+    let TriggerContext::Damage { event } = entry.trigger_context else {
+        return Err(invalid_state("missing committed damage"));
+    };
+    if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
+        return Err(invalid_state("damage target lost its cause"));
+    }
+    let Some(EventKind::Damage { source, target, dealt: 1, .. }) =
+        events::event_at(state, event).map(|row| &row.kind)
+    else {
+        return Err(invalid_state("damage target requires a positive exact damage occurrence"));
+    };
+    if source.controller != entry.object.controller
+        || source.object.is_none() || source.object == entry.object.source
+    {
+        return Err(invalid_state("damage target requires another controlled source"));
+    }
+    Ok(match *target {
+        DamageTarget::Player(seat) => state.player(seat)?.in_game.then_some(*target),
+        DamageTarget::Object(object) => crate::game::layers::current_characteristics(state, catalog, object)?
+            .filter(|facts| facts.zone == Zone::Battlefield
+                && [CardType::Creature, CardType::Planeswalker, CardType::Battle]
+                    .into_iter().any(|card_type| facts.has_type(card_type)))
+            .map(|_| *target),
+    })
 }
 
 pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), Error> {
@@ -1005,11 +1200,14 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
         | TriggerContext::CounterRemoved { event, .. }
         | TriggerContext::AttachmentChanged { event, .. }
         | TriggerContext::Mutated { event, .. }
+        | TriggerContext::TurnedFaceUp { event, .. }
         | TriggerContext::ClassLevelChanged { event, .. }
         | TriggerContext::Tap { event }
         | TriggerContext::PermanentActivation { event }
         | TriggerContext::Library { event } => *event == receipt.cause,
-        TriggerContext::None | TriggerContext::Delayed { .. } => false,
+        TriggerContext::None | TriggerContext::Delayed { .. } | TriggerContext::Ward { .. }
+        | TriggerContext::Cascade { .. } | TriggerContext::Cipher { .. }
+        | TriggerContext::Initiative { .. } => false,
     };
     if receipt.discovery.is_none()
         || !context_matches
@@ -1143,17 +1341,9 @@ pub(super) fn paid_announced_x(catalog: &Catalog, entry: &StackEntry) -> Result<
     declaration.announced_x.ok_or_else(|| invalid_state("X quantity is missing its announced value"))
 }
 
-/// The mechanic reads an explicit operand after matching the committed cast.
-pub(super) fn paid_spell_declaration<'catalog, 'frame>(
-    catalog: &'catalog Catalog,
-    entry: &'frame StackEntry,
-) -> Result<
-    (
-        &'catalog crate::game::artifacts::cost::CostSpec,
-        &'frame crate::game::artifacts::cost::CostDeclaration,
-    ),
-    Error,
-> {
+pub(super) fn paid_spell_receipt(
+    entry: &StackEntry,
+) -> Result<&crate::game::artifacts::cost::PaidCostReceipt, Error> {
     let paid = entry
         .paid_cost
         .as_ref()
@@ -1168,6 +1358,21 @@ pub(super) fn paid_spell_declaration<'catalog, 'frame>(
     {
         return Err(invalid_state("paid operand names another resolving spell"));
     }
+    Ok(paid)
+}
+
+/// The mechanic reads an explicit operand after matching the committed cast.
+pub(super) fn paid_spell_declaration<'catalog, 'frame>(
+    catalog: &'catalog Catalog,
+    entry: &'frame StackEntry,
+) -> Result<
+    (
+        &'catalog crate::game::artifacts::cost::CostSpec,
+        &'frame crate::game::artifacts::cost::CostDeclaration,
+    ),
+    Error,
+> {
+    let paid = paid_spell_receipt(entry)?;
     let costs = catalog
         .ability(&paid.ability)
         .and_then(|ability| ability.costs.as_ref())
@@ -1900,6 +2105,107 @@ mod tests {
         entry.object.targets = vec![Target::Object { object: creature }];
         state.object_mut(creature).unwrap().phased_out = true;
         assert!(bound_player_set(&state, &entry, &RecipientRef::TargetOwner { slot: 0 }).is_err());
+    }
+
+    #[test]
+    fn attached_damage_result_rejects_dealer_and_stale_provider_bindings() {
+        use crate::game::events::{self, EventKind};
+        let (_, mut state) = context_player_test_state();
+        let provider = obj(11, 7);
+        let dealer = obj(12, 3);
+        let creature = obj(13, 1);
+        let actor = SeatId(0);
+        let event = events::emit(&mut state, EventKind::Damage {
+            source: seal(dealer, SeatId(1)),
+            target: events::DamageTarget::Object(creature),
+            attempted: 3, dealt: 1, combat: false, assigned_target: None,
+            affected: Some(actor), combat_source: None, equipment: vec![],
+        }).unwrap();
+        let receipt = TriggerReceiptId { id: TriggerId(1), cause: event, discovery: None };
+        let mut entry = triggered_entry(Some(provider), actor,
+            TriggerContext::Damage { event }, None, Some(receipt));
+        assert!(super::attached_damage_recipient(&state, &entry, event).is_err());
+        events::emit_caused(&mut state, event, EventKind::DamageRecipientAttachments {
+            creature, providers: vec![provider],
+        }).unwrap();
+        assert_eq!(super::attached_damage_recipient(&state, &entry, event).unwrap(), creature);
+        entry.object.source = Some(obj(11, 8));
+        assert!(super::attached_damage_recipient(&state, &entry, event).is_err());
+        entry.object.source = Some(provider);
+        entry.trigger_occurrence.as_mut().unwrap().cause = EventId(event.0 + 1);
+        assert!(super::attached_damage_recipient(&state, &entry, event).is_err());
+    }
+
+    #[test]
+    fn exact_damage_result_replays_the_original_recipient_and_checks_the_actual_dealt_amount() {
+        use crate::game::events::{self, EventKind};
+        let (catalog, mut state) = context_player_test_state();
+        let observer = obj(12, 1);
+        let actor = SeatId(0);
+        let hit = SeatId(1);
+        for (damage_source, dealt, expected) in [(obj(13, 1), 1, true), (observer, 1, false), (obj(13,1), 2, false)] {
+            let event = events::emit(&mut state, EventKind::Damage {
+                source: seal(damage_source, actor), target: events::DamageTarget::Player(hit),
+                attempted:3, dealt, combat:false, assigned_target:None, combat_source:None,
+                affected:Some(hit), equipment:vec![],
+            }).unwrap();
+            let entry = triggered_entry(Some(observer), actor, TriggerContext::Damage { event },
+                Some(seal(observer,actor)), Some(TriggerReceiptId {
+                    id:TriggerId(1), cause:event, discovery:None,
+                }));
+            let restored: StackEntry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+            let target = super::committed_exact_damage_target(&state, &catalog, &restored);
+            if expected {
+                assert_eq!(target.unwrap(), Some(events::DamageTarget::Player(hit)));
+            } else {
+                assert!(target.is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn combat_damage_dealer_controller_uses_receipt_and_survives_frame_round_trip() {
+        use super::{occurrence_controller, EventKind};
+        use crate::game::events::{self, CombatDamageSourceFacts, DamageTarget};
+
+        let (_, mut state) = context_player_test_state();
+        let observer = SeatId(0);
+        let dealer = SeatId(1);
+        let event = events::emit(
+            &mut state,
+            EventKind::Damage {
+                source: seal(obj(40, 1), dealer),
+                target: DamageTarget::Player(observer),
+                attempted: 4,
+                dealt: 2,
+                combat: true,
+                assigned_target: None,
+                combat_source: Some(CombatDamageSourceFacts {
+                    creature: true,
+                    goaded: false,
+                    subtypes: vec!["sliver".into()],
+                    all_creature_types: false,
+                }),
+                affected: Some(observer),
+                equipment: vec![],
+            },
+        ).unwrap();
+        let receipt = TriggerReceiptId {
+            id: TriggerId(1),
+            cause: event,
+            discovery: None,
+        };
+        let entry = triggered_entry(
+            Some(obj(2, 1)), observer, TriggerContext::Damage { event }, None, Some(receipt),
+        );
+        assert_eq!(occurrence_controller(&state, &entry).unwrap(), Some(dealer));
+
+        let mut restored: StackEntry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+        assert_eq!(occurrence_controller(&state, &restored).unwrap(), Some(dealer));
+        restored.trigger_occurrence.as_mut().unwrap().cause = EventId(event.0 + 1);
+        assert!(occurrence_controller(&state, &restored).is_err());
+        restored.trigger_occurrence = None;
+        assert!(occurrence_controller(&state, &restored).is_err());
     }
 
     #[test]

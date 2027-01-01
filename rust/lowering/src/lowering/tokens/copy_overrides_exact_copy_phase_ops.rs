@@ -928,10 +928,7 @@ mod tests {
         let targets = [TargetRequirement::Creature];
         let mut derivs = Vec::new();
 
-        assert_missing_variant(
-            lower_flip_source_permanent(&ctx, as_map(&flip), &[], &mut derivs),
-            "Operation::FlipSourcePermanent",
-        );
+        assert!(lower_flip_source_permanent(&ctx, as_map(&flip), &[], &mut derivs).is_err());
 
         let choose = json!({
             "op": "choose_temporary_copy_subject",

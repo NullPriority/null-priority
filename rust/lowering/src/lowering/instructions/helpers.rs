@@ -391,6 +391,14 @@ pub(super) fn lower_batch_amount(
     let amount = lower_verified_paid_object_amount(ctx, val)?;
     match &amount {
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx)?,
+        AmountExpr::Captured(BoundAmountRef::SourceEntryX) if field == "quantity" => {
+            super::super::quantities::require_source_entry_x(ctx)?;
+        }
+        AmountExpr::Adjusted { expr, .. }
+            if field == "quantity" && matches!(expr.as_ref(), AmountExpr::Captured(BoundAmountRef::SourceEntryX)) =>
+        {
+            super::super::quantities::require_source_entry_x(ctx)?;
+        }
         AmountExpr::Captured(BoundAmountRef::CastManaColorCount) => {
             if ctx.schema_version < 6 || !is_spell_source(ctx) {
                 return Err(err(
@@ -574,9 +582,12 @@ pub(super) fn require_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<(
     }
     if ctx.schema_version >= 6
         && let Some(ability) = ctx.current_ability
-        && ability.has_capability("casting.additional_cost.announced_x_graveyard_exile")
+        && (ability.has_capability("casting.additional_cost.announced_x_graveyard_exile")
+            || ability.has_capability("casting.additional_cost.announced_x_hand_discard"))
         && crate::lowering::costs::lower_spell_cost(ctx, ability)?
-            .is_some_and(|cost| cost.announced_x_objects)
+            .is_some_and(|cost| cost.has_announced_x_discard()
+                || (ability.has_capability("casting.additional_cost.announced_x_graveyard_exile")
+                    && cost.announced_x_objects))
     {
         return Ok(());
     }
@@ -616,10 +627,7 @@ pub(super) fn require_ability<'a>(ctx: &'a LoweringContext<'_>) -> LoweringResul
         .ok_or_else(|| err("instruction lacks its checked source ability"))
 }
 
-pub(super) fn is_event_zone(ctx: &LoweringContext<'_>, event: &str, zone: &str) -> bool {
-    ctx.current_ability
-        .is_some_and(|ab| ab.event == event && ab.active_zone == zone)
-}
+pub(super) use crate::lowering::context::is_event_zone;
 
 const V6_DAMAGE_TRIGGER_EVENTS: &[(&str, &str)] = &[
     ("damage.dealt.self", "battlefield"),
@@ -686,6 +694,24 @@ pub(super) fn require_event_zone_or_v6_damage(
     require_event_zone_in(ctx, allowed)
 }
 
+/// Require the ordinary Expend subscription before enabling its qualified leaves.
+pub(super) fn is_single_expend_source(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<bool> {
+    use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+    use _np_rules_native::game::events::Timing;
+    let Some(ability) = ctx.current_ability else { return Ok(false); };
+    if ability.event != "spell.mana_paid" || !targets.is_empty() || ability.target_schema.is_some()
+        || ability.effects.len() != 1 || ability.effects[0].as_object() != Some(map)
+        || ctx.has_instruction_children()
+    {
+        return Ok(false);
+    }
+    Ok(matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+        Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) })
+            if matches!(sub.timing, Timing::Expend { .. })))
+}
+
 pub(super) fn require_resolving_source(
     ctx: &LoweringContext<'_>,
     allow_self_entry: bool,
@@ -707,6 +733,7 @@ pub(super) fn require_resolving_source(
         "permanent.graveyard.self",
         "permanent.sacrificed",
         "permanent.tap",
+        "permanent.tapped_for_mana",
         "permanent.turned_face_up",
         "creature.attacks",
         "creature.blocks",
@@ -730,7 +757,9 @@ pub(super) fn require_resolving_source(
         "life.gained",
     ];
     let ab = require_ability(ctx)?;
-    if ab.event == "resolve" && ab.active_zone == "stack" {
+    if ab.event == "resolve" && ab.active_zone == "stack"
+        || crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
+    {
         return Ok(());
     }
     let has_occurrence_coverage = ab.has_coverage("current_ability_fragment_required")
@@ -790,7 +819,10 @@ pub(super) fn is_admitted_targeted_damage_source(ctx: &LoweringContext<'_>) -> b
     let Some(ab) = ctx.current_ability else {
         return false;
     };
-    if is_spell_source(ctx) {
+    if is_spell_source(ctx)
+        || (ctx.has_capability("damage.source.stack_current_or_lki")
+            && crate::lowering::layouts_extra::has_checked_room_unlock(ctx))
+    {
         return true;
     }
     if ctx.schema_version >= 6

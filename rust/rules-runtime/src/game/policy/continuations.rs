@@ -42,7 +42,7 @@ pub(super) fn selection(
         }
         let ordered = match &advice.operand {
             PrivateOperand::Library(
-                LibrarySelection::OrderTop { .. }
+                LibrarySelection::OrderTop { .. } | LibrarySelection::OrderTopByPaidX
                     | LibrarySelection::TopToHand { look: 3 }
                     | LibrarySelection::SearchLibrary { ordered: true, .. }
                     | LibrarySelection::SearchLand {
@@ -139,7 +139,7 @@ fn optional_effect(
         [Operation::DrawEachPlayer { amount }] => {
             *amount > 0 && player.hand_count <= 3 && (*amount as usize) < player.library_count
         }
-        [Operation::AdditionalLandPlay] => {
+        [Operation::AdditionalLandPlay | Operation::AdditionalLandPlays { .. }] => {
             view.turn.active == seat && super::land_count(&player.hand) > 0
         }
         [Operation::AddOneMana]
@@ -180,6 +180,8 @@ fn optional_effect(
                 enemies > own
             }
             PublicZoneSelection::CurrentTurnGraveyard { .. }
+            | PublicZoneSelection::OpponentCreaturesByIslandCountToHand
+            | PublicZoneSelection::OwnGraveyardCreaturesAndPlaneswalkersByAnnouncedX
             | PublicZoneSelection::Filtered { .. } | PublicZoneSelection::SameName { .. } => false,
         },
         [

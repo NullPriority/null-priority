@@ -167,6 +167,60 @@ fn options(
     attachments::prepare_controlled_attachments(state, catalog, actor, target)
 }
 
+pub(super) fn attach_announced_pair(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    if catalog.schema_version() < 6 || entry.object.kind != StackKind::ActivatedAbility
+        || entry.object.targets.len() != 2
+    {
+        return Err(invalid_state("invalid controlled attachment frame"));
+    }
+    let Some(source) = super::bindings::legal_bound_object(state, catalog, entry, 0)? else {
+        return Ok(completed(false));
+    };
+    let Some(recipient) = super::bindings::legal_bound_object(state, catalog, entry, 1)? else {
+        return Ok(completed(false));
+    };
+    let Some(plan) = attachments::prepare_controlled_attachment(
+        state, catalog, entry.object.controller, source, AttachmentTarget::Object(recipient),
+    )? else {
+        return Ok(completed(false));
+    };
+    Ok(completed(commit(state, catalog, super::cause(entry), plan)?))
+}
+
+pub(super) fn attach_source_aura(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    if catalog.schema_version() < 6 || entry.object.kind != StackKind::ActivatedAbility
+        || entry.object.targets.len() != 1
+    {
+        return Err(invalid_state("Aura attachment requires its resolving activation"));
+    }
+    let Some(source) = super::bindings::live_battlefield_source(state, entry) else {
+        return Ok(completed(false));
+    };
+    let Some(recipient) = super::bindings::legal_bound_object(state, catalog, entry, 0)? else {
+        return Ok(completed(false));
+    };
+    let Some(facts) = crate::game::layers::current_characteristics(state, catalog, source)? else {
+        return Ok(completed(false));
+    };
+    if !facts.subtypes.iter().any(|subtype| subtype.eq_ignore_ascii_case("aura")) {
+        return Ok(completed(false));
+    }
+    let Some(plan) = attachments::prepare_controlled_attachment(
+        state, catalog, facts.controller, source, AttachmentTarget::Object(recipient),
+    )? else {
+        return Ok(completed(false));
+    };
+    Ok(completed(commit(state, catalog, super::cause(entry), plan)?))
+}
+
 fn emit_attachment_event(
     state: &mut State,
     catalog: &Catalog,

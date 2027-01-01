@@ -14,6 +14,16 @@ struct CounterLane {
 }
 
 impl State {
+    pub(crate) fn counter_subject_is_live(&self, card: &Card, counter: CounterKind) -> bool {
+        if card.zone == Zone::Battlefield {
+            return !card.phased_out;
+        }
+        counter == CounterKind::Time
+            && card.zone == Zone::Exile
+            && self.has_live_suspended(card.owner, card.reference())
+            && self.exile_designation(card.reference()).is_some_and(|row| row.action_event.is_some())
+    }
+
     pub(super) fn supports_counter_kind(&self, counter: CounterKind) -> bool {
         match counter {
             CounterKind::PlusOnePlusOne
@@ -90,6 +100,7 @@ impl State {
             | CounterKind::Foreshadow
             | CounterKind::Carrion
             | CounterKind::Stash
+            | CounterKind::Nest
             | CounterKind::Blessing
             | CounterKind::Crystal
             | CounterKind::Pressure
@@ -350,6 +361,11 @@ impl State {
             | Keyword::Intimidate
             | Keyword::Islandwalk
             | Keyword::LegendaryLandwalk
+            | Keyword::Desertwalk
+            | Keyword::NonbasicLandwalk
+            | Keyword::SnowForestwalk
+            | Keyword::SnowLandwalk
+            | Keyword::SnowSwampwalk
             | Keyword::Melee
             | Keyword::Modular
             | Keyword::Mountainwalk
@@ -625,7 +641,7 @@ impl State {
                     "this counter has no owner under the current rules profile",
                 ));
             }
-            if subject.zone != Zone::Battlefield || subject.phased_out {
+            if !self.counter_subject_is_live(subject, update.counter) {
                 return Err(StateError::InvalidMutation(
                     "counter subject is not a present permanent",
                 ));
@@ -647,7 +663,9 @@ impl State {
             lane.amount = update.after;
             if update.after == 0 {
                 lane.last_placement = None;
-            } else if update.after > update.before && stamps_counter(semantics, update.counter) {
+            } else if subject.zone == Zone::Battlefield
+                && update.after > update.before && stamps_counter(semantics, update.counter)
+            {
                 lane.last_placement = Some(index);
             }
         }

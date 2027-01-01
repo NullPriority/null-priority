@@ -32,6 +32,7 @@ const fn card_type_bit(card_type: CardType) -> u16 {
         CardType::Planeswalker => 1 << 6,
         CardType::Battle => 1 << 7,
         CardType::Kindred => 1 << 8,
+        CardType::Dungeon => 1 << 9,
     }
 }
 

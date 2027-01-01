@@ -157,7 +157,10 @@ fn tail_has_unexpected_mana_symbol(tail: &str) -> bool {
             return true;
         };
         let upper = symbol.to_ascii_uppercase();
-        if upper == "Q" || (upper != "T" && is_valid_complex_symbol(&upper)) {
+        if matches!(upper.as_str(), "Q" | "W" | "U" | "B" | "R" | "G" | "C")
+            || (!upper.is_empty() && upper.bytes().all(|c| c.is_ascii_digit()))
+            || is_valid_complex_symbol(&upper)
+        {
             return true;
         }
         rest = after_close;
@@ -169,11 +172,6 @@ fn derive_complex_symbols_from_cost_text(
     cost_text: &str,
     mana: ManaCost,
 ) -> LoweringResult<Vec<String>> {
-    if cost_text.to_ascii_lowercase().contains(" or ") {
-        return Err(LoweringError::native(
-            "activation mana cost options require schema-v6 verified complex price proof",
-        ));
-    }
     let (head, tail) = match cost_text.split_once(',') {
         Some((head, tail)) => (head.trim(), Some(tail)),
         None => (cost_text.trim(), None),
@@ -445,7 +443,9 @@ pub(super) fn price_options(
     // `oracle-ir-v1301` omits complex symbols from `complex_symbols` while keeping them
     // in `cost_text` and emitting the expanded `mana_cost_options`. Re-derive and verify
     // the exact expansion against `cost_text` instead of trusting unproved options.
-    if symbols_list.is_empty() && cost_text.contains(" or ") {
+    if symbols_list.is_empty()
+        && cost_text.split(" or ").skip(1).any(|alternative| alternative.trim_start().starts_with('{'))
+    {
         return derive_fixed_alternative_price_options(cost_text, mana, tap_source, list);
     }
     if symbols_list.is_empty() && list.len() == 1 && is_power_up_ability(ability) {
@@ -473,6 +473,11 @@ pub(super) fn price_options(
     } else if symbols_list.is_empty() {
         derive_complex_symbols_from_cost_text(cost_text, mana)?
     } else {
+        if cost_text.split_once(',').is_some_and(|(_, tail)| tail_has_unexpected_mana_symbol(tail)) {
+            return Err(LoweringError::native(
+                "activation complex price has an unrepresented mana symbol after the mana clause",
+            ));
+        }
         let mut parsed = Vec::with_capacity(symbols_list.len());
         for entry in symbols_list {
             let token = exact_str(entry, "complex symbol")?;
@@ -552,6 +557,42 @@ mod tests {
             cost_schema: Some(Value::Object(cost)),
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn hybrid_mana_expands_independently_of_sacrifice_union() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let symbols = json!([]);
+        let zero = ManaCost { generic:0, colored:[0;6] };
+        let price = |red, black| {
+            let mut val = base_option(&format!("complex-{}", black + 1), 0, 0, 0, 0);
+            val["requirements"]["R"] = json!(red);
+            val["requirements"]["B"] = json!(black);
+            val
+        };
+        let options = json!([price(3,0), price(2,1), price(1,2), price(0,3)]);
+        let ability = power_up_ability(&options, ("choices", json!([])));
+        let cost = "{B/R}{B/R}{B/R}, Sacrifice another creature or an artifact";
+        let lowered = price_options(&ctx, &ability, &options, Some(&symbols), zero, cost, false).unwrap();
+        assert_eq!(lowered.iter().map(|option| option.mana.colored).collect::<Vec<_>>(),
+            [[0,0,0,3,0,0], [0,0,1,2,0,0], [0,0,2,1,0,0], [0,0,3,0,0,0]]);
+        for wrong_tail in [
+            "{B/R}{B/R}{B/R}, Sacrifice another creature or pay {1}",
+            "{B/R}{B/R}{B/R}, Sacrifice another creature or pay {R}",
+        ] {
+            assert!(price_options(&ctx, &ability, &options, Some(&symbols), zero, wrong_tail, false).is_err());
+        }
+
+        let explicit = json!(["B/R", "B/R", "B/R"]);
+        let mut with_symbols = ability.clone();
+        with_symbols.cost_schema.as_mut().unwrap()["complex_symbols"] = explicit.clone();
+        assert_eq!(price_options(&ctx, &with_symbols, &options, Some(&explicit), zero, cost, false).unwrap(), lowered);
+        assert!(price_options(&ctx, &with_symbols, &options, Some(&explicit), zero,
+            "{B/R}{B/R}{B/R}, Sacrifice another creature or pay {1}", false).is_err());
+        assert!(price_options(&ctx, &ability, &options, Some(&symbols), zero,
+            "{B/R}{B/R}, Sacrifice another creature or an artifact", false).is_err());
     }
 
     #[test]

@@ -110,6 +110,7 @@ pub(super) fn settle(
             ));
         }
     }
+    crate::game::effects::designations::reconcile_static_ascend(catalog, state)?;
     let progress = sba::prepare(catalog, state, &apnap_order(state))?;
     continue_sba(catalog, state, resume, progress)
 }
@@ -322,7 +323,19 @@ pub(super) fn eliminate(
     state: &mut State,
     seats: &[SeatId],
 ) -> Result<bool, Error> {
+    eliminate_caused(catalog, state, seats, None)
+}
+
+pub(super) fn eliminate_caused(
+    catalog: &Catalog,
+    state: &mut State,
+    seats: &[SeatId],
+    cause: Option<events::EventId>,
+) -> Result<bool, Error> {
     let departures = events::capture_elimination_departures(state, catalog, seats)?;
+    events::reveal_foretold_cards(state, Some(seats))?;
+    crate::game::actions::disguise::reveal_current(state, Some(seats))?;
+    let active_before = super::active_player(state);
     let actual = state.eliminate_many(seats)?;
     if let Some(previous) = state.designations.monarch() {
         if seats.contains(&previous) {
@@ -345,22 +358,31 @@ pub(super) fn eliminate(
             &mut state.scheduler.end_cleanups,
             *seat,
         );
-        let event = events::emit(
-            state,
-            EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat: *seat }),
-        )?;
+        let kind = EventKind::Scheduler(SchedulerEvent::PlayerEliminated { seat: *seat });
+        let event = match cause {
+            Some(parent) => events::emit_caused(state, parent, kind)?,
+            None => events::emit(state, kind)?,
+        };
         eliminated.push((*seat, event));
         if catalog.schema_version() >= 6 {
             super::departed_turns::retire_on_elimination(state, *seat, event)?;
         }
     }
     events::publish_elimination_departures(state, departures, &actual, &eliminated)?;
+    if let Some(holder) = state.initiative()
+        && let Some((_, event)) = eliminated.iter().find(|(seat, _)| *seat == holder)
+    {
+        let next = super::turn::directed_from(state, active_before, true).first().copied();
+        events::initiative::departed(state, catalog, *event, active_before, next)?;
+    }
     let result = match apnap_order(state).as_slice() {
         [] => GameResult::Draw,
         [winner] => GameResult::Winner(*winner),
         _ => return Ok(false),
     };
     state.set_result(result);
+    events::reveal_foretold_cards(state, None)?;
+    crate::game::actions::disguise::reveal_current(state, None)?;
     for seat in apnap_order(state) {
         super::policies::retire_native_yield(state, seat);
     }

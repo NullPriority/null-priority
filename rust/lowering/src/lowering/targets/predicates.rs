@@ -73,7 +73,7 @@ use crate::lowering::predicates::parse_card_type;
 use _np_rules_native::game::artifacts::CardType;
 use _np_rules_native::game::artifacts::action_targets::{StackAbilityKind, TargetRequirement};
 use _np_rules_native::game::artifacts::object_predicate::{
-    ControllerRelation, ControllerSeatBinding, ManaValueFilter, ObjectPredicate,
+    ControllerRelation, ControllerSeatBinding, ManaValueFilter, ObjectPredicate, PowerBound, StackItemFilter, TargetPredicateFilter,
 };
 use _np_rules_native::game::state::Zone;
 
@@ -1076,7 +1076,7 @@ impl W8TargetPredicateSpec {
                 spec.kind, spec.domain, spec.count, spec.exclude_self
             ),
             Self::ManaValueAtMostControllerGraveyard(spec) => format!(
-                "w8_target_predicates: missing runtime TargetRequirement variant for mana_value_at_most_target_controller_graveyard (zone={:?}, is_spell={}, types_any={:?}, exclude_self={})",
+                "w8_target_predicates: mana_value_at_most_target_controller_graveyard requires retained copied announced X for stack spells (zone={:?}, is_spell={}, types_any={:?}, exclude_self={})",
                 spec.zone, spec.is_spell, spec.types_any, spec.exclude_self
             ),
             Self::StackPredicate(spec) => format!(
@@ -1632,6 +1632,25 @@ pub(crate) fn try_parse_target_predicate_spec(
 /// - Returns `Ok(None)` for predicates that require new runtime variants or
 ///   non-unit `TargetCount` wrappers (e.g., `up_to`).
 /// - Returns `Err(_)` if the spec fails validation.
+fn stack_item_requirement(
+    domain: StackTargetDomain,
+    exclude_self: bool,
+    filter: StackItemFilter,
+) -> LoweringResult<TargetRequirement> {
+    let predicate = Some(ObjectPredicate {
+        zones: vec![Zone::Stack],
+        target_predicate: Some(TargetPredicateFilter::StackItem(filter)),
+        ..ObjectPredicate::default()
+    });
+    let requirement = match domain {
+        StackTargetDomain::SpellOnly => TargetRequirement::StackSpell { exclude_self, predicate },
+        StackTargetDomain::SpellOrAbility => TargetRequirement::StackSpellOrAbility { exclude_self, predicate },
+        StackTargetDomain::AbilityOnly => return Err(err("stack item filter cannot target only abilities")),
+    };
+    requirement.validate().map_err(err)?;
+    Ok(requirement)
+}
+
 pub(crate) fn try_lower_target_predicate_native(
     spec: &W8TargetPredicateSpec,
 ) -> LoweringResult<Option<TargetRequirement>> {
@@ -1644,6 +1663,15 @@ pub(crate) fn try_lower_target_predicate_native(
             count: 1,
             exclude_self: false,
         }) => return Ok(Some(TargetRequirement::SingleTargetSpell)),
+        W8TargetPredicateSpec::AnnouncedStackTarget(announced) => {
+            let filter = match announced.kind {
+                AnnouncedStackTargetKind::SingleAnnouncedStackTarget => StackItemFilter::SingleTarget,
+                AnnouncedStackTargetKind::AnnouncedStackTarget => StackItemFilter::HasTarget,
+                AnnouncedStackTargetKind::SpellTargetsOnlyOnePermanentOrPlayer =>
+                    StackItemFilter::SinglePermanentOrPlayer,
+            };
+            return stack_item_requirement(announced.domain, announced.exclude_self, filter).map(Some);
+        }
         W8TargetPredicateSpec::SpellOrBattlefieldCreature(multi) => {
             let predicate = ObjectPredicate {
                 zones: vec![Zone::Stack, Zone::Battlefield],
@@ -1696,7 +1724,88 @@ pub(crate) fn try_lower_target_predicate_native(
             req.validate().map_err(err)?;
             return Ok(Some(req));
         }
+        W8TargetPredicateSpec::ManaValueAtMostControllerGraveyard(bound) => {
+            if bound.is_spell {
+                // A copied X spell has no cast payment receipt. Wait for the
+                // copy owner to supply its exact, independently sealed X.
+                return Ok(None);
+            }
+            let requirement = TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: bound.types_any.clone(),
+                exclude_source: bound.exclude_self,
+                target_predicate: Some(TargetPredicateFilter::ManaValueAtMostControllerGraveyard),
+                ..ObjectPredicate::default()
+            }};
+            requirement.validate().map_err(err)?;
+            return Ok(Some(requirement));
+        }
+        W8TargetPredicateSpec::PermanentOrSuspended(spec)
+            if spec.controller == ControllerRelation::Any && spec.owner == ControllerRelation::Any =>
+        {
+            use _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+            let battlefield = match spec.kind {
+                PermanentOrSuspendedKind::PermanentOrSuspendedCard => Branch::AnyPermanent,
+                PermanentOrSuspendedKind::PermanentWithTimeCounterOrSuspendedCard => Branch::PermanentWithTimeCounter,
+                PermanentOrSuspendedKind::NonlandPermanentOrSuspendedCard => Branch::NonlandPermanent,
+                PermanentOrSuspendedKind::ControlledPermanentOrOwnedSuspendedCard => return Ok(None),
+            };
+            return Ok(Some(TargetRequirement::PermanentOrSuspended { battlefield }));
+        }
+        W8TargetPredicateSpec::PlayerOrPermanent(spec) if spec.group_id.is_none() => {
+            let mut types_any = vec![CardType::Creature, CardType::Planeswalker];
+            if spec.predicate != PlayerOrPermanentPredicateKind::PlayerOrCreatureOrPlaneswalker {
+                types_any.push(CardType::Battle);
+            }
+            let requirement = TargetRequirement::DamageableOrPlayer {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_any,
+                    controller: spec.controller_relation, exclude_source: spec.exclude_self,
+                    subtypes_none: spec.subtypes_none.clone(), ..Default::default()
+                },
+            };
+            requirement.validate().map_err(err)?;
+            return Ok(Some(requirement));
+        }
+        W8TargetPredicateSpec::GreatestCreaturePower(spec)
+            if spec.types_any == [CardType::Creature]
+                && matches!(spec.controller_relation, ControllerRelation::Any | ControllerRelation::ContextController) =>
+        {
+            let requirement = TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_any: spec.types_any.clone(),
+                    controller: spec.controller_relation,
+                    target_predicate: Some(TargetPredicateFilter::GreatestCreaturePower),
+                    ..ObjectPredicate::default()
+                },
+            };
+            requirement.validate().map_err(err)?;
+            return Ok(Some(requirement));
+        }
+        W8TargetPredicateSpec::ManaValueAtMostLifeGained(spec)
+            if spec.types_any == [CardType::Creature]
+                && spec.owner_relation == ControllerRelation::ContextController
+                && matches!(spec.cardinality, TargetCardinalitySpec::Exact(1)
+                    | TargetCardinalitySpec::Range { min: 0, max: 1 }) =>
+        {
+            let requirement = TargetRequirement::OwnGraveyard {
+                maximum_mana_value: None,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard], types_any: spec.types_any.clone(),
+                    target_predicate: Some(TargetPredicateFilter::ManaValueAtMostControllerLifeGained),
+                    ..ObjectPredicate::default()
+                },
+            };
+            requirement.validate().map_err(err)?;
+            return Ok(Some(requirement));
+        }
         W8TargetPredicateSpec::SourcePowerComparison(src_spec) => {
+            if !matches!(src_spec.cardinality, TargetCardinalitySpec::Exact(1)
+                | TargetCardinalitySpec::Range { min: 0, max: 1 })
+                || src_spec.controller_seat.is_some()
+            {
+                return Ok(None);
+            }
             let mana_value = match src_spec.kind {
                 SourcePowerComparisonKind::ManaValueAtMostSourcePower => {
                     ManaValueFilter::AtMostSourcePower
@@ -1705,11 +1814,26 @@ pub(crate) fn try_lower_target_predicate_native(
                     ManaValueFilter::LessThanSourcePower
                 }
                 SourcePowerComparisonKind::PowerGreaterThanSource
-                | SourcePowerComparisonKind::PowerLessThanSource => return Ok(None),
+                | SourcePowerComparisonKind::PowerLessThanSource => {
+                    let power = if src_spec.kind == SourcePowerComparisonKind::PowerGreaterThanSource {
+                        PowerBound::GreaterThanSource
+                    } else {
+                        PowerBound::LessThanSource
+                    };
+                    let requirement = TargetRequirement::Object { predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_any: src_spec.types_any.clone(),
+                        types_none: src_spec.types_none.clone(),
+                        subtypes_none: src_spec.subtypes_none.clone(),
+                        controller: src_spec.controller_relation,
+                        exclude_source: src_spec.exclude_self || src_spec.another,
+                        power: Some(power),
+                        ..ObjectPredicate::default()
+                    }};
+                    requirement.validate().map_err(err)?;
+                    return Ok(Some(requirement));
+                }
             };
-            if src_spec.cardinality != TargetCardinalitySpec::Exact(1) {
-                return Ok(None);
-            }
             let predicate = ObjectPredicate {
                 zones: vec![Zone::Graveyard],
                 types_any: src_spec.types_any.clone(),
@@ -1745,10 +1869,35 @@ pub(crate) fn try_lower_target_predicate_native(
     let W8TargetPredicateSpec::StackPredicate(stack_spec) = spec else {
         return Ok(None);
     };
-    if stack_spec.domain != StackTargetDomain::AbilityOnly
-        || stack_spec.cardinality != TargetCardinalitySpec::Exact(1)
-    {
+    if stack_spec.cardinality != TargetCardinalitySpec::Exact(1) {
         return Ok(None);
+    }
+    if stack_spec.domain != StackTargetDomain::AbilityOnly {
+        use StackPredicateKind::*;
+        let filter = match stack_spec.kind {
+            TriggeredAbilityOrColorlessSpell => StackItemFilter::ColorlessOrTriggered,
+            AbilityOrLegendarySpell => StackItemFilter::LegendaryOrAbility,
+            InstantSorceryOrTriggeredAbility => StackItemFilter::InstantOrSorceryOrTriggered,
+            InstantSorceryOrActivatedTriggeredAbility => StackItemFilter::InstantOrSorceryOrAbility,
+            SpellFromGraveyard => StackItemFilter::CastFromGraveyard,
+            SpellWithPrintedManaCostX => StackItemFilter::PrintedManaCostHasX,
+            CreatureSpellPowerOrToughnessLe2 => StackItemFilter::CreaturePowerOrToughnessAtMostTwo,
+            SpellTargetsControlledPermanentV1 | StackTargetsControlledPermanentV1 =>
+                StackItemFilter::TargetsControlledPermanent,
+            SpellTargetsControlledCreatureV1 => StackItemFilter::TargetsControlledCreature,
+            SpellTargetsCreatureV1 | StackTargetsCreatureV1 => StackItemFilter::TargetsCreature,
+            InstantOrAuraTargetsControlledPermanentV1 =>
+                StackItemFilter::InstantOrAuraTargetsControlledPermanent,
+            SpellTargetsEnchantmentV1 => StackItemFilter::TargetsEnchantment,
+            StackTargetsControllerOrControlledCreatureV1 => StackItemFilter::TargetsActorOrControlledCreature,
+            SpellTargetsControllerOrControlledPermanentV1 => StackItemFilter::TargetsActorOrControlledPermanent,
+            SpellTargetsControllerV1 => StackItemFilter::TargetsActor,
+            SpellTargetsControlledArtifactOrCreatureV1 => StackItemFilter::TargetsControlledArtifactOrCreature,
+            SpellTargetsCurrentAbilitySourceV1 => StackItemFilter::TargetsSource,
+            SpellTargetsPlayerV1 => StackItemFilter::TargetsPlayer,
+            _ => return Ok(None),
+        };
+        return stack_item_requirement(stack_spec.domain, stack_spec.exclude_self, filter).map(Some);
     }
 
     let kind = stack_spec
@@ -2110,7 +2259,10 @@ mod tests {
                 group_id: None,
             })
         );
-        assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
+        assert!(matches!(try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::DamageableOrPlayer { predicate })
+                if predicate.exclude_source
+                    && predicate.types_any == [CardType::Creature, CardType::Planeswalker, CardType::Battle]));
     }
 
     #[test]
@@ -2150,7 +2302,10 @@ mod tests {
         let spec = try_parse_target_predicate_spec(&drown_mode_1)
             .expect("valid")
             .expect("matched");
-        assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
+        assert!(try_lower_target_predicate_native(&spec).unwrap().is_none());
+        let mut wrong_domain = drown_mode_1;
+        wrong_domain.insert("categories".into(), json!(["spell", "ability"]));
+        assert!(try_parse_target_predicate_spec(&wrong_domain).is_err());
 
         let consign = as_map(json!({
             "categories": ["spell", "ability"],
@@ -2162,7 +2317,10 @@ mod tests {
         let spec = try_parse_target_predicate_spec(&consign)
             .expect("valid")
             .expect("matched");
-        assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
+        assert!(matches!(try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::StackSpellOrAbility { exclude_self: true, predicate: Some(p) })
+                if p.target_predicate == Some(TargetPredicateFilter::StackItem(
+                    StackItemFilter::ColorlessOrTriggered))));
 
         let tidebinder_up_to = as_map(json!({
             "categories": ["ability"],
@@ -2343,8 +2501,10 @@ mod tests {
                 cardinality: TargetCardinalitySpec::Exact(1),
             })
         );
-        assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
-        assert!(spec.missing_runtime_diagnostic().contains("PowerBound lacks GreaterThanSource/LessThanSource"));
+        assert!(matches!(try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::Object { predicate })
+                if predicate.controller == ControllerRelation::Opponent
+                    && predicate.power == Some(PowerBound::GreaterThanSource)));
 
         let auron = as_map(json!({
             "categories": ["permanent"],
@@ -2379,6 +2539,8 @@ mod tests {
 
     #[test]
     fn parses_permanent_or_suspended_union_predicates() {
+        use _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch as Branch;
+
         let clockspinning = as_map(json!({
             "categories": ["permanent", "card"],
             "controller": "any",
@@ -2400,7 +2562,13 @@ mod tests {
                 group_id: None,
             })
         );
-        assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
+        assert_eq!(
+            try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::PermanentOrSuspended { battlefield: Branch::AnyPermanent }),
+        );
+        let mut multiple = clockspinning.clone();
+        multiple.insert("count".into(), json!(2));
+        assert!(try_parse_target_predicate_spec(&multiple).is_err());
 
         let timecrafting = as_map(json!({
             "categories": ["permanent", "card"],
@@ -2420,6 +2588,12 @@ mod tests {
                 ..
             })
         ));
+        assert_eq!(
+            try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::PermanentOrSuspended {
+                battlefield: Branch::PermanentWithTimeCounter,
+            }),
+        );
 
         let diffusion = as_map(json!({
             "categories": ["permanent", "card"],
@@ -2439,6 +2613,10 @@ mod tests {
                 ..
             })
         ));
+        assert_eq!(
+            try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::PermanentOrSuspended { battlefield: Branch::NonlandPermanent }),
+        );
 
         let timebug = as_map(json!({
             "categories": ["permanent", "card"],
@@ -2458,6 +2636,7 @@ mod tests {
                 ..
             })
         ));
+        assert!(try_lower_target_predicate_native(&spec).unwrap().is_none());
     }
 
     #[test]
@@ -2700,6 +2879,31 @@ mod tests {
     }
 
     #[test]
+    fn comparison_target_bounds_keep_the_printed_population_and_owner() {
+        let mut power = as_map(json!({
+            "categories": ["permanent"], "controller_relation": "you", "count": 1,
+            "predicate": "greatest_creature_power", "types_any": ["creature"],
+            "zones": ["battlefield"]
+        }));
+        let lower = |raw: &serde_json::Map<String, serde_json::Value>| try_lower_target_predicate_native(&try_parse_target_predicate_spec(raw).unwrap().unwrap()).unwrap();
+        assert!(matches!(lower(&power), Some(TargetRequirement::Object { predicate })
+            if predicate.controller == ControllerRelation::ContextController
+                && predicate.target_predicate == Some(TargetPredicateFilter::GreatestCreaturePower)));
+        power.insert("types_any".into(), json!(["artifact"]));
+        assert!(lower(&power).is_none());
+
+        let mut life = as_map(json!({
+            "categories": ["card"], "min": 0, "max": 1, "owner_relation": "you",
+            "predicate": "mana_value_at_most_controller_life_gained_this_turn",
+            "types_any": ["creature"], "zones": ["graveyard"]
+        }));
+        assert!(matches!(lower(&life), Some(TargetRequirement::OwnGraveyard { predicate, .. })
+            if predicate.target_predicate == Some(TargetPredicateFilter::ManaValueAtMostControllerLifeGained)));
+        life.insert("owner_relation".into(), json!("any"));
+        assert!(lower(&life).is_none());
+    }
+
+    #[test]
     fn rejects_malformed_w6m4_target_predicates() {
         let bad_power_zone = as_map(json!({
             "categories": ["permanent"],
@@ -2781,10 +2985,10 @@ mod tests {
         let spec = try_parse_target_predicate_spec(&suspended)
             .expect("valid")
             .expect("matched");
-        assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
-        let diag = spec.missing_runtime_diagnostic();
-        assert!(diag.contains("ObjectAlternatives"));
-        assert!(diag.contains("suspended: Option<bool>"));
+        assert_eq!(try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::PermanentOrSuspended {
+                battlefield: _np_rules_native::game::artifacts::action_targets::SuspendedBattlefieldBranch::AnyPermanent
+            }));
 
         let chosen = as_map(json!({
             "categories": ["permanent"],

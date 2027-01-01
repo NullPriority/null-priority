@@ -1327,6 +1327,11 @@ pub(crate) fn execute_grant_cast_permission(
                 .map_err(|error| super::effect_error(entry, error))?;
             Ok(super::completed(true))
         }
+        CastPermissionGrant::OwnedGraveyardCastTurnWithExile => {
+            state.grant_graveyard_cast_with_exile(actor)
+                .map_err(|error| super::effect_error(entry, error))?;
+            Ok(super::completed(true))
+        }
         CastPermissionGrant::CurrentOwnedLegendaryGraveyardCards => {
             let changed = state.grant_current_legendary_graveyard_cards(catalog, actor)
                 .map_err(|error| super::effect_error(entry, error))?;

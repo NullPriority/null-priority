@@ -750,6 +750,204 @@ fn v6_shield_counter_prevents_damage_only_when_prevented_gt_zero_and_replaces_de
 }
 
 #[test]
+fn v6_source_sacrifice_search_uses_a_separate_private_reflexive_choice() {
+    let land_id = "70000000-0000-4000-8000-000000000069";
+    let forest_id = "70000000-0000-4000-8000-000000000070";
+    let mut source = v6_forest_def(land_id);
+    source["name"] = serde_json::json!("Reflexive Search Land");
+    source["basic"] = serde_json::json!(false);
+    source["subtypes"] = serde_json::json!([]);
+    source["abilities"] = serde_json::json!([{
+        "id": format!("{land_id}:trigger:front:search"),
+        "kind": { "kind": "triggered", "event": "self_entered_battlefield" },
+        "targets": [],
+        "instructions": [{
+            "op": "sacrifice_source_for_land_search",
+            "subtypes": ["forest", "mountain", "plains"]
+        }]
+    }]);
+    let catalog = build_v6_catalog(vec![source, v6_forest_def(forest_id)]);
+    let mut game = v6_game(Arc::clone(&catalog), &[
+        (land_id, A, Zone::Hand, false),
+        (forest_id, A, Zone::Library, false),
+    ]);
+    let source = reference(&game, A, "Reflexive Search Land");
+    let forest = {
+        let snapshot = game.snapshot();
+        let state = snapshot.state();
+        state.card(state.objects_in(A, Zone::Library)[0]).unwrap().reference()
+    };
+    issue(&mut game, |action| matches!(action, Action::PlayLand { source: card } if *card == source), &[]);
+    pass(&mut game);
+    pass(&mut game);
+
+    let snapshot = game.snapshot();
+    assert_eq!(snapshot.state().card(source.id).unwrap().zone, Zone::Graveyard);
+    assert_eq!(snapshot.state().player(A).unwrap().life, 40);
+    pass(&mut game);
+    pass(&mut game);
+    assert_eq!(game.decision_owner(), Some(A));
+    assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+    let held = game.snapshot();
+    game = Game::restore(Arc::clone(&catalog), held).unwrap();
+    issue(&mut game, |action| *action == Action::Choose, &[target(forest)]);
+    let snapshot = game.snapshot();
+    let found = snapshot.state().card(forest.id).unwrap();
+    assert_eq!(found.zone, Zone::Battlefield);
+    assert!(found.tapped);
+    assert_eq!(snapshot.state().player(A).unwrap().life, 41);
+}
+
+#[test]
+fn v6_reanimate_target_to_owner_uses_the_graveyard_cards_owner() {
+    let actor_id = "70000000-0000-4000-8000-000000000064";
+    let target_id = "70000000-0000-4000-8000-000000000065";
+    let activation = serde_json::json!({
+        "id": format!("{actor_id}:activated:front:reanimate-owner"),
+        "kind": {
+            "kind": "activated",
+            "activation": {
+                "timing": "priority",
+                "cost": {
+                    "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+                    "tap_source": true,
+                    "sacrifice_source": false
+                },
+                "result": { "kind": "stack" }
+            }
+        },
+        "targets": [{ "object": { "predicate": { "zones": ["graveyard"], "types_any": ["creature"] }}}],
+        "instructions": [{ "op": "reanimate_target_to_owner", "target": 0 }]
+    });
+    let catalog = build_v6_catalog(vec![
+        v6_creature_def(actor_id, "Reanimate Source", 2, 2, &[], vec![activation]),
+        v6_creature_def(target_id, "Departed Creature", 2, 2, &[], vec![]),
+    ]);
+    let mut game = v6_game(
+        Arc::clone(&catalog),
+        &[(actor_id, A, Zone::Battlefield, false), (target_id, B, Zone::Graveyard, false)],
+    );
+    let source = reference(&game, A, "Reanimate Source");
+    let snapshot = game.snapshot();
+    let id = snapshot.state().objects_in(B, Zone::Graveyard)[0];
+    let departed = snapshot.state().card(id).unwrap().reference();
+    issue(&mut game, |action| matches!(action, Action::Activate { source: card, .. } if *card == source), &[target(departed)]);
+    pass(&mut game);
+    pass(&mut game);
+    let snapshot = game.snapshot();
+    let returned = snapshot.state().card(id).unwrap();
+    assert_eq!(returned.zone, Zone::Battlefield);
+    assert_eq!(returned.controller, B);
+    assert_eq!(returned.owner, B);
+    assert_ne!(returned.reference(), departed);
+}
+
+#[test]
+fn v6_targeted_destruction_counts_only_destroyed_subjects_for_actor_life_loss() {
+    let spell_id = "70000000-0000-4000-8000-000000000066";
+    let creature_id = "70000000-0000-4000-8000-000000000067";
+    let protected_id = "70000000-0000-4000-8000-000000000068";
+    let mut spell = v6_creature_def(spell_id, "Opponent Sweep", 1, 1, &[], vec![]);
+    spell["card_types"] = serde_json::json!(["sorcery"]);
+    spell["power"] = serde_json::Value::Null;
+    spell["toughness"] = serde_json::Value::Null;
+    spell["mana_cost"] = serde_json::json!({ "generic": 0, "colored": [0, 0, 0, 0, 0, 0] });
+    spell["abilities"][0]["targets"] = serde_json::json!(["opponent_player"]);
+    spell["abilities"][0]["instructions"] = serde_json::json!([{
+        "op": "destroy_all_with_followup",
+        "batch": {
+            "recipients": { "battlefield_controlled_by_target": {
+                "slot": 0, "predicate": { "zones": ["battlefield"], "types_all": ["creature"] }
+            }},
+            "regeneration": "allowed"
+        },
+        "scope": { "zones": ["battlefield"], "types_all": ["creature"] },
+        "followup": { "kind": "lose_life_per_destroyed", "multiplier": 2 }
+    }]);
+    let catalog = build_v6_catalog(vec![
+        spell,
+        v6_creature_def(creature_id, "Ordinary Creature", 2, 2, &[], vec![]),
+        v6_creature_def(protected_id, "Indestructible Creature", 2, 2, &["indestructible"], vec![]),
+    ]);
+    let mut game = v6_game(Arc::clone(&catalog), &[
+        (spell_id, A, Zone::Hand, false),
+        (creature_id, A, Zone::Battlefield, false),
+        (creature_id, B, Zone::Battlefield, false),
+        (protected_id, B, Zone::Battlefield, false),
+    ]);
+    let spell = reference(&game, A, "Opponent Sweep");
+    let own = reference(&game, A, "Ordinary Creature");
+    let opposing = reference(&game, B, "Ordinary Creature");
+    let protected = reference(&game, B, "Indestructible Creature");
+    issue(&mut game, |action| matches!(action, Action::Cast { source, .. } if *source == spell),
+        &[ChoiceValue::Target { target: Target::Player { seat: B } }]);
+    pass(&mut game);
+    pass(&mut game);
+    let snapshot = game.snapshot();
+    let state = snapshot.state();
+    assert_eq!(state.player(A).unwrap().life, 38);
+    assert_eq!(state.player(B).unwrap().life, 40);
+    assert_eq!(state.object(own).unwrap().zone, Zone::Battlefield);
+    assert_eq!(state.object(protected).unwrap().zone, Zone::Battlefield);
+    assert_eq!(state.card(opposing.id).unwrap().zone, Zone::Graveyard);
+}
+
+#[test]
+fn v6_same_name_destruction_binds_a_live_anchor_and_preserves_the_type_scope() {
+    let spell_id = "70000000-0000-4000-8000-000000000061";
+    let anchor_id = "70000000-0000-4000-8000-000000000062";
+    let other_id = "70000000-0000-4000-8000-000000000063";
+    let mut spell = v6_creature_def(spell_id, "Echoing Effect", 1, 1, &[], vec![]);
+    spell["card_types"] = serde_json::json!(["sorcery"]);
+    spell["power"] = serde_json::Value::Null;
+    spell["toughness"] = serde_json::Value::Null;
+    spell["mana_cost"] = serde_json::json!({ "generic": 0, "colored": [0, 0, 0, 0, 0, 0] });
+    spell["abilities"][0]["targets"] =
+        serde_json::json!([{ "object": { "predicate": {
+            "zones": ["battlefield"], "types_any": ["artifact"]
+        }}}]);
+    spell["abilities"][0]["instructions"] = serde_json::json!([{
+        "op": "destruction_batch",
+        "batch": {
+            "recipients": { "battlefield_same_name": { "slot": 0, "permanent_type": "artifact" }},
+            "regeneration": "allowed"
+        }
+    }]);
+    let mut anchor_definition =
+        v6_creature_def(anchor_id, "Shared Name", 2, 2, &[], vec![]);
+    anchor_definition["card_types"] = serde_json::json!(["creature", "artifact"]);
+    let catalog = build_v6_catalog(vec![
+        spell,
+        anchor_definition,
+        v6_creature_def(other_id, "Shared Name", 2, 2, &[], vec![]),
+    ]);
+    let mut game = v6_game(
+        Arc::clone(&catalog),
+        &[
+            (spell_id, A, Zone::Hand, false),
+            (anchor_id, A, Zone::Battlefield, false),
+            (anchor_id, B, Zone::Battlefield, false),
+            (other_id, B, Zone::Battlefield, false),
+        ],
+    );
+    let state = game.snapshot().restore(&catalog).unwrap();
+    let source = reference(&game, A, "Echoing Effect");
+    let anchor = reference(&game, A, "Shared Name");
+    let opponents = state.objects_in(B, Zone::Battlefield).to_vec();
+    issue(&mut game, |action| matches!(action, Action::Cast { source: card, .. } if *card == source), &[target(anchor)]);
+    pass(&mut game);
+    pass(&mut game);
+
+    let state = game.snapshot().restore(&catalog).unwrap();
+    assert_eq!(state.card(anchor.id).unwrap().zone, Zone::Graveyard);
+    let matching_zones: Vec<_> = opponents.iter().map(|object| {
+        state.card(*object).unwrap().zone
+    }).collect();
+    assert_eq!(matching_zones.iter().filter(|zone| **zone == Zone::Graveyard).count(), 1);
+    assert_eq!(matching_zones.iter().filter(|zone| **zone == Zone::Battlefield).count(), 1);
+}
+
+#[test]
 fn v6_finality_counter_exiles_destroyed_permanent_instead_of_graveyard() {
     use _np_rules_native::game::artifacts::CounterKind;
     use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;

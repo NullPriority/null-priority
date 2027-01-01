@@ -337,7 +337,7 @@ pub(super) fn prepare_entry_plan(
     proposal: &ZoneProposal,
     before: &ZoneDeparture,
 ) -> Result<Option<EntryPlan>, EventError> {
-    prepare_entry_plan_for_face(state, catalog, proposal, before, false, false, false, false)
+    prepare_entry_plan_for_face(state, catalog, proposal, before, false, false, false, false, false, None)
 }
 
 /// CR 712.14a: Prepare battlefield entry replacements for either the primary
@@ -350,7 +350,9 @@ pub(super) fn prepare_entry_plan_for_face(
     transformed: bool,
     counterless_stun_return: bool,
     distinct_land_entry: bool,
+    throne_entry: bool,
     face_down: bool,
+    fixed_entry_counter: Option<crate::game::artifacts::instruction::LinkedEntryCounter>,
 ) -> Result<Option<EntryPlan>, EventError> {
     if proposal.destination != Zone::Battlefield || before.origin == Zone::Battlefield {
         return Ok(None);
@@ -362,7 +364,9 @@ pub(super) fn prepare_entry_plan_for_face(
     // Printed self-entry abilities are not present on this face.
     let mut anonymous;
     let definition = if face_down {
-        if transformed || counterless_stun_return || distinct_land_entry {
+        if transformed || counterless_stun_return || distinct_land_entry
+            || throne_entry || fixed_entry_counter.is_some()
+        {
             return Err(EventError::Invalid("conflicting face-down entry options"));
         }
         anonymous = definition.clone();
@@ -386,9 +390,35 @@ pub(super) fn prepare_entry_plan_for_face(
         anonymous.abilities.clear();
         &anonymous
     } else { definition };
-    let transformed_face = if transformed {
+    let uses_back = !face_down && (transformed || before.origin == Zone::Stack
+        && state.object(proposal.object).is_ok_and(|source| {
+            definition.modal_back_resolves_to_battlefield(source)
+        }));
+    // Entry replacements consider the actual permanent-to-be. Preserve the
+    // resolving spell's Layer 5 effect separately from its printed mana cost.
+    let color_preview;
+    let definition = if before.origin == Zone::Stack
+        && crate::game::layers::is_current_resolving_spell(state, before.object)
+        && let Some(colors) = crate::game::layers::stack_spell_color(state, before.object)
+    {
+        color_preview = {
+            let mut result = definition.clone();
+            // Only the prospective face changes. Keep the other printed face intact.
+            if uses_back {
+                let face = result.secondary_face.as_mut().ok_or(EventError::Invalid(
+                    "back-face color preview requires an authored reverse face",
+                ))?;
+                face.colors = colors.to_vec();
+            } else {
+                result.colors = colors.to_vec();
+            }
+            result
+        };
+        &color_preview
+    } else { definition };
+    let transformed_face = if uses_back {
         Some(definition.secondary_face.as_ref().ok_or(EventError::Invalid(
-            "transformed entry requires a secondary face",
+            "back-face entry requires a secondary face",
         ))?)
     } else {
         None
@@ -1081,7 +1111,7 @@ pub(super) fn prepare_entry_plan_for_face(
                 // Graveyard exile and noncast entry exile replacements apply in
                 // events/zone.rs, not battlefield entry precommit.
             }
-            EntryRule::DrawReplacement { .. } => {
+            EntryRule::DrawReplacement { .. } | EntryRule::DrawLimit { .. } => {
                 // Draw replacements apply to draw events via draw_progress.rs,
                 // not battlefield entry precommit.
             }
@@ -1204,6 +1234,14 @@ pub(super) fn prepare_entry_plan_for_face(
             .map_err(|_| EventError::Invalid("distinct land count overflow"))?;
         add_distinct_land_counters(&mut plan, definition, amount)?;
     }
+    if throne_entry {
+        push_planned_counter(&mut plan, EntryCounters { kind: CounterKind::PlusOnePlusOne, amount: 3 })?;
+        plan.extended = true;
+    }
+    if let Some(counter) = fixed_entry_counter {
+        push_planned_counter(&mut plan, EntryCounters { kind: counter.kind, amount: counter.count })?;
+        plan.extended = true;
+    }
     if plan.riot.is_none() && plan.granted_riot.is_empty()
         && (plan.counters.is_some() || plan.keyword_counter.is_some() || plan.keyword_choice.is_some())
     {
@@ -1213,6 +1251,7 @@ pub(super) fn prepare_entry_plan_for_face(
             controller,
             proposal.object,
             definition,
+            throne_entry,
             &mut plan,
         )?;
     }
@@ -1429,8 +1468,7 @@ fn measured_entry_count(
         Measure::ManaSpent => {
             let Some((paid, _, _)) = verified_stack_spell_receipt(state, definition, proposal, before)?
                 else { return Ok(0) };
-            return paid.mana_spent.iter().try_fold(0u32, |sum, n|
-                sum.checked_add(u32::from(*n)).ok_or_else(overflow));
+            return paid.total_mana_spent().map_err(|_| overflow());
         }
         Measure::PaidColors | Measure::TwicePaidColors => {
             let colors = resolve_sunburst_entry_counters(state, definition, proposal, before)?;
@@ -1716,6 +1754,7 @@ fn card_type_matches_label(card_type: CardType, label: &str) -> bool {
         CardType::Planeswalker => "planeswalker",
         CardType::Battle => "battle",
         CardType::Kindred => "kindred",
+        CardType::Dungeon => "dungeon",
     };
     expected.eq_ignore_ascii_case(label)
 }
@@ -2009,6 +2048,7 @@ fn matches_entry_counter_modifier_def(
     target_definition: &CardDefinition,
     counter: CounterKind,
     placing_player: SeatId,
+    known_effect: bool,
 ) -> Result<bool, EventError> {
     if !condition
         .target_kinds
@@ -2051,9 +2091,9 @@ fn matches_entry_counter_modifier_def(
     {
         return Ok(false);
     }
-    if condition.effect_scope == EntryCounterEffectScope::EffectOnly {
+    if condition.effect_scope == EntryCounterEffectScope::EffectOnly && !known_effect {
         return Err(EventError::Unsupported(
-            "effect-scoped entry counter modifier requires explicit effect provenance on ZoneProposal",
+            "effect-scoped entry counter modifier requires exact counter placement provenance",
         ));
     }
     Ok(true)
@@ -2081,7 +2121,7 @@ fn apply_battlefield_external_entry_tapped(
         let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
             "external entry tapped source has no loaded definition",
         ))?;
-        for ability in &source_definition.abilities {
+        for ability in source_definition.live_programs(card) {
             let AbilityKind::Entry {
                 rule:
                     EntryRule::ExternalEntryTapped {
@@ -2157,7 +2197,7 @@ fn apply_battlefield_controlled_lands_enter_untapped(
         let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
             "controlled lands enter untapped source has no loaded definition",
         ))?;
-        if source_definition.abilities.iter().any(|ability| {
+        if source_definition.live_programs(card).iter().any(|ability| {
             matches!(
                 ability.kind,
                 AbilityKind::Entry {
@@ -2204,7 +2244,7 @@ fn apply_battlefield_external_entry_counters(
         let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
             "external entry counter source has no loaded definition",
         ))?;
-        for ability in &source_definition.abilities {
+        for ability in source_definition.live_programs(card) {
             let AbilityKind::Entry {
                 rule:
                     EntryRule::ExternalEntryCounters {
@@ -2351,6 +2391,7 @@ fn apply_battlefield_entry_counter_modifiers(
     controller: SeatId,
     entering: ObjectRef,
     entering_definition: &CardDefinition,
+    throne_entry: bool,
     plan: &mut EntryPlan,
 ) -> Result<(), EventError> {
     let mut modifiers = Vec::new();
@@ -2368,8 +2409,9 @@ fn apply_battlefield_entry_counter_modifiers(
         let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
             "entry counter modifier source has no loaded definition",
         ))?;
-        for ability in &source_definition.abilities {
-            if !crate::game::layers::class_level_ability_active(
+        for ability in source_definition.live_programs(card) {
+            if !crate::game::layers::component_ability_active(
+                state,
                 card,
                 source_definition,
                 &ability.id,
@@ -2404,10 +2446,23 @@ fn apply_battlefield_entry_counter_modifiers(
     }
     let mut modified = false;
     let choices = plan.keyword_choice.iter_mut().flat_map(|choice| choice.amounts.iter_mut());
-    for slot in [&mut plan.counters, &mut plan.keyword_counter].into_iter().chain(choices) {
+    let throne_slot = if throne_entry {
+        // push_planned_counter selects the first compatible slot.
+        [&plan.counters, &plan.keyword_counter].into_iter().position(|slot|
+            slot.is_some_and(|entry| entry.kind == CounterKind::PlusOnePlusOne))
+    } else {
+        None
+    };
+    let base_slots = [&mut plan.counters, &mut plan.keyword_counter];
+    for (index, slot) in base_slots.into_iter().chain(choices).enumerate() {
         let Some(entry) = *slot else {
             continue;
         };
+        // ZoneOptions authenticated the exact Throne arrival. Its three
+        // counters are added to a base slot before any modifiers run.
+        // A larger, merged placement and any independent choice still
+        // require additional provenance for effect-only replacements.
+        let known_effect = throne_slot == Some(index) && entry.amount == 3;
         let mut matching = Vec::new();
         for &(source, source_controller, condition, multiplier, additional, halve_round_down) in
             &modifiers
@@ -2421,6 +2476,7 @@ fn apply_battlefield_entry_counter_modifiers(
                 entering_definition,
                 entry.kind,
                 controller,
+                known_effect,
             )? {
                 matching.push((multiplier, additional, halve_round_down));
             }
@@ -2819,7 +2875,12 @@ impl EntryPlan {
     }
 
     pub(super) fn finish_riot_counters(
-        &mut self, state: &State, catalog: &Catalog, before: &ZoneDeparture, result: &mut EntryResult,
+        &mut self,
+        state: &State,
+        catalog: &Catalog,
+        before: &ZoneDeparture,
+        result: &mut EntryResult,
+        throne_entry: bool,
     ) -> Result<(), EventError> {
         if self.riot.is_none() && self.granted_riot.is_empty() { return Ok(()); }
         self.counters = result.counters;
@@ -2828,7 +2889,7 @@ impl EntryPlan {
         let entering = catalog.card(&before.definition)
             .ok_or(EventError::Invalid("riot entry lacks its definition"))?;
         apply_battlefield_entry_counter_modifiers(
-            state, catalog, self.controller, self.subject, entering, self,
+            state, catalog, self.controller, self.subject, entering, throne_entry, self,
         )?;
         result.counters = self.counters;
         result.keyword_counter = self.keyword_counter;
@@ -3564,6 +3625,8 @@ mod tests {
                 spent_sources: Vec::new(),
                 kicker_paid: false,
                 warped: false,
+                evoked: false,
+                offering: None,
                 announced_x: None,
                 addons: event_addons,
                 default_destination: None,
@@ -4281,6 +4344,8 @@ mod tests {
                     spent_sources: Vec::new(),
                     kicker_paid: false,
                     warped: false,
+                    evoked: false,
+                    offering: None,
                     announced_x: None,
                     addons: Vec::new(),
                     default_destination: None,
@@ -5795,7 +5860,7 @@ mod tests {
                 &state, reference, Zone::Battlefield, Some(prior.owner),
             ).unwrap();
             prepare_entry_plan_for_face(
-                &state, &catalog, &proposal, &prior, false, false, false, true,
+                &state, &catalog, &proposal, &prior, false, false, false, false, true, None,
             ).unwrap().unwrap()
         };
         assert!(masked(opp_basic).tapped);

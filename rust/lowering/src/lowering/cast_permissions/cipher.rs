@@ -1,5 +1,4 @@
-//! Cipher (`encode_cipher`) validation and explicit fail-closed gap report
-//! split from `w7_inst_misc_tail.rs`.
+//! Strict Cipher producer binding and retained miscellaneous opcode diagnostics.
 
 use serde_json::{Map, Value};
 
@@ -8,6 +7,7 @@ use _np_rules_native::game::artifacts::instruction::Operation;
 use _np_rules_native::game::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
+use crate::lowering::input::AbilityIR;
 
 /// One ranked fail-closed gap row for explicit unsupported opcodes in
 /// `w7_inst_misc_tail.json` that lack an existing `Operation` variant.
@@ -47,14 +47,6 @@ pub(crate) const W7_MISC_TAIL_GAP_REPORT: &[W7MiscTailGap] = &[
         solo: 11,
         example: "Syndicate Heavy",
         blocker: "missing Operation::Extort (optional {W/B} pay, each opponent loses 1 life, controller gains total lost; CR 702.101)",
-    },
-    W7MiscTailGap {
-        opcode: "encode_cipher",
-        packet_index: 39,
-        dist: 10,
-        solo: 0,
-        example: "Paranoid Delusions",
-        blocker: "missing Operation::EncodeCipher (exile encoded onto creature + combat-damage free-cast trigger; CR 702.99)",
     },
     W7MiscTailGap {
         opcode: "investigate_sequential",
@@ -140,13 +132,55 @@ fn require_exact_keys(
     Ok(())
 }
 
-/// Validate CR 702.99a `encode_cipher` (`schema_version >= 6`, exact key `["op"]`,
-/// no announced targets) matching `w8_inst_control_ext::parse_encode_cipher_v6`,
-/// then fail closed until `Operation::EncodeCipher` exists in `artifacts/instruction.rs`.
+const ENCODE_HANDLER: &str = "casting.lifecycle.cipher.v1";
+const GRANT_HANDLER: &str = "continuous.ability.cipher-encoding.v1";
+
+fn has_handler(ability: &AbilityIR, id: &str) -> bool {
+    matches!(ability.handlers.as_slice(), [handler] if handler.as_object().is_some_and(|entry|
+        entry.len() == 3 && str_field(entry, "handler_id") == Some(id)
+            && str_field(entry, "event") == Some(ability.event.as_str())
+            && entry.get("schema_version").and_then(Value::as_u64) == Some(1)))
+}
+
+pub(crate) fn is_grant(ability: &AbilityIR) -> bool {
+    ability.handlers.iter().any(|handler| handler.get("handler_id").and_then(Value::as_str) == Some(GRANT_HANDLER))
+}
+
+fn is_spell(ability: &AbilityIR) -> bool {
+    ability.event == "resolve" && ability.active_zone == "stack"
+        && ability.has_capability("casting.lifecycle.cipher")
+        && ability.modes.is_empty() && has_handler(ability, ENCODE_HANDLER)
+        && ability.effects.last().is_some_and(|effect| effect == &serde_json::json!({"op":"encode_cipher"}))
+        && ability.effects.iter().filter(|effect|
+            effect.get("op").and_then(Value::as_str) == Some("encode_cipher")).count() == 1
+}
+
+fn is_static(ability: &AbilityIR) -> bool {
+    ability.event == "characteristics.evaluate" && ability.active_zone == "exile"
+        && ability.has_capability("casting.lifecycle.cipher")
+        && ability.has_capability("continuous.ability.fixed_query_grant")
+        && ability.effects.is_empty() && ability.modes.is_empty()
+        && ability.target_schema.is_none() && ability.cost_schema.is_none()
+        && ability.event_condition.is_none() && ability.destination.is_none()
+        && has_handler(ability, GRANT_HANDLER)
+}
+
+pub(crate) fn validate_grant(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> LoweringResult<()> {
+    if ctx.schema_version < 6 || !is_static(ability)
+        || ctx.program.abilities.iter().filter(|spell|
+            spell.resolved_face_id() == ability.resolved_face_id() && is_spell(spell)).count() != 1
+    {
+        return Err(err("Cipher requires one exact same-face encoding spell and exile grant"));
+    }
+    Ok(())
+}
+
+/// Encode is the terminal untargeted action of the spell; earlier instructions
+/// retain their ordinary announced targets.
 pub(crate) fn lower_encode_cipher(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    targets: &[TargetRequirement],
+    _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
@@ -155,18 +189,28 @@ pub(crate) fn lower_encode_cipher(
     if str_field(map, "op") != Some("encode_cipher") {
         return Err(err("expected opcode `encode_cipher`"));
     }
-    if !targets.is_empty() {
-        return Err(err("encode_cipher does not accept announced targets"));
-    }
     require_exact_keys(map, &["op"], "encode_cipher")?;
-    let gap = W7_MISC_TAIL_GAP_REPORT
-        .iter()
-        .find(|g| g.opcode == "encode_cipher")
-        .expect("encode_cipher gap entry present");
-    Err(err(format!(
-        "unsupported w7_inst_misc_tail opcode `encode_cipher` (packet[{}], dist={}, solo={}, ex={}): {}",
-        gap.packet_index, gap.dist, gap.solo, gap.example, gap.blocker
-    )))
+    let ability = ctx.current_ability.filter(|ability| is_spell(ability))
+        .ok_or_else(|| err("encode_cipher requires its exact authored spell"))?;
+    if ctx.current_mode.is_some() || ctx.instruction_child_depth != 0
+        || ctx.current_instruction_index.and_then(|index| index.checked_add(1)) != Some(ability.effects.len())
+        || ctx.program.abilities.iter().filter(|companion|
+            companion.resolved_face_id() == ability.resolved_face_id() && is_static(companion)).count() != 1
+    {
+        return Err(err("encode_cipher must be one terminal instruction with its exile grant"));
+    }
+    Ok(Operation::EncodeCipher)
+}
+
+pub(crate) fn validate_lowered_body(instructions: &[Operation]) -> LoweringResult<()> {
+    if matches!(instructions.last(), Some(Operation::EncodeCipher))
+        && instructions.iter().any(|op| matches!(op, Operation::CastTargetedGraveyardSpell { .. }))
+    {
+        return Err(err(
+            "Cipher after a targeted graveyard cast requires casting the chosen spell during the same unresolved parent before encoding",
+        ));
+    }
+    Ok(())
 }
 
 /// Fail closed with an explicit ranked-gap diagnostic for the remaining 12
@@ -257,6 +301,62 @@ mod tests {
     }
 
     #[test]
+    fn cipher_producer_binds_both_authored_halves_and_preserves_spell_targets() {
+        let payload = json!({ "op": "encode_cipher" });
+        let (mut record, mut program) = make_ctx_data(vec![
+            json!({"op":"mill","count":3,"player":"$target.0"}),
+            payload.clone(),
+        ]);
+        record.type_line = "Sorcery".into();
+        program.abilities[0].capability_dependencies = vec!["casting.lifecycle.cipher".into()];
+        program.abilities[0].handlers = vec![
+            json!({"handler_id": ENCODE_HANDLER, "schema_version": 1, "event": "resolve"}),
+        ];
+        program.abilities.push(AbilityIR {
+            event: "characteristics.evaluate".into(),
+            face_id: Some("front".into()), active_zone: "exile".into(),
+            capability_dependencies: vec![
+                "casting.lifecycle.cipher".into(), "continuous.ability.fixed_query_grant".into(),
+            ],
+            handlers: vec![
+                json!({"handler_id": GRANT_HANDLER, "schema_version": 1, "event": "characteristics.evaluate"}),
+            ],
+            ..Default::default()
+        });
+        let base = LoweringContext::new(&record, &program, 6);
+        let context = base.for_ability(&program.abilities[0]).unwrap();
+        assert_eq!(lower_encode_cipher(&context.for_instruction(1), as_map(&payload),
+            &[TargetRequirement::Player], &mut vec![]).unwrap(), Operation::EncodeCipher);
+        assert!(lower_encode_cipher(&context.for_instruction(0), as_map(&payload),
+            &[TargetRequirement::Player], &mut vec![]).is_err());
+        validate_grant(&base, &program.abilities[1]).unwrap();
+        let mut forged = program.abilities[1].clone();
+        forged.active_zone = "battlefield".into();
+        assert!(validate_grant(&base, &forged).is_err());
+    }
+
+    #[test]
+    fn cipher_graveyard_cast_prefix_fails_in_lowering() {
+        use _np_rules_native::game::artifacts::instruction::{
+            GraveyardSpellExile, GraveyardSpellOwner, GraveyardSpellPayment, GraveyardSpellSource,
+        };
+        let graveyard_cast = Operation::CastTargetedGraveyardSpell {
+            source: GraveyardSpellSource::Target { slot: 0 },
+            owner: GraveyardSpellOwner::Opponent,
+            payment: GraveyardSpellPayment::WithoutManaCost,
+            exile_on_graveyard: GraveyardSpellExile::None,
+            mana_value_max: None,
+            types_any: vec![_np_rules_native::game::artifacts::CardType::Sorcery],
+            subtype: None,
+            allow_land_play: false,
+        };
+        assert!(validate_lowered_body(std::slice::from_ref(&graveyard_cast)).is_ok());
+        let refusal = validate_lowered_body(&[graveyard_cast, Operation::EncodeCipher]).unwrap_err();
+        assert!(refusal.message.contains("same unresolved parent"));
+        assert!(validate_lowered_body(&[Operation::Draw { amount: 1 }, Operation::EncodeCipher]).is_ok());
+    }
+
+    #[test]
     fn encode_cipher_validates_v6_exact_keys_and_fails_closed() {
         let payload = json!({ "op": "encode_cipher" });
         let (rec, prog) = make_ctx_data(vec![payload.clone()]);
@@ -270,7 +370,7 @@ mod tests {
         let err_v6 =
             lower_inst_misc_tail_fail_closed(&ctx, as_map(&payload), &[], &mut derivs).unwrap_err();
         assert!(err_v6.message.contains("encode_cipher"));
-        assert!(err_v6.message.contains("Operation::EncodeCipher"));
+        assert!(err_v6.message.contains("authored spell"));
 
         let extra = json!({ "op": "encode_cipher", "extra": 1 });
         let err_extra = lower_encode_cipher(&ctx, as_map(&extra), &[], &mut derivs).unwrap_err();
@@ -283,7 +383,7 @@ mod tests {
             &mut derivs,
         )
         .unwrap_err();
-        assert!(err_targets.message.contains("targets"));
+        assert!(err_targets.message.contains("authored spell"));
 
         let base_v5 = LoweringContext::new(&rec, &prog, 5);
         let ctx_v5 = base_v5

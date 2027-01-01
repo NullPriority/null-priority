@@ -6,9 +6,121 @@ use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{Operation};
-use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::{AbilityDefinition, AbilityKind, TokenDefinition};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, exact_keys, str_field};
+use crate::lowering::input::AbilityIR;
+
+const MANIFEST_CAPABILITY: &str = "keyword_action.manifest.card";
+const DREAD_CAPABILITY: &str = "keyword_action.manifest_dread";
+const COUNTERS_CAPABILITY: &str = "keyword_action.manifest.result_counters";
+
+/// The fixed v1 graveyard descriptor has no optional bit. Recover it only
+/// from the verified sentence and exact neighboring Manifest Dread operand.
+pub(crate) fn has_optional_permanent_return(ctx: &LoweringContext<'_>, effect: &Map<String, Value>) -> bool {
+    let Some(ability) = ctx.current_ability else { return false };
+    let Some(face) = ctx.face else { return false };
+    let [dread, followup] = ability.effects.as_slice() else { return false };
+    if ctx.schema_version < 6 || ctx.current_instruction_index != Some(1)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || ability.event != "resolve" || ability.active_zone != "stack"
+        || !ability.has_capability(MANIFEST_CAPABILITY) || !ability.has_capability(DREAD_CAPABILITY)
+        || !ability.has_capability("zone.return.own_graveyard_choice")
+        || *dread != serde_json::json!({"op": "manifest_card", "mode": "dread", "player": "$controller"})
+        || followup.as_object() != Some(effect)
+        || *followup != serde_json::json!({
+            "op": "choose_own_graveyard_return", "player": "$controller",
+            "selection": {"schema_version": 1, "types_any": [
+                "artifact", "battle", "creature", "enchantment", "land", "planeswalker"
+            ]}
+        })
+    {
+        return false;
+    }
+    let mut lines = face.oracle_text.lines();
+    lines.next().is_some_and(|line|
+        crate::lowering::cast_permissions::without_parenthetical_reminder(line) == "Manifest dread.")
+        && lines.next() == Some("You may return a permanent card from your graveyard to your hand.")
+        && lines.next().is_none()
+}
+
+/// Bind source and native instruction inventories for one authored body.
+fn matches_dread_body(source: &[Value], instructions: &[Operation], counters: bool) -> Option<bool> {
+    let mut authored = source.iter().filter_map(|effect| {
+        let map = effect.as_object()?;
+        if !matches!(str_field(map, "op"), Some("manifest_card" | "manifest"))
+            || str_field(map, "mode") != Some("dread")
+            || str_field(map, "player") != Some("$controller")
+        {
+            return None;
+        }
+        if exact_keys(map, &["op", "mode", "player"]) {
+            return Some(Operation::ManifestDread);
+        }
+        if !counters || str_field(map, "op") != Some("manifest_card")
+            || !exact_keys(map, &["op", "mode", "player", "manifest_result_counters"])
+        {
+            return None;
+        }
+        let rider = map["manifest_result_counters"].as_object()?;
+        if !exact_keys(rider, &["count", "schema_version"]) || rider["schema_version"].as_u64() != Some(1) {
+            return None;
+        }
+        let count = u32::try_from(rider["count"].as_u64()?).ok().filter(|count| *count > 0)?;
+        Some(Operation::ManifestDreadWithCounters { count })
+    }).peekable();
+    let present = authored.peek().is_some();
+    instructions.iter().filter(|op| matches!(op,
+        Operation::ManifestDread | Operation::ManifestDreadWithCounters { .. }
+            | Operation::ManifestDreadAttachSource
+    )).cloned().eq(authored).then_some(present)
+}
+
+fn matches_dread_source(source: &AbilityIR, native: &AbilityDefinition) -> Option<bool> {
+    if source.key != native.id
+        || !source.has_capability(MANIFEST_CAPABILITY)
+        || !source.has_capability(DREAD_CAPABILITY)
+        || !matches!(native.kind, AbilityKind::Spell | AbilityKind::Triggered { .. })
+    {
+        return None;
+    }
+    let counters = source.has_capability(COUNTERS_CAPABILITY)
+        && source.event == "room.door_unlocked"
+        && matches!(native.kind, AbilityKind::Triggered {
+            event: _np_rules_native::game::artifacts::TriggerEvent::SelfRoomUnlocked { door: Some(_) },
+        });
+    let mut present = matches_dread_body(&source.effects, &native.instructions, counters)?;
+    for mode in &native.modes {
+        let key = format!("mode_{}", mode.id.0);
+        let effects = source.target_schema.as_ref()?.get("modes")?.get(key.as_str())?.get("effects")?.as_array()?;
+        present |= matches_dread_body(effects, &mode.instructions, counters)?;
+    }
+    Some(present)
+}
+
+/// Stock records both action labels for this checked native Manifest Dread.
+/// An unbound opcode, a different mode, or a plain Manifest does not prove it.
+pub(crate) fn reconcile_dread_keywords<'a>(
+    schema_version: u16,
+    expected: &BTreeSet<String>,
+    source: &[AbilityIR],
+    faces: impl IntoIterator<Item = (&'a str, &'a [AbilityDefinition])>,
+    actual: &mut BTreeSet<String>,
+) {
+    if schema_version < 6 || !expected.contains("manifest") || !expected.contains("manifest dread") {
+        return;
+    }
+    if faces.into_iter().any(|(face, bodies)| {
+        source.iter().filter(|ability| ability.resolved_face_id() == Some(face)).any(|ability| {
+            bodies.iter().find(|body| body.id == ability.key)
+                .is_some_and(|body| matches_dread_source(ability, body) == Some(true))
+        })
+    }) {
+        actual.insert("manifest".into());
+        actual.insert("manifest dread".into());
+    }
+}
+
 
 fn require_exact_keys(op: &str, map: &Map<String, Value>, expected: &[&str]) -> LoweringResult<()> {
     if exact_keys(map, expected) {
@@ -105,6 +217,20 @@ pub(crate) fn lower_manifest(
             && ctx.current_ability.is_some_and(|ab| ab.event == "permanent.enter.self" && ab.active_zone == "battlefield")
         {
             return Ok(Operation::ManifestDreadAttachSource);
+        }
+        if exact_keys(map, &["op", "mode", "player", "manifest_result_counters"])
+            && str_field(map, "mode") == Some("dread")
+            && ctx.has_capability("keyword_action.manifest_dread")
+            && ctx.has_capability("keyword_action.manifest.result_counters")
+            && crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
+        {
+            let rider = map["manifest_result_counters"].as_object()
+                .filter(|rider| exact_keys(rider, &["count", "schema_version"])
+                    && rider["schema_version"].as_u64() == Some(1))
+                .ok_or_else(|| err("manifest dread counters require one versioned fixed result"))?;
+            let count = rider["count"].as_u64().and_then(|count| u32::try_from(count).ok())
+                .filter(|count| *count > 0).ok_or_else(|| err("invalid manifest dread counter count"))?;
+            return Ok(Operation::ManifestDreadWithCounters { count });
         }
         if exact_keys(map, &["op","mode","player","manifest_result_counters"])
             && str_field(map, "mode") == Some("top")
@@ -262,6 +388,92 @@ pub(crate) fn lower_cloak(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn manifest_dread_successor_preserves_the_exact_printed_optional_return() {
+        use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
+        use serde_json::json;
+        let dread = json!({"op": "manifest_card", "mode": "dread", "player": "$controller"});
+        let followup = json!({"op": "choose_own_graveyard_return", "player": "$controller",
+            "selection": {"schema_version": 1, "types_any": [
+                "artifact", "battle", "creature", "enchantment", "land", "planeswalker"
+            ]}
+        });
+        let source = AbilityIR {
+            face_id: Some("front".into()), event: "resolve".into(), active_zone: "stack".into(),
+            capability_dependencies: vec![MANIFEST_CAPABILITY.into(), DREAD_CAPABILITY.into(),
+                "zone.return.own_graveyard_choice".into()],
+            effects: vec![dread, followup.clone()], ..Default::default()
+        };
+        let optional = |text: &str, cursor| {
+            let record = CardRecord { layout: "normal".into(), ..Default::default() };
+            let program = CardProgram { faces: vec![FaceIR {
+                face_id: "front".into(), oracle_text: text.into(), ..Default::default()
+            }], ..Default::default() };
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&source).unwrap().for_instruction(cursor);
+            let native = crate::lowering::instructions::zone_moves::graveyard_return::lower_choose_own_graveyard_return(
+                &ctx, followup.as_object().unwrap(), &[], &mut Vec::new(),
+            ).unwrap();
+            matches!(native, Operation::ChooseGraveyardCardToZone { spec } if spec.optional)
+        };
+        let printed = "Manifest dread. (Reminder.)\nYou may return a permanent card from your graveyard to your hand.";
+        assert!(optional(printed, 1));
+        assert!(!optional(printed, 0));
+        assert!(!optional("Manifest dread.\nReturn a permanent card from your graveyard to your hand.", 1));
+    }
+
+    #[test]
+    fn manifest_dread_closure_requires_the_exact_native_mode_and_rider() {
+        use _np_rules_native::game::artifacts::{ModeDefinition, TriggerEvent};
+        use _np_rules_native::game::artifacts::cost::ModeId;
+        use serde_json::json;
+        let key = "witness:spell:front";
+        let dread = json!({"op": "manifest_card", "mode": "dread", "player": "$controller"});
+        let mut source = AbilityIR {
+            key: key.into(),
+            face_id: Some("front".into()),
+            capability_dependencies: vec![MANIFEST_CAPABILITY.into(), DREAD_CAPABILITY.into()],
+            target_schema: Some(json!({"modes": {"mode_2": {"effects": [dread.clone()]}}})),
+            ..Default::default()
+        };
+        let mut native = AbilityDefinition {
+            id: key.into(), kind: AbilityKind::Spell, targets: vec![], instructions: vec![],
+            costs: None, modes: vec![ModeDefinition {
+                id: ModeId(2), targets: vec![], instructions: vec![Operation::ManifestDread],
+                target_groups: vec![], distinct_this_turn: false,
+            }],
+            mode_count: None, min_modes: None, max_modes: None, allow_repeat_modes: false,
+            target_groups: vec![],
+        };
+        let check = |source: &AbilityIR, native: &AbilityDefinition, both: bool| {
+            let mut expected = BTreeSet::from(["manifest".to_owned()]);
+            if both { expected.insert("manifest dread".into()); }
+            let mut actual = BTreeSet::new();
+            reconcile_dread_keywords(6, &expected, std::slice::from_ref(source),
+                [("front", std::slice::from_ref(native))], &mut actual);
+            actual
+        };
+        assert_eq!(check(&source, &native, true), BTreeSet::from(["manifest".into(), "manifest dread".into()]));
+        assert!(check(&source, &native, false).is_empty());
+        native.modes[0].id = ModeId(1);
+        assert!(check(&source, &native, true).is_empty());
+        native.modes.clear();
+        native.instructions = vec![Operation::ManifestDread, Operation::ManifestDread];
+        source.effects = vec![dread.clone()];
+        assert!(check(&source, &native, true).is_empty());
+        source.effects.push(dread.clone());
+        assert_eq!(check(&source, &native, true).len(), 2);
+        source.effects = vec![json!({"op": "manifest_card", "mode": "dread", "player": "$controller",
+            "manifest_result_counters": {"count": 3, "schema_version": 1}})];
+        source.event = "room.door_unlocked".into();
+        source.capability_dependencies.push(COUNTERS_CAPABILITY.into());
+        native.kind = AbilityKind::Triggered { event: TriggerEvent::SelfRoomUnlocked { door: Some(_np_rules_native::game::state::RoomDoor::Right) } };
+        native.instructions = vec![Operation::ManifestDreadWithCounters { count: 3 }];
+        assert_eq!(check(&source, &native, true).len(), 2);
+        native.instructions = vec![Operation::ManifestDreadWithCounters { count: 1 }];
+        assert!(check(&source, &native, true).is_empty());
+    }
+
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;

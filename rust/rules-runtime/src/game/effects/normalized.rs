@@ -43,6 +43,25 @@ pub(super) fn prepare(
     canonical::prepare(state, catalog, entry, effect, cause(entry))
 }
 
+/// Start and resume through the same normalized damage and result owner.
+pub(super) fn finish_damage_for_operation(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    progress: events::DamageProgress,
+    operation: &crate::game::artifacts::Operation,
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::{Operation, recipient::DamageBatchFollowup};
+
+    let followup = match operation {
+        Operation::DamageBatchWithFollowup { followup, .. } => *followup,
+        Operation::TargetedDamageWithLifeGain { .. } => DamageBatchFollowup::GainLifeEqualToDealt,
+        Operation::TargetedDamageWithExcessLifeGain { .. } => DamageBatchFollowup::GainLifeEqualToExcessDealt,
+        _ => return finish_damage(state, catalog, entry, progress),
+    };
+    finish_damage_with_followup(state, catalog, entry, progress, followup)
+}
+
 pub(super) fn execute(
     state: &mut State,
     catalog: &Catalog,
@@ -58,7 +77,8 @@ pub(super) fn execute(
             } else {
                 let progress = events::prepare_damage_with_catalog(state, catalog, proposals)
                     .map_err(|error| effect_error(entry, error))?;
-                Some(finish_damage(state, catalog, entry, progress)?)
+                let operation = super::path::operation_at(catalog, entry, path)?;
+                Some(finish_damage_for_operation(state, catalog, entry, progress, operation)?)
             }
         }
         Some(Destruction(proposals)) => {
@@ -106,6 +126,75 @@ pub(super) fn execute(
             }
         }
         None => None,
+    })
+}
+
+/// Continue replacement choices normally and apply the rider only to the
+/// original damage rows. Damage introduced by a prevention effect is excluded.
+fn finish_damage_with_followup(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    progress: events::DamageProgress,
+    followup: crate::game::artifacts::recipient::DamageBatchFollowup,
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::instruction::DeathExileScope;
+    use crate::game::artifacts::recipient::DamageBatchFollowup;
+    use events::LifeGainPlan;
+
+    let events::DamageProgress::Complete(draft) = progress else {
+        return finish_damage(state, catalog, entry, progress);
+    };
+    let (gain, marks) = match followup {
+        DamageBatchFollowup::GainLifeEqualToDealt => {
+            (draft.original_dealt_by(entry.object.source).map_err(|error| effect_error(entry, error))?, Vec::new())
+        }
+        DamageBatchFollowup::GainLifeEqualToExcessDealt => {
+            (committed_excess_damage(state, catalog, entry, &draft)?, Vec::new())
+        }
+        DamageBatchFollowup::ExileDealtCreaturesOnDeath => (0, draft.original_damaged_creatures()),
+    };
+    let source = if gain > 0 {
+        bindings::source_facts(state, catalog, entry)?
+    } else {
+        None
+    };
+    events::commit_damage_with_catalog_cause(state, catalog, draft, cause(entry))
+        .map_err(|error| effect_error(entry, error))?;
+    if gain > 0 && state.player(entry.object.controller).is_ok_and(|player| player.in_game) {
+        events::apply_life_batch(state, catalog, events::LifeBatch {
+            losses: Vec::new(), gain: LifeGainPlan::Fixed { seat: entry.object.controller, amount: gain },
+            source, cause: cause(entry),
+        }).map_err(|error| effect_error(entry, error))?;
+    }
+    let turn = state.turn_sequence();
+    for object in marks {
+        if state.object(object).is_ok_and(|card| card.zone == Zone::Battlefield) {
+            events::mark_death_exile(&mut state.death_exile_marks, object,
+                DeathExileScope::DealtCreatureIncarnations, turn);
+        }
+    }
+    Ok(completed(true))
+}
+
+/// Compute lethal damage before committing the marks or counter removal. Redirected
+/// original damage measures the actual recipient, and prevention replies remain held.
+fn committed_excess_damage(
+    state: &State, catalog: &Catalog, entry: &StackEntry, draft: &events::DamageDraft,
+) -> Result<u32, Error> {
+    let mut dealt = BTreeMap::new();
+    for (target, amount, deathtouch) in draft.original_positive_damage(entry.object.source) {
+        let events::DamageTarget::Object(object) = target else { continue; };
+        let (total, has_deathtouch) = dealt.entry(object).or_insert((0u32, false));
+        *total = total.checked_add(amount).ok_or_else(|| invalid_state("excess damage exceeds u32"))?;
+        *has_deathtouch |= deathtouch;
+    }
+    dealt.into_iter().try_fold(0u32, |total, (object, (amount, deathtouch))| {
+        let facts = crate::game::layers::current_characteristics(state, catalog, object)?
+            .ok_or_else(|| invalid_state("excess damage lost its committed recipient"))?;
+        let lethal = super::batch::grouped_excess_threshold(state, &facts, deathtouch)?;
+        total.checked_add(amount.saturating_sub(lethal))
+            .ok_or_else(|| invalid_state("excess damage exceeds u32"))
     })
 }
 
@@ -300,12 +389,14 @@ pub(crate) fn prepare_reanimate_targets(
                 object,
                 kind: counter.kind,
                 count: counter.count,
-                required_type: counter.required_type,
+                required_type: Some(counter.required_type),
             });
         }
     }
     let zone_options = ZoneOptions {
         distinct_land_entry: None,
+        throne_entry: None,
+        fixed_entry_counter: None,
         enters_tapped,
         entry_counters,
         cause: cause(entry),

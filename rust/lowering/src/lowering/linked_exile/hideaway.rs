@@ -3,7 +3,8 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{LinkedReturnDestination, Operation};
+use _np_rules_native::game::state::{ChampionPairKey, ExileLinkLifetime};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
 use _np_rules_native::game::state::Zone;
@@ -12,6 +13,7 @@ use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
     require_v6, str_field,
 };
+use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate;
 
 const OP_CHOOSE_CHAMPION_EXILE: &str = "choose_champion_exile";
@@ -250,12 +252,68 @@ pub(crate) fn parse_champion_return_spec(
 }
 
 
-/// Verified fail-closed validator for `choose_champion_exile` (12 corpus occ).
-///
-/// Missing native artifact/runtime support: CR 702.72a requires an untargeted
-/// optional public exile choice linked by `ability_pair` (distinct from
-/// `ExileLinkLifetime::LinkedSourceEffect`) with decline/impossible-choice
-/// sacrifice of the original source incarnation only.
+fn bind_champion_pair(
+    ctx: &LoweringContext<'_>,
+    ability_pair: &str,
+    current_op: &Map<String, Value>,
+    entering: bool,
+) -> LoweringResult<ChampionPairKey> {
+    let ability = ctx.current_ability.ok_or_else(|| err("missing champion ability"))?;
+    let face = ctx.face.ok_or_else(|| err("missing champion face"))?;
+    let line = ability.source_line().ok_or_else(|| err("missing champion source line"))?;
+    let oracle = &ctx.record.oracle_id;
+    let expected_pair = format!("champion:{oracle}:{}:n{line}", face.face_id);
+    let ability_root = format!("trigger:{}:n{line}:champion:", face.face_id);
+    let (role, sibling_role, sibling_event, sibling_op) = if entering {
+        ("enter", "leave", EVENT_CHAMPION_LEAVE, OP_RETURN_CHAMPION_EXILE)
+    } else {
+        ("leave", "enter", EVENT_CHAMPION_ENTER, OP_CHOOSE_CHAMPION_EXILE)
+    };
+    let valid_ability = |candidate: &AbilityIR, suffix: &str| {
+        let identity = format!("{ability_root}{suffix}");
+        ctx.is_current_face(candidate)
+            && candidate.ability_id == identity
+            && candidate.key == format!("{oracle}:{identity}")
+            && candidate.source_line() == Some(line)
+            && candidate.active_zone == "battlefield"
+            && candidate.trust_level == "trusted"
+            && !candidate.requires_arbiter
+            && candidate.has_capability("keyword.champion.linked_exile")
+            && candidate.has_coverage("identity_pinned_champion")
+            && candidate.effects.len() == 1
+            && candidate.handlers.is_empty()
+            && candidate.modes.is_empty()
+            && candidate.cost_schema.is_none()
+            && candidate.target_schema.is_none()
+            && candidate.trigger_limit.is_none()
+            && candidate.event_condition.is_none()
+            && candidate.destination.is_none()
+    };
+    if ctx.schema_version < 6
+        || ctx.record.layout != "normal"
+        || ctx.program.faces.len() != 1
+        || face.face_id != "front"
+        || ability_pair != expected_pair
+        || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children()
+        || !valid_ability(ability, role)
+        || ability.effects[0].as_object() != Some(current_op)
+    {
+        return Err(err("champion requires its one exact pinned source ability"));
+    }
+    let mut siblings = ctx.program.abilities.iter().filter(|sibling| valid_ability(sibling, sibling_role));
+    let sibling = siblings.next().ok_or_else(|| err("champion lacks its trusted paired trigger"))?;
+    if siblings.next().is_some()
+        || sibling.event != sibling_event
+        || sibling.effects[0].get("op").and_then(Value::as_str) != Some(sibling_op)
+        || sibling.effects[0].get("ability_pair").and_then(Value::as_str) != Some(ability_pair)
+    {
+        return Err(err("champion has an ambiguous or mismatched paired trigger"));
+    }
+    ChampionPairKey::new(oracle, line).ok_or_else(|| err("invalid champion printed source identity"))
+}
+
+/// Lower the non-targeted resolution choice of a verified champion entry trigger.
 pub(crate) fn lower_choose_champion_exile(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -263,26 +321,12 @@ pub(crate) fn lower_choose_champion_exile(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let spec = parse_champion_entry_spec(ctx, map, targets)?;
-    let subject = if !spec.predicate.types_all.is_empty() {
-        "creature".to_string()
-    } else {
-        spec.predicate.subtypes_any.join("|")
-    };
-    fail_missing(
-        OP_CHOOSE_CHAMPION_EXILE,
-        &format!(
-            "Operation::ChooseChampionExile {{ ability_pair: String, predicate: ObjectPredicate }} (validated pair={}, subject={subject})",
-            spec.ability_pair
-        ),
-    )
+    let pair = bind_champion_pair(ctx, &spec.ability_pair, map, true)?;
+    Ok(Operation::ChooseChampionExile { pair, predicate: spec.predicate })
 }
 
 
-/// Verified fail-closed validator for `return_champion_exile` (12 corpus occ).
-///
-/// Missing native artifact/runtime support: `Operation::ReturnLinkedExiled`
-/// keys only on `(source, ExileLinkLifetime)` and cannot isolate a specific
-/// `ability_pair` from unrelated `LinkedSourceEffect` links on the same source.
+/// Lower a separate leaves-the-battlefield trigger for the same champion pair.
 pub(crate) fn lower_return_champion_exile(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -290,13 +334,15 @@ pub(crate) fn lower_return_champion_exile(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let spec = parse_champion_return_spec(ctx, map, targets)?;
-    fail_missing(
-        OP_RETURN_CHAMPION_EXILE,
-        &format!(
-            "Operation::ReturnChampionExile {{ ability_pair: String }} (validated pair={})",
-            spec.ability_pair
-        ),
-    )
+    let pair = bind_champion_pair(ctx, &spec.ability_pair, map, false)?;
+    Ok(Operation::ReturnLinkedExiled {
+        lifetime: ExileLinkLifetime::Champion { pair },
+        destination: LinkedReturnDestination::BattlefieldOwner,
+        tapped: false,
+        delayed_next_end_step: false,
+        entry_counters: vec![],
+        transformed: false,
+    })
 }
 
 
@@ -397,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn champion_both_directions_validate_shared_pair_and_fail_closed_with_exact_variant() {
+    fn champion_both_directions_bind_the_exact_printed_pair() {
         let pair = "champion:c1409a11-3780-40e4-abe6-df53d26b2dd6:front:n1";
         let (re, pe) = make_ctx(6, EVENT_CHAMPION_ENTER, "battlefield", vec![], vec![], None);
         let base_e = LoweringContext::new(&re, &pe, 6);
@@ -507,23 +553,64 @@ mod tests {
             parse_champion_return_spec(&leave_ctx, champ_ret.as_object().unwrap(), &[]).unwrap();
         assert_eq!(parsed_ret.ability_pair, parsed_entry.ability_pair);
 
-        // Lowering still fails closed on missing artifact variants while preserving pair identity.
-        let mut d = Vec::new();
-        let enter_err =
-            lower_choose_champion_exile(&enter_ctx, creature_entry.as_object().unwrap(), &[], &mut d)
-                .unwrap_err();
-        assert!(enter_err.message.contains(
-            "choose_champion_exile missing artifact variant: Operation::ChooseChampionExile { ability_pair: String, predicate: ObjectPredicate }"
-        ));
-        assert!(enter_err.message.contains(pair));
+        let oracle = "c1409a11-3780-40e4-abe6-df53d26b2dd6";
+        let role = |mut ability: AbilityIR, name: &str, effect: Value| {
+            ability.ability_id = format!("trigger:front:n1:champion:{name}");
+            ability.key = format!("{oracle}:{}", ability.ability_id);
+            ability.effects = vec![effect];
+            ability.provenance["source_span"] = json!({"line":1});
+            ability.capability_dependencies.push("keyword.champion.linked_exile".into());
+            ability.coverage.push("identity_pinned_champion".into());
+            ability
+        };
+        let mut record = re;
+        record.oracle_id = oracle.into();
+        let mut program = pe.clone();
+        program.oracle_id = oracle.into();
+        program.abilities = vec![
+            role(pe.abilities[0].clone(), "enter", creature_entry.clone()),
+            role(pl.abilities[0].clone(), "leave", champ_ret.clone()),
+        ];
+        let lower = |program: &CardProgram, index: usize| {
+            let ability = &program.abilities[index];
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(ability).unwrap().for_instruction(0);
+            let map = ability.effects[0].as_object().unwrap();
+            if index == 0 {
+                lower_choose_champion_exile(&ctx, map, &[], &mut Vec::new())
+            } else {
+                lower_return_champion_exile(&ctx, map, &[], &mut Vec::new())
+            }
+        };
+        let key = ChampionPairKey::new(oracle, 1).unwrap();
+        assert_eq!(lower(&program, 0).unwrap(), Operation::ChooseChampionExile {
+            pair:key, predicate:parsed_entry.predicate,
+        });
+        let printed_enter = crate::lowering::make_ability(
+            program.abilities[0].key.clone(),
+            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: _np_rules_native::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+            },
+            vec![], vec![lower(&program, 0).unwrap()], None, vec![], None,
+        );
+        let mut tags = Vec::new();
+        crate::lowering::record_ability_closure_tags(&printed_enter, &mut Vec::new(), &mut tags);
+        assert_eq!(tags, ["champion"]);
+        assert!(matches!(lower(&program, 1).unwrap(), Operation::ReturnLinkedExiled {
+            lifetime:ExileLinkLifetime::Champion { pair },
+            destination:LinkedReturnDestination::BattlefieldOwner,
+            ..
+        } if pair == key));
 
-        let leave_err =
-            lower_return_champion_exile(&leave_ctx, champ_ret.as_object().unwrap(), &[], &mut d)
-                .unwrap_err();
-        assert!(leave_err.message.contains(
-            "return_champion_exile missing artifact variant: Operation::ReturnChampionExile { ability_pair: String }"
-        ));
-        assert!(leave_err.message.contains(pair));
+        let mut mismatched = program.clone();
+        mismatched.abilities[1].effects[0]["ability_pair"] = json!("champion:unrelated:front:n1");
+        assert!(lower(&mismatched, 0).is_err());
+        assert!(lower(&mismatched, 1).is_err());
+        let mut duplicate = program.clone();
+        duplicate.abilities.push(program.abilities[1].clone());
+        assert!(lower(&duplicate, 0).is_err());
+        program.abilities[1].trust_level = "provisional".into();
+        assert!(lower(&program, 0).is_err());
     }
 
     #[test]

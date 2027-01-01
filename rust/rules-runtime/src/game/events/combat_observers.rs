@@ -520,6 +520,7 @@ pub fn publish_damage(
     if catalog.schema_version() < 6 {
         return Ok(());
     }
+    super::initiative::publish_combat(state, catalog, event)?;
     let mut pending = Vec::new();
     {
         let rows = hits(state, event)?;

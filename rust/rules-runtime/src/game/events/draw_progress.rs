@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DrawProgress {
+    Prohibited,
     Empty,
     Zone(ZoneProgress),
 }
@@ -25,6 +26,8 @@ pub enum DrawProgress {
 /// never contains an exact hidden predecessor or newly drawn hand object.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DrawResult {
+    /// A live restriction prevented the draw without an empty-library attempt.
+    Prohibited,
     /// One attempt consumed without a draw, even when no cards remained.
     ExiledForTurn,
     Empty,
@@ -42,6 +45,7 @@ pub enum DrawResult {
 pub enum OpeningDrawReason {
     OpeningHand,
     Mulligan,
+    HandExileRedraw(EventId),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,8 +83,8 @@ fn exile_turn_draw(
     if catalog.schema_version() < 6 || state.turn_sequence() == 0 {
         return Ok(false);
     }
-    if !active_battlefield_draw_rules(state, catalog, seat)
-        .any(|rule| rule == DrawReplacementRule::ExileTopTwoForTurnPlay)
+    if !active_battlefield_draw_rules(state, catalog, seat)?
+        .contains(&DrawReplacementRule::ExileTopTwoForTurnPlay)
     {
         return Ok(false);
     }
@@ -88,8 +92,8 @@ fn exile_turn_draw(
         return Err(EventError::Invalid("draw exile needs event time"));
     }
     if !available_dredge_options(state, catalog, seat).is_empty()
-        || !active_draw_multipliers(state, catalog, seat).is_empty()
-        || (state.top_of_library(seat).is_none() && has_win_empty_library(state, catalog, seat))
+        || !checked_draw_multipliers(state, catalog, seat)?.is_empty()
+        || (state.top_of_library(seat).is_none() && checked_win_empty_library(state, catalog, seat)?)
     {
         return Err(EventError::Unsupported("competing draw replacements need a live ordering choice"));
     }
@@ -132,12 +136,41 @@ fn commit_turn_exile(
     Ok(DrawResult::ExiledForTurn)
 }
 
+fn draw_is_limited(state: &State, catalog: &Catalog, seat: SeatId) -> Result<bool, EventError> {
+    if catalog.schema_version() < 6 || turn(state).number == 0 {
+        return Ok(false);
+    }
+    let turn_number = state.turn_sequence();
+    if !super::journal(state).iter().rev().any(|row| matches!(row.kind,
+        EventKind::CardDrawn { seat: drawer, facts: Some(facts) }
+            if drawer == seat && facts.turn == turn_number
+    )) {
+        return Ok(false);
+    }
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    for card in state.battlefield().filter(|card| !card.phased_out && !card.face_down) {
+        let Some(active) = crate::game::layers::active_source_abilities(&read, card.reference())
+            .map_err(EventError::Dependency)? else { continue };
+        if active.programs.iter().any(|ability| matches!(
+            ability.kind,
+            crate::game::artifacts::AbilityKind::Entry { rule: EntryRule::DrawLimit { opponents_only } }
+                if !opponents_only || card.controller != seat
+        )) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn prepare_draw_one(
     state: &State,
     catalog: &Catalog,
     seat: SeatId,
     cause: Option<EventId>,
 ) -> Result<DrawProgress, EventError> {
+    if draw_is_limited(state, catalog, seat)? {
+        return Ok(DrawProgress::Prohibited);
+    }
     if exile_turn_draw(state, catalog, seat)? {
         let proposals = draw_exile_proposals(state, seat)?;
         if proposals.is_empty() {
@@ -172,6 +205,9 @@ pub fn validate_draw_continuation(
     cause: Option<EventId>,
     saved: &ZoneContinuation,
 ) -> Result<(), EventError> {
+    if draw_is_limited(state, catalog, seat)? {
+        return Err(EventError::Invalid("ordinary held draw is now prohibited"));
+    }
     if exile_turn_draw(state, catalog, seat)? {
         return Err(EventError::Invalid("ordinary held draw now requires exile"));
     }
@@ -206,6 +242,19 @@ pub fn commit_opening_draw(
     let cause = match reason {
         OpeningDrawReason::OpeningHand if state.revision() == 0 => None,
         OpeningDrawReason::OpeningHand => return Err(EventError::Invalid("opening hands have already been dealt")),
+        OpeningDrawReason::HandExileRedraw(action) => {
+            let valid = super::event_at(state, action)
+                .filter(|row| super::event_time(state, row.id).is_some_and(|stamp|
+                    stamp.revision == state.revision()))
+                .is_some_and(|row| matches!(row.kind, EventKind::Scheduler(
+                    SchedulerEvent::OpeningHandExileRedraw { seat: owner, draw_count, .. })
+                    if owner == seat && super::events_after(state, action).iter().filter(|event|
+                        event.cause == Some(action) && matches!(event.kind, EventKind::ZoneChanged {
+                            origin: Zone::Library, destination: Zone::Hand, ..
+                        })).count() < draw_count));
+            if !valid { return Err(EventError::Invalid("opening redraw lacks its actual exile payment")); }
+            Some(action)
+        }
         OpeningDrawReason::Mulligan => Some(super::journal(state).iter().rev()
             .find(|row| matches!(row.kind, EventKind::Scheduler(
                 SchedulerEvent::MulliganDeclared { seat: owner, .. }
@@ -216,6 +265,7 @@ pub fn commit_opening_draw(
             .ok_or(EventError::Invalid("mulligan draw lacks its actual declaration"))?),
     };
     let draft = match prepare_draw_one(state, catalog, seat, cause)? {
+        DrawProgress::Prohibited => return Err(EventError::Invalid("opening draw cannot be limited")),
         DrawProgress::Empty => None,
         DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
         DrawProgress::Zone(ZoneProgress::Awaiting(_)) => return Err(EventError::Unsupported("opening draw requires an unrepresented replacement choice")),
@@ -230,6 +280,16 @@ pub fn commit_draw_one(
     mode: DrawMode,
     draft: Option<ZoneDraft>,
 ) -> Result<DrawResult, EventError> {
+    commit_draw_one_window(state, catalog, seat, mode, draft, false)
+}
+
+fn commit_draw_one_window(
+    state: &mut State, catalog: &Catalog, seat: SeatId, mode: DrawMode,
+    draft: Option<ZoneDraft>, miracle_window: bool,
+) -> Result<DrawResult, EventError> {
+    if mode == DrawMode::DuringPlay && draw_is_limited(state, catalog, seat)? {
+        return Ok(DrawResult::Prohibited);
+    }
     if mode == DrawMode::DuringPlay && exile_turn_draw(state, catalog, seat)? {
         return commit_turn_exile(state, catalog, seat, draft);
     }
@@ -251,6 +311,16 @@ pub fn commit_draw_one(
         return Err(EventError::Invalid(
             "prepared draw was bound to another move",
         ));
+    }
+    if mode == DrawMode::DuringPlay && !miracle_window
+        && draft.is_single_hand_arrival(proposal.object)
+        && state.object(proposal.object).is_ok_and(|card|
+            crate::game::scheduler::miracle::permission(catalog, &card.definition).is_some())
+        && !super::journal(state).iter().rev().any(|row| matches!(row.kind,
+            EventKind::CardDrawn { seat: actual, facts: Some(facts) }
+                if actual == seat && facts.turn == turn(state).number))
+    {
+        return Err(EventError::Unsupported("this draw owner needs an as-drawn Miracle continuation"));
     }
     let mut moved = commit_zone_change_with_demands(
         state,
@@ -319,6 +389,9 @@ fn occurrence_reason(state: &State, owner: SeatId, facts: Option<DrawFacts>, mov
         None if super::event_time(state, movement.id)?.revision == 0 => OpeningDrawReason::OpeningHand,
         Some(cause) if matches!(super::event_at(state, cause)?.kind, EventKind::Scheduler(
             SchedulerEvent::MulliganDeclared { seat, .. }) if seat == owner) => OpeningDrawReason::Mulligan,
+        Some(cause) if matches!(super::event_at(state, cause)?.kind, EventKind::Scheduler(
+            SchedulerEvent::OpeningHandExileRedraw { seat, .. }) if seat == owner) =>
+                OpeningDrawReason::HandExileRedraw(cause),
         _ => return None,
     };
     Some(DrawReason::Opening(reason))
@@ -328,6 +401,17 @@ fn draw_departure(state: &State, owner: SeatId, movement: EventId) -> Option<&De
     let previous = state.events.private_zone_links.get(&movement)?.owned_draw_predecessor(owner)?;
     super::departure(state, previous)
         .filter(|draw| is_owner_draw_departure(draw, owner, movement) && state.recognized_incarnation(draw.arrival))
+}
+
+/// Witness for Miracle history after the drawn incarnation has left hand.
+pub(crate) fn historical_first_draw(
+    state: &State, seat: SeatId, source: ObjectRef, definition: &str, draw: EventId,
+) -> bool {
+    let Some(row) = super::event_at(state, draw) else { return false };
+    matches!(row.kind, EventKind::CardDrawn { seat: actor, facts: Some(facts) }
+        if actor == seat && facts.ordinal == 1)
+        && row.cause.and_then(|movement| draw_departure(state, seat, movement))
+            .is_some_and(|departure| departure.arrival == source && departure.before.definition == definition)
 }
 
 pub(super) fn validate_draw_arrival(
@@ -492,28 +576,35 @@ pub enum DrawWithReplacementResult {
     Replaced(DrawReplacementOutcome),
 }
 
-fn active_battlefield_draw_rules<'a>(
-    state: &'a State,
-    catalog: &'a Catalog,
+fn active_battlefield_draw_rules(
+    state: &State,
+    catalog: &Catalog,
     seat: SeatId,
-) -> impl Iterator<Item = DrawReplacementRule> + 'a {
-    let seat_live = state.player(seat).is_ok_and(|player| player.in_game);
-    state
-        .battlefield()
-        .filter(move |card| {
-            seat_live && !card.phased_out && !card.face_down && card.controller == seat
-        })
-        .filter_map(move |card| {
-            let source_definition_id = state
-                .copied_token_form(card.reference())
-                .map_or(&card.definition, |form| &form.definition);
-            catalog.card(source_definition_id)
-        })
-        .flat_map(|definition| definition.entry_rules())
-        .filter_map(|rule| match rule {
-            EntryRule::DrawReplacement { rule } => Some(*rule),
-            _ => None,
-        })
+) -> Result<Vec<DrawReplacementRule>, EventError> {
+    if !state.player(seat)?.in_game {
+        return Ok(Vec::new());
+    }
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut rules = Vec::new();
+    for card in state.battlefield().filter(|card| {
+        !card.phased_out && !card.face_down && card.controller == seat
+    }) {
+        let source_definition_id = state
+            .copied_token_form(card.reference())
+            .map_or(&card.definition, |form| &form.definition);
+        let Some(definition) = catalog.card(source_definition_id) else { continue; };
+        for ability in &definition.abilities {
+            if let crate::game::artifacts::AbilityKind::Entry {
+                rule: EntryRule::DrawReplacement { rule },
+            } = &ability.kind
+                && (catalog.schema_version() < 6
+                    || read.ability_available(card.reference(), &ability.id).map_err(EventError::Dependency)?)
+            {
+                rules.push(*rule);
+            }
+        }
+    }
+    Ok(rules)
 }
 
 /// Collects active `DrawReplacementSpec::MultiplyDraws` rules from live,
@@ -524,10 +615,19 @@ pub fn active_draw_multipliers(
     catalog: &Catalog,
     seat: SeatId,
 ) -> Vec<DrawReplacementSpec> {
-    active_battlefield_draw_rules(state, catalog, seat)
+    checked_draw_multipliers(state, catalog, seat).unwrap_or_default()
+}
+
+fn checked_draw_multipliers(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+) -> Result<Vec<DrawReplacementSpec>, EventError> {
+    Ok(active_battlefield_draw_rules(state, catalog, seat)?
+        .into_iter()
         .filter(|rule| matches!(rule, DrawReplacementRule::MultiplyDraws { .. }))
         .map(DrawReplacementRule::to_spec)
-        .collect()
+        .collect())
 }
 
 /// True when `seat` controls a live, face-up, phased-in battlefield permanent
@@ -535,8 +635,11 @@ pub fn active_draw_multipliers(
 /// (e.g. Laboratory Maniac).
 #[allow(dead_code)]
 pub fn has_win_empty_library(state: &State, catalog: &Catalog, seat: SeatId) -> bool {
-    active_battlefield_draw_rules(state, catalog, seat)
-        .any(|rule| matches!(rule, DrawReplacementRule::WinEmptyLibrary))
+    checked_win_empty_library(state, catalog, seat).unwrap_or(false)
+}
+
+fn checked_win_empty_library(state: &State, catalog: &Catalog, seat: SeatId) -> Result<bool, EventError> {
+    Ok(active_battlefield_draw_rules(state, catalog, seat)?.contains(&DrawReplacementRule::WinEmptyLibrary))
 }
 
 /// Returns legal dredge replacement options `(graveyard_card, mill_count)` for
@@ -548,6 +651,9 @@ pub fn available_dredge_options(
     catalog: &Catalog,
     seat: SeatId,
 ) -> Vec<(ObjectRef, u32)> {
+    if !matches!(draw_is_limited(state, catalog, seat), Ok(false)) {
+        return Vec::new();
+    }
     if !state.player(seat).is_ok_and(|player| player.in_game) {
         return Vec::new();
     }
@@ -584,7 +690,7 @@ pub fn effective_draw_amount(
     seat: SeatId,
     base_amount: u32,
 ) -> Result<u32, EventError> {
-    let multipliers = active_draw_multipliers(state, catalog, seat);
+    let multipliers = checked_draw_multipliers(state, catalog, seat)?;
     if multipliers.is_empty() {
         return Ok(base_amount);
     }
@@ -610,6 +716,23 @@ pub fn commit_draw_one_with_replacements(
     cause: Option<EventId>,
     dredge_source: Option<ObjectRef>,
 ) -> Result<DrawWithReplacementResult, EventError> {
+    draw_with_replacements(state, catalog, seat, mode, draft, cause, dredge_source, false)
+}
+
+pub(crate) fn commit_draw_with_miracle_window(
+    state: &mut State, catalog: &Catalog, seat: SeatId,
+    draft: Option<ZoneDraft>, cause: Option<EventId>,
+) -> Result<DrawWithReplacementResult, EventError> {
+    draw_with_replacements(state, catalog, seat, DrawMode::DuringPlay, draft, cause, None, true)
+}
+
+fn draw_with_replacements(
+    state: &mut State, catalog: &Catalog, seat: SeatId, mode: DrawMode,
+    draft: Option<ZoneDraft>, cause: Option<EventId>, dredge_source: Option<ObjectRef>, miracle_window: bool,
+) -> Result<DrawWithReplacementResult, EventError> {
+    if mode == DrawMode::DuringPlay && draw_is_limited(state, catalog, seat)? {
+        return Ok(DrawWithReplacementResult::Draw(DrawResult::Prohibited));
+    }
     if mode == DrawMode::DuringPlay && exile_turn_draw(state, catalog, seat)? {
         if dredge_source.is_some() || draft.as_ref().is_some_and(|d| d.options().cause != cause) {
             return Err(EventError::Invalid("draw exile has an unrelated payment or cause"));
@@ -639,11 +762,12 @@ pub fn commit_draw_one_with_replacements(
         return commit_dredge_draw(state, catalog, seat, source, mill_count, cause)
             .map(DrawWithReplacementResult::Replaced);
     }
-    if draft.is_none() && has_win_empty_library(state, catalog, seat) {
+    if draft.is_none() && checked_win_empty_library(state, catalog, seat)? {
         return commit_win_empty_library(state, catalog, seat, cause)
             .map(DrawWithReplacementResult::Replaced);
     }
-    commit_draw_one(state, catalog, seat, mode, draft).map(DrawWithReplacementResult::Draw)
+    commit_draw_one_window(state, catalog, seat, mode, draft, miracle_window)
+        .map(DrawWithReplacementResult::Draw)
 }
 
 /// Returns whether `seat` is currently in their own draw step.
@@ -719,7 +843,7 @@ pub fn multiply_draw_amount(
 pub(crate) fn effective_draw_amount_before_attempts(
     state: &State, catalog: &Catalog, seat: SeatId, base_amount: u32, drawn: usize,
 ) -> Result<u32, EventError> {
-    let specs = active_draw_multipliers(state, catalog, seat);
+    let specs = checked_draw_multipliers(state, catalog, seat)?;
     let skip_first = first_draw_before_attempts(state, seat, drawn);
     multiply_from_first_draw(base_amount, &specs, skip_first)
 }
@@ -877,6 +1001,8 @@ pub fn commit_win_empty_library(
     }
     let result = GameResult::Winner(seat);
     state.set_result(result);
+    super::reveal_foretold_cards(state, None)?;
+    crate::game::actions::disguise::reveal_current(state, None)?;
     let kind = EventKind::Scheduler(SchedulerEvent::GameEnded { result });
     let event = match cause {
         Some(cause) => super::emit_caused(state, cause, kind)?,

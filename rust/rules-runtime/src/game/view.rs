@@ -105,12 +105,14 @@ pub struct Observation {
     pub(crate) decision_owner: Option<SeatId>,
     pub(crate) equivalent_trigger_order: Option<Vec<ChoiceValue>>,
     pub(crate) trigger_order_previews: Vec<(ChoiceValue, ObjectRef)>,
+    pub(crate) miracle_reveal_source: Option<ObjectRef>,
     offer_effects: BTreeMap<OfferId, Arc<[Operation]>>,
     offer_advice: BTreeMap<OfferId, ActionAdvice>,
     equipment_advice: BTreeMap<OfferId, EquipmentAdvice>,
     stack_target_advice: Vec<StackTargetAdvice>,
     conditional_advice: BTreeMap<(OfferId, usize, Target), bool>,
     library_advice: Option<LibraryAdvice>,
+    tomb_prompt: Option<super::effects::tomb::TombPrompt>,
     private_selection_advice: Option<PrivateSelectionAdvice>,
     entry_advice: Option<EntryAdvice>,
     group_modifiers: BTreeMap<OfferId, Vec<GroupModifierAdvice>>,
@@ -169,6 +171,7 @@ pub struct PlayerView {
     pub life: i32,
     pub poison: u32,
     pub energy: u32,
+    pub speed: Option<u8>,
     pub turns_begun: u64,
     pub land_plays_remaining: u32,
     pub hexproof_until_end_of_turn: bool,
@@ -209,12 +212,15 @@ pub struct CardView {
     pub tapped: bool,
     pub face_down: bool,
     pub(crate) phased_out: bool,
+    pub(crate) prepared: bool,
+    pub(crate) case_solved: bool,
     pub card_types: Vec<CardType>,
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
     pub(crate) attached_to: Option<ObjectRef>,
     pub(crate) paired_with: Option<ObjectRef>,
+    pub(crate) encoded_on: Option<ObjectRef>,
     pub(crate) battle_protector: Option<SeatId>,
     pub(crate) face_down_form: Option<FaceDownForm>,
     pub ward_two: bool,
@@ -225,6 +231,7 @@ pub struct CardView {
     pub(crate) exile_designation: Option<super::state::ExileDesignationKind>,
     pub(crate) siege_mode: Option<super::state::SiegeMode>,
     pub(crate) leveler_progress: Option<LevelerProgressView>,
+    pub unlocked_doors: Option<crate::game::state::SharedTypeDoors>,
     pub colors: Vec<ManaColor>,
     pub protection: Vec<ProtectionQuality>,
     current_characteristics: bool,
@@ -428,8 +435,11 @@ pub fn observe(
     for player in state.players() {
         let seat = player.id;
         let zone = |zone| cards_in(state, seat, zone);
-        let authorized =
-            |card: &Card| hidden_visible(state, card, viewer_seat, &static_visibility_sources);
+        let authorized = |card: &Card| {
+            hidden_visible(state, card, viewer_seat, &static_visibility_sources)
+                || (card.zone == Zone::Hand && !card.face_down
+                    && scheduler::miracle::public_hand_source(state, catalog, card.reference()))
+        };
         let project = |card| card_view(&characteristics, card, authorized(card));
         let hand = zone(Zone::Hand)
             .filter(|card| authorized(card))
@@ -475,6 +485,7 @@ pub fn observe(
             life: state.departed_life(seat).unwrap_or(player.life),
             poison: player.poison,
             energy: player.energy,
+            speed: player.speed,
             turns_begun: player.turns_begun,
             land_plays_remaining: player.land_plays_remaining,
             hexproof_until_end_of_turn: player.hexproof_until_end_of_turn,
@@ -522,12 +533,17 @@ pub fn observe(
         decision_owner: scheduler::decision_owner(state),
         equivalent_trigger_order: None,
         trigger_order_previews: Vec::new(),
+        miracle_reveal_source: viewer_seat.and_then(|seat| scheduler::miracle_reveal_source(state, seat)),
         offer_effects: BTreeMap::new(),
         offer_advice: BTreeMap::new(),
         equipment_advice: BTreeMap::new(),
         stack_target_advice: Vec::new(),
         conditional_advice: BTreeMap::new(),
         library_advice: None,
+        tomb_prompt: match viewer_seat {
+            Some(seat) => scheduler::tomb_prompt(catalog, state, seat)?,
+            None => None,
+        },
         private_selection_advice: None,
         entry_advice: None,
         group_modifiers: BTreeMap::new(),
@@ -631,7 +647,19 @@ pub fn observe(
                 kind: object.kind,
                 controller: object.controller,
                 definition: definition.map(|definition| definition.id.clone()),
-                name: title.map(|definition| definition.name.clone()),
+                name: if entry.ward_payment.is_some() {
+                    Some("Ward".into())
+                } else if crate::game::scheduler::cascade::is_program(&object.program) {
+                    Some("Cascade".into())
+                } else {
+                    title.map(|definition| definition.name.clone()).or_else(|| {
+                        if crate::game::events::player_speed::is_inherent_program(&object.program) {
+                            Some("Increase speed".into())
+                        } else {
+                            actions::disguise::is_disguised_spell(entry).then(|| "Face-down creature spell".into())
+                        }
+                    })
+                },
                 source: object
                     .source
                     .filter(|source| observation.visible_card(*source).is_some()),
@@ -663,7 +691,7 @@ pub fn observe(
                 && let Some(card) = observation.visible_card(*source)
                 && let Some(definition) =
                     card.definition.as_ref().and_then(|card| catalog.card(card))
-                && let Some(ability) = definition.abilities.iter().find(|item| item.id == *ability)
+                && let Some(ability) = definition.all_face_abilities().find(|item| item.id == *ability)
             {
                 let operations = attached
                     .entry(&ability.id)
@@ -803,7 +831,7 @@ pub(crate) fn populate_tactical_advice(
             .program
             .ability
             .as_ref()
-            .and_then(|ability| definition.abilities.iter().find(|item| item.id == *ability))
+            .and_then(|ability| definition.all_face_abilities().find(|item| item.id == *ability))
         else {
             continue;
         };
@@ -1083,6 +1111,7 @@ fn simple_equipment_advice(
         | RecipientBinding::SourceRingBearerObject { .. }
         | RecipientBinding::SourceControlledAuraRecipient { .. }
         | RecipientBinding::EnchantedPlayerCreatures { .. }
+        | RecipientBinding::EnchantedEquipmentBearer { .. }
         | RecipientBinding::EquippedCombatCounterpart { .. }
         | RecipientBinding::SourceBlockCounterpartObject { .. }
         | RecipientBinding::SourceCounterPlacementRecipient { .. }
@@ -1129,7 +1158,8 @@ fn static_visibility_permissions(
                 continue;
             };
             for ability in active.programs {
-                if !crate::game::layers::class_level_ability_active(
+                if !crate::game::layers::component_ability_active(
+                    state,
                     card,
                     active.registry_owner,
                     &ability.id,
@@ -1246,12 +1276,20 @@ fn card_view(
         tapped: card.tapped,
         face_down: card.face_down,
         phased_out: card.phased_out,
+        prepared: visible && card.zone == Zone::Battlefield && !card.face_down && card.is_prepared(),
+        case_solved: visible && card.zone == Zone::Battlefield && !card.face_down && !card.phased_out
+            && card.permanent_statuses().case_solved,
         card_types: Vec::new(),
         power: None,
         toughness: None,
         keywords: Vec::new(),
         attached_to: None,
         paired_with: None,
+        encoded_on: if visible && card.zone == Zone::Exile && !card.face_down {
+            characteristics.state().public_encoded_host(card.reference())
+        } else {
+            None
+        },
         battle_protector: (visible
             && card.zone == Zone::Battlefield
             && !card.face_down
@@ -1274,6 +1312,8 @@ fn card_view(
         exile_designation,
         siege_mode: None,
         leveler_progress: None,
+        unlocked_doors: (visible && card.zone == Zone::Battlefield && !card.face_down)
+            .then(|| card.unlocked_doors.clone()).flatten(),
         colors: Vec::new(),
         protection: Vec::new(),
         current_characteristics: false,
@@ -1324,7 +1364,7 @@ fn card_view(
                 .registered_printing(characteristics.catalog(), card.reference())
                 .and_then(visible_printing);
             if card.zone == Zone::Battlefield {
-                view.has_equip_grant = definition.abilities.iter().any(|ability| {
+                view.has_equip_grant = definition.live_programs(card).iter().any(|ability| {
                     matches!(
                         ability.kind,
                         super::artifacts::AbilityKind::EquipGrant { .. }

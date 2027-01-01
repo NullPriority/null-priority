@@ -710,6 +710,213 @@ mod tests {
     }
 
     #[test]
+    fn mana_board_counts_current_creature_names_and_excludes_opponents_and_phased_objects() {
+        use crate::game::artifacts::activation::{BoardManaAmount, ScalarManaAmount};
+        use crate::game::events::mana_production::{ManaProductionProposal, prepare_mana_production, commit_mana_production};
+        use std::collections::BTreeSet;
+        let actor = SeatId(0);
+        let opponent = SeatId(1);
+        let source_id = "00000000-0000-0000-0000-000000002661";
+        let first_id = "00000000-0000-0000-0000-000000002662";
+        let second_id = "00000000-0000-0000-0000-000000002663";
+        let output = ManaOutput::Scalar {
+            amount: ScalarManaAmount::PublicBoard(BoardManaAmount::ControlsNamedCreatures(
+                ["mine worker".into(), "power plant worker".into()])),
+            domain: ManaColorDomain::FixedColors(vec![ManaColor::Colorless]),
+            per_unit: 1,
+        };
+        let provider = mana_permanent(source_id, "Board mana source", vec![CardType::Artifact],
+            false, vec![], 0, output.clone());
+        let first = mana_permanent(first_id, "Mine Worker", vec![CardType::Creature],
+            false, vec!["Artificer"], 0, ManaOutput::FixedBundle([0,0,0,0,0,1]));
+        let second = mana_permanent(second_id, "Power Plant Worker", vec![CardType::Creature],
+            false, vec!["Artificer"], 0, ManaOutput::FixedBundle([0,0,0,0,0,1]));
+        let catalog = fixture_catalog_v6(vec![provider, first, second]).unwrap();
+        let card = |definition: &str, owner| FixtureCard {
+            definition: definition.into(), owner, controller: owner,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        };
+        let mut state = make_state(&catalog, vec![
+            card(source_id, actor), card(first_id, actor), card(second_id, opponent),
+        ]);
+        let source = state.battlefield().find(|card| card.definition == source_id).unwrap().reference();
+        let other = state.battlefield().find(|card| card.definition == second_id).unwrap().reference();
+        let proposal = |count| ManaProductionProposal {
+            actor, source, ability: format!("{source_id}:mana"), paid_tap: true,
+            replaced_bundle:[0,0,0,0,0,count], input_spent:None, restriction:None,
+        };
+        assert!(prepare_mana_production(&state, &catalog, &proposal(3), &BTreeSet::new()).is_err());
+        state.change_control(other, actor).unwrap();
+        state.object_mut(other).unwrap().phased_out = true;
+        assert!(prepare_mana_production(&state, &catalog, &proposal(3), &BTreeSet::new()).is_err());
+        state.object_mut(other).unwrap().phased_out = false;
+        assert!(prepare_mana_production(&state, &catalog, &proposal(1), &BTreeSet::new()).is_err());
+        let prepared = prepare_mana_production(&state, &catalog, &proposal(3), &BTreeSet::new()).unwrap();
+        let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
+        assert_eq!(receipt.lots[0].bundle, [0,0,0,0,0,3]);
+        assert_eq!(state.player(actor).unwrap().mana, [0,0,0,0,0,3]);
+
+        let largest = BoardManaAmount::LargestCreatureTypeGroup;
+        assert_eq!(super::super::board_mana::public_board_amount(&state, &catalog, actor, &largest).unwrap(), 2);
+        assert_eq!(super::super::board_mana::public_board_amount(&state, &catalog, opponent, &largest).unwrap(), 0);
+        let dungeon = BoardManaAmount::CompletedDungeon;
+        assert_eq!(super::super::board_mana::public_board_amount(&state, &catalog, actor, &dungeon).unwrap(), 2);
+    }
+
+    #[test]
+    fn stash_mana_uses_stock_before_the_paid_sacrifice_even_when_empty() {
+        use crate::game::artifacts::CounterKind;
+        use crate::game::artifacts::activation::ScalarManaAmount;
+        use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity, QueryReduction};
+        use crate::game::events::{self, CounterDirection, ResolvedCounterLeg};
+        use crate::game::events::mana_production::{ManaProductionProposal, prepare_mana_production, commit_mana_production};
+        use std::collections::BTreeSet;
+        let id = "00000000-0000-0000-0000-000000002664";
+        let out = ManaOutput::Scalar {
+            amount: ScalarManaAmount::Quantity { quantity: QueryQuantity {
+                domain: QueryDomain::SourceCounter { counter: CounterKind::Stash },
+                predicate: ObjectPredicate::default(), reduction: QueryReduction::Count,
+            } },
+            domain: ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()), per_unit: 1,
+        };
+        let mut provider = mana_permanent(id, "Counter memory", vec![CardType::Artifact],
+            false, vec![], 0, out);
+        let AbilityKind::Activated { activation } = &mut provider.abilities.last_mut().unwrap().kind
+            else { unreachable!() };
+        activation.cost.sacrifice_source = true;
+        let catalog = fixture_catalog_v6(vec![provider]).unwrap();
+        let actor = SeatId(0);
+        for count in [0, 3] {
+            let mut state = make_state(&catalog, vec![FixtureCard {
+                definition:id.into(), owner:actor, controller:actor, zone:Zone::Battlefield,
+                tapped:false, commander:false,
+            }]);
+            let source = state.battlefield().next().unwrap().reference();
+            let counters = events::prepare_resolved_counters(&state, vec![ResolvedCounterLeg {
+                object: source, counter: CounterKind::Stash, direction: CounterDirection::Place,
+                amount: count, cause: None,
+            }]).unwrap();
+            events::commit_counters_with_catalog(&mut state, &catalog, counters).unwrap();
+            let expected = [0,count,0,0,0,0];
+            let proposal = ManaProductionProposal {
+                source, actor, ability:format!("{id}:mana"), paid_tap:true,
+                replaced_bundle:expected, input_spent:None, restriction:None,
+            };
+            let wrong = ManaProductionProposal { replaced_bundle:[0,count+1,0,0,0,0], ..proposal.clone() };
+            assert!(prepare_mana_production(&state, &catalog, &wrong, &BTreeSet::new()).is_err());
+            let prepared = prepare_mana_production(&state, &catalog, &proposal, &BTreeSet::new()).unwrap();
+            let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
+            let paid = events::departure(&state, source).unwrap();
+            assert!(paid.event < receipt.base);
+            assert_eq!(paid.destination, Zone::Graveyard);
+            assert_eq!(state.player(actor).unwrap().mana, expected);
+        }
+    }
+
+    #[test]
+    fn depleted_mana_is_paid_then_produced_before_the_effect_sacrifice() {
+        use crate::game::artifacts::{CounterKind, activation_requirements::{ManaAftermath, SourceCounterCost}};
+        use crate::game::events::{self, EventKind};
+        use crate::game::events::mana_production::{
+            ManaProductionProposal, prepare_mana_production, commit_mana_production,
+        };
+        use std::collections::BTreeSet;
+
+        let id = "00000000-0000-0000-0000-000000002025";
+        let red_pair = [0, 0, 0, 2, 0, 0];
+        let mut def = mana_permanent(id, "Depleting source", vec![CardType::Land], false,
+            vec![], 0, ManaOutput::FixedBundle(red_pair));
+        let AbilityKind::Activated { activation } = &mut def.abilities.last_mut().unwrap().kind
+            else { unreachable!() };
+        let kind = CounterKind::Depletion;
+        activation.requirements.mana_aftermath = Some(ManaAftermath::SacrificeWhenCounterEmpty(kind));
+        activation.requirements.source_counter = Some(SourceCounterCost { counter: kind, amount: 1, any_kind: false });
+        assert!(activation.validate_for_version(None, 5).is_err());
+        let mut wrong = activation.clone();
+        wrong.requirements.source_counter.as_mut().unwrap().counter = CounterKind::Charge;
+        assert!(wrong.validate_for_version(None, 6).is_err());
+        let catalog = fixture_catalog_v6(vec![def]).unwrap();
+        let actor = SeatId(0);
+        for quantity in [1, 2] {
+            let mut state = make_state(&catalog, vec![FixtureCard {
+                definition:id.into(), owner:actor, controller:actor,
+                zone:Zone::Battlefield, tapped:false, commander:false,
+            }]);
+            let source = state.card(state.objects_in(actor, Zone::Battlefield)[0]).unwrap().reference();
+            let proposal = ManaProductionProposal {
+                actor, source, ability:format!("{id}:mana"), paid_tap:true,
+                replaced_bundle:red_pair, input_spent:None, restriction:None,
+            };
+            assert!(prepare_mana_production(&state, &catalog, &proposal, &BTreeSet::new()).is_err());
+            let placement = events::prepare_resolved_counters(&state, vec![events::ResolvedCounterLeg {
+                object: source, amount: quantity, counter: kind, direction: events::CounterDirection::Place,
+                cause: None,
+            }]).unwrap();
+            events::commit_counters_with_catalog(&mut state, &catalog, placement).unwrap();
+            let prepared = prepare_mana_production(&state, &catalog, &proposal, &BTreeSet::new()).unwrap();
+            assert!(!prepared.can_ignore_in_priority());
+            let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
+            assert!(!receipt.preserves_ordinary_undo());
+            assert_eq!(state.player(actor).unwrap().mana, red_pair);
+            let removed = events::journal(&state).iter().find(|event|
+                matches!(event.kind, EventKind::CounterRemoved { subject, amount: 1, payment: Some(_), .. }
+                    if subject == source)).unwrap();
+            let produced = events::journal(&state).iter().find(|event|
+                matches!(event.kind, EventKind::ManaProduced { source: provider, .. }
+                    if provider == source)).unwrap();
+            assert!(removed.id < produced.id);
+            if quantity == 1 {
+                let departed = events::departure(&state, source).unwrap();
+                assert!(produced.id < departed.event);
+                assert_eq!(departed.destination, Zone::Graveyard);
+            } else {
+                assert_eq!(state.object(source).unwrap().counters.get("depletion"), Some(&1));
+            }
+        }
+    }
+
+    #[test]
+    fn tap_mana_places_a_counter_only_on_the_exact_live_producer() {
+        use crate::game::artifacts::{CounterKind, activation_requirements::ManaAftermath};
+        use crate::game::events::{self, EventKind};
+        use crate::game::events::mana_production::{
+            ManaProductionProposal, prepare_mana_production, commit_mana_production,
+        };
+        use std::collections::BTreeSet;
+        let id = "00000000-0000-0000-0000-000000002026";
+        let red = [0, 0, 0, 1, 0, 0];
+        let mut def = mana_permanent(id, "Charging source", vec![CardType::Artifact], false,
+            vec![], 0, ManaOutput::FixedBundle(red));
+        let AbilityKind::Activated { activation } = &mut def.abilities.last_mut().unwrap().kind
+            else { unreachable!() };
+        activation.requirements.mana_aftermath = Some(ManaAftermath::PlaceCounter(CounterKind::Charge));
+        let mut wrong = activation.clone();
+        wrong.requirements.mana_aftermath = Some(ManaAftermath::PlaceCounter(CounterKind::Loyalty));
+        assert!(wrong.validate_for_version(None, 6).is_err());
+        let catalog = fixture_catalog_v6(vec![def]).unwrap();
+        let actor = SeatId(0);
+        let mut state = make_state(&catalog, vec![FixtureCard {
+            definition:id.into(), owner:actor, controller:actor,
+            zone:Zone::Battlefield, tapped:false, commander:false,
+        }]);
+        let source = state.card(state.objects_in(actor, Zone::Battlefield)[0]).unwrap().reference();
+        let proposal = ManaProductionProposal {
+            actor, source, ability:format!("{id}:mana"), paid_tap:true,
+            replaced_bundle:red, input_spent:None, restriction:None,
+        };
+        let prepared = prepare_mana_production(&state, &catalog, &proposal, &BTreeSet::new()).unwrap();
+        commit_mana_production(&mut state, &catalog, prepared.clone()).unwrap();
+        assert!(commit_mana_production(&mut state, &catalog, prepared).is_err());
+        assert_eq!(state.player(actor).unwrap().mana, red);
+        assert_eq!(state.object(source).unwrap().counters.get("charge"), Some(&1));
+        let placed = events::journal(&state).iter().find(|event|
+            matches!(event.kind, EventKind::CounterPlaced { subject, amount: 1, .. } if subject == source)
+        ).unwrap();
+        assert!(placed.cause.is_some_and(|id| matches!(events::event_at(&state, id).unwrap().kind,
+            EventKind::ManaProduced { source: provider, .. } if provider == source)));
+    }
+
+    #[test]
     fn opponent_controlled_basic_and_type_scopes_follow_cr_106_7() {
         const ORCHARD: &str = "00000000-0000-0000-0000-000000001001";
         const POOL: &str = "00000000-0000-0000-0000-000000001002";

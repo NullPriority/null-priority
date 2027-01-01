@@ -315,6 +315,21 @@ pub(super) fn drive_boundary(state: &mut State) -> Result<Option<TurnBoundary>, 
     };
     let normal = next_normal(state, agenda.last_normal())?;
     let sequence = turn(state).number;
+    // An extra turn never crosses an ordinary seat in the rotation. Process
+    // only missing owners whose next-turn duration actually needs this visit.
+    if !agenda.has_queued_extra() && state.players().iter().any(|player| {
+        !player.in_game && crate::game::layers::has_dungeon_turn_change(state, player.id)
+    }) {
+        let physical = directed_roster(
+            state.players(), agenda.last_normal(), false, agenda.direction(), |_| true,
+        );
+        let missing = departed_turns::missing_before_normal(physical, normal, |seat| live(state, seat))?;
+        for owner in missing {
+            if crate::game::layers::has_dungeon_turn_change(state, owner) {
+                departed_turns::visit(state, owner, None, Some(normal))?;
+            }
+        }
+    }
     let live_seats: BTreeSet<_> = state.live_seats().collect();
     active_agenda(state)?
         .advance(normal, sequence, |seat| live_seats.contains(&seat))
@@ -896,7 +911,8 @@ pub(crate) fn warp_cleanup_candidates(state: &State, active: SeatId) -> Vec<Obje
 /// Exact mapping from `TokenCleanup` to the turn agenda's delayed cleanup queue.
 pub(crate) const fn delayed_cleanup_for_token(cleanup: TokenCleanup) -> DelayedCleanupKind {
     match cleanup {
-        TokenCleanup::SacrificeAtEndStep => DelayedCleanupKind::TokenSacrificeAtEndStep,
+        TokenCleanup::SacrificeAtEndStep | TokenCleanup::SacrificeCreatedGroupAtEndStep =>
+            DelayedCleanupKind::TokenSacrificeAtEndStep,
         TokenCleanup::ExileAtEndStep => DelayedCleanupKind::TokenExileAtEndStep,
         TokenCleanup::ExileAtEndOfCombat => DelayedCleanupKind::TokenExileAtEndOfCombat,
         TokenCleanup::SacrificeAtEndOfCombat => DelayedCleanupKind::TokenSacrificeAtEndOfCombat,
@@ -959,7 +975,8 @@ fn collect_additional_land_play_sources(
                 continue;
             };
             for ability in abilities.programs {
-                if !crate::game::layers::class_level_ability_active(
+                if !crate::game::layers::component_ability_active(
+                    state,
                     card,
                     abilities.registry_owner,
                     &ability.id,
@@ -1089,6 +1106,38 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn normal_rotation_expires_changes_at_a_departed_controllers_missing_turn() {
+        use crate::game::artifacts::instruction::NextTurnCreatureChange;
+        use crate::game::layers;
+        use crate::game::state::{FixtureCard, ObjectKind, Zone};
+        let id = "30000000-0000-0000-0000-000000000001";
+        let catalog = fixture_catalog_v6_with_tokens(vec![dummy_card(id)], vec![]).unwrap();
+        let mut state = players_state(3);
+        let [first, owner, next] = [SeatId(0), SeatId(1), SeatId(2)];
+        state.scheduler.turn.active = first;
+        state.scheduler.turn.number = 1;
+        state.begin_player_turn(first).unwrap();
+        events::emit(&mut state, EventKind::Scheduler(SchedulerEvent::TurnBegan {
+            active: first, number: 1,
+        })).unwrap();
+        initialize_v6_agenda(&mut state).unwrap();
+        let target = state.insert_card(FixtureCard {
+            definition: id.into(), owner: next, controller: next,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        layers::add_until_controller_next_turn(
+            &mut state, &catalog, target, owner, NextTurnCreatureChange::CantAttack,
+        ).unwrap();
+        state.eliminate_many(&[owner]).unwrap();
+        assert!(layers::has_dungeon_turn_change(&state, owner));
+        let before = events::tail(&state);
+        assert!(matches!(drive_boundary(&mut state).unwrap(),
+            Some(TurnBoundary::Begun(entry)) if entry.player == next));
+        assert!(departed_turns::has_departed_turn_visit_after(&state, owner, before));
+        assert!(!layers::has_dungeon_turn_change(&state, owner));
     }
 
     #[test]

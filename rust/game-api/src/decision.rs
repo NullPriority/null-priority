@@ -1351,6 +1351,7 @@ pub(crate) mod domains {
             CardType::Planeswalker => "Planeswalker",
             CardType::Battle => "Battle",
             CardType::Kindred => "Kindred",
+            CardType::Dungeon => "Dungeon",
         }
     }
 
@@ -1485,11 +1486,18 @@ pub(crate) mod domains {
             "spectacle" => Ok(Some(CastMethod::Spectacle)),
             "foretell" => Ok(Some(CastMethod::Foretell)),
             "plot" => Ok(Some(CastMethod::Plot)),
+            "disguise" => Ok(Some(CastMethod::Disguise)),
             "warp" => Ok(Some(CastMethod::Warp)),
             "alternative_fixed_mana" => Ok(Some(CastMethod::AlternativeFixedMana)),
             "web_slinging" => Ok(Some(CastMethod::WebSlinging)),
             "graveyard_discard" => Ok(Some(CastMethod::GraveyardDiscard)),
+            "jump_start" => Ok(Some(CastMethod::JumpStart)),
+            "aftermath" => Ok(Some(CastMethod::Aftermath)),
+            "harmonize" => Ok(Some(CastMethod::Harmonize)),
+            "offering" => Ok(Some(CastMethod::Offering)),
+            "sneak" => Ok(Some(CastMethod::Sneak)),
             "without_mana_cost" => Ok(Some(CastMethod::WithoutManaCost)),
+            "library_top_life" => Ok(Some(CastMethod::LibraryTopLife)),
             "kicker" | "multikicker" => Ok(None),
             _ => Err(DomainValidationError::OutOfDomain(
                 "Unknown cast method option",
@@ -1515,18 +1523,18 @@ pub(crate) mod domains {
             None => None,
         };
         if let Some(m) = method {
-            if m != CastMethod::Printed && x_value.is_some_and(|x| x != 0) {
+            if !m.permits_announced_mana_x() && x_value.is_some_and(|x| x != 0) {
                 return Err(DomainValidationError::InvalidPayment(
                     "Non-printed alternate cast forbids non-zero X value",
                 ));
             }
             match (m, cast_origin) {
-                (CastMethod::WebSlinging, Some(origin)) if origin != "hand" => {
+                (CastMethod::WebSlinging | CastMethod::Offering | CastMethod::Sneak, Some(origin)) if origin != "hand" => {
                     return Err(DomainValidationError::OutOfDomain(
                         "Web-slinging must be cast from hand",
                     ));
                 }
-                (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard, Some(origin))
+                (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize, Some(origin))
                     if origin != "graveyard" =>
                 {
                     return Err(DomainValidationError::OutOfDomain(

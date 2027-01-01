@@ -170,6 +170,57 @@ fn parse_optional_payment_cost_w7(
     }
 }
 
+fn lower_source_tap_maintenance(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+
+    let invalid = || err("source maintenance requires the exact untargeted upkeep life payment");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let payment = map.get("payment").and_then(Value::as_object).ok_or_else(invalid)?;
+    let amount = payment.get("amount").and_then(as_positive_u16).ok_or_else(invalid)?;
+    let expected_payment = json!({
+        "kind": "life", "schema_version": 2, "amount": amount,
+        "predicate": null, "requirements": null
+    });
+    if !targets.is_empty()
+        || ability.event != "step.begin"
+        || ability.active_zone != "battlefield"
+        || !ctx.has_capability("trigger.source.fixed_maintenance")
+        || !ctx.has_capability("effect.choice.source_tap_fixed_life_decline")
+        || !ctx.has_capability("casting.additional_cost.fixed_life_payment")
+        || ability.event_condition.as_ref() != Some(&json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"}
+        ]}))
+        || !matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        || map.len() != 6
+        || str_field(map, "op") != Some("offer_optional_mana_payment")
+        || str_field(map, "player") != Some("$controller")
+        || str_field(map, "source") != Some("$source.zone_object")
+        || str_field(map, "decline") != Some("tap")
+        || map.get("schema_version").and_then(Value::as_u64) != Some(3)
+        || map.get("payment") != Some(&expected_payment)
+    {
+        return Err(invalid());
+    }
+
+    Ok(Operation::OfferOptionalPayment {
+        payer: RecipientRef::Controller,
+        cost: OptionalPaymentCost::PayLife { amount },
+        mandatory: false,
+        then_body: Vec::new(),
+        else_body: vec![Operation::SetPublicTapState {
+            predicate: source_battlefield_predicate(),
+            tapped: true,
+            exclude_source: false,
+            target_player: None,
+        }],
+    })
+}
+
 /// Lower non-mana `offer_optional_payment` / `offer_optional_mana_payment`
 /// extended with `source: "$source.zone_object"` and `decline: "sacrifice" | "tap"`.
 ///
@@ -270,10 +321,7 @@ pub(crate) fn lower_offer_optional_payment_w7(
         }
         (None, None) if reflexive_op.is_some() => Vec::with_capacity(1),
         (None, None) if map.contains_key("source") => {
-            return missing_variant(
-                "offer_optional_payment source maintenance (empty then_body)",
-                "Operation::OfferOptionalPayment allowing empty then_body",
-            );
+            return lower_source_tap_maintenance(ctx, map, targets);
         }
         _ => {
             return Err(err(
@@ -504,6 +552,45 @@ mod tests {
             .unwrap_err()
             .message;
         assert!(msg.contains("reflexive_program"), "got {msg}");
+    }
+
+    #[test]
+    fn source_upkeep_life_payment_has_an_empty_paid_branch_and_taps_on_decline() {
+        let raw = json!({
+            "op":"offer_optional_mana_payment","player":"$controller",
+            "source":"$source.zone_object","decline":"tap","schema_version":3,
+            "payment":{"kind":"life","amount":2,"predicate":null,"requirements":null,"schema_version":2}
+        });
+        let (record, mut program) = make_ctx_data("step.begin", "battlefield", vec![
+            "trigger.source.fixed_maintenance",
+            "effect.choice.source_tap_fixed_life_decline",
+            "casting.additional_cost.fixed_life_payment",
+        ]);
+        program.abilities[0].event_condition = Some(json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":"upkeep"}
+        ]}));
+        program.abilities[0].effects = vec![raw.clone()];
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        assert_eq!(
+            lower_offer_optional_payment_w7(&ctx, as_map(&raw), &[], &mut Vec::new()).unwrap(),
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::PayLife { amount: 2 },
+                mandatory: false,
+                then_body: Vec::new(),
+                else_body: vec![Operation::SetPublicTapState {
+                    predicate: source_battlefield_predicate(),
+                    tapped: true,
+                    exclude_source: false,
+                    target_player: None,
+                }],
+            }
+        );
+        assert!(lower_offer_optional_payment_w7(&ctx, as_map(&raw), &[TargetRequirement::Player], &mut Vec::new()).is_err());
+        let mut malformed = raw;
+        malformed["payment"]["predicate"] = json!({});
+        assert!(lower_offer_optional_payment_w7(&ctx, as_map(&malformed), &[], &mut Vec::new()).is_err());
     }
 
     #[test]

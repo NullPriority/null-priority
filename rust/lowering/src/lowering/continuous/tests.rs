@@ -666,6 +666,37 @@ fn printed_hexproof_keeps_mixed_keywords_exact_reminders_and_each_color() {
 }
 
 #[test]
+fn printed_hexproof_lowers_card_type_lists_and_retains_sibling_keywords() {
+    let lower = |text: &str, coverage: &[&str], capabilities: &[&str]| {
+        let (record, program) = test_record_and_program("Creature", text);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = base_ability(EVENT_CONTINUOUS, "battlefield", TEMPLATE_PRINTED_KEYWORDS, capabilities);
+        ability.capability_dependencies.push(CAP_HEXPROOF_QUALIFIED.into());
+        ability.coverage = coverage.iter().map(|&tag| tag.to_owned()).collect();
+        ability.provenance["source_span"] = json!({"start":0, "end":text.chars().count()});
+        lower_continuous(&ctx, &ability)
+    };
+    let text = "Hexproof from artifacts, creatures, and enchantments";
+    let coverage = ["hexproof from artifacts", "hexproof from creatures", "hexproof from enchantments"];
+    let Some(AbilityKind::QualifiedContinuous { modifier }) = lower(text, &coverage, &[]).unwrap()
+        else { panic!("expected qualified hexproof modifier") };
+    assert_eq!(modifier.hexproof_from_qualities, [CardType::Artifact, CardType::Creature, CardType::Enchantment]
+        .map(|card_type| HexproofQuality::CardType { card_type }));
+    assert!(lower(text, &coverage[1..], &[]).is_err());
+    assert!(lower("Hexproof from artifacts, creatures, and creatures", &coverage, &[]).is_err());
+
+    let siblings = "Flying, lifelink, hexproof from planeswalkers";
+    let coverage = ["flying", "lifelink", "hexproof from planeswalkers"];
+    let capabilities = ["combat.block.flying", "damage.result.lifelink"];
+    let Some(AbilityKind::QualifiedContinuous { modifier }) = lower(siblings, &coverage, &capabilities).unwrap()
+        else { panic!("expected qualified hexproof modifier") };
+    assert_eq!(modifier.base.modifier.keywords, [Keyword::Flying, Keyword::Lifelink]);
+    assert_eq!(modifier.hexproof_from_qualities, [HexproofQuality::CardType { card_type: CardType::Planeswalker }]);
+    assert!(lower(siblings, &coverage, &capabilities[1..]).is_err());
+    assert!(lower(siblings, &coverage[1..], &capabilities).is_err());
+}
+
+#[test]
 fn lowers_quality_and_compound_hexproof() {
     let (rec, prog) =
         test_record_and_program("Creature — Knight", "Hexproof from black and from red");
@@ -850,6 +881,90 @@ fn lowers_fixed_setting_and_opponent_keyword_prohibition() {
 }
 
 #[test]
+fn enchanted_equipment_grant_binds_only_its_trusted_static_sibling() {
+    let (record, mut program) = test_record_and_program(
+        "Enchantment — Aura",
+        concat!(
+            "Enchant permanent\n",
+            "When this Aura enters, draw a card.\n",
+            "As long as enchanted permanent is a creature, it gets +1/+1 and has trample.\n",
+            "As long as enchanted permanent is an Equipment, ",
+            r#"it has "Equipped creature gets +1/+1 and has trample.""#,
+        ),
+    );
+    let key = format!("{}:static:granted:front:n4", record.oracle_id);
+    let mut parent = base_ability(EVENT_EVALUATE, "battlefield", "continuous-public-conditional-typed-grant-v1", &[
+        "continuous.ability.fixed_public_state_grant", "continuous.ability.static_characteristic_grant",
+        "continuous.attached.fixed_characteristics", "continuous.characteristics.fixed_public_state",
+        "combat.damage.assignment.trample",
+    ]);
+    parent.ability_id = "static:front:n4".into();
+    parent.key = format!("{}:{}", record.oracle_id, parent.ability_id);
+    parent.face_id = Some("front".into());
+    parent.trust_level = "trusted".into();
+    parent.provenance["source_span"] = json!({"line":4});
+    parent.handlers = vec![json!({
+        "event":"characteristics.evaluate","handler_id":"continuous.characteristics.fixed-public-state.v2","schema_version":2,
+        "modifier":{"add_abilities":[],"power":0,"toughness":0,"add_ability_fragments":[
+            {"kind":"static_component","value":{"event":"characteristics.evaluate","grant_timestamp":null,
+                "schema_version":3,"semantic_key":key}}
+        ]},
+        "source_condition":{"kind":"attached_matches_query","schema_version":2,"amount":null,
+            "counter_name":null,"quantity":null,"predicate":{
+                "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],
+                "include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,
+                "subtypes_all":["equipment"],"supertypes_all":[],"tapped":null,"token":null,
+                "types_all":["artifact"],"types_any":[],"zones":["battlefield"]
+            }},
+        "target":{"exclude_source":false,"kind":"attached","predicate":null,"target_controller":null,"types_all":[]}
+    })];
+    let mut child = base_ability(EVENT_EVALUATE, "battlefield", "continuous-attached-fixed-characteristics-v1", &[
+        "continuous.ability.static_characteristic_grant", "continuous.attached.fixed_characteristics",
+        "combat.damage.assignment.trample",
+    ]);
+    child.ability_id = "static:granted:front:n4".into();
+    child.key = key;
+    child.face_id = Some("front".into());
+    child.trust_level = "trusted".into();
+    child.provenance["source_span"] = json!({"line":4});
+    child.provenance["granted_only"] = json!(true);
+    child.handlers = vec![json!({
+        "condition":{"relation":"source_attached_object","types_all":["creature"]},
+        "event":"characteristics.evaluate","handler_id":"continuous.attached.fixed-characteristics.v1",
+        "modifier":{"add_abilities":["Trample"],"add_ability_fragments":[],"add_rules_text":[],
+            "base_power":null,"base_toughness":null,"color_operations":[],"power":1,"quantity":null,
+            "quantity_power":0,"quantity_toughness":0,"remove_abilities":[],"remove_all_abilities":false,
+            "toughness":1,"type_operations":[]},"schema_version":1
+    })];
+    program.abilities = vec![parent, child];
+    let lower = |program: &CardProgram| {
+        let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+        lower_continuous(&ctx, &program.abilities[0])
+    };
+    assert!(matches!(lower(&program).unwrap(), Some(AbilityKind::Continuous { modifier })
+        if matches!(modifier.recipients, RecipientBinding::EnchantedEquipmentBearer { .. })
+            && modifier.modifier.power == 1 && modifier.modifier.toughness == 1
+            && modifier.modifier.keywords == [Keyword::Trample]));
+    assert!(super::grants::enchanted_equipment::is_bound_child(
+        &LoweringContext::new(&record, &program, 6), &program.abilities[1]
+    ));
+
+    let mut wrong_child = program.clone();
+    wrong_child.abilities[1].provenance["source_span"]["line"] = json!(5);
+    assert!(lower(&wrong_child).is_err());
+
+    let mut untrusted = program.clone();
+    untrusted.abilities[1].trust_level = "untrusted".into();
+    assert!(lower(&untrusted).is_err());
+    assert!(!super::grants::enchanted_equipment::is_bound_child(
+        &LoweringContext::new(&record, &untrusted, 6), &untrusted.abilities[1]
+    ));
+
+    program.abilities[1].provenance["granted_only"] = json!(false);
+    assert!(lower(&program).is_err());
+}
+
+#[test]
 fn lowers_printed_ward_generic_with_sibling_keyword() {
     let (rec, prog) = test_record_and_program("Creature — Tyranid", "Flying, ward {4}");
     let ctx = LoweringContext::new(&rec, &prog, 6);
@@ -909,7 +1024,7 @@ fn lowers_printed_ward_generic_with_sibling_keyword() {
     })];
     assert!(lower_continuous(&ctx, &zero_ab).is_err());
 
-    // Compound ward v13 (mana + discard) fails closed.
+    // The exact v13 shell grants a choice between discarding and paying mana.
     let mut compound_ab = ab.clone();
     compound_ab.capability_dependencies = vec![CAP_WARD_NONMANA.into()];
     compound_ab.handlers = vec![json!({
@@ -921,6 +1036,11 @@ fn lowers_printed_ward_generic_with_sibling_keyword() {
             "value": { "schema_version": 13, "generic_cost": 2, "discard_cards": 1 }
         }
     })];
+    assert!(matches!(lower_continuous(&ctx, &compound_ab).unwrap(),
+        Some(AbilityKind::QualifiedContinuous { modifier })
+            if modifier.granted_abilities == [GrantedAbility::WardDiscardOrGeneric { generic: 2 }]
+    ));
+    compound_ab.handlers[0]["fragment"]["value"]["discard_cards"] = json!(2);
     assert!(lower_continuous(&ctx, &compound_ab).is_err());
 
     // Mismatched capability fails closed.
@@ -930,7 +1050,7 @@ fn lowers_printed_ward_generic_with_sibling_keyword() {
 }
 
 #[test]
-fn lowers_printed_ward_life_and_sacrifice_and_rejects_discard() {
+fn lowers_printed_ward_life_discard_and_sacrifice_with_exact_handler() {
     let (rec, prog) =
         test_record_and_program("Creature — Lizard Warlock", "Menace, ward—Pay 3 life.");
     let ctx = LoweringContext::new(&rec, &prog, 6);
@@ -974,7 +1094,7 @@ fn lowers_printed_ward_life_and_sacrifice_and_rejects_discard() {
         other => panic!("unexpected kind: {other:?}"),
     }
 
-    // Discard-card ward v2 is not representable in GrantedAbility yet.
+    // A chosen discard is a different typed payment from a life charge.
     let mut discard_ab = ab.clone();
     discard_ab.handlers = vec![json!({
         "event": EVENT_CONTINUOUS,
@@ -990,9 +1110,14 @@ fn lowers_printed_ward_life_and_sacrifice_and_rejects_discard() {
             }
         }
     })];
+    let Some(AbilityKind::QualifiedContinuous { modifier }) =
+        lower_continuous(&ctx, &discard_ab).unwrap()
+    else { panic!("expected typed discard ward") };
+    assert_eq!(modifier.granted_abilities, [GrantedAbility::WardDiscardOne]);
+    discard_ab.handlers[0]["fragment"]["value"]["discard_random"] = json!(true);
     assert!(lower_continuous(&ctx, &discard_ab).is_err());
 
-    // Sacrifice-a-permanent ward v3 lowers cleanly, while non-single scopes fail closed.
+    // A missing authored sacrifice scope remains invalid.
     let mut sac_ab = base_ability(
         EVENT_CONTINUOUS,
         "battlefield",
@@ -1638,6 +1763,41 @@ fn lowers_pure_subtype_stat_anthem_and_rejects_keyword_grant() {
 }
 
 #[test]
+fn controller_turn_hexproof_pair_requires_both_exact_source_roles() {
+    use _np_rules_native::game::artifacts::PlayerTargetProtection;
+    let (record, program) = test_record_and_program("Creature", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let mut ability = base_ability(EVENT_EVALUATE, "battlefield",
+        "controller-turn-player-and-source-hexproof-v1", &[
+            CAP_KEYWORD_GRANT, "continuous.characteristics.fixed_public_state",
+            "target.player.static_hexproof_shroud", "target.protection.hexproof_permanent",
+        ]);
+    let condition = json!({"amount":null,"counter_name":null,"kind":"controller_turn","schema_version":1});
+    ability.handlers = vec![
+        json!({"event":EVENT_EVALUATE,"handler_id":"ability.static.controller-turn-player-hexproof.v1",
+            "keyword":"hexproof","schema_version":1,"source_condition":condition.clone()}),
+        json!({"event":EVENT_EVALUATE,"handler_id":"continuous.characteristics.fixed-public-state.v1",
+            "modifier":{"add_abilities":["Hexproof"],"power":0,"toughness":0},"schema_version":1,
+            "source_condition":condition,"target":{"exclude_source":false,"kind":"source",
+                "predicate":null,"target_controller":null,"types_all":[]}}),
+    ];
+    let (player, source) = super::lower_player_and_permanent_hexproof(&ctx, &ability).unwrap().unwrap();
+    assert_eq!(player, AbilityKind::ControllerPlayerTargetProtection {
+        protection: PlayerTargetProtection::HexproofDuringControllerTurn,
+    });
+    assert!(matches!(source.as_slice(), [AbilityKind::QualifiedContinuous { modifier }]
+        if modifier.condition == Some(PublicCondition::ControllerTurn)
+            && modifier.base.recipients == super::common::source_object_recipient()
+            && modifier.base.modifier.keywords == [Keyword::Hexproof]));
+    let mut invalid = ability.clone();
+    invalid.handlers[1]["target"]["kind"] = json!("battlefield");
+    assert!(super::lower_player_and_permanent_hexproof(&ctx, &invalid).is_err());
+    let mut invalid = ability.clone();
+    invalid.handlers[0]["source_condition"]["kind"] = json!("opponent_turn");
+    assert!(super::lower_player_and_permanent_hexproof(&ctx, &invalid).is_err());
+}
+
+#[test]
 fn chosen_color_aura_requires_source_exception_and_attached_creature() {
     let (record, program) = test_record_and_program("Enchantment — Aura", "");
     let ctx = LoweringContext::new(&record, &program, 6);
@@ -1991,6 +2151,62 @@ fn live_stat_definitions_preserve_count_domains_and_reject_near_misses() {
         "types_all":["land"],"subtypes_all":["forest"]}));
     let treefolk = term("controller_zone", json!({"zones":["battlefield"],"subtypes_all":["treefolk"]}));
     assert_eq!(lower(sum(forest, treefolk), true, false, 6).unwrap().unwrap().len(), 2);
+}
+
+#[test]
+fn characteristic_definition_live_life_mana_and_named_counters_lower_strictly() {
+    let (record, program) = test_record_and_program("Creature", "");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let lower = |quantity: Value, toughness: bool| {
+        let mut ability = base_ability(
+            EVENT_CONTINUOUS, "all", "continuous-query-power-toughness-definition-v1",
+            &[CAP_PT_DEF, "quantity_expression.current_player_value",
+                "quantity_expression.public_named_counter_total"],
+        );
+        ability.handlers = vec![json!({
+            "event": EVENT_CONTINUOUS, "handler_id": HANDLER_PT_DEF, "schema_version": 1,
+            "fragment": {"kind": "query_power_toughness_definition", "value": {
+                "schema_version":1, "define_power":true, "define_toughness":toughness, "quantity":quantity
+            }}
+        })];
+        lower_power_toughness_definition(&ctx, &ability)
+    };
+
+    let mut life = json!({
+        "counter_name":null, "exclude_attached_object":false, "exclude_source":false, "query":null,
+        "schema_version":11, "scope":"defining_life_total"
+    });
+    let axes = lower(life.clone(), true).unwrap().unwrap();
+    assert_eq!(axes.len(), 2);
+    assert!(axes.iter().all(|(_, kind)| matches!(kind, AbilityKind::StatDefinition { definition }
+        if definition.quantity.domain == QueryDomain::ControllerLifeTotal)));
+    life["query"] = json!({"zones":["battlefield"]});
+    assert!(lower(life, true).is_err());
+
+    let mut total = json!({
+        "schema_version":2, "scope":"controller_zone", "reduction":"total_mana_value",
+        "counter_name":null, "exclude_source":true, "exclude_attached_object":false,
+        "mana_colors":[], "multiplier":1, "offset":0,
+        "query":{"zones":["battlefield"], "types_all":["creature"]}
+    });
+    let axes = lower(total.clone(), true).unwrap().unwrap();
+    assert_eq!(axes.len(), 2);
+    assert!(matches!(&axes[0].1, AbilityKind::StatDefinition { definition }
+        if definition.quantity.reduction == QueryReduction::SumManaValue
+            && definition.quantity.predicate.exclude_source));
+    total["exclude_source"] = json!(false);
+    assert!(lower(total.clone(), true).is_err());
+
+    total["reduction"] = json!("named_counter_total");
+    total["query"]["types_all"] = json!(["land"]);
+    total["counter_name"] = json!("+1/+1");
+    let axes = lower(total.clone(), false).unwrap().unwrap();
+    assert_eq!(axes.len(), 1);
+    assert!(matches!(&axes[0].1, AbilityKind::StatDefinition { definition }
+        if definition.quantity.reduction == QueryReduction::NamedCounterTotal(CounterKind::PlusOnePlusOne)
+            && definition.characteristic == EffectiveStat::Power));
+    total["counter_name"] = json!("charge");
+    assert!(lower(total, false).is_err());
 }
 
 #[test]
@@ -2537,6 +2753,45 @@ fn lowers_shared_creature_type_anthem_global_and_attached() {
             assert_eq!(modifier.recipient_quantity.expect("rq").power_per, 2);
         }
         other => panic!("unexpected kind: {other:?}"),
+    }
+}
+
+
+#[test]
+fn lowers_all_five_exact_legendary_banding_grants() {
+    use _np_rules_native::game::combat::BandQuality;
+    let (record, program) = test_record_and_program("Land", "White legendary creatures you control have bands with other legendary creatures.");
+    let ctx = LoweringContext::new(&record, &program, 6);
+    for (symbol, color) in [
+        ("W", ManaColor::White), ("U", ManaColor::Blue), ("B", ManaColor::Black),
+        ("R", ManaColor::Red), ("G", ManaColor::Green),
+    ] {
+        let mut ability = base_ability(EVENT_EVALUATE, "battlefield",
+            "continuous-fixed-query-keyword-grant-v1", &[CAP_KEYWORD_GRANT, "combat.banding.with_legendary"]);
+        ability.handlers = vec![json!({
+            "handler_id": HANDLER_KEYWORD_GRANT, "schema_version": 1, "event": EVENT_EVALUATE,
+            "condition": {
+                "target_controller": "source_controller", "exclude_source": false,
+                "predicate": {"zones": ["battlefield"], "types_all": ["creature"],
+                    "supertypes_all": ["legendary"], "colors_all": [symbol]}
+            },
+            "modifier": {"add_abilities": ["Bands With Other Legendary Creatures"]}
+        })];
+        let Some(AbilityKind::BandsWithOther {
+            recipients: RecipientBinding::Battlefield { predicate }, quality: BandQuality::Legendary,
+        }) = lower_continuous(&ctx, &ability).unwrap() else {
+            panic!("expected one typed qualified band grant");
+        };
+        assert_eq!(predicate, ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            controller: ControllerRelation::ContextController, colors_all: vec![color],
+            legendary: Some(true), ..ObjectPredicate::default()
+        });
+        let mut wrong_controller = ability.clone();
+        wrong_controller.handlers[0]["condition"]["target_controller"] = json!("any");
+        assert!(lower_continuous(&ctx, &wrong_controller).is_err());
+        ability.handlers[0]["condition"]["predicate"]["supertypes_all"] = json!([]);
+        assert!(lower_continuous(&ctx, &ability).is_err());
     }
 }
 
@@ -5670,7 +5925,7 @@ fn lowers_thorin_subtype_only_live_quantity_anthem() {
 }
 
 #[test]
-fn doubled_public_definitions_admit_only_domain_or_total_hand_size() {
+fn doubled_public_definitions_admit_stable_domain_hand_and_graveyard_spell_counts() {
     use _np_rules_native::game::artifacts::quantity::ZoneScope;
     let (rec,prog) = test_record_and_program("Creature", "");
     let lower = |query:Value, reduction:&str, version, multiplier| {
@@ -5686,6 +5941,8 @@ fn doubled_public_definitions_admit_only_domain_or_total_hand_size() {
         lower_power_toughness_definition(&LoweringContext::new(&rec,&prog,version),&a)
     };
     for (query,reduction,domain) in [
+        (json!({"zones":["graveyard"],"types_any":["instant","sorcery"],"token":false}),
+            "object_count", QueryDomain::Graveyard {scope:ZoneScope::Controller}),
         (json!({"zones":["hand"]}),"object_count",QueryDomain::ControllerHandCount),
         (json!({"zones":["battlefield"],"types_all":["land"]}),"distinct_basic_land_types",
             QueryDomain::BasicLandTypes {scope:ZoneScope::Controller}),
@@ -5700,6 +5957,8 @@ fn doubled_public_definitions_admit_only_domain_or_total_hand_size() {
         assert!(lower(query.clone(),reduction,5,2).is_err());
         assert!(lower(query,reduction,6,3).is_err());
     }
+    assert!(lower(json!({"zones":["graveyard"],"types_any":["instant","creature"],"token":false}),
+        "object_count",6,2).is_err());
     assert!(lower(json!({"zones":["hand"],"types_all":["creature"]}),"object_count",6,2).is_err());
 }
 

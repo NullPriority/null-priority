@@ -10,6 +10,7 @@ use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaCost, Operation,
 };
 use crate::game::artifacts::cost::{CostDeclaration, PaidCostReceipt};
+use crate::game::artifacts::instruction_path::visit_instruction_paths;
 use crate::game::effects;
 use crate::game::events::{
     self, EventKind, Trigger, TriggerContext, TriggerId, TriggerOrder, TriggerProgress,
@@ -135,6 +136,9 @@ pub(super) fn target_slots(
     state: &State,
     trigger: &Trigger,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    if matches!(trigger.context, TriggerContext::Ward { .. }) {
+        return Ok(Some(Vec::new()));
+    }
     if !trigger.reflexive_body.is_empty() {
         let (_, r_targets, r_groups) = effects::reflexive_trigger_parts(&trigger.reflexive_body);
         if r_targets.is_empty() && r_groups.is_empty() {
@@ -144,7 +148,15 @@ pub(super) fn target_slots(
             state, catalog, trigger, r_targets, r_groups,
         );
     }
+    if super::cascade::is_trigger(trigger) || events::player_speed::is_inherent_trigger(trigger) {
+        events::validate_trigger_receipt(state, catalog, trigger)?;
+        return Ok(Some(Vec::new()));
+    }
     let ability = trigger_ability(catalog, trigger)?;
+    if super::suspend::is_permission(ability) || super::miracle::is_permission(ability) {
+        events::validate_trigger_receipt(state, catalog, trigger)?;
+        return Ok(Some(Vec::new()));
+    }
     actions::trigger_target_slots(state, catalog, trigger, ability)
 }
 
@@ -155,11 +167,11 @@ pub(super) fn trigger_ability<'a>(
     catalog
         .card(&trigger.card)
         .and_then(|card| {
-            card.abilities
-                .iter()
+            card.all_face_abilities()
                 .find(|ability| ability.id == trigger.ability)
         })
-        .filter(|ability| matches!(ability.kind, AbilityKind::Triggered { .. }))
+        .filter(|ability| matches!(ability.kind, AbilityKind::Triggered { .. })
+            || super::suspend::is_permission(ability) || super::miracle::is_permission(ability))
         .ok_or_else(|| {
             Error::new(
                 ErrorCode::InvalidArtifact,
@@ -247,6 +259,14 @@ fn place_trigger(
     } else {
         None
     };
+    let ward_payment = if matches!(trigger.context, TriggerContext::Ward { .. }) {
+        events::validate_trigger_receipt(state, catalog, &trigger)?;
+        Some(events::occurrences::ward_receipt(state, &trigger)
+            .ok_or_else(|| invalid_state("Ward placement lost its original payment"))?)
+    } else {
+        None
+    };
+    let transform_guard = trigger_transform_body(catalog, &trigger.ability, &trigger.reflexive_body)?;
     let reflexive_body = trigger.reflexive_body;
     let reflexive_paid_x = trigger.reflexive_paid_x;
     let object = StackObject {
@@ -272,6 +292,10 @@ fn place_trigger(
         Some(receipt),
         None,
     )?;
+    if let Some(cost) = ward_payment {
+        let entry = top_stack_mut(state, stack.0, "Ward trigger lost its placement")?;
+        entry.ward_payment = Some(cost);
+    }
     if !reflexive_body.is_empty() || reflexive_paid_x.is_some() {
         let entry = top_stack_mut(state, stack.0, "Reflexive trigger lost its current stack item")?;
         entry.reflexive_body = reflexive_body;
@@ -290,7 +314,15 @@ fn place_trigger(
             state.record_distinct_trigger_mode(source, &ability_id, mode);
         }
     }
-    if !modes.is_empty() || !groups.is_empty() || !damage_shares.is_empty()
+    // Preserve the identity of every original room trigger, even if it
+    // has no modes or targets. A copied ability has no fresh occurrence.
+    let current = super::stack(state).last().ok_or_else(|| invalid_state("Missing trigger stack item"))?;
+    let room = matches!(events::event_at(state, receipt.cause).map(|row| &row.kind),
+        Some(EventKind::DungeonEntered { .. }))
+        || events::initiative::is_program(catalog, &current.object.program.card,
+            current.object.program.ability.as_deref())
+        || events::initiative::is_authored_take(catalog, current.object.program.ability.as_deref());
+    if room || transform_guard || matches!(state.scheduler.stack.last().map(|entry| &entry.trigger_context), Some(TriggerContext::Cascade { .. } | TriggerContext::Cipher { .. })) || !modes.is_empty() || !groups.is_empty() || !damage_shares.is_empty()
         || (catalog.schema_version() >= 6
             && events::has_event_time(state)
             && super::stack(state).last().is_some_and(|item| !item.object.targets.is_empty()))
@@ -312,7 +344,7 @@ fn place_trigger(
         top_stack_mut(state, stack.0, "Trigger declaration lost its matching stack item")?
             .trigger_declaration = Some(declaration);
     }
-    report_stack_added(catalog, state, stack, Some(receipt.cause), None)
+    report_stack_added(catalog, state, stack, Some(receipt.cause), None, None)
 }
 
 pub(super) fn validate_trigger_declaration(
@@ -342,7 +374,8 @@ pub(super) fn validate_trigger_declaration(
             EventKind::Scheduler(SchedulerEvent::TriggerDeclared { stack, controller, occurrence: recorded, modes, target_groups, targets, damage_shares })
                 if (*stack, *controller, *recorded) == (entry.id, entry.object.controller, occurrence)
                     && modes == &entry.triggered_modes && target_groups == &entry.triggered_target_groups
-                    && targets == &entry.object.targets && damage_shares == &entry.triggered_damage_shares))
+                    && restored_target_matches(catalog, state, entry, targets)
+                    && damage_shares == &entry.triggered_damage_shares))
     {
         return Err(invalid_state(
             "Saved trigger declaration differs from its committed receipt",
@@ -378,6 +411,7 @@ pub(crate) fn begin_cast_placement(
     declaration: &CostDeclaration,
     default_destination: Zone,
     arrival: events::EventId,
+    child: Option<&super::child_cast::ChildQuote>,
 ) -> Result<ProvisionalCast, Error> {
     let controller = object.controller;
     let source = object.source.ok_or_else(|| invalid_state("A placed spell requires its exact physical card"))?;
@@ -385,7 +419,10 @@ pub(crate) fn begin_cast_placement(
     if !actions::uses_native_prepayment_placement(state)
         || object.kind != StackKind::Spell
         || !live(state, controller)
-        || super::turn(state).priority != Some(controller)
+        || match child {
+            None => super::turn(state).priority != Some(controller),
+            Some(quote) => !quote.permits_placement(state, &object, declaration),
+        }
         || state.scheduler.pending.is_some()
         || card.zone != Zone::Stack
         || card.controller != controller
@@ -393,10 +430,8 @@ pub(crate) fn begin_cast_placement(
         || object.program.ability.is_none()
         || stack(state).iter().any(|entry| entry.object.source == Some(source)
             && entry.object.kind == StackKind::Spell)
-        || !matches!(default_destination, Zone::Battlefield | Zone::Graveyard | Zone::Exile)
-        || !matches!(events::event_at(state, arrival).map(|event| &event.kind),
-            Some(EventKind::ZoneChanged { to: Some(placed), destination: Zone::Stack, .. })
-                if *placed == source)
+        || !matches!(default_destination, Zone::Battlefield | Zone::Graveyard | Zone::Exile | Zone::Hand)
+        || !cast_arrival_matches(state, arrival, &object)
         || !events::event_time(state, arrival).is_some_and(|time| time.revision == state.revision())
     {
         return Err(invalid_state("Cast placement differs from the actual authorized physical spell"));
@@ -432,6 +467,12 @@ fn finish_cast_placement(
     {
         return Err(invalid_state("Prepayment placement changed its actual source receipt"));
     }
+    let prepared_carrier = placed.cause.and_then(|id| events::event_at(state, id))
+        .and_then(|row| match &row.kind {
+            EventKind::Scheduler(SchedulerEvent::PreparedCopyMade { carrier, .. })
+                if cast_arrival_matches(state, row.id, &token.object) => Some(*carrier),
+            _ => None,
+        });
     let entry = state.scheduler.stack.last_mut()
         .filter(|entry| entry.id == token.id && entry.object == token.object)
         .ok_or_else(|| invalid_state("The prepayment spell is no longer the original top stack item"))?;
@@ -445,8 +486,9 @@ fn finish_cast_placement(
         || entry.instruction != 0
         || paid.payer != entry.object.controller
         || entry.object.program.ability.as_ref() != Some(&paid.ability)
-        || paid.announced_source.id != source.id
-        || paid.announced_source.incarnation.checked_add(1) != Some(source.incarnation)
+        || !prepared_carrier.map_or_else(|| paid.announced_source.id == source.id
+                && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation),
+            |carrier| paid.announced_source == carrier)
         || paid.declaration != token.declaration
         || paid.default_destination != Some(token.default_destination)
     {
@@ -465,6 +507,7 @@ pub(super) fn publish_action(
     paid_cost: Option<crate::game::actions::PaidCostReceipt>,
     note: Option<actions::StackNote>,
     provisional: Option<ProvisionalCast>,
+    wards: Vec<actions::PreparedWard>,
 ) -> Result<(), Error> {
     // The committed cast event observes its own real stack occurrence.
     // Preserve journal ordering: publish the cast before reporting the push.
@@ -522,7 +565,7 @@ pub(super) fn publish_action(
                 .note = Some(receipt);
         }
         let cause = if placed_before_payment { announced } else { None };
-        report_stack_added(catalog, state, stacked, cause, public_activation)?;
+        report_stack_added(catalog, state, stacked, cause, public_activation, Some(wards))?;
         place_storm_copies(catalog, state, stacked.0)?;
         place_conspire_copies(catalog, state, stacked.0)?;
         place_replicate_copies(catalog, state, stacked.0)?;
@@ -774,7 +817,7 @@ fn place_storm_copies(
         }
         // Copies are not cast (`action_announcement: None`), so
         // `verified_public_announcement` requires `event.cause == None`.
-        report_stack_added(catalog, state, copy_stack, None, None)?;
+        report_stack_added(catalog, state, copy_stack, None, None, None)?;
     }
     Ok(())
 }
@@ -801,6 +844,8 @@ pub(crate) fn copy_stack_item(
         triggered_modes,
         triggered_target_groups,
         triggered_damage_shares,
+        ward_payment,
+        trigger_context,
     ) = {
         let Some(entry) = stack(state).iter().find(|entry| entry.id == original_id) else {
             return Ok(None);
@@ -813,8 +858,13 @@ pub(crate) fn copy_stack_item(
             entry.triggered_modes.clone(),
             entry.triggered_target_groups.clone(),
             entry.triggered_damage_shares.clone(),
+            entry.ward_payment,
+            entry.trigger_context,
         )
     };
+    if ward_payment.is_some() && override_targets.as_ref().is_some_and(|targets| !targets.is_empty()) {
+        return Err(invalid_state("Ward specifies no targets to replace"));
+    }
     if !live(state, controller) {
         return Ok(None);
     }
@@ -830,17 +880,54 @@ pub(crate) fn copy_stack_item(
             if !eligible {
                 return Ok(None);
             }
-            Some(state.create_copy_of_object(
-                catalog,
-                controller,
-                controller,
-                source,
-                Zone::Stack,
-                false,
-                None,
-            )?)
+            let bestowed = state.object(source)?.is_bestowed();
+            let copy = state.create_copy_of_object(
+                catalog, controller, controller, source, Zone::Stack, false, None,
+            )?;
+            if bestowed {
+                state.install_bestowed_form(catalog, copy)?;
+            }
+            Some(copy)
         }
         StackKind::ActivatedAbility | StackKind::TriggeredAbility => orig_source,
+    };
+    let transform_guard = kind == StackKind::TriggeredAbility
+        && program.ability.as_deref().map(|id| trigger_transform_body(catalog, id, &[])).transpose()?.unwrap_or(false);
+    let bound_power_cost = kind == StackKind::TriggeredAbility && program.ability.as_deref()
+        .and_then(|id| catalog.ability(id)).is_some_and(is_power_cost_modifier);
+    if bound_power_cost && override_targets.as_ref().is_some_and(|targets| !targets.is_empty()) {
+        return Err(invalid_state("bound power cost trigger has no targets to replace"));
+    }
+    if super::cascade::is_program(&program) {
+        return Err(Error::unsupported("cascade.copy", "copy trigger",
+            "copying Cascade needs the copier's distinct resolving authority"));
+    }
+    if program.ability.as_deref().and_then(|id| catalog.ability(id)).is_some_and(|ability|
+        matches!(ability.kind, AbilityKind::Triggered {
+            event: crate::game::artifacts::TriggerEvent::EncodedCombatDamage,
+        }))
+    {
+        return Err(Error::unsupported("cipher.copy_trigger", "copy trigger",
+            "Cipher trigger copies require distinct resolving authority"));
+    }
+    let inherent_speed = events::player_speed::is_inherent_program(&program);
+    let initiative = events::initiative::is_program(catalog, &program.card, program.ability.as_deref())
+        || events::initiative::is_authored_take(catalog, program.ability.as_deref());
+    if inherent_speed && override_targets.as_ref().is_some_and(|targets| !targets.is_empty()) {
+        return Err(invalid_state("inherent speed trigger has no targets"));
+    }
+    let equipment_activation = if kind == StackKind::ActivatedAbility
+        && program.ability.as_deref().and_then(|id| catalog.ability(id)).is_some_and(|ability|
+            matches!(ability.instructions.as_slice(), [
+                crate::game::artifacts::Operation::PhaseOutEquippedCreature,
+            ]))
+    {
+        let original = stack(state).iter().find(|entry| entry.id == original_id)
+            .ok_or_else(|| invalid_state("equipped phasing copy lost its original stack item"))?;
+        Some(events::occurrences::equipped_phasing_activation(state, original)
+            .ok_or_else(|| invalid_state("equipped phasing copy lacks its activation snapshot"))?.0.id)
+    } else {
+        None
     };
     let copy_object = StackObject {
         controller,
@@ -856,14 +943,33 @@ pub(crate) fn copy_stack_item(
         entry.triggered_modes = triggered_modes;
         entry.triggered_target_groups = triggered_target_groups;
         entry.triggered_damage_shares = triggered_damage_shares;
+        if let Some(cost) = ward_payment {
+            entry.ward_payment = Some(cost);
+            entry.trigger_context = trigger_context;
+        }
+        if bound_power_cost {
+            entry.trigger_context = trigger_context;
+        }
         entry.is_copy = true;
     }
     if kind == StackKind::TriggeredAbility && catalog.schema_version() >= 6
-        && events::has_event_time(state)
+        && (transform_guard || events::has_event_time(state))
     {
         let targets = stack(state).last().ok_or_else(|| invalid_state("Missing trigger copy"))?
             .object.targets.clone();
-        if !targets.is_empty() {
+        let throne = stack(state).last().is_some_and(|entry| {
+            catalog.dungeon_room(crate::game::effects::throne::ROOM)
+                .is_some_and(|(card, ability)| entry.object.program.card == card.id
+                    && entry.object.program.ability.as_ref() == Some(&ability.id))
+        });
+        let phase_hold = stack(state).last().and_then(|entry| {
+            entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+        }).is_some_and(|ability| matches!(ability.instructions.as_slice(), [
+            crate::game::artifacts::Operation::UntapAndHoldCreaturesWithTimeCounters,
+        ]));
+        if transform_guard || !targets.is_empty() || ward_payment.is_some() || inherent_speed
+            || initiative || throne || bound_power_cost || phase_hold
+        {
             let original = events::journal(state).iter().rev().find(|row| matches!(
                 row.kind,
                 EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) if stack == original_id
@@ -875,11 +981,218 @@ pub(crate) fn copy_stack_item(
             ))?;
         }
     }
-    // Copies are not cast or triggered (`action_announcement: None`,
-    // `trigger_occurrence: None`), so `report_stack_added` emits with
-    // `cause: None` and `public_activation: None`.
-    report_stack_added(catalog, state, copy_stack, None, None)?;
+    // The copy is not itself a paid activation. A copied Equipment ability
+    // retains the original activation only for its attachment-information operand.
+    report_stack_added(catalog, state, copy_stack, equipment_activation, None, None)?;
     Ok(Some(copy_stack.0))
+}
+
+fn trigger_transform_body(
+    catalog: &Catalog,
+    ability: &str,
+    reflexive: &[Operation],
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(false);
+    }
+    let mut guarded = false;
+    let mut scan = |body: &[Operation]| {
+        visit_instruction_paths(body, |_, operation| {
+            guarded |= matches!(operation, Operation::Transform { target: None });
+        })
+        .map_err(invalid_state)
+    };
+    scan(reflexive)?;
+    if let Some(definition) = catalog.ability(ability) {
+        for body in definition.all_instruction_bodies() {
+            scan(body)?;
+        }
+    }
+    Ok(guarded)
+}
+
+/// Recover the original trigger occurrence through committed copy declarations.
+/// Untargeted copies of source-transform triggers also publish this lineage.
+pub(crate) fn original_source_transform_cause(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<events::EventId, Error> {
+    let malformed = || invalid_state("Source transform lost its original trigger occurrence");
+    if entry.object.kind != StackKind::TriggeredAbility {
+        return Err(malformed());
+    }
+    if !entry.is_copy {
+        return entry.trigger_occurrence.map(|receipt| receipt.cause)
+            .filter(|cause| events::event_at(state, *cause).is_some())
+            .ok_or_else(malformed);
+    }
+    let rows = events::journal(state);
+    let announcement = |id| rows.iter().rev().find(|row| matches!(
+        row.kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) if stack == id
+    ));
+    let mut id = entry.id;
+    let mut placed = announcement(id).ok_or_else(malformed)?;
+    while placed.cause.is_none() {
+        let edge = rows.iter().rev().find(|row| row.id < placed.id && matches!(
+            row.kind, EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared { stack, .. }) if stack == id
+        )).ok_or_else(malformed)?;
+        let EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared { original, controller, .. })
+            = &edge.kind else { return Err(malformed()) };
+        if *original >= id || (id == entry.id && *controller != entry.object.controller) {
+            return Err(malformed());
+        }
+        id = *original;
+        placed = announcement(id)
+            .filter(|row| row.id < edge.id && edge.cause == Some(row.id))
+            .ok_or_else(malformed)?;
+    }
+    let cause = placed.cause.filter(|cause| events::event_at(state, *cause).is_some()).ok_or_else(malformed)?;
+    let declaration = rows.iter().rev().find_map(|row| match &row.kind {
+        EventKind::Scheduler(SchedulerEvent::TriggerDeclared { stack, occurrence, .. })
+            if *stack == id && row.id < placed.id && row.cause == Some(cause)
+                && occurrence.cause == cause => Some(occurrence),
+        _ => None,
+    }).ok_or_else(malformed)?;
+    let discovery = declaration.discovery
+        .and_then(|id| events::event_at(state, id))
+        .ok_or_else(malformed)?;
+    if discovery.cause != Some(cause) || !matches!(&discovery.kind, EventKind::TriggerDiscovered { occurrence }
+        if occurrence.id == declaration.id && occurrence.cause == cause
+            && occurrence.source == entry.object.source
+            && occurrence.card == entry.object.program.card
+            && Some(&occurrence.ability) == entry.object.program.ability.as_ref())
+    {
+        return Err(malformed());
+    }
+    Ok(cause)
+}
+
+#[test]
+fn source_transform_guard_resolves_copy_then_skips_the_original_trigger() {
+    use crate::game::artifacts::{
+        CardFaceDefinition, CardLayout, TriggerEvent, fixture_ability, fixture_card_provenance,
+        fixture_catalog_v6,
+    };
+    use crate::game::combat::{AttackAssignment, AttackDeclaration, AttackRecipient, DeclaredAttack};
+    use crate::game::effects::{EffectProgress, InstructionOutcome};
+    use crate::game::layers::current_characteristics;
+    use crate::game::state::{FaceState, Fixture, FixtureCard, FixturePlayer, GameConfig, Zone};
+
+    let a = SeatId(0);
+    let b = SeatId(1);
+    let card = "80d318f0-f857-4c0f-84cb-066362610aa2";
+    let ability = format!("{card}:attack");
+    let definition = CardDefinition {
+        layout: CardLayout::Transform,
+        secondary_face: Some(CardFaceDefinition {
+            face_id: "other".into(),
+            name: "Other Spirit".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            subtypes: vec!["spirit".into()],
+            power: Some(3),
+            toughness: Some(3),
+            loyalty: None,
+            defense: None,
+            keywords: vec![],
+            colors: vec![],
+            mana_cost: None,
+            aura_enchant: None,
+            saga_final_chapter: None,
+            abilities: vec![],
+        }),
+        snow: false,
+        world: false,
+        id: card.into(),
+        name: "Guarded Spirit".into(),
+        card_types: vec![CardType::Creature],
+        legendary: false,
+        basic: false,
+        token: false,
+        subtypes: vec!["spirit".into()],
+        power: Some(2),
+        toughness: Some(2),
+        keywords: vec![],
+        colors: vec![],
+        color_identity: vec![],
+        mana_cost: Some(ManaCost { generic: 3, colored: [0; 6] }),
+        aura_enchant: None,
+        abilities: vec![
+            fixture_ability(format!("{card}:spell"), AbilityKind::Spell, vec![], vec![]),
+            fixture_ability(ability.clone(), AbilityKind::Triggered { event: TriggerEvent::SelfAttacked },
+                vec![], vec![Operation::Transform { target: None }]),
+        ],
+        source: fixture_card_provenance(),
+        saga_final_chapter: None,
+    };
+    let catalog = fixture_catalog_v6(vec![definition]).unwrap();
+    let mut state = State::from_fixture(&catalog, Fixture {
+        game_id: "source-transform-copy".into(),
+        seed: 18,
+        first_player: a,
+        config: GameConfig::default(),
+        players: vec![FixturePlayer { label: "A".into(), life: 40 }, FixturePlayer { label: "B".into(), life: 40 }],
+        cards: vec![FixtureCard { definition: card.into(), owner: a, controller: a,
+            zone: Zone::Battlefield, tapped: false, commander: false }],
+    }).unwrap();
+    state.scheduler.turn.number = 1;
+    state.scheduler.turn.active = a;
+    state.scheduler.turn.step = super::Step::DeclareAttackers;
+    let source = state.battlefield().next().unwrap().reference();
+    let facts = current_characteristics(&state, &catalog, source).unwrap().unwrap();
+    events::publish_attack_declaration(&mut state, &catalog, AttackDeclaration {
+        active: a,
+        members: vec![DeclaredAttack { had_counter: false, attached_attack_sources: vec![], facts,
+            recipient: AttackRecipient::Player(b), commander: None, token: None,
+            equipment: vec![], saddled: false }],
+    }, vec![AttackAssignment { attacker: source, defender: b, permanent: None }]).unwrap();
+    let TriggerProgress::Ready(mut ready) = events::next_triggers(&mut state, &[a, b]).unwrap() else {
+        panic!("one trigger should require no ordering choice");
+    };
+    assert_eq!(ready.len(), 1);
+    let triggered = ready.pop().unwrap();
+    assert_eq!(triggered.ability, ability);
+    let cause = triggered.cause;
+    place_trigger(&catalog, &mut state, triggered, None).unwrap();
+    let mut original = stack(&state).last().unwrap().clone();
+    let copy_id = copy_stack_item(&catalog, &mut state, original.id, b, None).unwrap().unwrap();
+    let mut copy = stack(&state).last().unwrap().clone();
+    assert_eq!(copy.id, copy_id);
+    validate_stack_receipt(&catalog, &state, &copy, catalog.ability(&ability).unwrap()).unwrap();
+    assert_eq!(original_source_transform_cause(&state, &copy).unwrap(), cause);
+    copy.targets_checked = true;
+    original.targets_checked = true;
+
+    let saved = serde_json::to_vec(&copy).unwrap();
+    let restored: StackEntry = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(original_source_transform_cause(&state, &restored).unwrap(), cause);
+    assert!(matches!(effects::resolve_next_instruction(&mut state, &catalog, &restored).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)));
+    assert_eq!(state.face_state(source), Some(FaceState::Back));
+    assert!(matches!(effects::resolve_next_instruction(&mut state, &catalog, &original).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Skipped)));
+    assert_eq!(state.face_state(source), Some(FaceState::Back));
+
+    let mut stale = restored;
+    stale.id = StackId(copy_id.0 + 1);
+    assert!(original_source_transform_cause(&state, &stale).is_err());
+}
+
+fn cast_arrival_matches(state: &State, arrival: events::EventId, object: &StackObject) -> bool {
+    match events::event_at(state, arrival).map(|event| &event.kind) {
+        Some(EventKind::ZoneChanged { to, destination: Zone::Stack, .. }) =>
+            to.is_some() && *to == object.source,
+        Some(EventKind::Scheduler(SchedulerEvent::PreparedCopyMade {
+            actor, carrier, source, ability, ..
+        })) => *actor == object.controller && Some(*source) == object.source
+            && Some(ability) == object.program.ability.as_ref()
+            && state.copied_token_form(*source).is_some_and(|form|
+                form.source == *carrier && form.definition == object.program.card),
+        _ => false,
+    }
 }
 
 pub(super) fn validate_cast_placement(catalog: &Catalog, state: &State, entry: &StackEntry) -> Result<(), Error> {
@@ -901,8 +1214,15 @@ pub(super) fn validate_cast_placement(catalog: &Catalog, state: &State, entry: &
             Err(invalid_state("A noncurrent spell carried an unadmitted placement receipt"))
         };
     }
-    if is_copy_spell {
-        return if receipt.is_none()
+    let paid_prepared = entry.paid_cost.as_ref().is_some_and(|paid|
+        actions::prepared_cast::has_binding(state, catalog, entry, paid));
+    let paid_cipher = super::child_cast::is_cipher_child(state, entry);
+    if is_copy_spell && !paid_prepared && !paid_cipher {
+        let is_prepared_face = entry.object.source.and_then(|source| state.object(source).ok())
+            .is_some_and(|source| source.face_state() == crate::game::state::FaceState::Back
+                && catalog.card(&source.definition).is_some_and(|definition|
+                    definition.layout == crate::game::artifacts::CardLayout::Prepare));
+        return if (!is_prepared_face || entry.is_copy) && receipt.is_none()
             && entry.action_announcement.is_none()
             && entry.paid_cost.is_none()
         {
@@ -920,9 +1240,12 @@ pub(super) fn validate_cast_placement(catalog: &Catalog, state: &State, entry: &
         || !matches!(receipt.kind, EventKind::Scheduler(SchedulerEvent::SpellPlaced { stack, actor, source: placed })
             if (stack, actor, placed) == (entry.id, entry.object.controller, source))
         || receipt.id >= announced
-        || !receipt.cause.is_some_and(|arrival| arrival < receipt.id && matches!(
-            events::event_at(state, arrival).map(|event| &event.kind),
-            Some(EventKind::ZoneChanged { to: Some(placed), destination: Zone::Stack, .. }) if *placed == source
+        || !receipt.cause.is_some_and(|arrival|
+            arrival < receipt.id && cast_arrival_matches(state, arrival, &entry.object))
+        || is_copy_spell != (paid_prepared || paid_cipher)
+        || paid_prepared && !receipt.cause.is_some_and(|arrival| matches!(
+            events::event_at(state, arrival).map(|row| &row.kind),
+            Some(EventKind::Scheduler(SchedulerEvent::PreparedCopyMade { .. }))
         ))
     {
         return Err(invalid_state("Saved cast placement differs from its real prepayment move"));
@@ -1034,11 +1357,23 @@ fn report_stack_added(
     (stack_id, controller): (StackId, SeatId),
     cause: Option<events::EventId>,
     public_activation: Option<events::EventId>,
+    prepared_wards: Option<Vec<actions::PreparedWard>>,
 ) -> Result<(), Error> {
     let entry = stack(state)
         .last()
         .filter(|entry| entry.id == stack_id)
         .ok_or_else(|| invalid_state("Stack announcement lost its new entry"))?;
+    let wards = match prepared_wards {
+        Some(wards) => wards,
+        None => actions::prepare_ward_triggers(
+            state, catalog, controller, &entry.object.targets,
+        )?,
+    };
+    if wards.iter().any(|ward| ward.controller == controller
+        || !entry.object.targets.contains(&Target::Object { object: ward.source }))
+    {
+        return Err(invalid_state("Ward observation changed its announced target"));
+    }
     let check_crime = catalog.schema_version() >= 6
         && events::has_event_time(state)
         && !entry.object.targets.is_empty()
@@ -1046,6 +1381,11 @@ fn report_stack_added(
     let disclosure = entry.object.source.and_then(|source| {
         let basis = if let Some(event) = public_activation {
             StackDisclosureBasis::PublicActivation { event }
+        } else if super::miracle::disclosed_origin(catalog, state, entry, source)
+            || effects::cipher::disclosed_origin(state, catalog, entry, source)
+            || effects::bounded_hand_cast::disclosed_equipped_parent(state, catalog, entry, source, cause)
+        {
+            StackDisclosureBasis::PublicSource
         } else {
             let card = state.object(source).ok()?;
             if card.face_down
@@ -1085,14 +1425,15 @@ fn report_stack_added(
     if check_crime {
         events::occurrences::publish_committed_crime(state, catalog, announced)?;
     }
+    events::occurrences::publish_ward_triggers(state, announced, stack_id, controller, wards)?;
     Ok(())
 }
 
 /// CR 115.7. Preserve the original announcement, including any cast-time
 /// payment and crime history. Each change is a later stack mutation.
-pub(crate) fn change_spell_target(
+pub(crate) fn change_single_target(
     state: &mut State, catalog: &Catalog, entry: &StackEntry, original: StackId,
-    previous: Target, replacement: Target,
+    previous: Target, replacement: Target, any_stack_item: bool,
 ) -> Result<(), Error> {
     let actor = entry.object.controller;
     let announcement = entry.public_announcement
@@ -1102,23 +1443,64 @@ pub(crate) fn change_spell_target(
     if stack(state).last() != Some(entry) || !entry.targets_checked
         || original == entry.id || !live(state, actor)
         || entry.object.targets != [Target::Stack { stack: original }]
-        || spell.object.kind != StackKind::Spell || spell.targets_checked
+        || (!any_stack_item && spell.object.kind != StackKind::Spell) || spell.targets_checked
         || spell.object.targets != [previous] || previous == replacement
         || !entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
-            .is_some_and(|ability| matches!(ability.instructions.as_slice(), [payment] if payment.is_retarget_payment()) || matches!(ability.instructions.as_slice(),
-                [Operation::ChangeSingleSpellTarget] | [Operation::ChangeSingleSpellTarget, Operation::LoseLifeForTargetSpellManaValue]))
-        || !effects::legal_single_change(state, catalog, spell, &replacement)?
+            .is_some_and(|ability| target_change_authority(ability, any_stack_item)
+                || (any_stack_item && entry.instruction == 0
+                    && ability.single_mode_stack_change().is_some_and(|mode|
+                        entry.triggered_modes.is_empty()
+                            && entry.paid_cost.as_ref().is_some_and(|paid|
+                                paid.declaration.modes() == [mode.id]))))
+        || !(if any_stack_item {
+            effects::legal_stack_single_change(state, catalog, spell, replacement)?
+        } else {
+            effects::legal_single_change(state, catalog, spell, &replacement)?
+        })
     {
-        return Err(invalid_state("Invalid mandatory spell target change"));
+        return Err(invalid_state("Invalid mandatory stack target change"));
     }
-    validate_public_announcement(state, entry)?;
+    validate_public_announcement(catalog, state, entry)?;
+    let spell_controller = spell.object.controller;
+    let wards = actions::prepare_ward_triggers(state, catalog, spell_controller, &[replacement])?;
     let index = stack(state).iter().position(|item| item.id == original)
         .ok_or_else(|| invalid_state("Targeted spell is no longer active"))?;
-    events::emit_caused(state, announcement, EventKind::Scheduler(SchedulerEvent::SpellTargetChanged {
-        actor, resolver: entry.id, stack: original, previous, replacement,
-    }))?;
+    let event = if any_stack_item {
+        SchedulerEvent::StackSingleTargetChanged {
+            actor, resolver: entry.id, stack: original, previous, replacement,
+        }
+    } else {
+        SchedulerEvent::SpellTargetChanged {
+            actor, resolver: entry.id, stack: original, previous, replacement,
+        }
+    };
+    let changed = events::emit_caused(state, announcement, EventKind::Scheduler(event))?;
     state.scheduler.stack[index].object.targets[0] = replacement;
+    events::occurrences::publish_ward_triggers(state, changed, original, spell_controller, wards)?;
     Ok(())
+}
+
+fn target_change_authority(ability: &AbilityDefinition, any_stack_item: bool) -> bool {
+    if any_stack_item {
+        return matches!(ability.instructions.as_slice(), [Operation::ChangeSingleStackTarget]);
+    }
+    matches!(ability.instructions.as_slice(), [payment] if payment.is_retarget_payment())
+        || matches!(ability.instructions.as_slice(), [Operation::ChangeSingleSpellTarget]
+            | [Operation::ChangeSingleSpellTarget, Operation::LoseLifeForTargetSpellManaValue])
+}
+
+fn modal_stack_change_announced(
+    state: &State,
+    cast: Option<events::EventId>,
+    disclosure: &PublicStackAnnouncement,
+    actor: SeatId,
+    original: StackId,
+) -> bool {
+    matches!(cast.and_then(|id| events::event_at(state, id)).map(|row| &row.kind),
+        Some(EventKind::SpellCast { seat, source, ability, targets, .. })
+            if *seat == actor && *source == disclosure.source
+                && disclosure.program.ability.as_ref() == Some(ability)
+                && targets.as_slice() == [Target::Stack { stack: original }])
 }
 
 fn changed_target(previous: Target, replacement: Target, current: Target) -> Option<Target> {
@@ -1130,26 +1512,42 @@ fn changed_target(previous: Target, replacement: Target, current: Target) -> Opt
 pub(super) fn restored_action_matches(
     catalog: &Catalog, state: &State, entry: &StackEntry, event: &EventKind,
 ) -> bool {
-    let EventKind::SpellCast { targets, .. } = event else { return action_matches(entry, event) };
+    let targets = match event {
+        EventKind::SpellCast { targets, .. } | EventKind::AbilityActivated { targets, .. } => targets,
+        _ => return action_matches(entry, event),
+    };
     let mut initial = entry.clone();
     initial.object.targets.clone_from(targets);
-    if !action_matches(&initial, event) { return false; }
+    action_matches(&initial, event) && restored_target_matches(catalog, state, entry, targets)
+}
+
+fn restored_target_matches(catalog: &Catalog, state: &State, entry: &StackEntry, targets: &[Target]) -> bool {
+    let mut restored = targets.to_vec();
     let mut resolvers = BTreeSet::new();
     for row in events::journal(state) {
-        let EventKind::Scheduler(SchedulerEvent::SpellTargetChanged {
-            stack, actor, resolver, previous, replacement,
-        }) = &row.kind else { continue };
+        let (any_stack_item, stack, actor, resolver, previous, replacement) = match &row.kind {
+            EventKind::Scheduler(SchedulerEvent::SpellTargetChanged {
+                stack, actor, resolver, previous, replacement,
+            }) => (false, stack, actor, resolver, previous, replacement),
+            EventKind::Scheduler(SchedulerEvent::StackSingleTargetChanged {
+                stack, actor, resolver, previous, replacement,
+            }) => (true, stack, actor, resolver, previous, replacement),
+            _ => continue,
+        };
         if *stack != entry.id { continue; }
+        if !any_stack_item && entry.object.kind != StackKind::Spell { return false; }
         let Some(parent) = row.cause.and_then(|id| events::event_at(state, id)) else { return false };
         let EventKind::Scheduler(SchedulerEvent::StackAdded {
             stack: added, controller, disclosure: Some(disclosure),
         }) = &parent.kind else { return false };
         if *resolver == entry.id || added != resolver || actor != controller
             || !resolvers.insert(*resolver) || parent.id >= row.id
-            || entry.action_announcement.is_none_or(|id| id >= parent.id)
+            || entry.action_announcement.or(entry.trigger_declaration).is_none_or(|id| id >= parent.id)
             || !disclosure.program.ability.as_deref().and_then(|id| catalog.ability(id))
-                .is_some_and(|ability| matches!(ability.instructions.as_slice(), [payment] if payment.is_retarget_payment()) || matches!(ability.instructions.as_slice(),
-                    [Operation::ChangeSingleSpellTarget] | [Operation::ChangeSingleSpellTarget, Operation::LoseLifeForTargetSpellManaValue]))
+                .is_some_and(|ability| target_change_authority(ability, any_stack_item)
+                    || (any_stack_item && ability.single_mode_stack_change().is_some()
+                        && modal_stack_change_announced(state, parent.cause,
+                            disclosure, *actor, *stack)))
             || matches!(replacement, Target::Stack { stack } if *stack == entry.id)
         {
             return false;
@@ -1163,11 +1561,11 @@ pub(super) fn restored_action_matches(
                     payer, resolver: by, stack: changed,
                 }) if payer == entry.object.controller && by == *resolver && changed == entry.id)
         }) { return false; }
-        let [current] = initial.object.targets.as_mut_slice() else { return false; };
+        let [current] = restored.as_mut_slice() else { return false; };
         let Some(next) = changed_target(*previous, *replacement, *current) else { return false; };
         *current = next;
     }
-    initial.object.targets == entry.object.targets
+    restored == entry.object.targets
 }
 
 #[test]
@@ -1216,7 +1614,7 @@ fn activation_matches(entry: &StackEntry, event: &events::EventKind) -> bool {
         && entry.object.targets == *targets
 }
 
-fn verified_public_announcement(state: &State, entry: &StackEntry) -> Option<()> {
+fn verified_public_announcement(catalog: &Catalog, state: &State, entry: &StackEntry) -> Option<()> {
     let at = entry.public_announcement?;
     let event = events::event_at(state, at)?;
     let events::EventKind::Scheduler(SchedulerEvent::StackAdded {
@@ -1233,6 +1631,8 @@ fn verified_public_announcement(state: &State, entry: &StackEntry) -> Option<()>
         && actions::uses_native_prepayment_placement(state)
     {
         entry.action_announcement
+    } else if entry.is_copy && entry.object.kind == StackKind::ActivatedAbility {
+        events::occurrences::equipped_phasing_activation(state, entry).map(|(event, _)| event.id)
     } else {
         None
     };
@@ -1244,16 +1644,24 @@ fn verified_public_announcement(state: &State, entry: &StackEntry) -> Option<()>
     {
         return None;
     }
+    if matches!(entry.trigger_context, TriggerContext::Cipher { .. })
+        && (disclosure.basis != StackDisclosureBasis::PublicSource
+            || !effects::cipher::disclosed_origin(state, catalog, entry, disclosure.source))
+    {
+        return None;
+    }
     if let StackDisclosureBasis::PublicActivation { event } = disclosure.basis {
-        if event >= at || !activation_matches(entry, &events::event_at(state, event)?.kind) {
+        if event >= at || !restored_action_matches(catalog, state, entry, &events::event_at(state, event)?.kind) {
             return None;
         }
     }
     Some(())
 }
 
-pub(super) fn validate_public_announcement(state: &State, entry: &StackEntry) -> Result<(), Error> {
-    if entry.public_announcement.is_some() && verified_public_announcement(state, entry).is_none() {
+pub(super) fn validate_public_announcement(catalog: &Catalog, state: &State, entry: &StackEntry) -> Result<(), Error> {
+    if (entry.public_announcement.is_some() || matches!(entry.trigger_context, TriggerContext::Cipher { .. }))
+        && verified_public_announcement(catalog, state, entry).is_none()
+    {
         return Err(invalid_state(
             "Saved public stack announcement differs from its stack entry",
         ));
@@ -1268,7 +1676,7 @@ pub(crate) fn public_stack_card<'a>(
     state: &State,
     entry: &StackEntry,
 ) -> Option<&'a CardDefinition> {
-    verified_public_announcement(state, entry)?;
+    verified_public_announcement(catalog, state, entry)?;
     catalog.card(&entry.object.program.card)
 }
 pub(super) fn validate_target_request(
@@ -1303,6 +1711,108 @@ pub(super) fn validate_target_request(
     Ok(())
 }
 
+pub(super) fn validate_ward_stack(state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<(), Error> {
+    let invalid = || invalid_state("Ward stack entry lost its exact occurrence");
+    let TriggerContext::Ward { against, .. } = entry.trigger_context else {
+        return Err(invalid());
+    };
+    if catalog.schema_version() < 6 || against >= entry.id
+        || entry.object.kind != StackKind::TriggeredAbility
+        || entry.object.program.ability.as_deref() != Some(events::occurrences::WARD_ABILITY)
+        || !entry.object.targets.is_empty() || entry.instruction != 0
+        || entry.action_announcement.is_some() || entry.paid_cost.is_some() || entry.note.is_some()
+        || entry.trigger_declaration.is_some() || entry.trigger_source_damage.is_some()
+        || !entry.reflexive_body.is_empty() || entry.reflexive_paid_x.is_some()
+    {
+        return Err(invalid());
+    }
+    let stack_added = |id| events::journal(state).iter().find(|row| {
+        matches!(row.kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) if stack == id)
+    });
+    let mut root = entry.id;
+    let mut announced = stack_added(root).ok_or_else(invalid)?;
+    if entry.is_copy {
+        if entry.trigger_occurrence.is_some() || announced.cause.is_some() {
+            return Err(invalid());
+        }
+        while announced.cause.is_none() {
+            let receipt = events::journal(state).iter().find(|row| {
+                row.id < announced.id && matches!(&row.kind,
+                    EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared { stack, targets, .. })
+                        if *stack == root && targets.is_empty())
+            }).ok_or_else(invalid)?;
+            let EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared {
+                original, controller, ..
+            }) = &receipt.kind else { return Err(invalid()) };
+            if *original >= root || (root == entry.id && *controller != entry.object.controller) {
+                return Err(invalid());
+            }
+            root = *original;
+            announced = stack_added(root)
+                .filter(|row| receipt.cause == Some(row.id))
+                .ok_or_else(invalid)?;
+        }
+    }
+    let bound = announced.cause.ok_or_else(invalid)?;
+    let discovery = events::journal(state).iter().find_map(|row| {
+        match &row.kind {
+            EventKind::TriggerDiscovered { occurrence } if row.cause == Some(bound) => Some(occurrence),
+            _ => None,
+        }
+    }).ok_or_else(invalid)?;
+    if (!entry.is_copy && (entry.trigger_occurrence != Some(TriggerReceiptId {
+        id: discovery.id, cause: discovery.cause, discovery: discovery.discovery,
+    }) || discovery.controller != entry.object.controller))
+        || discovery.context != entry.trigger_context || discovery.card != entry.object.program.card
+        || discovery.source != entry.object.source
+        || events::occurrences::ward_receipt(state, discovery) != entry.ward_payment
+        || entry.ward_payment.is_none()
+    {
+        return Err(invalid());
+    }
+    events::validate_trigger_receipt(state, catalog, discovery)?;
+    Ok(())
+}
+
+fn is_power_cost_modifier(ability: &AbilityDefinition) -> bool {
+    matches!(ability.instructions.as_slice(), [Operation::ModifyBoundPowerCostPermanent { .. }])
+}
+
+fn validate_power_cost_copy(
+    catalog: &Catalog, state: &State, entry: &StackEntry, ability: &AbilityDefinition,
+) -> Result<(), Error> {
+    let invalid = || invalid_state("copied power cost trigger lost its original contributor");
+    let TriggerContext::Tap { event } = entry.trigger_context else { return Err(invalid()); };
+    let stack_added = |id| events::journal(state).iter().find(|row| matches!(&row.kind,
+        EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) if *stack == id));
+    let mut id = entry.id;
+    let mut current = stack_added(id).ok_or_else(invalid)?;
+    let mut copied = false;
+    while current.cause.is_none() {
+        let copy = events::journal(state).iter().find(|row| row.id < current.id && matches!(&row.kind,
+            EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared { stack, targets, .. })
+                if *stack == id && targets.is_empty())).ok_or_else(invalid)?;
+        let EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared { original, controller, .. }) = &copy.kind
+            else { return Err(invalid()); };
+        if *original >= id || (!copied && *controller != entry.object.controller) { return Err(invalid()); }
+        id = *original;
+        current = stack_added(id).filter(|row| copy.cause == Some(row.id)).ok_or_else(invalid)?;
+        copied = true;
+    }
+    let EventKind::Scheduler(SchedulerEvent::StackAdded { controller, .. }) = &current.kind
+        else { return Err(invalid()); };
+    if !copied || current.cause != Some(event) { return Err(invalid()); }
+    let discovery = events::journal(state).iter().find_map(|row| match &row.kind {
+        EventKind::TriggerDiscovered { occurrence }
+            if row.id < current.id && occurrence.cause == event && occurrence.controller == *controller
+            && occurrence.context == entry.trigger_context && occurrence.source == entry.object.source
+            && occurrence.card == entry.object.program.card && occurrence.ability == ability.id => Some(occurrence),
+        _ => None,
+    }).ok_or_else(invalid)?;
+    events::validate_trigger_receipt(state, catalog, discovery)?;
+    Ok(())
+}
+
 pub(super) fn validate_stack_receipt(
     catalog: &Catalog,
     state: &State,
@@ -1321,7 +1831,23 @@ pub(super) fn validate_stack_receipt(
         }
         return Ok(());
     }
+    if matches!(ability.kind, AbilityKind::Triggered {
+        event: crate::game::artifacts::TriggerEvent::DungeonRoom { .. }
+    }) && (!entry.reflexive_body.is_empty()
+        || entry.reflexive_paid_x.is_some()
+        || entry.ward_payment.is_some()
+        || (!entry.is_copy && entry.trigger_declaration.is_none())
+        || (entry.is_copy && entry.trigger_occurrence.is_some()))
+    {
+        return Err(invalid_state("room stack entry has inconsistent occurrence authority"));
+    }
+    if entry.is_copy && trigger_transform_body(catalog, &ability.id, &entry.reflexive_body)? {
+        original_source_transform_cause(state, entry)?;
+    }
     let Some(receipt) = entry.trigger_occurrence else {
+        if entry.is_copy && is_power_cost_modifier(ability) {
+            return validate_power_cost_copy(catalog, state, entry, ability);
+        }
         // CR 707.10: Copied triggered abilities are placed on the stack
         // without a fresh trigger occurrence receipt.
         if entry.is_copy
@@ -1527,15 +2053,6 @@ fn printed_mana_value(cost: ManaCost, announced_x: Option<u32>) -> u32 {
     base.saturating_add(announced_x.unwrap_or(0))
 }
 
-/// CR 702.85a: True when `card` is a nonland card whose mana value is strictly
-/// less than `max_exclusive_mv`.
-pub(crate) fn cascade_card_is_eligible(card: &CardDefinition, max_exclusive_mv: u32) -> bool {
-    !card.has_type(CardType::Land)
-        && card
-            .mana_cost
-            .is_some_and(|cost| printed_mana_value(cost, None) < max_exclusive_mv)
-}
-
 /// Compute Storm (CR 702.40), Cascade (CR 702.85), and Rebound (CR 702.88)
 /// hooks for an already-announced spell on the stack.
 pub(crate) fn pending_stack_placement_hooks(
@@ -1543,7 +2060,9 @@ pub(crate) fn pending_stack_placement_hooks(
     state: &State,
     entry: &StackEntry,
 ) -> StackPlacementHooks {
-    if entry.object.kind != StackKind::Spell {
+    if entry.object.kind != StackKind::Spell
+        || entry.object.source.and_then(|source| state.object(source).ok()).is_some_and(|card| card.face_down)
+    {
         return StackPlacementHooks {
             storm_instances: 0,
             storm_copies_per_trigger: 0,
@@ -1608,96 +2127,6 @@ pub(crate) fn pending_stack_placement_hooks(
         cascade_mana_value,
         rebound_on_resolution: has_rebound && cast_from_hand,
     }
-}
-
-/// Outcome of executing one Cascade trigger (CR 702.85a).
-#[allow(dead_code)]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CascadeResolution {
-    /// Exiled cards that were not cast and were placed on the bottom of the
-    /// controller's library in a random order.
-    pub bottomed: Vec<crate::game::state::ObjectRef>,
-    /// First exiled nonland card with mana value strictly less than the
-    /// trigger's ceiling, if any. It remains in `Zone::Exile` so the caller can
-    /// offer a free cast without paying its mana cost.
-    pub hit: Option<crate::game::state::ObjectRef>,
-}
-
-/// CR 702.85a: Exile cards from the top of `controller`'s library one at a time
-/// until a nonland card with mana value strictly less than `max_exclusive_mv`
-/// is exiled (or the library is empty). All other exiled cards are placed on
-/// the bottom of `controller`'s library in a deterministic random order via
-/// `state.random_below`.
-///
-/// The hit card (if any) stays in `Zone::Exile` for the caller's free-cast
-/// offer. If the controller declines or cannot legally cast it, pass it to
-/// [`bottom_cascade_exiled_cards`].
-#[allow(dead_code)]
-pub(crate) fn execute_cascade_exile(
-    catalog: &Catalog,
-    state: &mut State,
-    controller: SeatId,
-    max_exclusive_mv: u32,
-) -> Result<CascadeResolution, Error> {
-    let mut missed = Vec::new();
-    let mut hit = None;
-    let library = state.library_objects(controller)?;
-    for top in library {
-        let Some(card_def) = state
-            .object(top)
-            .ok()
-            .and_then(|card| catalog.card(&card.definition))
-        else {
-            break;
-        };
-        let eligible = cascade_card_is_eligible(card_def, max_exclusive_mv);
-        let arrival = events::move_zone(
-            state,
-            catalog,
-            events::ZoneProposal::for_object(state, top, Zone::Exile, None)?,
-        )?;
-        if eligible {
-            hit = Some(arrival.object);
-            break;
-        }
-        missed.push(arrival.object);
-    }
-    let bottomed = bottom_cascade_exiled_cards(catalog, state, controller, &missed)?;
-    Ok(CascadeResolution { bottomed, hit })
-}
-
-/// CR 702.85a: Return exiled Cascade cards to the bottom of `owner`'s library
-/// in a deterministic random order using `state.random_below`.
-#[allow(dead_code)]
-pub(crate) fn bottom_cascade_exiled_cards(
-    catalog: &Catalog,
-    state: &mut State,
-    owner: SeatId,
-    exiled: &[crate::game::state::ObjectRef],
-) -> Result<Vec<crate::game::state::ObjectRef>, Error> {
-    if exiled.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut moved = Vec::with_capacity(exiled.len());
-    for &obj in exiled {
-        let arrival = events::move_zone(
-            state,
-            catalog,
-            events::ZoneProposal::for_object(state, obj, Zone::Library, Some(owner))?,
-        )?;
-        moved.push(arrival.object);
-    }
-    // `move_zone` pushes each card onto the top of the library, so the
-    // resulting top-first window is `moved` reversed.
-    let mut original_top = moved.clone();
-    original_top.reverse();
-    let mut bottom_order = moved;
-    for index in (1..bottom_order.len()).rev() {
-        let swap = state.random_below(Some("cascade-bottom"), (index + 1) as u64)? as usize;
-        bottom_order.swap(index, swap);
-    }
-    state.finish_scry(owner, original_top.len(), &original_top, &[], &bottom_order)?;
-    Ok(bottom_order)
 }
 
 #[cfg(test)]
@@ -1795,141 +2224,93 @@ mod tests {
     }
 
     #[test]
-    fn cascade_eligibility_excludes_lands_and_equal_or_higher_mana_values() {
-        let land = test_card("land", vec![CardType::Land], None, vec![]);
-        let cheap = test_card(
-            "cheap",
-            vec![CardType::Instant],
-            Some(ManaCost {
-                generic: 1,
-                colored: [0, 0, 0, 1, 0, 0],
-            }),
-            vec![],
-        );
-        let equal = test_card(
-            "equal",
-            vec![CardType::Sorcery],
-            Some(ManaCost {
-                generic: 2,
-                colored: [0, 0, 0, 1, 0, 0],
-            }),
-            vec![],
-        );
-        assert!(!cascade_card_is_eligible(&land, 3));
-        assert!(cascade_card_is_eligible(&cheap, 3));
-        assert!(!cascade_card_is_eligible(&equal, 3));
-        assert_eq!(
-            printed_mana_value(
-                ManaCost {
-                    generic: 1,
-                    colored: [0, 0, 0, 1, 0, 0],
-                },
-                Some(2),
-            ),
-            4
-        );
-    }
-
-    #[test]
-    fn execute_cascade_exile_hits_first_eligible_and_bottoms_misses() {
-        use crate::game::artifacts::fixture_catalog_with_tokens;
+    fn zone_color_follows_only_the_exact_resolving_permanent_spell() {
+        use crate::game::artifacts::{ObjectPredicate, TargetRequirement, fixture_catalog_v6};
+        use crate::game::effects::{resolve_next_instruction, validate_resolution_targets};
+        use crate::game::layers::{current_characteristics, validate_journal};
         use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
-        let keeper_id = "20000000-0000-0000-0000-000000000010";
-        let cheap_id = "20000000-0000-0000-0000-000000000011";
-        let land_id = "20000000-0000-0000-0000-000000000012";
-        let equal_id = "20000000-0000-0000-0000-000000000013";
-        let catalog = fixture_catalog_with_tokens(
-            vec![
-                test_card(
-                    keeper_id,
-                    vec![CardType::Instant],
-                    Some(ManaCost {
-                        generic: 1,
-                        colored: [0, 0, 0, 1, 0, 0],
-                    }),
-                    vec![],
-                ),
-                test_card(
-                    cheap_id,
-                    vec![CardType::Instant],
-                    Some(ManaCost {
-                        generic: 1,
-                        colored: [0, 0, 0, 1, 0, 0],
-                    }),
-                    vec![],
-                ),
-                test_card(land_id, vec![CardType::Land], None, vec![]),
-                test_card(
-                    equal_id,
-                    vec![CardType::Sorcery],
-                    Some(ManaCost {
-                        generic: 2,
-                        colored: [0, 0, 0, 1, 0, 0],
-                    }),
-                    vec![],
-                ),
-            ],
-            vec![],
-        )
-        .unwrap();
         let a = SeatId(0);
-        let b = SeatId(1);
-        let lib_card = |id: &str| FixtureCard {
-            definition: id.into(),
-            owner: a,
-            controller: a,
-            zone: Zone::Library,
-            tapped: false,
-            commander: false,
+        let permanent = "20000000-0000-0000-0000-000000000461";
+        let color_spell = "20000000-0000-0000-0000-000000000462";
+        let mut artifact = test_card(permanent, vec![CardType::Artifact], Some(ManaCost {
+            generic: 1, colored: [0, 0, 0, 1, 0, 0],
+        }), vec![]);
+        let permanent_ability = format!("{permanent}:spell");
+        artifact.abilities = vec![fixture_ability(
+            permanent_ability.clone(), AbilityKind::Spell, vec![], vec![],
+        )];
+        let mut changer = test_card(color_spell, vec![CardType::Instant], Some(ManaCost {
+            generic: 1, colored: [0; 6],
+        }), vec![]);
+        let changer_ability = format!("{color_spell}:spell");
+        changer.abilities = vec![fixture_ability(
+            changer_ability.clone(), AbilityKind::Spell,
+            vec![TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Stack, Zone::Battlefield], ..Default::default()
+            }}],
+            vec![Operation::SetTargetZoneColor { target: 0, colors: vec![ManaColor::Blue] }],
+        )];
+        let catalog = fixture_catalog_v6(vec![artifact, changer]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "exact-spell-color".into(), seed: 4, first_player: a, config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: [permanent, color_spell].into_iter().map(|definition| FixtureCard {
+                definition: definition.into(), owner: a, controller: a, zone: Zone::Hand,
+                tapped: false, commander: false,
+            }).collect(),
+        }).unwrap();
+        let put_spell = |state: &mut State, id: &str, ability, targets| {
+            let object = state.objects_in(a, Zone::Hand).iter()
+                .find_map(|id_in_hand| state.card(*id_in_hand).filter(|card| card.definition == id))
+                .unwrap().reference();
+            let source = state.move_object(object, Zone::Stack, Some(a)).unwrap();
+            let (stack_id, _) = insert_stack(state, StackObject {
+                controller: a, kind: StackKind::Spell, source: Some(source),
+                program: ProgramRef { card: id.into(), ability }, targets,
+            }, TriggerContext::None, None, None, None).unwrap();
+            (source, stack_id)
         };
-        // Bottom -> top: keeper, cheap (MV 2), land, equal (MV 3).
-        let mut state = State::from_fixture(
-            &catalog,
-            Fixture {
-                game_id: "cascade-exile".into(),
-                seed: 7,
-                first_player: a,
-                config: GameConfig::default(),
-                players: vec![
-                    FixturePlayer {
-                        label: "A".into(),
-                        life: 40,
-                    },
-                    FixturePlayer {
-                        label: "B".into(),
-                        life: 40,
-                    },
-                ],
-                cards: vec![
-                    lib_card(keeper_id),
-                    lib_card(cheap_id),
-                    lib_card(land_id),
-                    lib_card(equal_id),
-                ],
-            },
-        )
-        .unwrap();
-        let _ = b;
+        let (colored_spell, old_id) =
+            put_spell(&mut state, permanent, Some(permanent_ability), Vec::new());
+        let (_, _) = put_spell(&mut state, color_spell, Some(changer_ability), vec![Target::Stack { stack: old_id }]);
+        let mut entry = stack(&state).last().unwrap().clone();
+        let mut wrong = entry.clone();
+        wrong.object.targets = vec![Target::Object { object: colored_spell }];
+        assert!(!validate_resolution_targets(&state, &catalog, &wrong).unwrap());
+        assert!(validate_resolution_targets(&state, &catalog, &entry).unwrap());
+        entry.targets_checked = true;
+        resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        let colors = |state: &State, object| current_characteristics(state, &catalog, object)
+            .unwrap().unwrap().colors;
+        assert_eq!(colors(&state, colored_spell), vec![ManaColor::Blue]);
+        validate_journal(&state, &catalog).unwrap();
 
-        let outcome = execute_cascade_exile(&catalog, &mut state, a, 3).unwrap();
-        let hit = outcome.hit.expect("expected eligible card");
-        assert_eq!(state.object(hit).unwrap().zone, Zone::Exile);
-        assert_eq!(state.object(hit).unwrap().definition.as_str(), cheap_id);
-        assert_eq!(outcome.bottomed.len(), 2);
-
-        let library_after = state.library_objects(a).unwrap();
-        assert_eq!(library_after.len(), 3);
-        assert_eq!(
-            state.object(library_after[0]).unwrap().definition.as_str(),
-            keeper_id
-        );
-        let mut bottom_defs = vec![
-            state.object(library_after[1]).unwrap().definition.as_str(),
-            state.object(library_after[2]).unwrap().definition.as_str(),
-        ];
-        bottom_defs.sort();
-        assert_eq!(bottom_defs, vec![land_id, equal_id]);
+        let lacer = stack(&state).last().unwrap().clone();
+        let retire = |state: &mut State, entry: &StackEntry, zone: Zone| {
+            let proposal = events::ZoneProposal::for_object(state, entry.object.source.unwrap(), zone, None).unwrap();
+            let arrival = events::move_stack_spell_zone(state, &catalog, entry, proposal).unwrap();
+            let retired = state.scheduler.stack.pop().unwrap();
+            assert_eq!(retired.id, entry.id);
+            arrival.object
+        };
+        retire(&mut state, &lacer, Zone::Graveyard);
+        assert_eq!(colors(&state, colored_spell), vec![ManaColor::Blue]);
+        let copy_id = copy_stack_item(&catalog, &mut state, old_id, a, None).unwrap().unwrap();
+        let copy = stack(&state).last().unwrap().clone();
+        assert_eq!(copy.id, copy_id);
+        assert_eq!(colors(&state, copy.object.source.unwrap()), vec![ManaColor::Red]);
+        let copy_token = retire(&mut state, &copy, Zone::Battlefield);
+        assert_eq!(colors(&state, copy_token), vec![ManaColor::Red]);
+        let original = stack(&state).last().unwrap().clone();
+        let arrived = retire(&mut state, &original, Zone::Battlefield);
+        assert_eq!(colors(&state, arrived), vec![ManaColor::Blue]);
+        validate_journal(&state, &catalog).unwrap();
+        assert!(state.object(colored_spell).is_err());
+        let proposal = events::ZoneProposal::for_object(&state, arrived, Zone::Graveyard, None).unwrap();
+        let departed = events::move_zone(&mut state, &catalog, proposal).unwrap().object;
+        assert_eq!(colors(&state, departed), vec![ManaColor::Red]);
+        assert!(state.continuous_effects.is_empty());
     }
 
     #[test]

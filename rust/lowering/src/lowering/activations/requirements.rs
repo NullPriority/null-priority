@@ -312,6 +312,7 @@ pub(super) fn checked_boast_descriptor(
         ));
     }
     push_activation_limit(requirements, ActivationUseLimit::OncePerTurn)?;
+    requirements.boast = true;
     Ok(true)
 }
 
@@ -945,6 +946,27 @@ pub(super) fn lower_local_mana_adjustment(
         "ability_local_mana_reduction.schema_version",
     )?;
     let adjustment = match schema_version {
+        3 => {
+            let obj = has_exact_keys(
+                raw_adj, &["generic", "maximum_power", "schema_version", "target_metric"],
+                "targeted activation mana reduction",
+            )?;
+            if exact_u16(&obj["generic"], "targeted activation mana reduction.generic")? != 1 {
+                return Err(LoweringError::native("target power reduction requires its printed unit discount"));
+            }
+            let scaling = match exact_str(&obj["target_metric"], "targeted activation mana reduction.target_metric")? {
+                "power" if obj["maximum_power"].is_null() => ActivationManaScaling::TargetCreaturePower,
+                "power_at_most" => ActivationManaScaling::TargetCreaturePowerAtMost {
+                    maximum: exact_i32(&obj["maximum_power"], "targeted activation mana reduction.maximum_power")?,
+                },
+                _ => return Err(LoweringError::native("unsupported target power reduction parameter")),
+            };
+            ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: ManaCost { generic: 1, colored: [0; 6] },
+                scaling,
+            }
+        }
         2 if map.contains_key("direction") => {
             let obj = has_exact_keys(
                 raw_adj,

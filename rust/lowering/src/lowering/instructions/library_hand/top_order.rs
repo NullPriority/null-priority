@@ -103,6 +103,9 @@ pub(crate) fn require_library_event_zone(ctx: &LoweringContext<'_>, op: &str) ->
     let ab = require_ability(ctx, op)?;
     if LIBRARY_EVENTS.contains(&(ab.event.as_str(), ab.active_zone.as_str()))
         || is_admitted_saga_chapter_event(&ab.event, &ab.active_zone)
+        || (op == "mill" && ab.has_capability("zone.mill.fixed")
+            && crate::lowering::triggers::tap_mana::is_self_tap_transition(ctx.schema_version, ab, false))
+        || crate::lowering::layouts_extra::has_checked_room_unlock(ctx)
     {
         Ok(())
     } else {

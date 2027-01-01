@@ -264,6 +264,41 @@ mod tests {
     }
 
     #[test]
+    fn subtype_token_control_preserves_both_predicate_terms_and_rejects_invalid_token_operand() {
+        let mut effect = json!({
+            "op": "gain_control_set",
+            "controller": "$controller",
+            "duration": "zone_object",
+            "predicate": {
+                "token": true,
+                "subtypes_all": ["rat"],
+                "zones": ["battlefield"],
+            },
+            "source": "$source",
+            "steps": ["gain_control"],
+        });
+        let operation = lower(6, effect.clone()).unwrap();
+        let Operation::GainControlSet {
+            predicate,
+            duration,
+            untap,
+            haste,
+            untap_before_control,
+        } = operation
+        else {
+            panic!("expected a control-set operation");
+        };
+        assert_eq!(predicate.token, Some(true));
+        assert_eq!(predicate.subtypes_all, vec!["rat"]);
+        assert!(predicate.types_all.is_empty());
+        assert_eq!(duration, Duration::ZoneObject);
+        assert!(!untap && !haste && !untap_before_control);
+
+        effect["predicate"]["token"] = json!("true");
+        assert!(lower(6, effect).is_err());
+    }
+
+    #[test]
     fn lowers_karrthus_insurrection_mob_rule_broadcast_and_brand() {
         let karrthus = lower(
             6,

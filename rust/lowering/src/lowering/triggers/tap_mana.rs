@@ -36,7 +36,23 @@ fn lower_qualified_tap(ability: &AbilityIR) -> Option<AbilityKind> {
         zones: vec![Zone::Battlefield],
         ..ObjectPredicate::default()
     };
+    let mut subject = SubjectRelation::Any;
     let mana_scope = match ability.event.as_str() {
+        "permanent.tapped_for_mana" => {
+            if !ability.has_capability("trigger.event.source_tap_for_mana")
+                || !json_exact_eq(condition_opt(ability)?, &json!({"all": [
+                    {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+                    {"field": "player", "op": "eq", "value": "$source.controller"}
+                ]}))
+            {
+                return None;
+            }
+            // A native paid mana tap commits only under the activating source
+            // controller. Source matching uses the committed incarnation.
+            subject = SubjectRelation::Source;
+            predicate.controller = ControllerRelation::ContextController;
+            TapManaScope::PositivePaidMana
+        }
         "land.tapped_for_mana" => {
             predicate.types_all.push(CardType::Land);
             if let Some(condition) = condition_opt(ability) {
@@ -79,7 +95,7 @@ fn lower_qualified_tap(ability: &AbilityIR) -> Option<AbilityKind> {
     let subscription = Subscription {
         source: SourceRoster::Battlefield,
         timing: Timing::Tap {
-            subject: SubjectRelation::Any,
+            subject,
             predicate,
             becomes_tapped: true,
             mana_scope,
@@ -92,9 +108,67 @@ fn lower_qualified_tap(ability: &AbilityIR) -> Option<AbilityKind> {
     Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) })
 }
 
+pub(crate) fn power_cost_contributor_subscription(ability: &AbilityIR) -> Option<Subscription> {
+    if ability.event != "permanent.tap" || ability.requires_arbiter || ability.trust_level != "trusted"
+        || !eligible_shell(ability, &["battlefield"], true, false, false, false, false, true)
+        || !ability.modes.is_empty() || ability.effects.len() != 1
+        || !["activation.crew.fixed_power", "trigger.result.crew_saddle_contributor_bonus",
+            "resolution.event_object.fixed_result"].iter().all(|cap| ability.has_capability(cap))
+    {
+        return None;
+    }
+    let condition = condition_opt(ability)?;
+    let source = json!({"field":"card", "op":"eq", "value":"$source.ref"});
+    let mana_scope = if !ability.has_capability("activation.saddle.fixed_power") && json_exact_eq(condition,
+        &json!({"all":[source, {"field":"power_cost_kind", "op":"eq", "value":"crew"}]})) {
+        TapManaScope::CrewPayment
+    } else if ability.has_capability("activation.saddle.fixed_power") && json_exact_eq(condition,
+        &json!({"all":[source, {"field":"power_cost_kind", "op":"in", "value":["crew","saddle"]},
+            {"field":"main_phase_power_cost", "op":"eq", "value":true}]})) {
+        TapManaScope::CrewOrSaddlePaymentInOwnMain
+    } else {
+        return None;
+    };
+    let subscription = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Tap {
+            subject: SubjectRelation::Source,
+            predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+            becomes_tapped: true,
+            mana_scope,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    subscription.validate().ok()?;
+    Some(subscription)
+}
+
+/// A fixed instruction accepting a tap state must share the exact
+/// source-bound subscription lowered for placement.
+pub(crate) fn is_self_tap_transition(schema: u16, ability: &AbilityIR, expected_tapped: bool) -> bool {
+    schema >= 6 && matches!(
+        lower_tap_subscription(schema, ability),
+        Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) })
+            if sub.limit.is_none() && sub.intervening.is_none()
+                && matches!(sub.timing, Timing::Tap {
+                    subject: SubjectRelation::Source, ref predicate, becomes_tapped, mana_scope: TapManaScope::AnyTap,
+                } if becomes_tapped == expected_tapped
+                    && *predicate == (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }))
+    )
+}
+
 pub(super) fn lower_tap_subscription(schema_version: u16, ability: &AbilityIR) -> Option<AbilityKind> {
+    if ability.has_capability("trigger.result.crew_saddle_contributor_bonus") {
+        return (schema_version >= 6).then(|| power_cost_contributor_subscription(ability))
+            .flatten().map(|sub| AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) });
+    }
     if schema_version >= 6
-        && matches!(ability.event.as_str(), "land.tapped_for_mana" | "permanent.tap")
+        && matches!(
+            ability.event.as_str(),
+            "land.tapped_for_mana" | "permanent.tapped_for_mana" | "permanent.tap"
+        )
         && let Some(kind) = lower_qualified_tap(ability)
     {
         return Some(kind);
@@ -356,6 +430,40 @@ mod tests {
     }
 
     #[test]
+    fn power_cost_contributor_lowering_keeps_the_paid_source_and_main_phase_scope() {
+        let source = json!({"field":"card","op":"eq","value":"$source.ref"});
+        let kind = json!({"field":"power_cost_kind","op":"eq","value":"crew"});
+        let mut ability = make_tap_ability("permanent.tap", Some(json!({"all":[source,kind]})),
+            &[COVERAGE_FRAGMENT]);
+        ability.capability_dependencies = [
+            "activation.crew.fixed_power", "trigger.result.crew_saddle_contributor_bonus",
+            "resolution.event_object.fixed_result",
+        ].map(str::to_owned).to_vec();
+        let expected = |scope| matches!(
+            lower_tap_subscription(6, &ability),
+            Some(AbilityKind::Triggered {event: TriggerEvent::Subscription(sub)})
+                if matches!(sub.timing, Timing::Tap { subject: SubjectRelation::Source,
+                    becomes_tapped: true, mana_scope, .. } if mana_scope == scope)
+        );
+        assert!(expected(TapManaScope::CrewPayment));
+        assert!(lower_tap_subscription(5, &ability).is_none());
+        ability.capability_dependencies.push("activation.saddle.fixed_power".into());
+        ability.event_condition = Some(json!({"all":[source,
+            {"field":"power_cost_kind","op":"in","value":["crew","saddle"]},
+            {"field":"main_phase_power_cost","op":"eq","value":true}]}));
+        let sub = power_cost_contributor_subscription(&ability).unwrap();
+        assert!(matches!(sub.timing, Timing::Tap {
+            subject: SubjectRelation::Source,
+            mana_scope: TapManaScope::CrewOrSaddlePaymentInOwnMain, ..
+        }));
+        ability.event_condition.as_mut().unwrap()["all"][2]["value"] = json!(false);
+        assert!(lower_tap_subscription(6, &ability).is_none());
+        ability.event_condition.as_mut().unwrap()["all"][2]["value"] = json!(true);
+        ability.event_condition.as_mut().unwrap()["all"][0]["value"] = json!("$context.card");
+        assert!(lower_tap_subscription(6, &ability).is_none());
+    }
+
+    #[test]
     fn land_mana_taps_require_positive_production_and_exact_qualifiers() {
         let cases = [
             (None, ControllerRelation::Any, None, false),
@@ -396,6 +504,35 @@ mod tests {
             let ability = make_tap_ability("land.tapped_for_mana", Some(condition), &[COVERAGE_FRAGMENT]);
             assert!(lower_tap_subscription(6, &ability).is_none());
         }
+    }
+
+    #[test]
+    fn source_paid_mana_tap_binds_source_incarnation_and_activating_controller() {
+        let condition = json!({"all": [
+            {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+            {"field": "player", "op": "eq", "value": "$source.controller"}
+        ]});
+        let mut ability = make_tap_ability(
+            "permanent.tapped_for_mana", Some(condition.clone()), &[COVERAGE_FRAGMENT],
+        );
+        ability.capability_dependencies.push("trigger.event.source_tap_for_mana".into());
+        assert!(lower_tap_subscription(5, &ability).is_none());
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+            lower_tap_subscription(6, &ability) else { panic!("expected source tap"); };
+        assert!(matches!(sub.timing, Timing::Tap {
+            subject: SubjectRelation::Source,
+            predicate,
+            becomes_tapped: true,
+            mana_scope: TapManaScope::PositivePaidMana,
+        } if predicate.controller == ControllerRelation::ContextController && predicate.types_all.is_empty()));
+
+        for (index, other) in [(0, "$event.object_id"), (1, "$controller")] {
+            let mut wrong = ability.clone();
+            wrong.event_condition.as_mut().unwrap()["all"][index]["value"] = json!(other);
+            assert!(lower_tap_subscription(6, &wrong).is_none());
+        }
+        ability.capability_dependencies.clear();
+        assert!(lower_tap_subscription(6, &ability).is_none());
     }
 
     #[test]

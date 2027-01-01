@@ -525,9 +525,6 @@ fn lower_damage_dealt_lossless(
         }
     }
 
-    if !saw_source_relation {
-        return Ok(None);
-    }
     if saw_source_logical_id && filter.source_relation != DamageSourceRelation::Source {
         return Ok(None);
     }
@@ -554,6 +551,13 @@ fn lower_damage_dealt_lossless(
             return Ok(None);
         }
         filter.source_predicate = Some(source_predicate);
+    }
+    if !saw_source_relation
+        && (!ability.capability_dependencies.iter().any(|cap| {
+            cap == "resolution.event_player.damage_dealer_optional_draw"
+        }) || filter.combat_dealer_characteristics().is_none())
+    {
+        return Ok(None);
     }
     if filter.validate().is_err() {
         return Ok(None);

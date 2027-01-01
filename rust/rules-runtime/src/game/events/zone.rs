@@ -600,7 +600,7 @@ fn matches_graveyard_exile_replacement(
     // library, etc.) on its active face, unless phased out or face down on the
     // battlefield (CR 702.26b / CR 708.2a).
     if !(before.origin == Zone::Battlefield && (subject.phased_out || subject.face_down))
-        && subject_definition.abilities.iter().any(|ability| {
+        && subject_definition.live_programs(subject).iter().any(|ability| {
             matches!(
                 &ability.kind,
                 AbilityKind::Entry {
@@ -642,7 +642,7 @@ fn matches_graveyard_exile_replacement(
         let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
             "graveyard exile replacement source has no loaded definition",
         ))?;
-        for ability in &source_definition.abilities {
+        for ability in source_definition.live_programs(source) {
             let AbilityKind::Entry {
                 rule: EntryRule::GraveyardExileReplacement { scope },
             } = &ability.kind
@@ -748,7 +748,7 @@ fn matches_noncast_entry_exile_for_form(
         let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
             "noncast creature entry exile source has no loaded definition",
         ))?;
-        for ability in &source_definition.abilities {
+        for ability in source_definition.live_programs(source) {
             let AbilityKind::Entry {
                 rule: EntryRule::NoncastCreatureEntryExile { nontoken_only },
             } = &ability.kind
@@ -831,11 +831,18 @@ impl ZoneBasis {
                     "a departed token cannot move to another zone",
                 ));
             }
-            // CR 704.5e: copies currently use ObjectKind::Token + copied_token_form.
-            // Reject attempts to move a copy that has already ceased outside battlefield/stack.
+            // CR 704.5e still applies at the next SBA check. The only
+            // immediate cast out of a ceasing zone is from the exact
+            // fresh copy made by the resolving Cipher trigger (CR 707.12).
             if state.copied_token_form(proposal.object).is_some()
                 && !matches!(proposal.origin, Zone::Battlefield | Zone::Stack)
                 && proposal.destination != Zone::Outside
+                && !(proposals.len() == 1
+                    && options.cause.is_some_and(|creation|
+                        *options == ZoneOptions { cause: Some(creation), ..Default::default() }
+                            && crate::game::effects::cipher::authorizes_copy_cast_move(
+                                state, catalog, proposal, creation,
+                            )))
             {
                 return Err(EventError::Invalid(
                     "a copy outside the battlefield or stack has ceased to exist",
@@ -964,7 +971,10 @@ impl ZoneBasis {
                 transformed,
                 options.counterless_stun_return.is_some(),
                 options.distinct_land_entry == Some(proposal.object),
+                options.throne_entry == Some(proposal.object),
                 face_down,
+                options.fixed_entry_counter.and_then(|(subject, counter)|
+                    (subject == proposal.object).then_some(counter)),
             )? {
                 if entry.extended {
                     entries.push(entry);
@@ -1222,6 +1232,11 @@ pub struct ZoneOptions {
     pub counterless_stun_return: Option<EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distinct_land_entry: Option<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub throne_entry: Option<ObjectRef>,
+    /// One counter placement bound to its exact returning incarnation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_entry_counter: Option<(ObjectRef, crate::game::artifacts::instruction::LinkedEntryCounter)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entry_counters: Vec<ConditionalEntryCounter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1245,7 +1260,8 @@ pub struct ConditionalEntryCounter {
     pub object: ObjectRef,
     pub kind: crate::game::artifacts::CounterKind,
     pub count: u32,
-    pub required_type: crate::game::artifacts::CardType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_type: Option<crate::game::artifacts::CardType>,
 }
 
 fn is_proposed_battlefield_entry(proposals: &[ZoneProposal], object: ObjectRef) -> bool {
@@ -1262,6 +1278,8 @@ impl ZoneOptions {
             && self.enters_transformed.is_empty()
             && self.counterless_stun_return.is_none()
             && self.distinct_land_entry.is_none()
+            && self.throne_entry.is_none()
+            && self.fixed_entry_counter.is_none()
             && self.cause.is_none()
             && self.entry_counters.is_empty()
             && self.library_positions.is_empty()
@@ -1274,6 +1292,10 @@ impl ZoneOptions {
         catalog: &Catalog,
         proposals: &[ZoneProposal],
     ) -> Result<(), EventError> {
+        if self.throne_entry.is_some() {
+            crate::game::effects::throne::validate_entry_option(state, catalog, self, proposals)
+                .map_err(EventError::Dependency)?;
+        }
         if self.counterless_stun_return.is_some() && self.distinct_land_entry.is_some() {
             return Err(EventError::Invalid("conflicting entry counter origins"));
         }
@@ -1321,6 +1343,16 @@ impl ZoneOptions {
             {
                 return Err(EventError::Invalid("distinct-land counters lack their exact hand entry"));
             }
+        }
+        if let Some((object, counter)) = self.fixed_entry_counter
+            && (catalog.schema_version() < 6 || counter.count == 0
+                || self.cause.is_none()
+                || self.counterless_stun_return.is_some() || self.distinct_land_entry.is_some()
+                || self.throne_entry.is_some() || !self.entry_counters.is_empty()
+                || !matches!(proposals, [proposal] if proposal.object == object
+                    && proposal.origin == Zone::Graveyard && proposal.destination == Zone::Battlefield))
+        {
+            return Err(EventError::Invalid("fixed return counter requires its exact sourced battlefield arrival"));
         }
         let mut conditional = BTreeSet::new();
         if !self.entry_counters.is_empty()
@@ -1393,6 +1425,8 @@ impl ZoneOptions {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ZoneDraft {
     face_down: Option<crate::game::state::FaceDownForm>,
+    sneak_entry: Option<crate::game::combat::PaidUnblockedDeparture>,
+    cast_back: Option<ObjectRef>,
     effect_sacrifice: bool,
     proposals: Vec<ZoneProposal>,
     basis: ZoneBasis,
@@ -1408,6 +1442,31 @@ pub struct ZoneDraft {
 }
 
 impl ZoneDraft {
+    /// Physical battlefield objects whose actual replacement-aware destination is exile.
+    pub(crate) fn physical_battlefield_exile_departures(&self) -> impl Iterator<Item = ObjectRef> + '_ {
+        self.resolved.movements().iter().zip(&self.basis.prior)
+            .filter(|(movement, before)| before.origin == Zone::Battlefield
+                && before.physical.is_some() && movement.destination() == Zone::Exile)
+            .map(|(_, before)| before.object)
+    }
+
+    pub(crate) fn select_cast_face(
+        &mut self,
+        source: ObjectRef,
+        face: crate::game::state::FaceState,
+    ) -> Result<(), EventError> {
+        if face == crate::game::state::FaceState::Front {
+            return Ok(());
+        }
+        if !matches!(self.resolved.movements(), [move_]
+            if move_.reference() == source && move_.destination() == Zone::Stack)
+            || self.cast_back.replace(source).is_some()
+        {
+            return Err(EventError::Invalid("selected face needs the exact cast arrival"));
+        }
+        Ok(())
+    }
+
     /// Re-derived after every replacement choice. This is an effect, not a paid cost.
     pub(crate) fn mark_source_sacrifice(
         &mut self, source: ObjectRef, controller: SeatId,
@@ -1453,6 +1512,11 @@ impl ZoneDraft {
         }
         self.effect_sacrifice = true;
         Ok(self)
+    }
+
+    pub(super) fn is_single_hand_arrival(&self, object: ObjectRef) -> bool {
+        matches!(self.resolved.movements(), [movement]
+            if movement.reference() == object && movement.destination() == Zone::Hand)
     }
 
     pub(super) fn proposals(&self) -> &[ZoneProposal] {
@@ -1635,6 +1699,8 @@ fn progress(
     );
     Ok(ZoneProgress::Complete(ZoneDraft {
         face_down: None,
+        sneak_entry: None,
+        cast_back: None,
         effect_sacrifice: false,
         proposals,
         basis,
@@ -1906,6 +1972,7 @@ impl ZonePublication {
         } else {
             None
         };
+        let entered_face_down = super::has_event_time(state) && entry.is_some() && arrived.face_down;
         let face_up_exile = self.destination == Zone::Exile
             && state.object(to).is_ok_and(|card| !card.face_down);
         let kind = EventKind::ZoneChanged {
@@ -1929,6 +1996,7 @@ impl ZonePublication {
                 unpaid_tribute_link: self.unpaid_tribute_link,
                 commander,
                 sacrificed: self.sacrificed && public_object_zone(self.origin),
+                entered_face_down,
                 milled: self.milled
                     && self.origin == Zone::Library
                     && self.destination == Zone::Graveyard,
@@ -1941,6 +2009,29 @@ impl ZonePublication {
             emit(state, kind)?
         };
         Ok(event)
+    }
+}
+
+impl EventKind {
+    /// Match a committed payment to the announced object even when its old zone
+    /// was private. A private departure never discloses an object reference.
+    pub(crate) fn matches_cast_arrival(
+        &self,
+        origin: Zone,
+        announced: ObjectRef,
+        spell: ObjectRef,
+    ) -> bool {
+        announced.id == spell.id
+            && announced.incarnation.checked_add(1) == Some(spell.incarnation)
+            && matches!(self, Self::ZoneChanged {
+                origin: actual_origin,
+                from,
+                to: Some(arrived),
+                destination: Zone::Stack,
+                ..
+            } if *actual_origin == origin
+                && *arrived == spell
+                && *from == public_object_zone(origin).then_some(announced))
     }
 }
 
@@ -2173,6 +2264,7 @@ struct DiesObserverDemands {
     effective: bool,
     counters: bool,
     modified: bool,
+    damage_source: bool,
 }
 
 fn dies_observer_demands(
@@ -2199,7 +2291,7 @@ fn dies_observer_demands(
                     } else {
                         catalog
                             .card(&card.definition)
-                            .map(|def| (def, def.abilities.as_slice()))
+                            .map(|def| (def, crate::game::artifacts::LiveAbilityPrograms::single(&def.abilities)))
                     }
                 } else {
                     super::occurrences::source_programs(&read, catalog, card)?
@@ -2207,8 +2299,35 @@ fn dies_observer_demands(
                     continue;
                 };
                 for ability in programs {
-                    if let crate::game::artifacts::AbilityKind::Triggered {
-                        event: crate::game::artifacts::TriggerEvent::DiesObserverFiltered {
+                    use crate::game::artifacts::{AbilityKind, Operation, TriggerEvent};
+                    use crate::game::artifacts::quantity::{
+                        AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
+                    };
+                    use crate::game::events::{Cardinality, SourceRoster, Timing, ZoneTiming};
+
+                    if let AbilityKind::Triggered { event } = &ability.kind
+                        && zone == Zone::Battlefield
+                        && matches!(&ability.instructions[..], [Operation::DamageFromOccurrence {
+                            amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                                characteristic: PaidObjectCharacteristic::Power,
+                                read: ObjectRead::CurrentOrDeparture,
+                            }), ..
+                        }])
+                        && (matches!(event, TriggerEvent::DiesObserverFiltered {
+                            source: SourceRoster::Battlefield, ..
+                        }) || (!event.subscriptions().is_empty() && event.subscriptions().iter().all(|sub| {
+                            sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
+                                && matches!(sub.timing, Timing::Zone { transition: ZoneTiming::Dies, .. }
+                                    | Timing::ZoneFiltered { transition: ZoneTiming::Dies, .. })
+                        })))
+                    {
+                        // Before discovery there is no waiting or stacked trigger
+                        // yet. Preserve the dying creature's own source traits.
+                        demands.effective = true;
+                        demands.damage_source = true;
+                    }
+                    if let AbilityKind::Triggered {
+                        event: TriggerEvent::DiesObserverFiltered {
                             source: roster,
                             filter,
                             ..
@@ -2223,9 +2342,9 @@ fn dies_observer_demands(
                         if filter.require_modified {
                             demands.modified = true;
                         }
-                        if demands.effective && demands.counters && demands.modified {
-                            return Ok(demands);
-                        }
+                    }
+                    if demands.effective && demands.counters && demands.modified && demands.damage_source {
+                        return Ok(demands);
                     }
                 }
             }
@@ -2273,6 +2392,8 @@ fn commit_zone_transaction(
             cards.reverse();
         }
     }
+    let bestowed_entry = attachment.is_some_and(|(_, prepared)|
+        state.object(prepared.source).is_ok_and(|card| card.is_bestowed()));
     if let Some((enchant, prepared)) = attachment {
         let [movement] = draft.resolved.movements() else {
             return Err(EventError::Invalid(
@@ -2295,10 +2416,9 @@ fn commit_zone_transaction(
             || before.origin != prepared.origin
             || prepared.controller != controller
             || movement.destination() != Zone::Battlefield
-            || catalog
-                .card(&before.definition)
-                .and_then(|card| card.aura_enchant.as_ref())
-                != Some(enchant)
+            || !state.object(before.object).is_ok_and(|source|
+                catalog.card(&before.definition).and_then(|card| card.live_aura_enchant(source)) == Some(enchant)
+                || crate::game::attachments::bestowed_enchant(catalog, source).as_ref() == Some(enchant))
         {
             return Err(EventError::Invalid(
                 "Aura attachment does not bind this zone transition",
@@ -2334,7 +2454,9 @@ fn commit_zone_transaction(
             && attachment.is_none()
             && catalog
                 .card(&before.definition)
-                .is_some_and(|card| card.aura_enchant.is_some())
+                .is_some_and(|card| state.object(before.object).is_ok_and(|source| {
+                    card.live_aura_enchant(source).is_some()
+                }))
         {
             return Err(EventError::Unsupported(
                 "Aura requires exact precommit attachment",
@@ -2353,7 +2475,10 @@ fn commit_zone_transaction(
             enters_transformed,
             draft.options.counterless_stun_return.is_some(),
             draft.options.distinct_land_entry == Some(proposal.object),
+            draft.options.throne_entry == Some(proposal.object),
             draft.face_down.is_some(),
+            draft.options.fixed_entry_counter.and_then(|(subject, counter)|
+                (subject == proposal.object).then_some(counter)),
         )?;
         let mut result = if let Some(plan) = &plan {
             plan.result(draft.accepted.iter().filter_map(|receipt| {
@@ -2365,7 +2490,10 @@ fn commit_zone_transaction(
             EntryResult::default()
         };
         if let Some(plan) = plan.as_mut() {
-            plan.finish_riot_counters(state, catalog, before, &mut result)?;
+            plan.finish_riot_counters(
+                state, catalog, before, &mut result,
+                draft.options.throne_entry == Some(proposal.object),
+            )?;
         }
         let keyword_counter = result.keyword_counter;
         let unpaid_tribute_link = result.unpaid_tribute_link.clone();
@@ -2512,6 +2640,9 @@ fn commit_zone_transaction(
                 if observer_demands.effective {
                     demand.effective = true;
                 }
+                if observer_demands.damage_source {
+                    demand.damage = true;
+                }
                 if self_needs_counters {
                     demand.counters = true;
                 }
@@ -2539,9 +2670,41 @@ fn commit_zone_transaction(
         };
         paid.push(event);
     }
+    let modal_back_entries = draft.resolved.movements().iter()
+        .filter(|movement| movement.origin() == Zone::Stack && movement.destination() == Zone::Battlefield)
+        .filter_map(|movement| {
+            let source = state.object(movement.reference()).ok()?;
+            let definition = catalog.card(&source.definition)?;
+            definition.modal_back_resolves_to_battlefield(source).then_some(movement.reference())
+        })
+        .collect::<BTreeSet<_>>();
+    let room_arrivals = draft.resolved.movements().iter().zip(&publications)
+        .map(|(movement, publication)| {
+            let before = state.object(movement.reference())?;
+            let printed_room = publication.destination == Zone::Battlefield && draft.face_down.is_none()
+                && catalog.card(&before.definition)
+                    .is_some_and(|definition| definition.printed_room_faces().is_some());
+            let initial = (before.zone == Zone::Stack).then(|| match before.face_state() {
+                crate::game::state::FaceState::Front => crate::game::state::RoomDoor::Left,
+                crate::game::state::FaceState::Back => crate::game::state::RoomDoor::Right,
+            });
+            Ok::<_, EventError>(printed_room.then_some(initial))
+        }).collect::<Result<Vec<_>, _>>()?;
+    let reveal_disguises = draft.resolved.movements().iter().filter_map(|movement| {
+        let object = movement.reference();
+        let card = state.object(object).ok()?;
+        (state.face_down_form(object) == Some(crate::game::state::FaceDownForm::Disguise)
+            && !(movement.origin() == Zone::Stack && movement.destination() == Zone::Battlefield))
+            .then(|| (object, (card.owner, super::ExileFace { object, definition: card.definition.clone() })))
+    }).collect::<BTreeMap<_, _>>();
     let arrived = state.commit_resolved_zone_moves(&draft.resolved)?;
     if arrived.len() != publications.len() {
         return Err(EventError::Invalid("zone commit is missing an arrival"));
+    }
+    for (&object, &initial) in arrived.iter().zip(&room_arrivals) {
+        if let Some(initial) = initial {
+            state.install_room_entry(catalog, object, initial)?;
+        }
     }
     if let Some(form) = draft.face_down {
         use crate::game::state::FaceDownForm;
@@ -2550,6 +2713,13 @@ fn commit_zone_transaction(
             match form {
                 FaceDownForm::Manifest => state.install_face_down_manifest(*object)?,
                 FaceDownForm::Cloak => { state.install_face_down_form(catalog,*object,form,None)?; }
+                FaceDownForm::Disguise => {
+                    let card = state.object(*object)?;
+                    let price = catalog.card(&card.definition)
+                        .and_then(crate::game::actions::disguise::turn_price)
+                        .ok_or(EventError::Invalid("Disguise arrival lacks its exact printed price"))?;
+                    state.install_face_down_form(catalog, *object, form, Some(price))?;
+                }
                 _ => return Err(EventError::Invalid("unsupported face-down form")),
             }
         }
@@ -2562,6 +2732,9 @@ fn commit_zone_transaction(
             crate::game::state::AttachmentTarget::Object(target) => state.attach_to_object(*object, target)?,
             crate::game::state::AttachmentTarget::Player(target) => state.attach_to_player(catalog, *object, target)?,
         }
+        if bestowed_entry {
+            state.install_bestowed_form(catalog, *object)?;
+        }
         Some((*object, prepared.recipient))
     } else {
         None
@@ -2570,8 +2743,16 @@ fn commit_zone_transaction(
     for ((&object, (_, entry, keyword_counter)), movement) in
         arrived.iter().zip(&entries).zip(draft.resolved.movements())
     {
+        if draft.cast_back == Some(movement.reference()) {
+            state.install_declared_back_face(catalog, object, Zone::Stack)?;
+        } else if modal_back_entries.contains(&movement.reference()) {
+            state.install_declared_back_face(catalog, object, Zone::Battlefield)?;
+        }
         if draft.options.enters_transformed.contains(&movement.reference()) {
             state.install_transformed_entry(catalog, object)?;
+        }
+        if movement.origin() == Zone::Stack && movement.destination() == Zone::Battlefield {
+            crate::game::layers::carry_stack_spell_color(state, movement.reference(), object);
         }
         if entry.tapped
             || entry_requirement == super::EntryRequirement::Tapped
@@ -2580,7 +2761,7 @@ fn commit_zone_transaction(
             state.set_tapped(object, true)?;
         }
         if entry.prepared {
-            state.object_mut(object)?.prepared = true;
+            state.commit_prepared(catalog, object)?;
         }
         if let Some(color) = entry.color {
             state.install_entry_color(object, color)?;
@@ -2641,7 +2822,7 @@ fn commit_zone_transaction(
                 .ok_or(EventError::Invalid(
                     "conditional entry counter lacks actual arrived characteristics",
                 ))?;
-            if facts.has_type(counter.required_type) {
+            if counter.required_type.is_none_or(|kind| facts.has_type(kind)) {
                 merge_entry_counters(
                     &mut placed,
                     super::entry_precommit::EntryCounters {
@@ -2667,7 +2848,7 @@ fn commit_zone_transaction(
     super::destruction_regeneration::prune_regeneration_shields(state);
 
     let mut results = Vec::with_capacity(arrived.len());
-    for (((((object, departure), publication), (counters, chosen_opponent)), payment), movement) in
+    for ((((((object, departure), publication), (counters, chosen_opponent)), payment), movement), room) in
         arrived
             .into_iter()
             .zip(draft.basis.prior)
@@ -2675,6 +2856,7 @@ fn commit_zone_transaction(
             .zip(installed_counters)
             .zip(paid)
             .zip(draft.resolved.movements())
+            .zip(room_arrivals)
     {
         let destination = publication.destination;
         if destination == Zone::Exile
@@ -2706,6 +2888,14 @@ fn commit_zone_transaction(
             before_equipped,
             cause,
         )?;
+        if let Some(Some(door)) = room {
+            super::publish_room_unlocked(state, catalog, Some(event), object, door, false)?;
+        }
+        if let Some((owner, face)) = reveal_disguises.get(&departure.object) {
+            super::emit_caused(state, event, EventKind::DisguiseRevealed {
+                owner: *owner, contents: vec![face.clone()],
+            })?;
+        }
         if let Some((attached_obj, recipient)) = committed_attachment
             && attached_obj == object
         {
@@ -2801,8 +2991,25 @@ fn commit_zone_transaction(
             departure,
         });
     }
+    if let Some(paid) = draft.sneak_entry
+        && let [arrival] = results.as_slice()
+        && arrival.destination == Zone::Battlefield
+        && crate::game::combat::beginning_combat_receipt(state) == Some(paid.combat)
+        && state.object(arrival.object)?.controller == state.active_player()
+    {
+        let actor = state.object(arrival.object)?.controller;
+        crate::game::combat::commit_attacking_entry(
+            state, catalog, crate::game::combat::EnteringAttack {
+                controller: actor, arrival: arrival.object, arrival_event: arrival.event,
+                combat: paid.combat, aim: crate::game::combat::EntryAim::FromPaidAttacker(paid),
+            },
+        ).map_err(EventError::Dependency)?;
+    }
     let events: Vec<_> = results.iter().map(|arrival| arrival.event).collect();
     publish_zone_subscriptions(state, catalog, observations, &events)?;
+    if catalog.schema_version() >= 6 {
+        super::occurrences::commit_departure_phase_returns(state, &results)?;
+    }
     if !draft.basis.self_shuffle.is_empty() {
         for arrival in &results {
             if arrival.destination == Zone::Library
@@ -2847,6 +3054,31 @@ pub fn commit_zone_change_attached(
     .ok_or(EventError::Invalid(
         "Aura zone transaction did not produce an arrival",
     ))
+}
+
+pub(crate) fn commit_bestowed_spell_to_stack(
+    state: &mut State,
+    catalog: &Catalog,
+    draft: ZoneDraft,
+    source: ObjectRef,
+) -> Result<ZoneArrival, EventError> {
+    if !matches!(draft.resolved.movements(), [movement] if movement.reference() == source
+        && movement.origin() == Zone::Hand && movement.destination() == Zone::Stack)
+    {
+        return Err(EventError::Invalid("Bestow requires the admitted hand cast"));
+    }
+    let next = ObjectRef {
+        id: source.id,
+        incarnation: source.incarnation.checked_add(1)
+            .ok_or(EventError::Invalid("Bestow incarnation exhausted"))?,
+    };
+    commit_zone_change_before_publication(state, catalog, draft, |state| {
+        if state.object(next)?.zone != Zone::Stack {
+            return Err(EventError::Invalid("Bestow has no exact stack arrival"));
+        }
+        state.install_bestowed_form(catalog, next)?;
+        Ok(())
+    })?.pop().ok_or(EventError::Invalid("Bestow cast has no zone arrival"))
 }
 
 pub fn move_zone_attached(
@@ -2934,6 +3166,105 @@ pub fn move_zones(
     commit_zone_change(state, catalog, draft)
 }
 
+/// Move a special-action card and install its public orientation before publication.
+pub(crate) fn commit_hand_special_exile(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    kind: crate::game::state::ExileDesignationKind,
+) -> Result<ZoneArrival, EventError> {
+    let card = state.object(source)?;
+    if card.zone != Zone::Hand || card.owner != actor || card.physical.is_none() {
+        return Err(EventError::Invalid("special action requires a physical card in the actor's hand"));
+    }
+    let next = ObjectRef {
+        id: source.id,
+        incarnation: source.incarnation.checked_add(1)
+            .ok_or(EventError::Invalid("special-action incarnation overflow"))?,
+    };
+    let proposal = ZoneProposal::for_object(state, source, Zone::Exile, None)?;
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, catalog, vec![proposal])? else {
+        return Err(EventError::Invalid("special-action exile unexpectedly requires a choice"));
+    };
+    let mut arrivals = commit_zone_change_before_publication(state, catalog, draft, |state| {
+        let card = state.object_mut(next)?;
+        if card.zone != Zone::Exile {
+            return Err(EventError::Invalid("special action did not arrive in exile"));
+        }
+        if kind.expects_face_down() {
+            card.face_down = true;
+            card.known_to = BTreeSet::from([actor]);
+            card.revealed_to.clear();
+        }
+        state.mark_exile_designation(actor, next, kind)?;
+        Ok(())
+    })?;
+    let arrival = arrivals.pop().ok_or(EventError::Invalid("missing special-action exile"))?;
+    if !arrivals.is_empty() || arrival.object != next || arrival.destination != Zone::Exile {
+        return Err(EventError::Invalid("special action lost its exact exile arrival"));
+    }
+    Ok(arrival)
+}
+
+impl super::ZoneDetails {
+    pub(crate) fn participant_match(&self, owner: SeatId, controller: SeatId) -> Option<bool> {
+        self.participants.map(|roles| roles.owner == owner && roles.controller == controller)
+    }
+
+    pub(crate) fn matches_participants_if_known(&self, owner: SeatId, controller: SeatId) -> bool {
+        self.participant_match(owner, controller).unwrap_or(true)
+    }
+}
+
+pub(crate) fn place_disguised_spell(
+    state: &mut State,
+    catalog: &Catalog,
+    proposal: ZoneProposal,
+) -> Result<ZoneArrival, EventError> {
+    let card = state.object(proposal.object)?;
+    let actor = proposal.controller.ok_or(EventError::Invalid("missing Disguise actor"))?;
+    if card.zone != Zone::Hand || card.owner != actor || card.physical.is_none()
+        || proposal.destination != Zone::Stack
+        || catalog.card(&card.definition).and_then(crate::game::actions::disguise::turn_price).is_none()
+    {
+        return Err(EventError::Invalid("invalid Disguise cast placement"));
+    }
+    let next = ObjectRef { id: card.id, incarnation: card.incarnation.checked_add(1)
+        .ok_or(EventError::Invalid("Disguise incarnation overflow"))? };
+    let ZoneProgress::Complete(draft) = prepare_zone_change(state, catalog, vec![proposal])? else {
+        return Err(EventError::Invalid("Disguise cast placement unexpectedly awaits a choice"));
+    };
+    commit_zone_change_before_publication(state, catalog, draft, |state| {
+        state.install_disguised_stack_face(next, actor)?;
+        Ok(())
+    })?.pop().ok_or(EventError::Invalid("missing Disguise stack arrival"))
+}
+
+pub(crate) fn resolve_disguised_spell(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &crate::game::scheduler::StackEntry,
+    proposal: ZoneProposal,
+) -> Result<ZoneArrival, EventError> {
+    use crate::game::state::FaceDownForm;
+    if !crate::game::actions::disguise::is_disguised_spell(entry)
+        || entry.object.source != Some(proposal.object)
+        || state.face_down_form(proposal.object) != Some(FaceDownForm::Disguise)
+        || proposal.destination != Zone::Battlefield
+    {
+        return Err(EventError::Invalid("invalid resolving Disguise spell"));
+    }
+    let options = ZoneOptions { cause: entry.action_announcement, ..ZoneOptions::default() };
+    let basis = ZoneBasis::capture(state, catalog, &[proposal], &options, true)?;
+    let ZoneProgress::Complete(mut draft) = progress(vec![proposal], basis, options, vec![])? else {
+        return Err(EventError::Unsupported("Disguise replacement requires an entry continuation"));
+    };
+    draft.face_down = Some(FaceDownForm::Disguise);
+    commit_stack_spell_zone(state, catalog, entry, draft)?.pop()
+        .ok_or(EventError::Invalid("missing Disguise resolution arrival"))
+}
+
 pub fn move_zone(
     state: &mut State,
     catalog: &Catalog,
@@ -2954,7 +3285,6 @@ pub fn move_stack_spell_zone(
     entry: &crate::game::scheduler::StackEntry,
     proposal: ZoneProposal,
 ) -> Result<ZoneArrival, EventError> {
-    use crate::game::artifacts::cast_permissions::CastMethod;
     use crate::game::scheduler::{StackKind, stack};
     if entry.object.kind != StackKind::Spell
         || entry.object.source != Some(proposal.object)
@@ -2970,7 +3300,7 @@ pub fn move_stack_spell_zone(
     let proposal = if entry
         .paid_cost
         .as_ref()
-        .is_some_and(|paid| paid.declaration.cast_method == CastMethod::Flashback)
+        .is_some_and(|paid| paid.declaration.cast_method.exiles_on_stack_departure())
         || (is_graveyard_dest && marked_exile)
     {
         ZoneProposal {
@@ -3031,6 +3361,15 @@ pub(crate) fn commit_stack_spell_zone(
     }
     if catalog.schema_version() >= 5 {
         draft.options.cause = entry.action_announcement;
+        if crate::game::actions::sneak::is_cast(entry) && movement.destination() == Zone::Battlefield {
+            let receipt = crate::game::actions::sneak::proof(state, entry)
+                .map_err(EventError::Dependency)?
+                .ok_or(EventError::Invalid("Sneak arrival lacks its paid return"))?;
+            if draft.options.enters_tapped.as_slice() != [movement.reference()] {
+                return Err(EventError::Invalid("Sneak creature must enter tapped"));
+            }
+            draft.sneak_entry = Some(receipt);
+        }
         if catalog.schema_version() >= 6 && movement.destination() == Zone::Battlefield
             && let Some(paid) = entry.paid_cost.as_ref()
             && (paid.declaration.cast_method == crate::game::artifacts::CastMethod::Madness
@@ -3092,11 +3431,9 @@ pub(crate) fn commit_stack_spell_zone(
         if catalog.schema_version() >= 6
             && movement.destination() == Zone::Battlefield
             && let Some(paid) = entry.paid_cost.as_ref()
-            && let Some(card) = state
-                .object(movement.reference())
-                .ok()
-                .and_then(|obj| catalog.card(&obj.definition))
-            && let Some(spell_ability) = card.abilities.iter().find(|ability| {
+            && let Ok(source) = state.object(movement.reference())
+            && let Some(card) = catalog.card(&source.definition)
+            && let Some(spell_ability) = card.live_face_abilities(source).iter().find(|ability| {
                 ability.id == paid.ability
                     && matches!(
                         ability.kind,

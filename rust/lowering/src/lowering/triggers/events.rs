@@ -150,6 +150,40 @@ fn lower_discard_subscription(
     Ok(Some(AbilityKind::Triggered { event }))
 }
 
+fn lower_committed_life_gain(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    use _np_rules_native::game::events::LifeGainScope;
+    if schema_version < 6
+        || !eligible_shell(ability, &["graveyard", "battlefield"], true, false, false, false, false, false)
+        || !ability.modes.is_empty()
+        || !ability.has_coverage("trigger-event-normalized-life-gain")
+        || !["trigger.event.normalized_life_gain", "trigger.effect.fixed_event", "trigger.placement.apnap"]
+            .iter().all(|cap| ability.has_capability(cap))
+    {
+        return Ok(None);
+    }
+    let clauses = conjuncts(condition_opt(ability));
+    let owner = json!({"field":"player","op":"eq","value":"$source.owner"});
+    let opponent = json!({"field":"player","op":"ne","value":"$source.owner"});
+    let controller = json!({"field":"player","op":"eq","value":"$source.controller"});
+    let on_turn = json!({"field":"active_player","op":"eq","value":"$source.controller"});
+    let first = ability.has_capability("trigger.event.first_life_gain");
+    let (source, scope) = match (ability.active_zone.as_str(), ability.event.as_str()) {
+        ("graveyard", "life.gained") if !first && all_exact(&clauses, &[opponent]) =>
+            (SourceRoster::Graveyard, LifeGainScope::Opponent),
+        ("graveyard", "life.first_gain") if first && all_exact(&clauses, &[owner]) =>
+            (SourceRoster::Graveyard, LifeGainScope::FirstForController),
+        ("battlefield", "life.first_gain") if first && all_exact(&clauses, &[controller.clone(), on_turn]) =>
+            (SourceRoster::Battlefield, LifeGainScope::FirstOnControllerTurn),
+        ("battlefield", "life.first_gain") if first && all_exact(&clauses, &[controller]) =>
+            (SourceRoster::Battlefield, LifeGainScope::FirstForController),
+        _ => return Ok(None),
+    };
+    build_subscription(source, Timing::LifeGain { scope }, false, None, None).map(Some)
+}
+
 fn lower_life_subscription(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
     if ability.has_coverage(COVERAGE_BATCH) {
         return Ok(None);
@@ -270,12 +304,24 @@ fn lower_counter_removed_subscription(
     if let Some(cond) = condition
         && let Some(exile_spec) = parse_counter_removed_exile_condition(cond)
     {
-        // Until Timing::CounterRemoved carries `exile_source` (staged in trig_counter_v2.patch),
-        // fail closed rather than lowering exile counter removal onto Battlefield.
-        if exile_spec.counter.is_empty() || exile_spec.owner_only {
+        if schema_version < 6 || ability.active_zone != "exile" || exile_spec.counter != "time"
+            || exile_spec.owner_only || limit.is_some() || !ability.modes.is_empty()
+            || !ability.has_capability("trigger.event.normalized_counter_removal")
+            || !ability.has_capability("trigger.placement.apnap")
+        {
             return Ok(None);
         }
-        return Ok(None);
+        return build_subscription(
+            SourceRoster::Exile,
+            Timing::CounterRemoved {
+                subject: SubjectRelation::Source,
+                predicate: ObjectPredicate { zones: vec![Zone::Exile], ..Default::default() },
+                counter: Some(exile_spec.counter),
+                last_only: false,
+                exile_source: true,
+            },
+            false, None, None,
+        ).map(Some);
     }
     let clauses = conjuncts(condition);
     if condition.is_some() && clauses.is_empty() {
@@ -374,9 +420,16 @@ fn lower_counter_removed_subscription(
 }
 
 fn lower_counter_threshold_subscription(
+    schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    if ability.event != "counter.committed_transition.v1" || ability.has_coverage(COVERAGE_BATCH) {
+    if schema_version < 6 || ability.event != "counter.committed_transition.v1"
+        || ability.active_zone != "battlefield" || ability.has_coverage(COVERAGE_BATCH)
+        || !ability.has_capability("trigger.event.committed_counter_placement_transition")
+        || !ability.has_capability("trigger.placement.apnap")
+        || ability.trigger_limit.is_some() || ability.target_schema.is_some()
+        || !ability.handlers.is_empty() || !ability.modes.is_empty()
+    {
         return Ok(None);
     }
     let Some(condition) = condition_opt(ability) else {
@@ -385,12 +438,42 @@ fn lower_counter_threshold_subscription(
     let Some(transition) = parse_counter_threshold_condition(condition) else {
         return Ok(None);
     };
-    // Until Timing::CounterPlaced carries `threshold` (staged in trig_counter_v2.patch),
-    // fail closed rather than firing on every counter placement.
-    if transition.counter.is_empty() || transition.threshold == 0 {
-        return Ok(None);
-    }
-    Ok(None)
+    build_subscription(
+        SourceRoster::Battlefield,
+        Timing::CounterPlaced {
+            subject: SubjectRelation::Source,
+            predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+            counter: Some(transition.counter),
+            per_counter: false,
+            threshold: Some(transition.threshold),
+            actor_controller: false,
+        },
+        false, None, None,
+    ).map(Some)
+}
+
+#[cfg(test)]
+#[test]
+fn committed_counter_threshold_requires_source_incarnation_and_crossing() {
+    let mut ability = AbilityIR {
+        event: "counter.committed_transition.v1".into(), active_zone: "battlefield".into(),
+        capability_dependencies: vec!["trigger.event.committed_counter_placement_transition".into(),
+            "trigger.placement.apnap".into()],
+        event_condition: Some(serde_json::json!({"all":[
+            {"field":"card","op":"eq","value":"$source.ref"},
+            {"field":"card_object_identity","op":"eq","value":"$source.logical_object_id"},
+            {"field":"counter","op":"eq","value":"+1/+1"},
+            {"field":"before","op":"lt","value":10},
+            {"field":"after","op":"gte","value":10}
+        ]})),
+        ..Default::default()
+    };
+    assert!(matches!(lower_counter_threshold_subscription(6, &ability).unwrap(),
+        Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            timing: Timing::CounterPlaced { threshold: Some(10), subject: SubjectRelation::Source, .. }, ..
+        }) })));
+    ability.event_condition.as_mut().unwrap()["all"][1]["value"] = serde_json::json!("$context.card_object_identity");
+    assert!(lower_counter_threshold_subscription(6, &ability).unwrap().is_none());
 }
 
 fn lower_counter_placed_subscription(
@@ -583,6 +666,50 @@ fn lower_attachment_subscription(
     }))
 }
 
+fn lower_transform_subscription(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if schema_version < 6 || ability.has_coverage(COVERAGE_BATCH)
+        || ability.has_coverage(COVERAGE_MULTI_EVENT)
+        || non_null_opt(&ability.trigger_limit).is_some()
+    {
+        return Ok(None);
+    }
+    let Some(condition) = condition_opt(ability) else { return Ok(None) };
+    if let Some(timing) = super::entry_and_zone::named_source_transform(schema_version, ability, condition) {
+        return build_subscription(SourceRoster::Battlefield, timing, false, None, None).map(Some);
+    }
+    let clauses = conjuncts(Some(condition));
+    let controller = json!({"field":"controller", "op":"eq", "value":"$source.controller"});
+    let mut predicate = ObjectPredicate {
+        controller: ControllerRelation::ContextController,
+        ..battlefield_predicate()
+    };
+    if all_exact(&clauses, &[
+        controller.clone(),
+        json!({"field":"types", "op":"contains_any", "value":["creature"]}),
+        json!({"not":{"field":"subtypes", "op":"contains_any", "value":["human"]}}),
+    ]) {
+        predicate.types_all.push(CardType::Creature);
+        predicate.subtypes_none.push("human".into());
+    } else if all_exact(&clauses, &[
+        controller,
+        json!({"field":"subtypes", "op":"contains_any", "value":["phyrexian"]}),
+    ]) {
+        predicate.subtypes_any.push("phyrexian".into());
+    } else {
+        return Ok(None);
+    }
+    build_subscription(
+        SourceRoster::Battlefield,
+        Timing::Transformed { predicate },
+        false,
+        None,
+        None,
+    ).map(Some)
+}
+
 fn lower_turned_face_up_subscription(
     schema_version: u16,
     ability: &AbilityIR,
@@ -596,6 +723,32 @@ fn lower_turned_face_up_subscription(
     let clauses = conjuncts(condition_opt(ability));
     if condition_opt(ability).is_some() && clauses.is_empty() {
         return Ok(None);
+    }
+    let controller_turn = json!({
+        "field":"fixed_public_state_condition", "op":"truthy", "value":true,
+        "condition":{"amount":null,"counter_name":null,"kind":"controller_turn","schema_version":1}
+    });
+    if ability.has_coverage(COVERAGE_INTERVENING) {
+        if schema_version < 6 || limit.is_some()
+            || !ability.has_coverage(COVERAGE_PUBLIC_STATE_INTERVENING)
+            || !ability.has_capability("trigger.condition.fixed_public_state")
+            || !all_exact(&clauses, &[source_object_clause(), controller_turn])
+        {
+            return Ok(None);
+        }
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::TurnedFaceUp {
+                subject: SubjectRelation::Source,
+                predicate: battlefield_predicate(),
+                actor: PlayerRelation::Any,
+            },
+            false,
+            None,
+            Some(InterveningCondition::Public {
+                condition: _np_rules_native::game::artifacts::quantity::PublicCondition::ControllerTurn,
+            }),
+        ).map(Some);
     }
     let other_card = json!({"field": "card", "op": "ne", "value": "$source.ref"});
     let mut subject: Option<SubjectRelation> = None;
@@ -1079,6 +1232,34 @@ fn lower_exploit_subscription(
     super::entry_and_zone::exploit::lower_exploit_subscription(schema_version, ability)
 }
 
+pub(super) fn lower_dungeon_completion(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if schema_version < 6 || ability.event != "dungeon.completed"
+        || !eligible_shell(ability, &["battlefield", "graveyard"], true, true, false, false, false, true)
+        || !ability.modes.is_empty()
+        || !["variant.dungeon.venture", "trigger.effect.fixed_event", "trigger.placement.apnap"]
+            .iter().all(|cap| ability.has_capability(cap))
+    {
+        return Ok(None);
+    }
+    let (source, subject) = if ability.active_zone == "graveyard" {
+        if non_null_opt(&ability.target_schema).is_some() {
+            return Ok(None);
+        }
+        (SourceRoster::Graveyard, "$source.owner")
+    } else {
+        (SourceRoster::Battlefield, "$source.controller")
+    };
+    if !condition_opt(ability).is_some_and(|condition|
+        json_exact_eq(condition, &json!({"field":"player","op":"eq","value":subject})))
+    {
+        return Ok(None);
+    }
+    build_subscription(source, Timing::DungeonCompleted, false, None, None).map(Some)
+}
+
 pub(super) fn lower_v6_event_subscription(
     schema_version: u16,
     ability: &AbilityIR,
@@ -1089,6 +1270,9 @@ pub(super) fn lower_v6_event_subscription(
     }
     if ability.event == "creature.exploits.self" {
         return lower_exploit_subscription(schema_version, ability);
+    }
+    if let Some(kind) = lower_committed_life_gain(schema_version, ability)? {
+        return Ok(Some(kind));
     }
     let allow_modal = has_modal_body(ability, schema_version);
     if ability.active_zone == "graveyard" {
@@ -1129,6 +1313,9 @@ pub(super) fn lower_v6_event_subscription(
         return super::intervening::lower_state_condition_subscription(schema_version, ability);
     }
     if ability.has_coverage(COVERAGE_INTERVENING) {
+        if ability.event == "permanent.turned_face_up" {
+            return lower_turned_face_up_subscription(schema_version, ability);
+        }
         if ability.event == "spell.cast" {
             return lower_spell_cast_subscription(schema_version, ability);
         }
@@ -1167,13 +1354,14 @@ pub(super) fn lower_v6_event_subscription(
         "counter.placed" | "counter.added" | "counter.put" | "counter.single_put" => {
             lower_counter_placed_subscription(schema_version, ability)
         }
-        "counter.committed_transition.v1" => lower_counter_threshold_subscription(ability),
+        "counter.committed_transition.v1" => lower_counter_threshold_subscription(schema_version, ability),
         "counter.removed" => lower_counter_removed_subscription(schema_version, ability),
         "attachment.changed"
         | "attachment.attach"
         | "attachment.unattach"
         | "attachment.unattached" => lower_attachment_subscription(schema_version, ability),
         "permanent.turned_face_up" => lower_turned_face_up_subscription(schema_version, ability),
+        "permanent.transforms" => lower_transform_subscription(schema_version, ability),
         "permanent.sacrificed" => lower_sacrificed_subscription(schema_version, ability),
         "card.leave_graveyard" => lower_leave_graveyard_subscription(schema_version, ability),
         "state.condition" => super::intervening::lower_state_condition_subscription(schema_version, ability),
@@ -1629,9 +1817,13 @@ fn lower_v5_multi_event(
             Some(prev) if prev == &branch_intervening_json => {}
             Some(_) => return Ok(None),
         }
-        let Some((stage, timing)) =
+        let branch = if event == "permanent.transforms" {
+            super::entry_and_zone::named_source_transform(schema_version, ability, base_condition)
+                .map(|timing| (16, timing))
+        } else {
             multi_event_timing(schema_version, event, base_condition)
-        else {
+        };
+        let Some((stage, timing)) = branch else {
             return Ok(None);
         };
         if !stages.insert(stage) {
@@ -1773,7 +1965,15 @@ pub(super) fn lower_v5_timing(
                 json!({"field": "target_kind", "op": "eq", "value": "player"}),
                 json!({"field": "combat", "op": "truthy", "value": true}),
             ];
-            if all_exact(&conjuncts(Some(condition)), &expected) {
+            let observed = conjuncts(Some(condition));
+            let creature = json!({"field": "source_types", "op": "contains_any", "value": ["creature"]});
+            let bounded_equipment = schema_version >= 6 && !has_targets
+                && !ability.has_coverage(COVERAGE_BATCH) && !ability.has_coverage(COVERAGE_INTERVENING)
+                && ability.has_capability("casting.resolution.equipped_combat_damage_hand_cast")
+                && ability.has_capability("attachment.reference.current_or_lki")
+                && ability.has_capability("trigger.event.normalized_damage")
+                && all_exact(&observed, &[expected[0].clone(), expected[1].clone(), expected[2].clone(), creature]);
+            if all_exact(&observed, &expected) || bounded_equipment {
                 return build_subscription(
                     SourceRoster::Battlefield,
                     Timing::EquippedCombatDamageToPlayer,
@@ -1812,6 +2012,69 @@ mod tests {
     use _np_rules_native::game::artifacts::object_predicate::PowerBound;
     use _np_rules_native::game::artifacts::quantity::PublicCondition;
 
+    #[test]
+    fn committed_life_gain_distinguishes_first_gain_own_turn_and_opponent() {
+        use _np_rules_native::game::events::LifeGainScope;
+        let abilities = [
+            ("life.first_gain", "graveyard", json!({"field":"player","op":"eq","value":"$source.owner"}),
+                LifeGainScope::FirstForController),
+            ("life.first_gain", "battlefield", json!({"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"active_player","op":"eq","value":"$source.controller"}
+            ]}), LifeGainScope::FirstOnControllerTurn),
+            ("life.first_gain", "battlefield", json!({"field":"player","op":"eq","value":"$source.controller"}),
+                LifeGainScope::FirstForController),
+            ("life.gained", "graveyard", json!({"field":"player","op":"ne","value":"$source.owner"}),
+                LifeGainScope::Opponent),
+        ];
+        for (event, zone, condition, scope) in abilities {
+            let mut ability = make_event_ability(
+                event, zone, Some(condition), &["trigger-event-normalized-life-gain"],
+            );
+            ability.capability_dependencies = [
+                "trigger.event.normalized_life_gain", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            ].into_iter().map(String::from).collect();
+            if event == "life.first_gain" {
+                ability.capability_dependencies.push("trigger.event.first_life_gain".into());
+            }
+            assert!(matches!(lower_committed_life_gain(6, &ability).unwrap(),
+                Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::LifeGain { scope: actual }, limit: None, ..
+                }) }) if actual == scope));
+            assert!(lower_committed_life_gain(5, &ability).unwrap().is_none());
+            let mut bad = ability.clone();
+            bad.event_condition = Some(json!({"field":"player","op":"ne","value":"$source.controller"}));
+            assert!(lower_committed_life_gain(6, &bad).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn dungeon_completion_requires_owner_in_graveyard_and_controller_on_battlefield() {
+        let check = |zone, role| {
+            let mut ability = make_event_ability(
+                "dungeon.completed", zone,
+                Some(json!({"field":"player","op":"eq","value":role})),
+                &[COVERAGE_FRAGMENT],
+            );
+            ability.capability_dependencies = [
+                "variant.dungeon.venture", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            ].into_iter().map(String::from).collect();
+            lower_dungeon_completion(6, &ability).unwrap()
+        };
+        for (zone, role, roster) in [
+            ("battlefield", "$source.controller", SourceRoster::Battlefield),
+            ("graveyard", "$source.owner", SourceRoster::Graveyard),
+        ] {
+            assert!(matches!(check(zone, role), Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source, timing: Timing::DungeonCompleted, ..
+                }),
+            }) if source == roster));
+        }
+        assert!(check("graveyard", "$source.controller").is_none());
+        assert!(check("command", "$source.owner").is_none());
+    }
+
     fn make_event_ability(
         event: &str,
         active_zone: &str,
@@ -1831,6 +2094,72 @@ mod tests {
             event_condition,
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn named_transformation_binds_its_destination_face_and_preserves_death_branch() {
+        let named = json!({"all":[source_object_clause(),
+            {"field":"transformed_name","op":"eq","value":"Night Example"}]});
+        let mut ability = make_event_ability("permanent.transforms", "battlefield", Some(named.clone()),
+            &[COVERAGE_FRAGMENT]);
+        ability.face_id = Some("Night Example".into());
+        assert!(matches!(lower_transform_subscription(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::SourceTransformedInto { name }, ..
+            }) }) if name == "Night Example"));
+        assert!(lower_transform_subscription(5, &ability).unwrap().is_none());
+        ability.face_id = Some("Day Example".into());
+        assert!(lower_transform_subscription(6, &ability).unwrap().is_none());
+        ability.face_id = Some("Night Example".into());
+        ability.event_condition = Some(json!({"event_subscriptions":[
+            {"event":"permanent.transforms","condition":named},
+            {"event":"creature.dies","condition":source_object_clause()}
+        ]}));
+        assert!(matches!(lower_v5_multi_event(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(branches) })
+                if branches.len() == 2));
+    }
+
+    #[test]
+    fn controlled_transform_requires_the_exact_resulting_subtype() {
+        let condition = json!({"all":[
+            {"field":"controller", "op":"eq", "value":"$source.controller"},
+            {"field":"subtypes", "op":"contains_any", "value":["phyrexian"]},
+        ]});
+        let mut ability = make_event_ability(
+            "permanent.transforms", "battlefield", Some(condition), &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            lower_transform_subscription(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::Transformed { predicate }, ..
+            }) }) if predicate.subtypes_any.as_slice() == ["phyrexian"]
+        ));
+        assert!(lower_transform_subscription(5, &ability).unwrap().is_none());
+        ability.event_condition.as_mut().unwrap()["all"][0]["op"] = json!("ne");
+        assert!(lower_transform_subscription(6, &ability).unwrap().is_none());
+    }
+
+    #[test]
+    fn self_face_up_can_require_its_controllers_turn() {
+        let mut ability = make_event_ability(
+            "permanent.turned_face_up", "battlefield",
+            Some(json!({"all":[source_object_clause(), {
+                "field":"fixed_public_state_condition","op":"truthy","value":true,
+                "condition":{"amount":null,"counter_name":null,"kind":"controller_turn","schema_version":1}
+            }]})),
+            &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING, COVERAGE_PUBLIC_STATE_INTERVENING],
+        );
+        ability.capability_dependencies.push("trigger.condition.fixed_public_state".into());
+        assert!(matches!(lower_v6_event_subscription(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::TurnedFaceUp { subject: SubjectRelation::Source, .. },
+                intervening: Some(InterveningCondition::Public {
+                    condition: _np_rules_native::game::artifacts::quantity::PublicCondition::ControllerTurn
+                }), ..
+            }) })));
+        ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["amount"] = json!(1);
+        assert!(lower_v6_event_subscription(6, &ability).unwrap().is_none());
     }
 
     #[test]

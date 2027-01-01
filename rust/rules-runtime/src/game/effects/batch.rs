@@ -174,7 +174,7 @@ fn remaining_creature_lethal(toughness: i32, marked: u32, deathtouch: bool) -> u
     }
 }
 
-fn grouped_excess_threshold(
+pub(super) fn grouped_excess_threshold(
     state: &State,
     recipient: &CharacteristicFacts,
     deathtouch: bool,
@@ -553,6 +553,27 @@ impl<'a> Binding<'a> {
                     _ => return Err(invalid_state("missing committed permanent activation")),
                 }
             }
+            TriggerContext::TurnedFaceUp { event, permanent } => {
+                if !self.entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == *event) {
+                    return Err(invalid_state("face-up context does not match triggering receipt"));
+                }
+                match events::event_at(self.state, *event).map(|row| &row.kind) {
+                    Some(EventKind::TurnedFaceUp { permanent: actual, controller, .. })
+                        if actual == permanent => *controller,
+                    _ => return Err(invalid_state("face-up trigger has no bound controller")),
+                }
+            }
+            TriggerContext::Library { event } => {
+                if !self.entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == *event) {
+                    return Err(invalid_state("library event does not match triggering receipt"));
+                }
+                match events::event_at(self.state, *event).map(|row| &row.kind) {
+                    Some(EventKind::LibraryAction {
+                        actor, owner, action: events::LibraryActionKind::Search { searched: true, .. },
+                    }) if actor == owner && *actor != self.entry.object.controller => *actor,
+                    _ => return Err(invalid_state("missing committed opponent own-library search")),
+                }
+            }
             TriggerContext::Tap { event } => {
                 let recorded = events::event_at(self.state, *event).ok_or_else(|| {
                     invalid_state("context player tap event is missing from journal")
@@ -612,13 +633,15 @@ impl<'a> Binding<'a> {
                 }
             }
             TriggerContext::Entry { .. }
+            | TriggerContext::Cascade { .. } | TriggerContext::Cipher { .. }
+            | TriggerContext::Initiative { .. }
             | TriggerContext::BlockPair { .. }
             | TriggerContext::CounterPlaced { .. }
             | TriggerContext::CounterRemoved { .. }
             | TriggerContext::AttachmentChanged { .. }
             | TriggerContext::Mutated { .. }
             | TriggerContext::ClassLevelChanged { .. }
-            | TriggerContext::Library { .. }
+            | TriggerContext::Ward { .. }
             | TriggerContext::Delayed { .. } => {
                 return Err(self.unsupported(
                     "resolution.recipient.binding",
@@ -775,7 +798,8 @@ impl<'a> Binding<'a> {
                     .map(Recipient::Player)
                     .collect(),
             ),
-            RecipientRef::AnnouncedPlayerSet { .. }
+            RecipientRef::AllPlayersExceptTarget { .. }
+            | RecipientRef::AnnouncedPlayerSet { .. }
             | RecipientRef::OpponentGroup { .. } => Ok(
                 bindings::bound_player_set(self.state, self.entry, recipient)?
                     .into_iter()
@@ -809,6 +833,83 @@ impl<'a> Binding<'a> {
                 bindings::curses_on_controller(self.state, self.catalog, self.entry)?
                     .into_iter().map(Recipient::Object).collect(),
             ),
+            RecipientRef::BattlefieldSameName { slot, permanent_type } => {
+                let Some(anchor) = bindings::legal_bound_object(
+                    self.state, self.catalog, self.entry, usize::from(*slot),
+                )? else {
+                    return Ok(Vec::new());
+                };
+                let Some(anchor_facts) =
+                    layers::current_characteristics(self.state, self.catalog, anchor)?
+                else {
+                    return Ok(Vec::new());
+                };
+                let anchor_card = self.state.object(anchor).map_err(invalid_state)?;
+                let anchor_names = battlefield_names(anchor_card, &anchor_facts);
+                let query = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: permanent_type.iter().copied().collect(),
+                    ..ObjectPredicate::default()
+                };
+                let context = MatchContext { controller: actor, source: self.entry.object.source };
+                let mut matched = vec![Recipient::Object(anchor)];
+                if !anchor_names.is_empty() {
+                    for object in layers::select_battlefield(self.state, self.catalog, &query, context)? {
+                        if object == anchor {
+                            continue;
+                        }
+                        let Some(facts) =
+                            layers::current_characteristics(self.state, self.catalog, object)?
+                        else {
+                            continue;
+                        };
+                        let card = self.state.object(object).map_err(invalid_state)?;
+                        if battlefield_names(card, &facts).iter().any(|name| anchor_names.contains(name)) {
+                            matched.push(Recipient::Object(object));
+                        }
+                    }
+                }
+                Ok(matched)
+            }
+            RecipientRef::BattlefieldControlledByTarget { slot, predicate } => {
+                use crate::game::artifacts::ControllerRelation;
+                let Some(target) =
+                    bindings::current_bound_target(self.state, self.entry, usize::from(*slot))?
+                else {
+                    return Ok(Vec::new());
+                };
+                let Target::Player { seat } = target else {
+                    return Err(invalid_state("battlefield set requires its announced player"));
+                };
+                let mut query = predicate.clone();
+                query.controller = ControllerRelation::ContextController;
+                let context = MatchContext { controller: seat, source: self.entry.object.source };
+                Ok(layers::select_battlefield(self.state, self.catalog, &query, context)?
+                    .into_iter().map(Recipient::Object).collect())
+            }
+            RecipientRef::BattlefieldExpandIfKicked { predicate } => {
+                use crate::game::artifacts::ControllerRelation;
+                let occurrence = self.entry.trigger_occurrence.ok_or_else(||
+                    invalid_state("kicked destruction lacks its entry occurrence"))?;
+                let source = match self.entry.trigger_context {
+                    TriggerContext::Entry { permanent } => permanent,
+                    TriggerContext::SubscribedZone { subject, event }
+                        if event == occurrence.cause => subject,
+                    _ => return Err(invalid_state("kicked destruction lacks its source entry")),
+                };
+                if self.entry.object.source != Some(source) {
+                    return Err(invalid_state("kicked destruction changed its entry incarnation"));
+                }
+                let mut query = predicate.clone();
+                if events::occurrences::entry_was_kicked(self.state, source, occurrence.cause)
+                    .map_err(|error| effect_error(self.entry, error))?
+                {
+                    query.controller = ControllerRelation::Any;
+                }
+                let context = MatchContext { controller: actor, source: Some(source) };
+                Ok(layers::select_battlefield(self.state, self.catalog, &query, context)?
+                    .into_iter().map(Recipient::Object).collect())
+            }
             RecipientRef::BattlefieldRelativePower {
                 slot,
                 scope,
@@ -930,22 +1031,58 @@ impl<'a> Binding<'a> {
         scopes: &[RecipientRef],
     ) -> Result<Vec<DamageTarget>, Error> {
         use crate::game::artifacts::object_predicate::{ControllerRelation, ControllerSeatBinding};
-        if let [RecipientRef::AnnouncedTarget { slot: 0 }, RecipientRef::Battlefield { predicate }] = scopes
+        if let [RecipientRef::Battlefield { predicate }]
+            | [RecipientRef::AnnouncedTarget { slot: 0 }, RecipientRef::Battlefield { predicate }] = scopes
             && predicate.controller_seat == Some(ControllerSeatBinding::TargetPlayer)
         {
-            // One announced player, followed by an untargeted live battlefield cohort.
-            // Bind the seat before selecting, then propose one simultaneous damage batch.
-            let Some(Target::Player { seat }) = bindings::current_bound_target(self.state, self.entry, 0)? else {
-                return Ok(Vec::new());
+            let (seat, direct) = match bindings::current_bound_target(self.state, self.entry, 0)? {
+                Some(Target::Player { seat }) => (seat, DamageTarget::Player(seat)),
+                Some(Target::Object { object }) if scopes.len() == 2 => {
+                    let Some(facts) = layers::current_characteristics(self.state, self.catalog, object)?
+                    else { return Ok(Vec::new()); };
+                    if facts.zone != Zone::Battlefield || !facts.has_type(CardType::Planeswalker) {
+                        return Ok(Vec::new());
+                    }
+                    (facts.controller, DamageTarget::Object(object))
+                }
+                _ => return Ok(Vec::new()),
             };
             let mut fixed = predicate.clone();
             fixed.controller_seat = None;
             fixed.controller = ControllerRelation::ContextController;
             let context = MatchContext { controller: seat, source: self.entry.object.source };
-            let mut result = vec![DamageTarget::Player(seat)];
+            let mut result = Vec::new();
+            if scopes.len() == 2 {
+                result.push(direct);
+            }
             result.extend(layers::select_battlefield(self.state, self.catalog, &fixed, context)?
-                .into_iter().map(DamageTarget::Object));
+                .into_iter().map(DamageTarget::Object).filter(|target| *target != direct));
             return Ok(result);
+        }
+        if let [RecipientRef::Battlefield { predicate }] = scopes
+            && predicate.controller_seat == Some(ControllerSeatBinding::ContextPlayer)
+        {
+            bindings::validate_targeted_damage_source(self.entry)?;
+            let TriggerContext::Damage { event } = self.entry.trigger_context else {
+                return Err(invalid_state("combat victim cohort needs the original combat occurrence"));
+            };
+            let Some(EventKind::Damage { source, target: DamageTarget::Player(seat), combat: true, dealt: 1.., .. }) =
+                events::event_at(self.state, event).map(|row| &row.kind)
+            else {
+                return Err(invalid_state("combat victim cohort needs committed player damage"));
+            };
+            if source.object != self.entry.object.source {
+                return Err(invalid_state("combat victim cohort was bound to a different source"));
+            }
+            if !self.state.player(*seat).map_err(invalid_state)?.in_game {
+                return Ok(Vec::new());
+            }
+            let mut bound = predicate.clone();
+            bound.controller_seat = None;
+            bound.controller = ControllerRelation::ContextController;
+            let context = MatchContext { controller: *seat, source: self.entry.object.source };
+            return Ok(layers::select_battlefield(self.state, self.catalog, &bound, context)?
+                .into_iter().map(DamageTarget::Object).collect());
         }
         let mut targets = Vec::new();
         for scope in scopes {
@@ -993,6 +1130,10 @@ impl<'a> Binding<'a> {
                     }
                 });
             }
+        }
+        if crate::game::artifacts::recipient::DamageBatch::is_battlefield_union(scopes) {
+            let mut seen = std::collections::BTreeSet::new();
+            targets.retain(|target| seen.insert(*target));
         }
         Ok(targets)
     }
@@ -1046,6 +1187,22 @@ fn linked_permanent_is_legal(
         requirement,
         &Target::Object { object: permanent },
     )
+}
+
+fn battlefield_names<'a>(
+    card: &'a crate::game::state::Card,
+    facts: &'a CharacteristicFacts,
+) -> Vec<&'a str> {
+    if let Some(doors) = &card.unlocked_doors
+        && !card.face_down
+    {
+        return doors.unlocked_names();
+    }
+    if facts.name.is_empty() {
+        Vec::new()
+    } else {
+        vec![facts.name.as_str()]
+    }
 }
 
 pub(super) fn destruction_proposals(
@@ -1169,6 +1326,15 @@ pub(super) fn token_controllers(
     recipient: Option<&RecipientRef>,
 ) -> Result<Vec<SeatId>, Error> {
     let recipient = recipient.unwrap_or(&RecipientRef::Controller);
+    if *recipient == RecipientRef::ContextPlayer {
+        if catalog.schema_version() < 6 || !matches!(entry.trigger_context, TriggerContext::Cast { .. }) {
+            return Err(invalid_state("caster token lacks a committed cast context"));
+        }
+        super::amounts::committed_cast_mana_value(state, entry)?;
+        return Binding::new(state, catalog, entry).bind_players(
+            recipient, "token creation requires a player recipient",
+        );
+    }
     if let RecipientRef::TargetOwner { slot } = recipient {
         if catalog.schema_version() < 6 || *slot != 0 {
             return Err(invalid_state("token creation lacks a supported controller binding"));
@@ -1230,7 +1396,7 @@ pub(super) fn bound_player(
 
 #[cfg(test)]
 mod tests {
-    use super::{Binding, token_controller, token_controllers};
+    use super::{Binding, canonical, token_controller, token_controllers};
     use crate::game::artifacts::ObjectPredicate;
     use crate::game::events::{DamageTarget, ZoneProposal};
     use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroupId};
@@ -1651,6 +1817,36 @@ mod tests {
     }
 
     #[test]
+    fn library_searcher_binding_requires_the_committed_own_search_receipt() {
+        let (catalog, mut state, source, _) = setup();
+        let publish = |state: &mut State, actor, library_owner, searched| {
+            events::publish_library_result(state, &catalog, events::CommittedLibraryAction {
+                actor, library_owner,
+                kind: events::LibraryActionKind::Search { searched, moved: 0, shuffled: true },
+                cause: None,
+            }).unwrap()
+        };
+        let search = publish(&mut state, OPPONENT, OPPONENT, true);
+        let other_library = publish(&mut state, OPPONENT, CASTER, true);
+        let skipped = publish(&mut state, OPPONENT, OPPONENT, false);
+        let own = publish(&mut state, CASTER, CASTER, true);
+        let recipients = |entry: &StackEntry| Binding::new(&state, &catalog, entry)
+            .bind_players(&RecipientRef::ContextPlayer, "searcher");
+        let mut entry = make_entry(source, Vec::new());
+        entry.trigger_context = TriggerContext::Library { event: search };
+        assert!(recipients(&entry).is_err());
+        entry.trigger_occurrence = Some(TriggerReceiptId {
+            id: events::TriggerId(1), cause: search, discovery: None,
+        });
+        assert_eq!(recipients(&entry).unwrap(), vec![OPPONENT]);
+        for event in [other_library, skipped, own] {
+            entry.trigger_context = TriggerContext::Library { event };
+            entry.trigger_occurrence.as_mut().unwrap().cause = event;
+            assert!(recipients(&entry).is_err());
+        }
+    }
+
+    #[test]
     fn context_player_requires_the_committed_zone_subject_and_receipt() {
         use crate::game::artifacts::{ObjectPredicate, TriggerEvent};
         use events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
@@ -1942,6 +2138,22 @@ mod tests {
                    vec![crate::game::events::DamageTarget::Object(guard)]);
         assert!(Binding::new(&state, &catalog, &make_entry(stack_source, vec![]))
             .bind_damage_targets(&defenders).is_err());
+
+        let mut triggered = entry.clone();
+        triggered.object.source = Some(attacker);
+        triggered.object.kind = crate::game::scheduler::StackKind::TriggeredAbility;
+        triggered.trigger_source_damage = events::damage_source_for_object(&state, &catalog, attacker).unwrap();
+        triggered.trigger_occurrence = Some(events::TriggerReceiptId {
+            id: events::TriggerId(1), cause: declaration, discovery: Some(EventId(declaration.0 + 1)),
+        });
+        let damage = crate::game::artifacts::effect_operands::CanonicalEffect::DamageToDefendingPlayer {
+            amount: crate::game::artifacts::quantity::AmountExpr::Fixed(1),
+        };
+        let Some(canonical::PreparedCanonicalEffect::Damage(proposals)) =
+            canonical::prepare(&state, &catalog, &triggered, &damage, Some(declaration)).unwrap()
+        else { panic!("missing defending player damage"); };
+        assert_eq!(proposals.len(), 1);
+        assert_eq!(proposals[0].target, DamageTarget::Player(OPPONENT));
 
         // Player-scoped consumers (LifeBatch / Campaign of Vengeance / Agate-Blade Assassin)
         // receive the defending player even when attacking a planeswalker (CR 508.5).

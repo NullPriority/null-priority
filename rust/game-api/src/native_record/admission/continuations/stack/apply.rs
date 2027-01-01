@@ -295,11 +295,18 @@ pub(crate) fn classify_unsupported_stack_features(
                 CastMethod::Spectacle => "spectacle",
                 CastMethod::Foretell => "foretell",
                 CastMethod::Plot => "plot",
+                CastMethod::Disguise => "disguise",
                 CastMethod::Warp => "warp",
                 CastMethod::AlternativeFixedMana => "alternative_fixed_mana",
                 CastMethod::WebSlinging => "web_slinging",
                 CastMethod::GraveyardDiscard => "graveyard_discard",
+                CastMethod::JumpStart => "jump_start",
+                CastMethod::Aftermath => "aftermath",
+                CastMethod::Harmonize => "harmonize",
+                CastMethod::Offering => "offering",
+                CastMethod::Sneak => "sneak",
                 CastMethod::WithoutManaCost => "without_mana_cost",
+                CastMethod::LibraryTopLife => "library_top_life",
                 CastMethod::Printed => unreachable!(),
             });
         }

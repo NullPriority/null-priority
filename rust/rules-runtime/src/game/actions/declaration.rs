@@ -11,6 +11,7 @@ use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 
 pub(super) const X_SLOT: &str = "x";
 pub(super) const KICKER_SLOT: &str = "kicker";
+pub(super) const BUYBACK_SLOT: &str = "buyback";
 pub(super) const ENTWINE_SLOT: &str = "entwine";
 pub(super) const CONSPIRE_SLOT: &str = "conspire";
 pub(super) const BARGAIN_SLOT: &str = "bargain";
@@ -18,6 +19,27 @@ pub(super) const CASUALTY_SLOT: &str = "casualty";
 pub(super) const SPLICE_SLOT: &str = "splice";
 const BASE: &str = "base";
 const PAID: &str = "pay";
+
+pub(super) fn buyback_slot() -> ChoiceSlot {
+    ChoiceSlot {
+        id: BUYBACK_SLOT.into(),
+        min: 0,
+        max: 1,
+        options: [BASE, PAID].map(|id| ChoiceValue::Option { id: id.into() }).to_vec(),
+    }
+}
+
+pub(super) fn read_buyback<'a>(
+    price: Option<super::cast_costs::BuybackPrice<'a>>,
+    selection: &Selection,
+) -> Result<Option<super::cast_costs::BuybackPrice<'a>>, Error> {
+    match choice_values(selection, BUYBACK_SLOT) {
+        [] => Ok(None),
+        [ChoiceValue::Option { id }] if price.is_some() && id == BASE => Ok(None),
+        [ChoiceValue::Option { id }] if price.is_some() && id == PAID => Ok(price),
+        _ => Err(invalid_selection("The selected Buyback price was not admitted")),
+    }
+}
 
 pub(super) fn conspire_slot_name(index: usize) -> String {
     if index == 0 {
@@ -232,7 +254,7 @@ impl Terms {
     ) -> Result<Self, Error> {
         let x_allowed = spec.is_some_and(|cost| cost.x_units != 0 || cost.loyalty_x || cost.has_announced_x_life() || cost.announced_x_objects);
         let x_min = spec.map_or(0, |cost| cost.x_min);
-        let kicker_allowed = spec.is_some_and(|cost| cost.kicker.is_some());
+        let kicker_allowed = spec.is_some_and(CostSpec::has_kicker);
         let entwine_allowed = spec.is_some_and(|cost| cost.entwine.is_some());
         let announced_x = if x_allowed {
             match single_number(selection, X_SLOT, "An admitted exact X is required")? {
@@ -348,11 +370,11 @@ impl Terms {
                 }
             }
             if self.kicker_paid {
-                let kicker = cost
-                    .kicker
-                    .as_ref()
-                    .ok_or_else(|| invalid_selection("The selected kicker was not admitted"))?;
-                price = price.add_fixed(kicker);
+                if let Some(kicker) = &cost.kicker {
+                    price = price.add_fixed(kicker);
+                } else if cost.kicker_life.is_none() {
+                    return Err(invalid_selection("The selected kicker was not admitted"));
+                }
             }
             if self.entwine_paid {
                 let entwine = cost
@@ -384,7 +406,8 @@ impl Terms {
         for added in extra_mana {
             price = price.add_fixed(added);
         }
-        Ok(super::cast_costs::apply_generic_reduction(price, quote.reduction))
+        let price = super::cast_costs::apply_generic_reduction(price, quote.reduction);
+        Ok(quote.offering.map_or(price, |offering| price.reduce_offering(offering.credit)))
     }
 
     pub(super) fn checked_price(self, quote: &CastQuote<'_>) -> Result<Price, Error> {
@@ -396,7 +419,7 @@ impl Terms {
         quote: &CastQuote<'_>,
         extra_mana: &[crate::game::artifacts::ManaCost],
     ) -> Result<Price, Error> {
-        if quote.path.method != CastMethod::Printed && self.announced_x.is_some_and(|x| x != 0) {
+        if !quote.path.method.permits_announced_mana_x() && self.announced_x.is_some_and(|x| x != 0) {
             return Err(invalid_selection(
                 "This fixed alternate price requires X to be zero",
             ));
@@ -466,6 +489,7 @@ pub(super) fn offer(
     addon_ceiling: Option<u32>,
     modifier_generic_capacity: i64,
     entwine_legal: bool,
+    kicker_objects_payable: bool,
 ) -> Result<Option<OfferedPrice>, Error> {
     let for_price =
         |price| super::spell_payment(state, player, catalog, price, quote.spend_scope, sources);
@@ -486,9 +510,7 @@ pub(super) fn offer(
         None
     };
     let base_payable = base.payable();
-    if !base_payable && !discounted_window.as_ref().is_some_and(|w| w.payable()) {
-        return Ok(None);
-    }
+    let base_legal = base_payable || discounted_window.as_ref().is_some_and(|w| w.payable());
     let mut declaration = Vec::new();
     let mut payment = base.slots()?;
     if let Some(discounted) = discounted_window.as_ref() {
@@ -497,11 +519,32 @@ pub(super) fn offer(
         }
     }
     let Some(spec) = quote.ability.costs.as_ref() else {
-        return Ok(Some(OfferedPrice {
-            declaration,
-            payment,
-        }));
+        return Ok(base_legal.then_some(OfferedPrice { declaration, payment }));
     };
+    let mut kicked_windows = Vec::new();
+    if spec.has_kicker() && kicker_objects_payable && spec.kicker_life.map_or(Ok(true), |amount| {
+        crate::game::events::can_pay_life_with_catalog(state, catalog, player.id, amount).map_err(Error::from)
+    })? {
+        let price = Terms { kicker_paid: true, ..Terms::default() }.price(quote)?;
+        let scope = quote.spend_scope.with_kicked(true);
+        let window = super::spell_payment(state, player, catalog, price, scope, sources)?;
+        if window.payable() {
+            kicked_windows.push(window);
+        }
+        let generic = price.advice().1.saturating_sub(price.snow().max(0) as u64);
+        let discount = modifier_generic_capacity.max(0)
+            .min(i64::try_from(generic).unwrap_or(i64::MAX));
+        if discount > 0 {
+            let reduced = price.apply_discount(discount, [0; 6])?;
+            let window = super::spell_payment(state, player, catalog, reduced, scope, sources)?;
+            if window.payable() {
+                kicked_windows.push(window);
+            }
+        }
+    }
+    if !base_legal && kicked_windows.is_empty() {
+        return Ok(None);
+    }
     if spec.x_units > 0 {
         let capacity = (upper_generic_capacity(player, sources, quote.reduction)?
             .max(0)
@@ -512,7 +555,7 @@ pub(super) fn offer(
             .map_or(u32::MAX, |limit| x_limit_cap(state, limit));
         // The closed fixed price has no X-dependent reducers or targets.
         // Compute an optimistic numeric bound, then prove its feasible prefix.
-        let high = if quote.path.method == CastMethod::Printed {
+        let high = if quote.path.method.permits_announced_mana_x() {
             capacity.min(limit_cap)
         } else {
             0
@@ -530,7 +573,7 @@ pub(super) fn offer(
         // With one printed X, each available Delve card can pay exactly
         // one more generic unit. The unmodified mana range still covers
         // every legal residual after the selected exiles are committed.
-        let maximum = if spec.x_units == 1 && quote.path.method == CastMethod::Printed
+        let maximum = if spec.x_units == 1 && quote.path.method.permits_announced_mana_x()
             && matches!(spec.payment_modifiers.as_slice(),
                 [crate::game::artifacts::cost::CostPaymentModifier::Delve])
         {
@@ -566,25 +609,17 @@ pub(super) fn offer(
         };
         declaration.push(numeric_slot(X_SLOT.into(), max_payable_life));
     }
-    if spec.kicker.is_some() {
-        let paid = Terms {
-            announced_x: None,
-            kicker_paid: true,
-            entwine_paid: false,
-            addon: None,
-        }
-        .price(quote)?;
-        let paid = for_price(paid)?;
-        if paid.payable() {
-            declaration.push(ChoiceSlot {
-                id: KICKER_SLOT.into(),
-                min: 0,
-                max: 1,
-                options: [BASE, PAID]
-                    .map(|id| ChoiceValue::Option { id: id.into() })
-                    .to_vec(),
-            });
-            merge_payment_slots(&mut payment, paid.slots()?);
+    if !kicked_windows.is_empty() {
+        let options = if base_legal { vec![BASE, PAID] } else { vec![PAID] };
+        declaration.push(ChoiceSlot {
+            id: KICKER_SLOT.into(),
+            min: u16::from(!base_legal),
+            max: 1,
+            options: options.into_iter()
+                .map(|id| ChoiceValue::Option { id: id.into() }).collect(),
+        });
+        for window in kicked_windows {
+            merge_payment_slots(&mut payment, window.slots()?);
         }
     }
     if entwine_legal && spec.entwine.is_some() {
@@ -713,7 +748,7 @@ pub(super) fn addon_bound(
     })
 }
 
-fn maximum_affordable(
+pub(super) fn maximum_affordable(
     mut high: u32,
     mut fits: impl FnMut(u32) -> Result<bool, Error>,
 ) -> Result<u32, Error> {
@@ -1300,6 +1335,8 @@ mod tests {
         };
         let catalog = crate::game::artifacts::fixture_catalog_v6(vec![spell_def, land_def]).unwrap();
         let quote = CastQuote {
+            offering: None,
+            harmonize: None,
             ability: std::borrow::Cow::Borrowed(&ability),
             price: Price::new(&base_mana, 0),
             before_reduction: Price::new(&base_mana, 0),

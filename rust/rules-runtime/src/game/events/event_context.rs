@@ -27,6 +27,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         ) => EventScope::Seat(*seat),
         EventKind::Scheduler(
             S::LandEntryAccepted { actor, .. }
+            | S::LibraryTopLifeAuthorized { actor, .. }
 
             | S::EnergyChoicePaid { actor, .. }
             | S::CastLifeReply { actor, .. }
@@ -40,21 +41,39 @@ pub fn event_scope(event: &Event) -> EventScope {
         ) => EventScope::Seat(*actor),
         EventKind::Scheduler(S::StackNoteAuthored { note, .. }) => EventScope::Seat(note.author),
         EventKind::Scheduler(
-            S::StackConcluded { .. }
-            | S::RetargetPaymentDeclined { .. } | S::SpellTargetChanged { .. } | S::SpellPlaced { .. }
+            S::StackConcluded { .. } | S::OpeningHandExileRedraw { .. }
+            | S::WardObserved { .. }
+            | S::WardAnswered { .. }
+            | S::RetargetPaymentDeclined { .. } | S::SpellTargetChanged { .. } | S::StackSingleTargetChanged { .. } | S::SpellPlaced { .. }
+            | S::ResolutionCastCommitted { .. }
+            | S::PreparedCopyMade { .. } | S::CipherCopyMade { .. }
+            | S::HarmonizeCostLocked { .. }
+            | S::CommanderFlashbackLocked { .. }
+            | S::RunestoneLandPlayed { .. }
+            | S::RunestoneClosed { .. }
             | S::TriggerDeclared { .. }
             | S::TriggerCopyDeclared { .. }
             | S::TurnDepartureReconciled { .. }
             | S::DepartedTurnVisited { .. }
             | S::BeginningPhaseAdvanced { .. }
             | S::ExtraCombatAdvanced { .. }
+            | S::DiscoverShuffledTarget { .. }
+            | S::DiscoverScan { .. }
+            | S::CascadeScan { .. }
+            | S::CascadeGrantsLocked { .. }
+            | S::CascadeFinished { .. }
+            | S::DiscoverDeclined { .. }
+            | S::CreatedTokenGroupCleanup { .. }
             | S::TurnAgendaInitialized { .. }
             | S::ExtraTurnDeparted { .. }
             | S::TurnEntryBegan { .. },
         )
         | EventKind::TriggerDiscovered { .. }
+        | EventKind::DamageRecipientAttachments { .. }
+        | EventKind::SpellManaPaid { .. }
         | EventKind::TargetsAnnounced { .. }
         | EventKind::ZoneCohort { .. }
+        | EventKind::FixedAlternateAuthorized { .. }
         | EventKind::UpkeepAnchored { .. } => EventScope::Internal,
         EventKind::Scheduler(
             S::MulliganRound { .. }
@@ -95,6 +114,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::BecameMonstrous { .. }
         | EventKind::PermanentExerted { .. }
         | EventKind::AbilityActivated { .. }
+        | EventKind::HauntLinked { .. }
         | EventKind::SpellCast { .. }
         | EventKind::ZoneChanged { .. }
         | EventKind::TokensCreated { .. }
@@ -102,24 +122,32 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::LibraryTopRevealed { .. }
         | EventKind::SelectedLibraryRevealed { .. }
         | EventKind::HandRevealed { .. }
+        | EventKind::HandExileSpecialAction { .. }
+        | EventKind::ForetoldCardsRevealed { .. }
+        | EventKind::DisguiseRevealed { .. }
         | EventKind::HandLooked { .. }
         | EventKind::EffectDiscarded { .. }
         | EventKind::FaceUpExiled { .. }
+        | EventKind::TurnedFaceUp { .. }
         | EventKind::ObjectManifested { .. }
         | EventKind::AdditionalLandPlayGranted { .. }
+        | EventKind::SpellModifiersGranted { .. }
         | EventKind::CardDrawn { .. }
         | EventKind::LifeChanged { .. }
+        | EventKind::PlayerSpeedChanged { .. }
         | EventKind::LifeGained { .. }
         | EventKind::EntryLifePaid { .. }
         | EventKind::ActivationLifePaid { .. }
         | EventKind::LifeLost { .. }
         | EventKind::ControlChanged { .. }
         | EventKind::PermanentPhased { .. }
+        | EventKind::PermanentTransformed { .. }
         | EventKind::AttackerBecameBlocked { .. }
         | EventKind::CreatureKept { .. }
         | EventKind::PermanentGoaded { .. }
         | EventKind::Mutated { .. }
         | EventKind::ClassLevelChanged { .. }
+        | EventKind::RoomUnlocked { .. }
         | EventKind::SoulbondPaired { .. }
         | EventKind::AttachmentChanged { .. }
         | EventKind::PlayerAttachmentChanged { .. }
@@ -132,6 +160,9 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::UmbraArmorApplied { .. }
         | EventKind::DamageReplaced { .. }
         | EventKind::DamagePrevented { .. }
+        | EventKind::InitiativeChanged { .. }
+        | EventKind::DungeonEntered { .. }
+        | EventKind::DungeonCompleted { .. }
         | EventKind::DelayedTriggerFired { .. } => EventScope::Public,
     }
 }
@@ -200,14 +231,43 @@ fn is_resolving_effect_cause(kind: &EventKind) -> bool {
     )
 }
 
-pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), EventError> {
-    use crate::game::scheduler::Step;
-    use std::collections::BTreeSet;
+/// Only the closed counted hold may supply a departure-linked phase return.
+fn counted_phase_hold_source(
+    state: &State,
+    catalog: &crate::game::artifacts::Catalog,
+    cause: &Event,
+) -> Option<ObjectRef> {
+    use crate::game::artifacts::Operation;
 
+    let (source, ability) = match &cause.kind {
+        EventKind::TriggerDiscovered { occurrence } => (occurrence.source?, occurrence.ability.as_str()),
+        EventKind::Scheduler(SchedulerEvent::TriggerCopyDeclared { original, .. }) => {
+            let parent = event_at(state, cause.cause?)?;
+            let EventKind::Scheduler(SchedulerEvent::StackAdded { stack, disclosure: Some(source), .. }) =
+                &parent.kind else { return None; };
+            if stack != original { return None; }
+            (source.source, source.program.ability.as_deref()?)
+        }
+        _ => return None,
+    };
+    let card = catalog.card_for_ability(ability)?;
+    (state.retained_object_definition(source.id) == Some(card.id.as_str())
+        && catalog.ability(ability).is_some_and(|ability|
+            ability.instructions == [Operation::UntapAndHoldCreaturesWithTimeCounters]))
+        .then_some(source)
+}
+
+pub(super) fn validate_untap_phasing_receipts(
+    state: &State, catalog: &crate::game::artifacts::Catalog,
+) -> Result<(), EventError> {
+    use crate::game::scheduler::Step;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut held = BTreeMap::new();
     let time_index = state.events.event_time.as_ref();
     let mut committed_boundaries = BTreeSet::new();
     for row in journal(state) {
-        let EventKind::PermanentPhased { active, phased_in, phased_out } = &row.kind else {
+        let EventKind::PermanentPhased { active, phased_in, phased_out, enlisted_power, attached_damage_sources } = &row.kind else {
             continue;
         };
         let Some(cause) = row.cause.and_then(|id| event_at(state, id)) else {
@@ -217,6 +277,18 @@ pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), Event
         let valid_objects = !(phased_in.is_empty() && phased_out.is_empty())
             && is_strictly_sorted(phased_in)
             && is_strictly_sorted(phased_out)
+            && enlisted_power.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            && enlisted_power.iter().all(|(subject, _)| phased_out.binary_search(subject).is_ok()
+                && journal(state).iter().take_while(|event| event.id < row.id).any(|event|
+                    matches!(&event.kind, EventKind::Combat(crate::game::combat::CombatEvent::Enlisted { receipt })
+                        if receipt.donor == *subject)))
+            && attached_damage_sources.windows(2).all(|pair| pair[0].object < pair[1].object)
+            && attached_damage_sources.iter().all(|source| source.object.is_some_and(|object| {
+                phased_out.binary_search(&object).is_ok() && state.player(source.controller).is_ok()
+                    && journal(state).iter().take_while(|event| event.id < row.id).any(|event|
+                        matches!(&event.kind, EventKind::DamageRecipientAttachments { creature, .. }
+                            if *creature == object))
+            }))
             && phased_in.iter().chain(phased_out)
                 .all(|&object| affected.insert(object) && state.recognized_incarnation(object));
         let is_untap_boundary = matches!(
@@ -229,18 +301,42 @@ pub(super) fn validate_untap_phasing_receipts(state: &State) -> Result<(), Event
                 && matches!(cause.kind,
                     EventKind::Scheduler(SchedulerEvent::StepBegan { active: owner, step: Step::Untap })
                         if owner == *active);
-            if !valid_boundary || !valid_objects {
+            if !valid_boundary || !valid_objects || phased_in.iter().any(|object| held.contains_key(object)) {
                 return Err(EventError::Invalid("phasing receipt lacks its exact untap occurrence"));
             }
+        } else if let EventKind::ZoneChanged {
+            from: Some(source), origin: Zone::Battlefield, destination, details: Some(details), ..
+        } = &cause.kind
+            && *destination != Zone::Battlefield
+        {
+            let cohort: Vec<_> = held.iter().filter_map(|(object, holder)|
+                (holder == source).then_some(*object)).collect();
+            if !valid_objects || !phased_out.is_empty() || cohort != *phased_in
+                || details.participants.is_none_or(|roles| roles.controller != *active)
+                || !same_event_time(time_index, cause.id, row.id)
+            {
+                return Err(EventError::Invalid("phasing return differs from its committed source departure"));
+            }
+            for object in phased_in {
+                held.remove(object);
+            }
         } else {
+            let holder = counted_phase_hold_source(state, catalog, cause);
             let valid_effect_phase_out = time_index.is_some()
                 && cause.id < row.id
                 && phased_in.is_empty()
                 && !phased_out.is_empty()
                 && state.player(*active).is_ok()
-                && is_resolving_effect_cause(&cause.kind);
+                && (is_resolving_effect_cause(&cause.kind) || holder.is_some());
             if !valid_effect_phase_out || !valid_objects {
                 return Err(EventError::Invalid("phasing receipt lacks its exact resolving effect cause"));
+            }
+            if let Some(holder) = holder {
+                for object in phased_out {
+                    if held.insert(*object, holder).is_some() {
+                        return Err(EventError::Invalid("phasing repeats an outstanding source hold"));
+                    }
+                }
             }
         }
     }
@@ -301,6 +397,10 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
     let mut result = EventChanges::default();
     use EventKind as E;
     match &event.kind {
+        E::DungeonEntered { owner, source, .. } | E::DungeonCompleted { owner, source, .. } => {
+            result.player(*owner);
+            result.object(*source);
+        }
         E::ZoneChanged { from, to, origin, destination, entry, details } => {
             if let Some(object) = (*to).or(*from) {
                 result.object(object);
@@ -337,7 +437,9 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
         }
         E::PermanentGoaded { permanent, .. } => result.object(*permanent),
         E::Mutated { permanent, .. } => result.object(*permanent),
-        E::ClassLevelChanged { permanent, controller, .. } => {
+        E::TurnedFaceUp { permanent, controller, .. }
+        | E::ClassLevelChanged { permanent, controller, .. }
+        | E::RoomUnlocked { permanent, controller, .. } => {
             result.object(*permanent);
             result.player(*controller);
         }
@@ -387,6 +489,7 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
         | E::ResolutionManaPaid { payer: seat, .. }
         | E::CardDrawn { seat, .. }
         | E::LifeChanged { seat, .. }
+        | E::PlayerSpeedChanged { seat, .. }
         | E::LifeGained { seat, .. }
         | E::LifeLost { seat, .. }
         | E::EntryLifePaid { seat, .. }
@@ -407,6 +510,10 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
             for &object in objects {
                 result.object(object);
             }
+        }
+        E::PermanentTransformed { after, .. } => {
+            result.object(after.reference);
+            result.player(after.controller);
         }
         E::ObjectManifested { object, controller } => {
             result.object(*object);

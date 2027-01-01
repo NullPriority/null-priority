@@ -263,8 +263,14 @@ pub(crate) fn lower_splice_spec(
                     &[Zone::Battlefield][..],
                 ),
             };
+            let mut raw_predicate = zc.predicate_json;
+            // Here the predicate's actor is the splice payer. The shared
+            // predicate decoder uses the context controller for that same seat.
+            if zones == [Zone::Battlefield] && raw_predicate["controller"] == "$actor" {
+                raw_predicate["controller"] = Value::from("$controller");
+            }
             let predicate = lower_object_predicate(
-                &zc.predicate_json,
+                &raw_predicate,
                 zones,
                 ControllerRelation::ContextController,
                 true,
@@ -307,6 +313,35 @@ mod tests {
             .clone()
     }
 
+
+    #[test]
+    fn splice_sacrifice_binds_actor_and_preserves_mountain_subtype() {
+        let mut carrier = as_map(json!({
+            "event":"cast.cost", "handler_id":"casting.cost.splice.v1",
+            "requires_complete_card_program":true,"schema_version":1,
+            "splice":{"mana":null, "quality":"arcane", "schema_version":1,
+                "zone_change":{"choice_field":"sacrifice_cards", "count":2,
+                    "kind":"zone_change", "operation":"sacrifice_one", "schema_version":1,
+                    "predicate":{
+                        "colors_all":[], "colors_any":[], "controller":"$actor", "exclude_ref":null,
+                        "excluded_types":[], "include_phased_out":false, "keywords_all":[],
+                        "known_to_actor":true, "owner":null, "subtypes_all":["mountain"],
+                        "supertypes_all":[], "tapped":null, "token":null, "types_all":[],
+                        "types_any":[], "zones":["battlefield"]
+                    }}}
+        }));
+        let spec = lower_splice_spec(6, &carrier).unwrap().zone_change.unwrap();
+        assert_eq!(spec.count, 2);
+        assert_eq!(spec.operation, RuntimeSpliceZoneChangeOp::SacrificeOne);
+        assert_eq!(spec.predicate.controller, ControllerRelation::ContextController);
+        assert_eq!(spec.predicate.subtypes_all, ["mountain"]);
+        let mut missing = carrier.clone();
+        missing.get_mut("splice").unwrap()["zone_change"]["predicate"]
+            .as_object_mut().unwrap().remove("known_to_actor");
+        assert!(lower_splice_spec(6, &missing).is_err());
+        carrier.get_mut("splice").unwrap()["zone_change"]["predicate"]["controller"] = json!("$opponent");
+        assert!(lower_splice_spec(6, &carrier).is_err());
+    }
 
     #[test]
     fn splice_positive_v2_tap_reject_and_prev6() {

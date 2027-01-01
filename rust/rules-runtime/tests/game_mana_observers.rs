@@ -491,6 +491,101 @@ fn v6_land_def(
 }
 
 #[test]
+fn source_paid_mana_tap_queues_once_and_resolves_opponent_damage_after_restore() {
+    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
+    use _np_rules_native::game::artifacts::{
+        AbilityKind, ControllerRelation, ObjectPredicate, Operation, TriggerEvent,
+    };
+    use _np_rules_native::game::events::{
+        Cardinality, CommittedTapCause, EventId, SourceRoster, SubjectRelation, Subscription,
+        TapManaScope, Timing, commit_ordinary_tap, events_after,
+    };
+    use serde_json::json;
+
+    let provider_id = "60000000-0000-4000-8000-000000000081";
+    let other_id = "60000000-0000-4000-8000-000000000082";
+    let mana = json!({
+        "timing": "priority",
+        "cost": { "tap_source": true, "sacrifice_source": false,
+            "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] } },
+        "result": { "kind": "mana",
+            "value": { "kind": "fixed_bundle", "value": [0, 0, 0, 0, 1, 0] } }
+    });
+    let mut provider = v6_land_def(provider_id, "Observer Land", &[], false, mana.clone());
+    provider["abilities"].as_array_mut().unwrap().push(json!({
+        "id": format!("{provider_id}:triggered:front:1"),
+        "kind": AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Tap {
+                    subject: SubjectRelation::Source,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        ..ObjectPredicate::default()
+                    },
+                    becomes_tapped: true,
+                    mana_scope: TapManaScope::PositivePaidMana,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        },
+        "targets": [],
+        "instructions": [Operation::DamageBatch {
+            batch: DamageBatch {
+                amount: AmountExpr::Fixed(1),
+                recipients: vec![RecipientRef::Opponents],
+            }
+        }],
+    }));
+
+    let catalog = build_v6_catalog(vec![provider, v6_land_def(other_id, "Other Land", &[], false, mana)]);
+    let mut game = v6_game(
+        Arc::clone(&catalog),
+        &[(provider_id, A, Zone::Battlefield), (other_id, A, Zone::Battlefield)],
+    );
+    let source = object(&game, A, "Observer Land");
+    let other = object(&game, A, "Other Land");
+    let mut plain_tap = game.snapshot().restore(&catalog).unwrap();
+    assert!(commit_ordinary_tap(&mut plain_tap, &catalog, source, true, CommittedTapCause::Effect)
+        .unwrap().is_some());
+    assert!(!events_after(&plain_tap, EventId(0)).iter()
+        .any(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. })));
+
+    let unrelated = issue(
+        &mut game,
+        |action| matches!(action, Action::Activate { source, .. } if *source == other),
+        |_| Selection::default(),
+    );
+    assert!(!unrelated.events.iter()
+        .any(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. })));
+
+    let actual = issue(
+        &mut game,
+        |action| matches!(action, Action::Activate { source: activated, .. } if *activated == source),
+        |_| Selection::default(),
+    );
+    assert_eq!(actual.events.iter()
+        .filter(|event| matches!(event.kind, EventKind::TriggerDiscovered { .. })).count(), 1);
+    assert_eq!(game.observe(Viewer::Spectator).unwrap().stack.len(), 1);
+    assert_eq!(game.snapshot().state().player(A).unwrap().mana, [0, 0, 0, 0, 2, 0]);
+    assert_eq!(game.snapshot().state().player(B).unwrap().life, 40);
+
+    let wire = serde_json::to_vec(&game.snapshot()).unwrap();
+    let mut restored = Game::restore(catalog, serde_json::from_slice(&wire).unwrap()).unwrap();
+    pass(&mut restored);
+    let resolved = pass(&mut restored);
+    assert!(resolved.events.iter().any(|event| matches!(&event.kind,
+        EventKind::Damage { source: dealer, target: DamageTarget::Player(B), dealt: 1, .. }
+        if dealer.object == Some(source) && dealer.controller == A)));
+    assert_eq!(restored.snapshot().state().player(A).unwrap().life, 40);
+    assert_eq!(restored.snapshot().state().player(B).unwrap().life, 39);
+}
+
+#[test]
 fn v6_mana_self_damage_deals_noncombat_damage_and_disables_undo_and_priority_ignore() {
     use _np_rules_native::game::events::{
         ManaProductionProposal, commit_mana_production_with_undo, prepare_mana_production,
@@ -2323,7 +2418,7 @@ fn counter_unless_paid_amount_dynamic_query_paid_declined_and_zero() {
         Zone::Battlefield
     );
 
-    // Case 2: Controller B has 0 cards in graveyard -> dynamic price {0} auto-satisfied (CR 118.5).
+    // Case 2: Controller B has 0 cards in graveyard -> dynamic price {0} still requires acknowledgment (CR 118.5).
     let mut zero_game = v6_game(
         Arc::clone(&catalog),
         &[
@@ -2359,8 +2454,42 @@ fn counter_unless_paid_amount_dynamic_query_paid_declined_and_zero() {
     );
     pass(&mut zero_game);
     pass(&mut zero_game);
-    // The zero cost creates no payment decision. Only the counterspell has
-    // resolved, so the original spell must still be on the stack.
+    assert_eq!(zero_game.decision_owner(), Some(A));
+    let snapshot = zero_game.snapshot();
+    let pending_stack = stack(snapshot.state());
+    assert_eq!(pending_stack.len(), 2);
+    assert_eq!(pending_stack[0].id, zero_bear_stack);
+    let saved = serde_json::to_vec(&snapshot).unwrap();
+    let answer = |id: &str| Selection {
+        choices: vec![ChoiceInput {
+            slot: "resolution_payment".into(),
+            values: vec![ChoiceValue::Option { id: id.into() }],
+        }],
+    };
+
+    let mut zero_declined =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&saved).unwrap()).unwrap();
+    let declined = issue(
+        &mut zero_declined, |action| *action == Action::Choose, |_| answer("decline"),
+    );
+    assert!(declined.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::Scheduler(SchedulerEvent::StackCountered { stack, .. }) if stack == zero_bear_stack
+    )));
+    assert_eq!(
+        zero_declined.snapshot().state().card(zero_bear.id).unwrap().zone,
+        Zone::Graveyard
+    );
+
+    let mut zero_game =
+        Game::restore(Arc::clone(&catalog), serde_json::from_slice(&saved).unwrap()).unwrap();
+    let paid = issue(&mut zero_game, |action| *action == Action::Choose, |_| answer("pay"));
+    assert!(paid.events.iter().any(|row| matches!(
+        row.kind,
+        EventKind::ResolutionManaPaid {
+            payer: A, spent: [0, 0, 0, 0, 0, 0], target_spell: Some(target), ..
+        } if target == zero_bear_stack
+    )));
     let snapshot = zero_game.snapshot();
     let remaining = stack(snapshot.state());
     assert_eq!(remaining.len(), 1);
@@ -2371,6 +2500,114 @@ fn counter_unless_paid_amount_dynamic_query_paid_declined_and_zero() {
         zero_game.snapshot().state().card(zero_bear.id).unwrap().zone,
         Zone::Battlefield
     );
+}
+
+#[test]
+fn v6_start_your_engines_damage_queues_source_free_speed_and_restores_before_resolution() {
+    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use _np_rules_native::game::artifacts::recipient::{DamageBatch, RecipientRef};
+    use _np_rules_native::game::artifacts::{AbilityKind, Operation};
+    use serde_json::json;
+
+    let id = "60000000-0000-4000-8000-000000000041";
+    let mut starter = v6_land_def(id, "Starter", &[], false, json!({
+        "timing": "priority",
+        "cost": { "mana": { "generic": 0, "colored": [0, 0, 0, 0, 0, 0] },
+            "tap_source": true, "sacrifice_source": false },
+        "result": { "kind": "stack" }
+    }));
+    starter["abilities"][0]["instructions"] = json!([Operation::DamageBatch {
+        batch: DamageBatch {
+            amount: AmountExpr::Fixed(1),
+            recipients: vec![RecipientRef::Opponents],
+        },
+    }]);
+    starter["abilities"].as_array_mut().unwrap().push(json!({
+        "id": format!("{id}:static:starter"),
+        "kind": AbilityKind::StartYourEngines,
+        "targets": [],
+        "instructions": [],
+    }));
+    // Like Rising Chicane, the land has its own printed mana ability.
+    let damage_ability = format!("{id}:activated:front:0");
+    starter["abilities"][0]["id"] = json!(damage_ability.clone());
+    starter["abilities"].as_array_mut().unwrap().push(json!({
+        "id": format!("{id}:mana:front:1"),
+        "kind": {
+            "kind": "activated",
+            "activation": {
+                "timing": "priority",
+                "cost": {"mana":{"generic":0,"colored":[0,0,0,0,0,0]},"tap_source":true,"sacrifice_source":false},
+                "result": {"kind":"mana","value":{"kind":"fixed_bundle","value":[0,0,0,0,0,1]}}
+            }
+        },
+        "targets": [],
+        "instructions": []
+    }));
+    let catalog = build_v6_catalog(vec![starter]);
+    let mut game = v6_game(catalog.clone(), &[(id, A, Zone::Battlefield)]);
+    assert_eq!(game.observe(Viewer::Spectator).unwrap().player(A).unwrap().speed, Some(1));
+    let land = object(&game, A, "Starter");
+    issue(&mut game, |action| matches!(
+        action, Action::Activate { source, ability } if *source == land && *ability == damage_ability
+    ), |_| Selection::default());
+    pass(&mut game);
+    let damage = pass(&mut game);
+    assert!(damage.events.iter().any(|row| matches!(
+        row.kind, EventKind::Damage { target: DamageTarget::Player(B), dealt: 1, .. }
+    )));
+    let observation = game.observe(Viewer::Spectator).unwrap();
+    let [speed] = observation.stack.as_slice() else { panic!("one inherent speed trigger"); };
+    assert_eq!(speed.source, None);
+    assert_eq!(speed.name.as_deref(), Some("Increase speed"));
+    assert_eq!(observation.player(A).unwrap().speed, Some(1));
+
+    let wire = serde_json::to_value(game.snapshot()).unwrap();
+    let assert_rejected = |tampered, expected| {
+        let saved = serde_json::from_value(tampered).expect("the forged snapshot still decodes");
+        let error = Game::restore(catalog.clone(), saved)
+            .err()
+            .expect("a malformed inherent trigger must fail restore");
+        assert_eq!(error.code, _np_rules_native::game::wire::ErrorCode::InvalidState);
+        assert!(error.detail.ends_with(expected), "unexpected refusal: {}", error.detail);
+    };
+
+    // The damage is a genuine event but is not the committed life-loss receipt
+    // that authorized this inherent trigger.
+    let damage_event = damage.events.iter().find(|row| matches!(
+        row.kind, EventKind::Damage { target: DamageTarget::Player(B), dealt: 1, .. }
+    )).unwrap().id;
+    let mut wrong_life_receipt = wire.clone();
+    wrong_life_receipt["state"]["scheduler"]["stack"][0]["trigger_context"]["event"] = json!(damage_event);
+    assert_rejected(wrong_life_receipt, "inherent speed trigger has invalid provenance");
+
+    // A scheduler-owned trigger cannot carry an authored instruction result,
+    // even when the result's fields deserialize and point at real event IDs.
+    let mut false_prior_result = wire.clone();
+    let stack = &mut false_prior_result["state"]["scheduler"]["stack"][0];
+    stack["previous_effect_result"] = json!({
+        "stack": stack["id"],
+        "actor": A,
+        "authored": {"root": 0, "children": []},
+        "result": {"owner_library_shuffle": {"departure": damage_event, "shuffle": damage_event}},
+    });
+    assert_rejected(false_prior_result, "invalid inherent speed stack entry");
+
+    let mut wrong_program = wire.clone();
+    wrong_program["state"]["scheduler"]["stack"][0]["object"]["program"]["ability"] = json!(damage_ability);
+    assert_rejected(wrong_program, "invalid inherent speed stack entry");
+
+    let mut restored = Game::restore(catalog, serde_json::from_value(wire).unwrap()).unwrap();
+    assert_eq!(pass(&mut restored).events, pass(&mut game).events);
+    let resolution = pass(&mut restored);
+    assert_eq!(resolution.events, pass(&mut game).events);
+    assert_eq!(serde_json::to_value(restored.snapshot()).unwrap(),
+        serde_json::to_value(game.snapshot()).unwrap());
+    assert!(resolution.events.iter().any(|row| matches!(
+        row.kind, EventKind::PlayerSpeedChanged { seat: A, before: Some(1), after: 2 }
+    )));
+    assert_eq!(restored.observe(Viewer::Spectator).unwrap().player(A).unwrap().speed, Some(2));
+    assert_eq!(restored.observe(Viewer::Spectator).unwrap().player(B).unwrap().speed, None);
 }
 
 #[test]

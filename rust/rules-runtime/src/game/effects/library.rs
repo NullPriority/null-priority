@@ -75,11 +75,23 @@ fn is_mill_followup(instruction: &LibraryInstruction) -> bool {
 
 /// Resolve the live quantity at the look. A pending look is rechecked
 /// against the same public facts before its private partition can resume.
-fn materialize_surveil(
+fn materialize_library_look(
     state: &State, catalog: &Catalog, entry: &StackEntry, instruction: &LibraryInstruction,
 ) -> Result<Option<LibraryInstruction>, Error> {
     let actor = entry.object.controller;
     let count = match instruction {
+        LibraryInstruction::ScryAmount { amount } => {
+            let count = super::amounts::magnitude(state, catalog, entry, amount)?;
+            let count = u16::try_from(count)
+                .map_err(|_| invalid_state("scry quantity exceeds the wire bound"))?;
+            return Ok(Some(LibraryInstruction::Scry { count }));
+        }
+        LibraryInstruction::SurveilAmount { amount } => {
+            let count = super::amounts::magnitude(state, catalog, entry, amount)?;
+            let count = u16::try_from(count)
+                .map_err(|_| invalid_state("surveil quantity exceeds the wire bound"))?;
+            return Ok(Some(LibraryInstruction::Surveil { count }));
+        }
         LibraryInstruction::SurveilControlledArtifacts => {
             let mut count = 0usize;
             for card in state.battlefield().filter(|card| !card.phased_out) {
@@ -102,19 +114,23 @@ fn materialize_surveil(
 }
 
 fn current_instruction(
+    state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
     path: &InstructionPath,
     expected: LibraryInstruction,
 ) -> Result<(), Error> {
+    let reflexive_search = !entry.reflexive_body.is_empty()
+        && super::source_sacrifice_search_payload(state, catalog, entry)?;
     let executable = expected.clone().is_closed()
-        || ((is_hand_revealed_search(&expected)
+        || ((reflexive_search || is_hand_revealed_search(&expected)
             || is_mill_followup(&expected)
             || matches!(
                 expected,
                 LibraryInstruction::MillAmount { .. }
                     | LibraryInstruction::MillTargetGroupEachGraveyard { .. }
                     | LibraryInstruction::RevealThroughLand { .. }
+                    | LibraryInstruction::ExploreEntrant
                     | LibraryInstruction::RevealUntil { .. }
                     | LibraryInstruction::ExileTop { .. }
             ))
@@ -124,7 +140,11 @@ fn current_instruction(
             "library instruction has not reached its authenticated resolution stage",
         ));
     }
-    let actual = path::operation_at(catalog, entry, path)?;
+    let actual = if reflexive_search {
+        super::reflexive_operation_at(entry, path)?
+    } else {
+        path::operation_at(catalog, entry, path)?
+    };
     let source_explore = catalog.schema_version() >= 6 && matches!(actual, Operation::Explore)
         && matches!(expected, LibraryInstruction::Explore { target: None });
     if !source_explore && !matches!(actual, Operation::Library { instruction } if *instruction == expected)
@@ -486,6 +506,24 @@ fn resolve_mill_owners(
         MillPlayer::AllActive => RecipientRef::AllPlayers,
         MillPlayer::Opponents => RecipientRef::Opponents,
         MillPlayer::EventRecipient => RecipientRef::ContextPlayer,
+        MillPlayer::TapSubjectController => RecipientRef::OccurrenceController,
+        MillPlayer::EntrantController => {
+            let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+                return Err(invalid_state("entrant controller lacks an exact zone event"));
+            };
+            let Some(events::EventKind::ZoneChanged {
+                destination: Zone::Battlefield, to: Some(arrival), entry: Some(facts), ..
+            }) = events::event_at(state, event).map(|event| &event.kind) else {
+                return Err(invalid_state("entrant controller lacks a committed arrival"));
+            };
+            if *arrival != subject || facts.reference != subject
+                || facts.controller == entry.object.controller || !facts.has_type(CardType::Land)
+            {
+                return Err(invalid_state("entrant controller differs from the triggering opponent land"));
+            }
+            let seat = state.player(facts.controller).map_err(|error| effect_error(entry, error))?;
+            return Ok(seat.in_game.then_some(facts.controller).into_iter().collect());
+        }
         MillPlayer::TargetCurrentController { slot } => RecipientRef::TargetController { slot },
         MillPlayer::DefendingPlayer => RecipientRef::DeclaredAttack,
         MillPlayer::AttackingCreatureController => {
@@ -741,9 +779,18 @@ fn explore_subject(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
-    target: Option<u8>,
+    instruction: &LibraryInstruction,
 ) -> Result<Option<(ObjectRef, SeatId)>, Error> {
+    let target = match instruction {
+        LibraryInstruction::Explore { target } => *target,
+        LibraryInstruction::ExploreEntrant => None,
+        _ => return Err(invalid_state("explore needs its exact subject operand")),
+    };
     let subject = match target {
+        None if matches!(instruction, LibraryInstruction::ExploreEntrant) => {
+            let (entrant, _) = bindings::bound_entry_controller(state, entry)?;
+            Some(entrant)
+        }
         None if catalog.schema_version() >= 6 => entry.object.source.filter(|&source| {
             bindings::live_battlefield_source(state, entry) == Some(source)
                 || events::departure(state, source)
@@ -830,9 +877,8 @@ fn begin_explore(
     entry: &StackEntry,
     path: InstructionPath,
     instruction: LibraryInstruction,
-    target: Option<u8>,
 ) -> Result<LibraryProgress, Error> {
-    let Some((subject, controller)) = explore_subject(state, catalog, entry, target)? else {
+    let Some((subject, controller)) = explore_subject(state, catalog, entry, &instruction)? else {
         return Ok(LibraryProgress::Complete);
     };
     let top = state
@@ -990,18 +1036,18 @@ pub(super) fn begin(
     path: InstructionPath,
     instruction: LibraryInstruction,
 ) -> Result<LibraryProgress, Error> {
-    let instruction = if let Some(resolved) = materialize_surveil(state, catalog, entry, &instruction)? {
+    let instruction = if let Some(resolved) = materialize_library_look(state, catalog, entry, &instruction)? {
         if !entry.targets_checked || catalog.schema_version() < 6
             || !matches!(path::operation_at(catalog, entry, &path)?, Operation::Library { instruction: actual } if *actual == instruction)
         {
-            return Err(invalid_state("dynamic surveil has no matching resolution frame"));
+            return Err(invalid_state("dynamic library look has no matching resolution frame"));
         }
-        if matches!(resolved, LibraryInstruction::Surveil { count: 0 }) {
+        if matches!(resolved, LibraryInstruction::Scry { count: 0 } | LibraryInstruction::Surveil { count: 0 }) {
             return Ok(LibraryProgress::Complete);
         }
         resolved
     } else {
-        current_instruction(catalog, entry, &path, instruction.clone())?;
+        current_instruction(state, catalog, entry, &path, instruction.clone())?;
         instruction
     };
     match &instruction.clone() {
@@ -1151,8 +1197,8 @@ pub(super) fn begin(
             }
             return Ok(LibraryProgress::Complete);
         }
-        LibraryInstruction::Explore { target } => {
-            return begin_explore(state, catalog, entry, path, instruction.clone(), *target);
+        LibraryInstruction::Explore { .. } | LibraryInstruction::ExploreEntrant => {
+            return begin_explore(state, catalog, entry, path, instruction.clone());
         }
         _ => {}
     }
@@ -1265,25 +1311,26 @@ impl LibraryRequest {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<(), Error> {
-        if let Operation::Library { instruction } = path::operation_at(catalog, entry, &self.path)?
-            && let Some(resolved) = materialize_surveil(state, catalog, entry, instruction)?
+        if entry.reflexive_body.is_empty()
+            && let Operation::Library { instruction } = path::operation_at(catalog, entry, &self.path)?
+            && let Some(resolved) = materialize_library_look(state, catalog, entry, instruction)?
         {
             if !entry.targets_checked || catalog.schema_version() < 6 || resolved != self.instruction {
-                return Err(invalid_state("held surveil has a different public quantity"));
+                return Err(invalid_state("held library look has a different public quantity"));
             }
         } else {
-            current_instruction(catalog, entry, &self.path, self.instruction.clone())?;
+            current_instruction(state, catalog, entry, &self.path, self.instruction.clone())?;
         }
         if entry.id != self.stack {
             return Err(invalid_state(
                 "library request no longer matches its stack entry",
             ));
         }
-        if let LibraryInstruction::Explore { target } = self.instruction {
+        if matches!(self.instruction, LibraryInstruction::Explore { .. } | LibraryInstruction::ExploreEntrant) {
             if self
                 .subject
                 .is_none_or(|subject| {
-                    explore_subject(state, catalog, entry, target).ok().flatten()
+                    explore_subject(state, catalog, entry, &self.instruction).ok().flatten()
                         != Some((subject, self.actor))
                 })
                 || self.inspected.len() != 1
@@ -1541,7 +1588,7 @@ impl LibraryRequest {
                 SURVEIL_GRAVEYARD,
                 "surveil partition exceeds its issued bound",
             ),
-            LibraryInstruction::Explore { .. } => Ok(vec![
+            LibraryInstruction::Explore { .. } | LibraryInstruction::ExploreEntrant => Ok(vec![
                 slot(EXPLORE_TOP, &self.inspected, 1),
                 slot(EXPLORE_GRAVEYARD, &self.inspected, 1),
             ]),
@@ -1842,7 +1889,7 @@ impl LibraryRequest {
                     },
                 )
             }
-            LibraryInstruction::Explore { .. } => {
+            LibraryInstruction::Explore { .. } | LibraryInstruction::ExploreEntrant => {
                 let (_keep_top, to_graveyard) = decode_library_partition(
                     selection,
                     &self.inspected,
@@ -2274,6 +2321,172 @@ mod tests {
         request.validate(&state, &catalog, &entry).unwrap();
         request.instruction = LibraryInstruction::Surveil { count: 2 };
         assert!(request.validate(&state, &catalog, &entry).is_err());
+    }
+
+    #[test]
+    fn combat_impulse_mints_permission_only_for_the_bound_hits_exact_arrival() {
+        use crate::game::artifacts::library::CombatImpulse;
+        use crate::game::events::{DamageKeywords, DamageSource, DamageTarget, EventKind,
+            TriggerContext, TriggerId, TriggerReceiptId};
+        use crate::game::state::PermittedPlayPrice;
+        let (catalog, mut state, mut entry) =
+            mill_fixture(3, LibraryInstruction::Scry { count: 1 }, vec![]);
+        events::enable_event_time(&mut state).unwrap();
+        crate::game::scheduler::initialize_fixture(&catalog, &mut state).unwrap();
+        let actor = SeatId(0);
+        let victim = SeatId(1);
+        let other = SeatId(2);
+        let source = state.top_of_library(actor).unwrap();
+        let source = state.move_object(source, Zone::Battlefield, Some(actor)).unwrap();
+        let top = state.top_of_library(victim).unwrap();
+        let unrelated_top = state.top_of_library(other).unwrap();
+        let receipt = events::emit(&mut state, EventKind::Damage {
+            source: DamageSource { object: Some(source), controller: actor,
+                keywords: DamageKeywords::default(), colors: Default::default(), protection_creature: None },
+            target: DamageTarget::Player(victim),
+            assigned_target: Some(DamageTarget::Player(victim)),
+            attempted: 1, dealt: 1, combat: true, combat_source: None,
+            affected: None, equipment: Vec::new(),
+        }).unwrap();
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.source = Some(source);
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1),
+            cause: receipt, discovery: None });
+        entry.trigger_context = TriggerContext::CombatHits { event: receipt, recipient: other };
+        let mode = CombatImpulse::CastHitPlayerTop { count: 1 };
+        assert!(super::super::zone_results::exile_top_for_combat_impulse(
+            &mut state,&catalog,&entry,mode
+        ).is_err());
+        assert_eq!(state.top_of_library(victim),Some(top));
+        entry.trigger_context = TriggerContext::CombatHits { event: receipt, recipient: victim };
+        assert!(super::super::zone_results::exile_top_for_combat_impulse(
+            &mut state,&catalog,&entry,mode
+        ).unwrap());
+        let exiled = state.card(top.id).unwrap().reference();
+        assert_eq!(state.object(exiled).unwrap().zone,Zone::Exile);
+        assert_eq!(state.top_of_library(other),Some(unrelated_top));
+        assert_eq!(state.play_permission(actor,exiled).unwrap().price,PermittedPlayPrice::PrintedSpellOnly);
+        assert!(state.play_permission(victim,exiled).is_none());
+        assert!(state.play_permission(actor,top).is_none());
+    }
+
+    #[test]
+    fn shuffled_free_permission_uses_exact_controller_incarnation() {
+        use crate::game::state::PermittedPlayPrice;
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let (catalog, mut state, entry) =
+            mill_fixture(2, LibraryInstruction::Scry { count: 1 }, vec![]);
+        events::enable_event_time(&mut state).unwrap();
+        crate::game::scheduler::initialize_fixture(&catalog, &mut state).unwrap();
+        events::shuffle_library_for_effect(&mut state, owner, None).unwrap();
+        let top = state.top_of_library(owner).unwrap();
+        let other_top = state.top_of_library(opponent).unwrap();
+        assert!(super::super::zone_results::exile_controller_top_for_free_play(
+            &mut state,&catalog,&entry
+        ).unwrap());
+        let exiled = state.card(top.id).unwrap().reference();
+        assert_eq!(state.play_permission(owner,exiled).unwrap().price,
+            PermittedPlayPrice::WithoutBaseManaCostOrLand);
+        assert!(state.play_permission(opponent,exiled).is_none());
+        assert!(state.play_permission(owner,top).is_none());
+        assert_eq!(state.top_of_library(opponent),Some(other_top));
+    }
+
+    #[test]
+    fn parley_reveals_all_tops_before_the_first_draw() {
+        use crate::game::artifacts::library::ParleyReward;
+        let (catalog, mut state, entry) = mill_fixture(3, LibraryInstruction::Scry { count: 1 }, vec![]);
+        events::enable_event_time(&mut state).unwrap();
+        crate::game::scheduler::initialize_fixture(&catalog, &mut state).unwrap();
+        let order = super::super::parley::draw_plan(&state);
+        let prior = events::journal(&state).len();
+        super::super::parley::resolve(&mut state, &catalog, &entry, &ParleyReward::NonlandSourceCounters)
+            .unwrap();
+        let mut reveals = Vec::new();
+        let mut draws = Vec::new();
+        for row in &events::journal(&state)[prior..] {
+            match row.kind {
+                events::EventKind::LibraryTopRevealed { owner, .. } => {
+                    assert!(draws.is_empty());
+                    reveals.push(owner);
+                }
+                events::EventKind::CardDrawn { seat, .. } => draws.push(seat),
+                _ => {}
+            }
+        }
+        let seats = order.into_iter().map(|(seat,_)| seat).collect::<Vec<_>>();
+        assert_eq!(reveals, seats);
+        assert_eq!(draws, seats);
+    }
+
+    #[test]
+    fn explore_entrant_requires_authenticated_arrival() {
+        use crate::game::events::{TriggerContext, TriggerId, TriggerReceiptId};
+        let (catalog, mut state, mut entry) =
+            mill_fixture(2, LibraryInstruction::Scry { count: 1 }, vec![]);
+        let entrant_seat = SeatId(1);
+        let card = state.top_of_library(entrant_seat).unwrap();
+        let proposal = ZoneProposal::for_object(
+            &state, card, Zone::Battlefield, Some(entrant_seat),
+        ).unwrap();
+        let arrival = events::move_zone(&mut state, &catalog, proposal).unwrap();
+        let instruction = LibraryInstruction::ExploreEntrant;
+        assert!(explore_subject(&state, &catalog, &entry, &instruction).is_err());
+        entry.trigger_occurrence = Some(TriggerReceiptId {
+            id: TriggerId(1), cause: arrival.event, discovery: None,
+        });
+        entry.trigger_context = TriggerContext::Entry { permanent: arrival.object };
+        assert_eq!(explore_subject(&state, &catalog, &entry, &instruction).unwrap(),
+            Some((arrival.object, entrant_seat)));
+        entry.trigger_context = TriggerContext::Entry { permanent: card };
+        assert!(explore_subject(&state, &catalog, &entry, &instruction).is_err());
+    }
+
+    #[test]
+    fn scry_amount_replays_the_exact_private_look_and_zero_is_a_noop() {
+        use crate::game::artifacts::object_predicate::ControllerRelation;
+        use crate::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+
+        let instruction = LibraryInstruction::ScryAmount {
+            amount: AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Artifact],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                read: ObjectRead::Current,
+            },
+        };
+        let (catalog, mut state, entry) = mill_fixture(3, instruction.clone(), vec![]);
+        let path = InstructionPath::flat(0).unwrap();
+        assert!(matches!(
+            begin(&mut state, &catalog, &entry, path.clone(), instruction.clone()).unwrap(),
+            LibraryProgress::Complete
+        ));
+
+        for seat in [SeatId(1), SeatId(0)] {
+            let card = state.top_of_library(seat).unwrap();
+            state.move_object(card, Zone::Battlefield, Some(seat)).unwrap();
+        }
+        let LibraryProgress::Pending(request) =
+            begin(&mut state, &catalog, &entry, path, instruction).unwrap()
+        else { panic!("expected the controller's private look"); };
+        assert_eq!(request.actor, SeatId(0));
+        assert_eq!(request.instruction, LibraryInstruction::Scry { count: 1 });
+        assert_eq!(request.inspected.len(), 1);
+        assert!(!state.library_known_to(SeatId(1), request.inspected[0]));
+
+        let json = serde_json::to_value(&request).unwrap();
+        let mut restored: LibraryRequest = serde_json::from_value(json).unwrap();
+        restored.validate(&state, &catalog, &entry).unwrap();
+        restored.instruction = LibraryInstruction::Scry { count: 2 };
+        assert!(restored.validate(&state, &catalog, &entry).is_err());
     }
 
     #[test]

@@ -539,6 +539,29 @@ pub(super) fn canonical_equip(
             "Restricted Equip activation differs from its verified upstream declaration",
         ));
     }
+    if face.face_id != "front" && ability.ability_id.starts_with("ability:catalog:") {
+        let mut printed_faces = ctx.record.faces.iter().filter(|printed| {
+            printed.face_id == face.face_id
+        });
+        let printed_line = printed_faces.next()
+            .filter(|printed| printed.name == face.name && printed.type_line == face.type_line)
+            .and_then(|printed| printed.oracle_text.lines().nth(meta.line_index as usize))
+            .map(str::trim);
+        let cost = &meta.cost_text;
+        let ordinary_line = format!("Equip {cost}");
+        let reminder_line = format!(
+            "{ordinary_line} ({cost}: Attach to target creature you control. Equip only as a sorcery.)"
+        );
+        if printed_faces.next().is_some()
+            || !cost.starts_with('{')
+            || (meta.oracle_line != ordinary_line && meta.oracle_line != reminder_line)
+            || printed_line != Some(meta.oracle_line.as_str())
+            || meta.effect_text != "Attach this Equipment to target creature you control. Activate only as a sorcery."
+        {
+            return Err(LoweringError::native("face-local Equip catalog lacks its exact printed line and price"));
+        }
+        super::catalog::require_ordinary_cost_text(&meta.cost_text, mana, "face-local Equip")?;
+    }
     let (_, types, subtypes) = parse_type_line(&face.type_line);
     let authorization =
         equip_keyword_authorization(ctx, ability, meta.line_index, EQUIP_CAPABILITY);

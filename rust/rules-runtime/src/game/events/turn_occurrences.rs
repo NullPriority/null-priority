@@ -282,6 +282,20 @@ pub fn controller_created_token_this_turn(state: &State, creator: SeatId) -> boo
         .is_some_and(|mark| mark.turn_sequence == state.turn_sequence())
 }
 
+/// Count actual creations on the current global turn, independently of survival or control.
+pub(crate) fn controller_tokens_created_this_turn(state: &State, creator: SeatId) -> Result<i64, EventError> {
+    super::journal(state).iter().try_fold(0i64, |count, event| {
+        let EventKind::TokensCreated { creator: actor, turn_sequence, objects } = &event.kind else {
+            return Ok(count);
+        };
+        if *actor != creator || *turn_sequence != state.turn_sequence() {
+            return Ok(count);
+        }
+        i64::try_from(objects.len()).ok().and_then(|created| count.checked_add(created))
+            .ok_or(EventError::Invalid("token creation turn count overflow"))
+    })
+}
+
 pub(super) fn record_upkeep(
     state: &mut State,
     catalog: &crate::game::artifacts::Catalog,

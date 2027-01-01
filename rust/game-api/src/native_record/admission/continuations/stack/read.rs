@@ -211,6 +211,11 @@ pub(crate) fn classify_cast_method(
         "alternative_fixed_mana" => Ok(Some(CastMethod::AlternativeFixedMana)),
         "web_slinging" => Ok(Some(CastMethod::WebSlinging)),
         "graveyard_discard" => Ok(Some(CastMethod::GraveyardDiscard)),
+        "jump_start" => Ok(Some(CastMethod::JumpStart)),
+        "aftermath" => Ok(Some(CastMethod::Aftermath)),
+        "harmonize" => Ok(Some(CastMethod::Harmonize)),
+        "offering" => Ok(Some(CastMethod::Offering)),
+        "sneak" => Ok(Some(CastMethod::Sneak)),
         "without_mana_cost" => Ok(Some(CastMethod::WithoutManaCost)),
         "kicker" | "multikicker" => Ok(None),
         _ => Err(malformed(path)),
@@ -250,16 +255,16 @@ pub(crate) fn validate_cast_route_invariants(
         ));
     }
     if let Some(method) = cast_method {
-        if method != CastMethod::Printed && x_value.is_some_and(|x| x != 0) {
+        if !method.permits_announced_mana_x() && x_value.is_some_and(|x| x != 0) {
             return Err(malformed(
                 "non-printed cast method forbids non-zero stack[].x_value",
             ));
         }
         match (method, cast_origin) {
-            (CastMethod::WebSlinging, Some(origin)) if origin != Zone::Hand => {
+            (CastMethod::WebSlinging | CastMethod::Offering | CastMethod::Sneak, Some(origin)) if origin != Zone::Hand => {
                 return Err(malformed("web_slinging stack item must originate from hand"));
             }
-            (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard, Some(origin))
+            (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard | CastMethod::JumpStart | CastMethod::Aftermath | CastMethod::Harmonize, Some(origin))
                 if origin != Zone::Graveyard =>
             {
                 return Err(malformed(

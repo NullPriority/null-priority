@@ -3,19 +3,25 @@
 //! Game stages a single transaction around each call to submit. This module
 //! advances that staged state to the next external decision or game result.
 
+pub(crate) mod cascade;
+pub(crate) mod child_cast;
 mod choices;
 mod continuation;
 mod departed_turns;
 mod entry;
 mod execution;
+pub(crate) mod miracle;
 pub(crate) mod locked_allocation;
 mod opening;
+mod opening_hand_redraw;
 mod phase_insertion;
 mod placement;
 mod policies;
 pub(crate) mod replies;
 mod rule_modes;
 mod stabilization;
+pub(crate) mod suspend;
+mod runestone;
 mod turn;
 mod turn_agenda;
 pub(crate) mod types;
@@ -71,13 +77,13 @@ pub(crate) use choices::{
 };
 pub(crate) use continuation::validate_restored;
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
-pub(crate) use execution::{counter_stack, return_spell_to_hand};
+pub(crate) use execution::{counter_context_stack, counter_stack, return_spell_to_hand};
 pub(super) use execution::{DRIVE_GUARD_LIMIT, DriveOutcome, Work, drive_budgeted};
 use execution::{drive, run_response};
 pub(crate) use placement::{
-    change_spell_target,
+    change_single_target,
     ProvisionalCast, begin_cast_placement, copy_stack_item, equivalent_trigger_order,
-    public_stack_card, trigger_order_previews,
+    original_source_transform_cause, public_stack_card, trigger_order_previews,
 };
 pub use placement::stack_note;
 use replies::{ReplyCompleteness, validate_reply};
@@ -161,9 +167,37 @@ pub(crate) struct NativeDecisionReceipt {
     event: Option<events::EventId>,
     #[serde(skip)]
     private_objects: Vec<super::state::ObjectRef>,
+    #[serde(skip)]
+    submitted_child_reply: Option<super::wire::Selection>,
+    #[serde(skip)]
+    submitted_child_action: Option<super::wire::Action>,
 }
 
 impl NativeDecisionReceipt {
+    pub(in crate::game) fn matches_child_action(&self, action: &super::wire::Action) -> bool {
+        self.submitted_child_action.as_ref() == Some(action)
+    }
+
+    pub(super) fn seals_child_reply(
+        &self,
+        state: &State,
+        actor: SeatId,
+        slots: &[super::wire::ChoiceSlot],
+        selection: &super::wire::Selection,
+    ) -> bool {
+        if self.actor != actor || self.revision != state.revision()
+            || self.decision.0 != state.scheduler.next_decision || self.decision.0 == 0
+        {
+            return false;
+        }
+        let Some(submitted) = &self.submitted_child_reply else { return false };
+        let projected = submitted.choices.iter()
+            .filter(|choice| slots.iter().any(|slot| slot.id == choice.slot))
+            .collect::<Vec<_>>();
+        projected.len() == selection.choices.len()
+            && projected.into_iter().zip(&selection.choices).all(|(a,b)| a == b)
+    }
+
     pub(crate) fn actor(&self) -> SeatId {
         self.actor
     }
@@ -244,6 +278,32 @@ impl NativeDecisionReceipt {
         events::event_at(state, self.event?).map(|row| &row.kind)
     }
 
+    /// APNAP decline is also a committed choice. Keep the selected identities
+    /// scoped to their pilot using the existing private decision event.
+    pub(crate) fn seal_tomb_reply(
+        self,
+        state: &mut State,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+        selected: &[super::state::ObjectRef],
+    ) -> Result<(), Error> {
+        if self.approved_optional || selected.len() > 1
+            || self.private_objects.as_slice() != selected
+            || !self.can_seal(state, entry, path)
+        {
+            return Err(invalid_state("Tomb choice lost its accepted object reply"));
+        }
+        events::emit(state, EventKind::Scheduler(SchedulerEvent::EffectObjectsAccepted {
+            actor: self.actor,
+            decision: self.decision,
+            revision: self.revision,
+            stack: entry.id,
+            path: path.clone(),
+            objects: self.private_objects,
+        }))?;
+        Ok(())
+    }
+
     pub(crate) fn seal_effect_objects(
         mut self,
         state: &mut State,
@@ -274,6 +334,35 @@ impl NativeDecisionReceipt {
         Ok(self)
     }
 
+    pub(crate) fn committed_effect_objects_event(
+        &self,
+        state: &State,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+        selected: &[super::state::ObjectRef],
+    ) -> Result<events::EventId, Error> {
+        let event = self.event.ok_or_else(|| invalid_state("accepted effect has no decision event"))?;
+        // A freshly sealed object decision can bind a movement in the same
+        // command. Restored continuations still require a prior decision.
+        let live = self.decision.0 != 0
+            && self.decision.0 == state.scheduler.next_decision
+            && self.revision == state.revision()
+            && state.scheduler.pending.is_none()
+            && entry.targets_checked
+            && stack(state).last() == Some(entry)
+            && path.root() == entry.instruction
+            && self.matches_child_action(&super::wire::Action::Choose)
+            && events::event_time(state, event).is_some_and(|time| time.revision == self.revision);
+        if live {
+            self.validate_effect_objects_reply(
+                events::event_at(state, event).map(|row| &row.kind), entry, path, selected,
+            )?;
+        } else {
+            self.validate_effect_objects(state, entry, path, selected)?;
+        }
+        Ok(event)
+    }
+
     pub(crate) fn validate_effect_objects(
         &self,
         state: &State,
@@ -281,9 +370,19 @@ impl NativeDecisionReceipt {
         path: &super::artifacts::InstructionPath,
         selected: &[super::state::ObjectRef],
     ) -> Result<(), Error> {
+        self.validate_effect_objects_reply(self.committed_reply(state, entry, path), entry, path, selected)
+    }
+
+    fn validate_effect_objects_reply(
+        &self,
+        reply: Option<&EventKind>,
+        entry: &StackEntry,
+        path: &super::artifacts::InstructionPath,
+        selected: &[super::state::ObjectRef],
+    ) -> Result<(), Error> {
         if self.approved_optional
             || selected.is_empty()
-            || !matches!(self.committed_reply(state, entry, path),
+            || !matches!(reply,
                 Some(EventKind::Scheduler(SchedulerEvent::EffectObjectsAccepted { actor, decision, revision, stack, path: accepted, objects }))
                     if (*actor, *decision, *revision, *stack, accepted, objects.as_slice())
                         == (self.actor, self.decision, self.revision, entry.id, path, selected))
@@ -308,6 +407,7 @@ fn accepted_private_objects(
         replies::SELECTION_CARDS,
         "reveal_until_graveyard",
         replies::ALTERNATIVE_DISCARD_QUALIFYING,
+        "encode_cipher",
     ] {
         if !offer.choices.iter().any(|slot| slot.id == slot_id) {
             continue;
@@ -382,6 +482,19 @@ pub(crate) fn library_prompt<'a>(
     Ok(continuation
         .authorized_library_prompt(state, catalog, entry, viewer)?
         .map(|prompt| (EFFECT_CHOICE_OFFER, prompt)))
+}
+
+pub(crate) fn tomb_prompt(
+    catalog: &Catalog,
+    state: &State,
+    viewer: SeatId,
+) -> Result<Option<super::effects::tomb::TombPrompt>, Error> {
+    let Some((continuation, entry)) = checked_effect_prompt(state, viewer)? else {
+        return Ok(None);
+    };
+    let Some(prompt) = continuation.tomb_prompt() else { return Ok(None); };
+    super::effects::validate_continuation(state, catalog, entry, continuation)?;
+    Ok(Some(prompt))
 }
 
 pub(crate) fn private_selection_prompt(
@@ -466,6 +579,15 @@ pub fn pending_trigger_frames(state: &State) -> impl Iterator<Item = &events::Tr
     };
     first.into_iter().chain(remaining)
 }
+pub(crate) fn miracle_reveal_source(state: &State, viewer: SeatId) -> Option<crate::game::state::ObjectRef> {
+    let pending = state.scheduler.pending.as_ref().filter(|pending| pending.actor == viewer)?;
+    match &pending.kind {
+        PendingKind::MiracleReveal(frame) => Some(frame.request.source()),
+        PendingKind::Effect(effect) => effect.miracle_reveal_source(),
+        _ => None,
+    }
+}
+
 pub fn stack(state: &State) -> &[StackEntry] {
     &state.scheduler.stack
 }
@@ -556,9 +678,59 @@ pub(crate) fn quote_payment(
         let ability = placement::trigger_ability(catalog, trigger)?;
         return actions::quote_trigger_targets(state, catalog, trigger, ability, &request.prefix);
     }
+    if let PendingKind::Runestone(window) = &pending.kind {
+        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        return runestone::quote_payment(state, catalog, window, &offer, &request.prefix);
+    }
+    if let PendingKind::MiracleCast { parent } = pending.kind {
+        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
+            return Err(payment_quote_unavailable());
+        }
+        return miracle::quote(state, catalog, parent, actor, &request.prefix);
+    }
+    if let PendingKind::CascadeCast { parent, scan } = pending.kind {
+        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
+            return Err(payment_quote_unavailable());
+        }
+        return cascade::payment_quote(state, catalog, parent, scan, actor, &request.prefix);
+    }
+    if let PendingKind::SuspendCast { parent } = pending.kind {
+        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        if !matches!(offer.action, crate::game::wire::Action::Cast { .. }) {
+            return Err(payment_quote_unavailable());
+        }
+        return suspend::payment_quote(state, catalog, parent, actor, &request.prefix);
+    }
+    if let PendingKind::Effect(effect) = &pending.kind
+        && let Some(bounded) = effect.bounded_hand_cast_request()
+    {
+        let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+        let super::wire::Action::Cast { source, .. } = offer.action else {
+            return Err(payment_quote_unavailable());
+        };
+        let entry = stack(state).last().ok_or_else(payment_quote_unavailable)?;
+        validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        return child_cast::quote_declared(
+            state, catalog, entry, bounded.child_request(source)?, &request.prefix,
+        );
+    }
     let resolution = match &pending.kind {
         PendingKind::Priority => None,
         PendingKind::Effect(effect) => {
+            let entry = stack(state).last().ok_or_else(payment_quote_unavailable)?;
+            if effect.pending_child_cast_offers(state, catalog, entry)?
+                .iter().any(|offer| offer.id == request.offer_id)
+            {
+                let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
+                validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+                return effect.quote_pending_child_cast(state, catalog, entry, &offer, &request.prefix);
+            }
             let payment = effect
                 .resolution_mana_request()
                 .filter(|payment| payment.payer == actor)
@@ -698,6 +870,8 @@ fn stage_response_at_pending_decision(
             ),
         event: None,
         private_objects: accepted_private_objects(&pending, offer, &command.selection),
+        submitted_child_reply: Some(command.selection.clone()),
+        submitted_child_action: Some(offer.action.clone()),
     };
     let work = run_response(
         catalog,
@@ -797,4 +971,151 @@ fn draw(
 }
 fn invalid_state(error: impl Display) -> Error {
     Error::new(ErrorCode::InvalidState, error.to_string())
+}
+
+#[cfg(test)]
+mod tomb_resolution_tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardType, ManaCost, fixture_ability,
+        fixture_card_provenance, fixture_catalog_v6,
+    };
+    use crate::game::effects::{self, EffectDecision, EffectProgress};
+    use crate::game::effects::dungeon::{DungeonId, DungeonRoomRef};
+    use crate::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectId, ObjectRef, StackId, Zone,
+    };
+    use crate::game::wire::{ChoiceInput, ChoiceValue, Selection, Target};
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+    const BEAR: &str = "e00d0000-0000-0000-0000-000000000001";
+    const MACHINE: &str = "e00d0000-0000-0000-0000-000000000002";
+
+    fn fixture(index: u8) -> (State, Catalog, StackEntry) {
+        let card = |id: &str, types| CardDefinition {
+            id: id.into(), name: id.into(), card_types: types, subtypes: vec![],
+            power: Some(2), toughness: Some(2), keywords: vec![], colors: vec![],
+            color_identity: vec![], layout: Default::default(), secondary_face: None,
+            legendary: false, basic: false, snow: false, world: false, token: false,
+            mana_cost: Some(ManaCost { generic: 2, colored: [0; 6] }),
+            aura_enchant: None, saga_final_chapter: None, source: fixture_card_provenance(),
+            abilities: vec![fixture_ability(format!("{id}:spell"), AbilityKind::Spell, vec![], vec![])],
+        };
+        let mut catalog = fixture_catalog_v6(vec![
+            card(BEAR, vec![CardType::Creature]),
+            card(MACHINE, vec![CardType::Artifact, CardType::Creature]),
+        ]).unwrap();
+        catalog.install_dungeon_test_programs().unwrap();
+        let piece = |id: &str, owner, zone| FixtureCard {
+            definition: id.into(), owner, controller: owner, zone, tapped: false, commander: false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "Tomb resolution".into(), seed: 19, config: GameConfig::default(), first_player: A,
+            players: vec![FixturePlayer { label: "A".into(), life: 40 }, FixturePlayer { label: "B".into(), life: 40 }],
+            cards: vec![piece(BEAR, A, Zone::Hand), piece(BEAR, B, Zone::Hand),
+                piece(BEAR, A, Zone::Battlefield), piece(MACHINE, B, Zone::Battlefield)],
+        }).unwrap();
+        let (card, ability) = catalog.dungeon_room(DungeonRoomRef::new(DungeonId::Tomb, index)).unwrap();
+        // A copy retains the original object reference even after the dungeon leaves.
+        let entry = StackEntry {
+            id: StackId(1), instruction: 0, targets_checked: true,
+            trigger_context: events::TriggerContext::None, trigger_source_damage: None,
+            trigger_occurrence: None, public_announcement: None, paid_cost: None, action_announcement: None,
+            note: None, previous_effect_result: None, triggered_modes: vec![], counter_target_snapshot: None,
+            ward_payment: None, triggered_target_groups: vec![], triggered_damage_shares: vec![],
+            trigger_declaration: None, is_copy: true, reflexive_body: vec![], reflexive_paid_x: None,
+            object: StackObject {
+                controller: A, kind: StackKind::TriggeredAbility,
+                source: Some(ObjectRef { id: ObjectId(111), incarnation: 1 }),
+                program: ProgramRef { card: card.id.clone(), ability: Some(ability.id.clone()) },
+                targets: vec![],
+            },
+        };
+        state.scheduler.next_stack = 1;
+        state.scheduler.stack.push(entry.clone());
+        (state, catalog, entry)
+    }
+
+    fn pending(progress: EffectProgress) -> EffectDecision {
+        let EffectProgress::Pending(decision) = progress else { panic!("expected decision") };
+        decision
+    }
+
+    fn reply(state: &mut State, catalog: &Catalog, entry: &StackEntry,
+             decision: &EffectDecision, actor: SeatId, pick: Option<ObjectRef>) -> Result<EffectProgress, Error> {
+        let selected: Vec<ObjectRef> = pick.into_iter().collect();
+        let selection = Selection { choices: vec![ChoiceInput {
+            slot: replies::SELECTION_CARDS.into(),
+            values: selected.iter().map(|&object| ChoiceValue::Target { target: Target::Object { object } }).collect(),
+        }] };
+        let grant = NativeDecisionReceipt {
+            actor, revision: state.revision(), decision: DecisionId(state.scheduler.next_decision),
+            event: None, approved_optional: false, private_objects: selected,
+            submitted_child_reply: None, submitted_child_action: None,
+        };
+        effects::resume_instruction(state, catalog, entry, decision.continuation.clone(), &selection, grant)
+    }
+
+    #[test]
+    fn tomb_veils_hides_hand_and_waits_for_all_players_before_moving_cards() {
+        let (mut state, catalog, entry) = fixture(1);
+        let hand = state.card(state.objects_in(A, Zone::Hand)[0]).unwrap().reference();
+        let first = pending(effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap());
+        assert_eq!(first.actor, A);
+        let before = state.clone();
+        assert!(reply(&mut state, &catalog, &entry, &first, B, Some(hand)).is_err());
+        assert_eq!(state, before);
+        let mut second = pending(reply(&mut state, &catalog, &entry, &first, A, Some(hand)).unwrap());
+        assert_eq!(second.actor, B);
+        assert_eq!(state.object(hand).unwrap().zone, Zone::Hand);
+        assert_eq!(second.continuation.tomb_prompt().unwrap().prior, vec![(A, true, None)]);
+        second.continuation = serde_json::from_slice(&serde_json::to_vec(&second.continuation).unwrap()).unwrap();
+        effects::validate_continuation(&state, &catalog, &entry, &second.continuation).unwrap();
+        assert!(matches!(reply(&mut state, &catalog, &entry, &second, B, None).unwrap(), EffectProgress::Complete(_)));
+        assert_eq!(state.objects_in(A, Zone::Graveyard).len(), 1);
+        assert_eq!(state.player(A).unwrap().life, 40);
+        assert_eq!(state.player(B).unwrap().life, 38);
+    }
+
+    #[test]
+    fn tomb_sandfall_defers_sacrifices_and_exposes_only_public_picks() {
+        let (mut state, catalog, entry) = fixture(2);
+        let permanent = state.battlefield().find(|card| card.controller == A).unwrap().reference();
+        let first = pending(effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap());
+        let second = pending(reply(&mut state, &catalog, &entry, &first, A, Some(permanent)).unwrap());
+        assert_eq!(second.continuation.tomb_prompt().unwrap().prior, vec![(A, true, Some(permanent))]);
+        assert_eq!(state.object(permanent).unwrap().zone, Zone::Battlefield);
+        assert!(reply(&mut state, &catalog, &entry, &second, B, Some(permanent)).is_err());
+        reply(&mut state, &catalog, &entry, &second, B, None).unwrap();
+        let receipt = events::departure(&state, permanent).unwrap();
+        assert_eq!(receipt.before.controller, A);
+        assert_eq!(receipt.destination, Zone::Graveyard);
+        assert!(matches!(receipt.cause, events::DepartureCause::Move));
+        assert!(matches!(
+            &events::event_at(&state, receipt.event).unwrap().kind,
+            events::EventKind::ZoneChanged { from: Some(object), details: Some(details), .. }
+                if *object == permanent && details.sacrificed
+        ));
+        assert_eq!(state.player(B).unwrap().life, 38);
+    }
+
+    #[test]
+    fn tomb_oubliette_discards_before_distinct_creature_and_artifact_choices() {
+        let (mut state, catalog, entry) = fixture(3);
+        let hand = state.card(state.objects_in(A, Zone::Hand)[0]).unwrap().reference();
+        let creature = state.battlefield().find(|card| card.controller == A).unwrap().reference();
+        let artifact = state.battlefield().find(|card| card.controller == B).unwrap().reference();
+        state.change_control(artifact, A).unwrap();
+        let first = pending(effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap());
+        assert!(reply(&mut state, &catalog, &entry, &first, A, None).is_err());
+        let roles = pending(reply(&mut state, &catalog, &entry, &first, A, Some(hand)).unwrap());
+        assert_eq!(state.objects_in(A, Zone::Graveyard).len(), 1);
+        assert!(reply(&mut state, &catalog, &entry, &roles, A, Some(artifact)).is_err());
+        let next = pending(reply(&mut state, &catalog, &entry, &roles, A, Some(creature)).unwrap());
+        assert_eq!(state.object(creature).unwrap().zone, Zone::Battlefield);
+        assert!(matches!(reply(&mut state, &catalog, &entry, &next, A, Some(artifact)).unwrap(), EffectProgress::Complete(_)));
+        assert_eq!(state.objects_in(A, Zone::Graveyard).len(), 2);
+        assert_eq!(state.objects_in(B, Zone::Graveyard).len(), 1);
+    }
 }

@@ -658,10 +658,14 @@ pub(crate) fn lower_source_attachment_spec(
 /// `TapSourceAttachment`, `ExileSourceAttachment`, `DestroySourceAttachment`,
 /// `GrantSourceAttachmentDeclarationRestriction`).
 ///
-/// Returns `None` for specs that still require missing `Operation` variants or
-/// carry a `required_color` guard not represented on those variants.
+/// Color-qualified counter placement preserves the equipped creature guard.
+
 pub(crate) fn lower_source_attachment_operation(spec: &AttachedOperationSpec) -> Option<Operation> {
-    if spec.target().required_color.is_some() {
+    if spec.target().required_color.is_some()
+        && !matches!(spec, AttachedOperationSpec::PlaceCounters { target, .. }
+            if target.relation == AttachmentRelation::EquippedObject
+                && target.required_card_type == AttachmentRequiredCardType::Creature)
+    {
         return None;
     }
     match spec {
@@ -712,6 +716,7 @@ pub(crate) fn lower_source_attachment_operation(spec: &AttachedOperationSpec) ->
                 target: target.relation.to_source_attachment_relation(),
                 kind: *counter,
                 amount: *amount,
+                required_color: target.required_color,
             })
         }
     }
@@ -1319,7 +1324,7 @@ mod tests {
                 "amount": 1,
                 "counter": "+1/+1",
                 "source": "$source",
-                "card": { "kind": "source_attachment", "relation": "equipped_object", "required_card_type": "creature", "required_color": "B", "schema_version": 3 }
+                "card": { "kind": "source_attachment", "relation": "enchanted_object", "required_card_type": "creature", "required_color": "B", "schema_version": 3 }
             }),
             "Operation::AddCountersToAttached",
         )];
@@ -1336,6 +1341,15 @@ mod tests {
         }
 
         // Implemented variants lower losslessly into `Operation::*SourceAttachment*` / `AddCountersToAttached`.
+        let colored = parse_obj(json!({
+            "op":"place_counters","source":"$source","amount":1,"counter":"+1/+1",
+            "card":{"kind":"source_attachment","relation":"equipped_object",
+                "required_card_type":"creature","required_color":"W","schema_version":3}
+        }));
+        assert!(matches!(
+            lower_source_attachment_card_gap_w8(&ctx, &colored, &[], &mut derivs).unwrap(),
+            Operation::AddCountersToAttached { required_color: Some(ManaColor::White), .. }
+        ));
         let place_counters_map = parse_obj(json!({
             "op": "place_counters",
             "amount": 1,
@@ -1350,6 +1364,7 @@ mod tests {
                 target: SourceAttachmentRelation::EquippedObject,
                 kind: lower_counter_kind("+1/+1", 6).unwrap(),
                 amount: 1,
+                required_color: None,
             }
         );
 

@@ -42,9 +42,17 @@ pub(super) fn execute(
         source,
     };
 
+    let only_source = predicate == &ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        is_source: true,
+        ..ObjectPredicate::default()
+    };
     let mut objects = Vec::new();
     for card in state.battlefield() {
-        if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+        // The exact source needs no public characteristics to be tapped.
+        if card.zone != Zone::Battlefield || card.phased_out
+            || (card.face_down && !(only_source && target_seat.is_none()))
+        {
             continue;
         }
         let reference = card.reference();
@@ -52,6 +60,12 @@ pub(super) fn execute(
             continue;
         }
         if card.tapped == tapped {
+            continue;
+        }
+        if only_source && target_seat.is_none() {
+            if source == Some(reference) {
+                objects.push(reference);
+            }
             continue;
         }
         let Some(facts) = layers::current_characteristics(state, catalog, reference)
@@ -82,6 +96,79 @@ pub(super) fn execute(
     )
     .map_err(|error| effect_error(entry, error))?;
     Ok(completed(!emitted.is_empty()))
+}
+
+/// Resolve both clauses against the same incarnation snapshot. A creature
+/// already tapped is still affected by the untap restriction.
+pub(super) fn execute_untap_snapshot(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &ObjectPredicate,
+    target_player: Option<u8>,
+    use_target_player_untap: bool,
+) -> Result<EffectProgress, Error> {
+    let target_seat = match target_player {
+        Some(slot) => match bindings::current_bound_target(state, entry, usize::from(slot))? {
+            Some(Target::Player { seat }) => Some(seat),
+            Some(_) => return Err(invalid_state("tap snapshot requires its player target")),
+            None => return Ok(completed(false)),
+        },
+        None => None,
+    };
+    let named_untap = if use_target_player_untap {
+        Some(target_seat.ok_or_else(|| invalid_state("tap snapshot lost its designated untap seat"))?)
+    } else {
+        None
+    };
+    let mut predicate = predicate.clone();
+    let controller = if let Some(seat) = target_seat {
+        predicate.controller = crate::game::artifacts::ControllerRelation::ContextController;
+        seat
+    } else {
+        entry.object.controller
+    };
+    let context = MatchContext { controller, source: bindings::live_battlefield_source(state, entry) };
+    let objects = layers::select_battlefield(state, catalog, &predicate, context)?;
+    let changes = objects.iter().copied()
+        .filter(|object| state.object(*object).is_ok_and(|card| !card.tapped))
+        .collect::<Vec<_>>();
+    if !changes.is_empty() {
+        events::commit_public_tap_state_snapshot(state, catalog, &changes, true)
+            .map_err(|error| effect_error(entry, error))?;
+    }
+    for &object in &objects {
+        if let Some(seat) = named_untap {
+            state.prohibit_actor_untap(object, seat)
+        } else {
+            state.prohibit_next_untap(object, 1)
+        }.map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(completed(!objects.is_empty()))
+}
+
+pub(super) fn tap_target_for_mana_value(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    let Some(object) = bindings::legal_bound_object(state, catalog, entry, 0)? else {
+        return Ok(completed(false));
+    };
+    let taps = events::commit_public_tap_state_snapshot(state, catalog, &[object], true)
+        .map_err(|error| effect_error(entry, error))?;
+    if taps.is_empty() {
+        return Ok(completed(false));
+    }
+    let amount = layers::predicates::mana_value_of(state, catalog, object)?
+        .ok_or_else(|| invalid_state("tapped creature lost its mana value"))?;
+    if amount > 0 {
+        events::produce_fixed_effect_mana(
+            state, catalog, entry, entry.object.controller, [0,0,0,0,0,amount],
+            crate::game::artifacts::ManaRetention::EndOfStep, None,
+        ).map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(completed(true))
 }
 
 #[cfg(test)]
@@ -438,6 +525,38 @@ mod tests {
         assert!(!state.object(source).unwrap().tapped);
         assert!(state.object(peer).unwrap().tapped);
         assert!(state.object(opp_creature).unwrap().tapped);
+    }
+
+    #[test]
+    fn tap_snapshot_keeps_already_tapped_members_and_distinguishes_untap_owners() {
+        let catalog = catalog();
+        for named in [true, false] {
+            let mut state = state_with_players(&catalog, 3, vec![
+                fixture_card(CREATURE_ID, OPPONENT_A, OPPONENT_A, false),
+                fixture_card(CREATURE_ID, OPPONENT_A, OPPONENT_A, true),
+                fixture_card(LAND_ID, OPPONENT_A, OPPONENT_A, false),
+                fixture_card(CREATURE_ID, OPPONENT_B, OPPONENT_B, false),
+            ]);
+            let cohort = battlefield_refs(&state, OPPONENT_A);
+            let foreign = battlefield_refs(&state, OPPONENT_B)[0];
+            let effect = entry(ACTOR, None, vec![Target::Player { seat: OPPONENT_A }]);
+            assert_completed(execute_untap_snapshot(&mut state, &catalog, &effect,
+                &creature_predicate(ControllerRelation::Any), Some(0), named).unwrap(), true);
+            assert_eq!(tap_events(&state).len(), 1);
+            state.change_control(cohort[1], OPPONENT_B).unwrap();
+            assert!(!state.object(foreign).unwrap().tapped);
+            assert!(state.object(cohort[0]).unwrap().tapped);
+            assert!(state.object(cohort[1]).unwrap().tapped);
+            assert!(!state.object(cohort[2]).unwrap().tapped);
+            if named {
+                assert!(state.expire_actor_untap(OPPONENT_B).is_empty());
+                assert_eq!(state.expire_actor_untap(OPPONENT_A), [cohort[0], cohort[1]].into_iter().collect());
+            } else {
+                assert!(state.expire_actor_untap(OPPONENT_A).is_empty());
+                assert!(state.consume_next_untap_skip(cohort[1]).unwrap());
+                assert!(!state.consume_next_untap_skip(cohort[1]).unwrap());
+            }
+        }
     }
 
     #[test]

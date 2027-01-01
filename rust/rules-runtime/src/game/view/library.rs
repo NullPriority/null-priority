@@ -88,7 +88,7 @@ impl<'a> LibraryForm<'a> {
                 top: slot("surveil_top")?,
                 graveyard: slot("surveil_graveyard")?,
             }),
-            LibraryInstruction::Explore { .. } => Ok(Self::Explore {
+            LibraryInstruction::Explore { .. } | LibraryInstruction::ExploreEntrant => Ok(Self::Explore {
                 top: slot("explore_top")?,
                 graveyard: slot("explore_graveyard")?,
             }),
@@ -136,19 +136,29 @@ impl<'a> LibraryForm<'a> {
                     remainder_destination: crate::game::artifacts::LibraryRestDestination::Graveyard, ..
                 }) { "reveal_until_graveyard" } else { "reveal_until_bottom" })?,
             }),
-            LibraryInstruction::SurveilControlledArtifacts
+            LibraryInstruction::ScryAmount { .. }
+            | LibraryInstruction::SurveilControlledArtifacts
             | LibraryInstruction::SurveilAttackedOpponents
+            | LibraryInstruction::SurveilAmount { .. }
             | LibraryInstruction::Selection { .. }
             | LibraryInstruction::VariableSelection { .. }
+            | LibraryInstruction::Parley { .. }
             | LibraryInstruction::Shuffle
             | LibraryInstruction::PlayAttackerTopWhileExiled
+            | LibraryInstruction::PlayOpponentsTopWhileExiled
             | LibraryInstruction::PlayOpponentTopThisTurn
+            | LibraryInstruction::PlayOpponentTopThreeNextOwnTurn
             | LibraryInstruction::ShuffleTargetPlayer
             | LibraryInstruction::SearchTargetControllerBasic { .. }
             | LibraryInstruction::RevealLandOrHand
             | LibraryInstruction::RevealCreatureOrGraveyard
+            | LibraryInstruction::RevealDefendingTopLandToHand
+            | LibraryInstruction::RevealTopToHandLoseManaValue
+            | LibraryInstruction::RevealTopToHandLife { .. }
             | LibraryInstruction::ExileTopAndPermit { .. }
             | LibraryInstruction::ExileAmountAndPermit { .. }
+            | LibraryInstruction::ExileTopForFreePlay
+            | LibraryInstruction::ExileTopForCombatImpulse { .. }
             | LibraryInstruction::ExileTop { .. }
             | LibraryInstruction::Mill { .. }
             | LibraryInstruction::MillAmount { .. }
@@ -452,6 +462,13 @@ impl<'a> LibraryChoice<'a> {
                         else { "Choose a card for the bottom of your library" },
                         Some(*count), None,
                     ),
+                    PrivateOperand::Hand(HandSelection::BottomThenDraw { all, .. }) => (
+                        "hand",
+                        "put_card_to_library_bottom",
+                        if *all { "Order your hand for the bottom of your library, bottom card first" }
+                        else { "Choose cards for the bottom of your library, bottom card first" },
+                        None, None,
+                    ),
                     PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { count }) => (
                         "hand",
                         "put_card_to_library_top",
@@ -463,7 +480,7 @@ impl<'a> LibraryChoice<'a> {
                         Some(*count),
                         None,
                     ),
-                    PrivateOperand::Library(LibrarySelection::OrderTop { .. }) => (
+                    PrivateOperand::Library(LibrarySelection::OrderTop { .. } | LibrarySelection::OrderTopByPaidX) => (
                         "library",
                         "order_top",
                         "Order the top cards of your library",
@@ -551,7 +568,12 @@ impl<'a> LibraryChoice<'a> {
                     PrivateOperand::Library(LibrarySelection::TopLandTapped) => (
                         "library", "top_land_tapped", "Put the land onto the battlefield tapped?", Some(1), None,
                     ),
-                    PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard { .. }) => (
+                    PrivateOperand::Library(LibrarySelection::TopLandTappedOtherwiseHand) => (
+                        "library", "top_land_tapped_or_hand", "Put the land onto the battlefield tapped or into your hand",
+                        Some(1), None,
+                    ),
+                    PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard { .. }
+                        | LibrarySelection::RevealTopCreatureToHandOtherwiseMayGraveyard) => (
                         "library",
                         "top_optional_graveyard",
                         "Choose a card to put into your graveyard",

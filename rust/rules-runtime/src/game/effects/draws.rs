@@ -7,7 +7,7 @@ use crate::game::artifacts::{Catalog, Operation};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::events::{
     self, DrawMode, DrawProgress, DrawReplacementOutcome, DrawReplacementSpec, DrawResult,
-    DrawWithReplacementResult, EventId, EventKind, ZoneContinuation, ZoneProgress, ZoneSelection,
+    DrawWithReplacementResult, EventId, EventKind, ZoneContinuation, ZoneProgress,
 };
 use crate::game::scheduler::{self, StackEntry};
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
@@ -30,18 +30,25 @@ pub(crate) struct DrawHold {
     seat: SeatId,
     total: u32,
     committed: Vec<DrawAttempt>,
-    movement: ZoneContinuation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    movement: Option<ZoneContinuation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    miracle: Option<scheduler::miracle::Reveal>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     remaining: Vec<(SeatId, u32)>,
 }
 
 impl DrawHold {
+    pub(super) fn miracle_reveal_source(&self) -> Option<ObjectRef> {
+        self.miracle.map(scheduler::miracle::Reveal::source)
+    }
+
     pub(crate) fn seat(&self) -> SeatId {
         self.seat
     }
 
     pub(crate) fn actor(&self) -> SeatId {
-        self.choice().actor
+        self.choice().map_or(self.seat, |choice| choice.actor)
     }
 
     pub(crate) fn committed_count(&self) -> usize {
@@ -52,8 +59,16 @@ impl DrawHold {
         self.total.saturating_sub(self.committed.len() as u32)
     }
 
-    pub(super) fn choice(&self) -> &events::ZoneChoice {
-        self.movement.choice()
+    pub(super) fn choice(&self) -> Option<&events::ZoneChoice> {
+        self.movement.as_ref().map(ZoneContinuation::choice)
+    }
+
+    pub(super) fn slot(&self, state: &State, catalog: &Catalog) -> Result<crate::game::wire::ChoiceSlot, Error> {
+        match (&self.movement, self.miracle) {
+            (Some(movement), None) => scheduler::zone_choice_slot(movement.choice()),
+            (None, Some(reveal)) => reveal.slot(state, catalog, self.seat),
+            _ => Err(invalid_state("Held draw has competing choice authority")),
+        }
     }
 
     pub(super) fn validate(
@@ -67,6 +82,26 @@ impl DrawHold {
         let current = super::current_instruction(catalog, entry)?
             .ok_or_else(|| invalid_state("held draw has no exact active instruction"))?;
         let expected_plan: Vec<(SeatId, u32)> = match current.operation {
+            Operation::Library { instruction: crate::game::artifacts::LibraryInstruction::Parley { .. } } =>
+                super::parley::draw_plan(state),
+            Operation::DrawForSourceDeathCounter { counter } =>
+                vec![(entry.object.controller, super::source_death_counter_amount(state, entry, *counter)?)],
+            Operation::SelectFromHand {
+                instruction: crate::game::artifacts::HandSelection::BottomThenDraw { event_player, draw_offset, .. }
+            } => {
+                let seat = super::private_selection::hand_redraw_player(state, entry, *event_player)?
+                    .ok_or_else(|| invalid_state("hand redraw no longer has a live player"))?;
+                let cause = super::cause(entry)
+                    .ok_or_else(|| invalid_state("hand redraw lacks a resolving cause"))?;
+                let count = events::events_after(state, cause).iter().filter(|row| {
+                    row.cause == Some(cause)
+                    && matches!(row.kind, EventKind::ZoneChanged { origin: Zone::Hand, destination: Zone::Library, .. })
+                    && events::hand_change_owner(state, row.id).is_none_or(|owner| owner == seat)
+                }).count();
+                let draws = u32::try_from(count).ok().and_then(|n| n.checked_add(u32::from(*draw_offset)))
+                    .ok_or_else(|| invalid_state("hand redraw movement count overflow"))?;
+                vec![(seat, draws)]
+            }
             Operation::DrawOpponentHandSurplus =>
                 vec![(entry.object.controller, super::choose_option::hand_surplus_receipt(state, entry, self.committed.iter().filter(|attempt| attempt.drawn.is_some()).count())?)],
             Operation::ChooseCardsApnap { selection }
@@ -100,6 +135,10 @@ impl DrawHold {
                         [crate::game::wire::Target::Stack { stack }] if *stack == saved.stack))
                     .ok_or_else(|| invalid_state("held counter draw lacks its stack snapshot"))?;
                 vec![(entry.object.controller, snapshot.mana_value)]
+            }
+            Operation::DungeonMadWizardLair => {
+                super::venture_wizard::frame(state, catalog, entry)?;
+                vec![(entry.object.controller, 3)]
             }
             Operation::DrawAmount {
                 amount: amount @ crate::game::artifacts::quantity::AmountExpr::Captured(
@@ -177,7 +216,7 @@ impl DrawHold {
                 "held draw remaining recipients disagree with the planned draw order",
             ));
         }
-        let cause = super::cause(entry)
+        let cause = draw_cause(catalog, entry)
             .ok_or_else(|| invalid_state("held draw has no exact resolving cause"))?;
         // Library departures intentionally redact both references for a draw.
         // Authenticate against the retained private link, never a public from.
@@ -193,7 +232,10 @@ impl DrawHold {
         let expected_total = events::effective_draw_amount_before_attempts(
             state, catalog, seat, amount, drawn,
         ).map_err(|error| effect_error(entry, error))?;
-        if self.seat != seat || self.total != expected_total || self.committed.len() >= self.total as usize {
+        if self.seat != seat || self.total != expected_total
+            || self.committed.len() > self.total as usize
+            || (self.miracle.is_none() && self.committed.len() == self.total as usize)
+        {
             return Err(invalid_state(
                 "held draw changed its requested actor or number of attempts",
             ));
@@ -212,8 +254,16 @@ impl DrawHold {
             }
             validate_attempt(state, seat, attempt)?;
         }
-        events::validate_draw_continuation(state, catalog, seat, Some(cause), &self.movement)
-            .map_err(|error| effect_error(entry, error))
+        match (&self.movement, self.miracle) {
+            (Some(movement), None) =>
+                events::validate_draw_continuation(state, catalog, seat, Some(cause), movement)
+                    .map_err(|error| effect_error(entry, error)),
+            (None, Some(reveal)) if self.committed.last().and_then(|attempt| attempt.drawn) == Some(reveal.draw) => {
+                reveal.slot(state, catalog, seat)?;
+                Ok(())
+            }
+            _ => Err(invalid_state("Miracle reveal changed its committed draw attempt")),
+        }
     }
 
     pub(super) fn resume(
@@ -221,10 +271,22 @@ impl DrawHold {
         state: &mut State,
         catalog: &Catalog,
         entry: &StackEntry,
-        selection: ZoneSelection,
+        selection: &crate::game::wire::Selection,
+        actor: SeatId,
     ) -> Result<EffectProgress, Error> {
-        let progress = events::resume_zone_change(state, catalog, self.movement, selection)
-            .map_err(|error| effect_error(entry, error))?;
+        let resumed = match (self.movement, self.miracle) {
+            (Some(movement), None) if movement.choice().actor == actor => {
+                let answer = scheduler::decode_zone_choice(movement.choice(), selection)?;
+                let progress = events::resume_zone_change(state, catalog, movement, answer)
+                    .map_err(|error| effect_error(entry, error))?;
+                Some(DrawProgress::Zone(progress))
+            }
+            (None, Some(reveal)) => {
+                reveal.respond(state, catalog, actor, selection)?;
+                None
+            }
+            _ => return Err(invalid_state("Held draw changed its choice or actor")),
+        };
         run(
             state,
             catalog,
@@ -232,7 +294,7 @@ impl DrawHold {
             self.seat,
             self.total,
             self.committed,
-            Some(DrawProgress::Zone(progress)),
+            resumed,
             self.remaining,
         )
     }
@@ -434,6 +496,7 @@ pub(super) fn start_with_replacements(
         let progress = events::prepare_draw_one(state, catalog, seat, cause)
             .map_err(|error| effect_error(entry, error))?;
         let draft = match progress {
+            DrawProgress::Prohibited => break,
             DrawProgress::Empty => None,
             DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
             DrawProgress::Zone(ZoneProgress::Awaiting(movement)) => {
@@ -449,7 +512,8 @@ pub(super) fn start_with_replacements(
                             seat,
                             total,
                             committed,
-                            movement,
+                            movement: Some(movement),
+                            miracle: None,
                             remaining: Vec::new(),
                         },
                     },
@@ -460,6 +524,7 @@ pub(super) fn start_with_replacements(
             match events::commit_draw_one(state, catalog, seat, DrawMode::DuringPlay, draft)
                 .map_err(|error| effect_error(entry, error))?
             {
+                DrawResult::Prohibited => break,
                 DrawResult::Empty => {
                     if !state
                         .player(seat)
@@ -502,6 +567,14 @@ pub(super) fn start_with_replacements(
     Ok(completed(true))
 }
 
+fn draw_cause(catalog: &Catalog, entry: &StackEntry) -> Option<EventId> {
+    if super::venture_wizard::is_room(catalog, entry) {
+        entry.public_announcement
+    } else {
+        super::cause(entry)
+    }
+}
+
 /// Executes ordered ordinary draws, expanding the initial draw count with
 /// active `MultiplyDraws` replacements via `events::effective_draw_amount` and
 /// committing each attempt via `events::commit_draw_one_with_replacements`
@@ -516,7 +589,7 @@ fn run(
     mut resumed: Option<DrawProgress>,
     remaining: Vec<(SeatId, u32)>,
 ) -> Result<EffectProgress, Error> {
-    let cause = super::cause(entry);
+    let cause = draw_cause(catalog, entry);
     let total = if committed.is_empty() && resumed.is_none() {
         events::effective_draw_amount(state, catalog, seat, total)
             .map_err(|error| effect_error(entry, error))?
@@ -525,12 +598,21 @@ fn run(
     };
     let mut exiled_attempts = 0usize;
     while committed.len() + exiled_attempts < total as usize {
+        if super::venture_wizard::is_room(catalog, entry)
+            && !events::available_dredge_options(state, catalog, seat).is_empty()
+        {
+            return Err(Error::unsupported(
+                "resolution.captured_draw_cast", "Mad Wizard's Lair",
+                "captured draw requires a resolving dredge choice",
+            ));
+        }
         let progress = match resumed.take() {
             Some(old) => old,
             None => events::prepare_draw_one(state, catalog, seat, cause)
                 .map_err(|error| effect_error(entry, error))?,
         };
         let draft = match progress {
+            DrawProgress::Prohibited => break,
             DrawProgress::Empty => None,
             DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
             DrawProgress::Zone(ZoneProgress::Awaiting(movement)) => {
@@ -544,24 +626,20 @@ fn run(
                             seat,
                             total,
                             committed,
-                            movement,
+                            movement: Some(movement),
+                            miracle: None,
                             remaining,
                         },
                     },
                 ));
             }
         };
-        let (arrival, drawn) = match events::commit_draw_one_with_replacements(
-            state,
-            catalog,
-            seat,
-            DrawMode::DuringPlay,
-            draft,
-            cause,
-            None,
+        let (arrival, drawn) = match events::commit_draw_with_miracle_window(
+            state, catalog, seat, draft, cause,
         )
         .map_err(|error| effect_error(entry, error))?
         {
+            DrawWithReplacementResult::Draw(DrawResult::Prohibited) => break,
             DrawWithReplacementResult::Draw(DrawResult::Empty) => {
                 if !state
                     .player(seat)
@@ -594,6 +672,9 @@ fn run(
             DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WonEmptyLibrary {
                 ..
             }) => {
+                if super::venture_wizard::is_room(catalog, entry) {
+                    return Ok(completed(true));
+                }
                 break;
             }
             DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WinProhibited) => {
@@ -612,11 +693,22 @@ fn run(
             movement: arrival.event,
             drawn,
         });
+        if let Some(reveal) = drawn.and_then(|event| scheduler::miracle::request(state, catalog, seat, event)) {
+            if exiled_attempts != 0 {
+                return Err(invalid_state("Miracle continuation cannot omit earlier replacement attempts"));
+            }
+            return Ok(pending_effect(entry, PendingInstruction::Draw {
+                request: DrawHold { seat, total, committed, movement: None, miracle: Some(reveal), remaining },
+            }));
+        }
     }
     if !remaining.is_empty() {
         // A replacement may interrupt any later player's leg. Its hold
         // becomes the active continuation of the same draw instruction.
         return start_many(state, catalog, entry, remaining);
+    }
+    if super::venture_wizard::is_room(catalog, entry) {
+        return super::venture_wizard::finish_draws(state, catalog, entry);
     }
     Ok(completed(true))
 }
@@ -729,6 +821,62 @@ mod tests {
             targets_checked: true,
         };
         (catalog, state, entry)
+    }
+
+    #[test]
+    fn captured_draw_replay_links_only_the_exact_public_parent_and_private_movements() {
+        use crate::game::effects::venture_wizard::{captured, was_free_cast_source};
+        use crate::game::effects::dungeon::DungeonId;
+        use crate::game::scheduler::{PublicStackAnnouncement, SchedulerEvent, StackDisclosureBasis};
+        let (catalog, mut state, mut entry) = fixture_setup(&[
+            Zone::Hand, Zone::Library, Zone::Library, Zone::Library,
+        ]);
+        let prior = state.cards().find(|c| c.zone == Zone::Hand).unwrap().reference();
+        let stack = StackId(17);
+        let card = DungeonId::MadMage.ordinary_oracle_id().unwrap();
+        use crate::game::effects::dungeon::{DungeonRoomRef, DungeonVisit, VentureMode};
+        let room_source = ObjectRef { id: crate::game::state::ObjectId(50), incarnation: 1 };
+        let precursor = events::emit(&mut state, EventKind::DungeonEntered {
+            owner: CASTER, source: room_source, mode: VentureMode::Ordinary,
+            visit: DungeonVisit {
+                room: DungeonRoomRef::new(DungeonId::MadMage, 8), incarnation: 1,
+            },
+        }).unwrap();
+        let announced = events::emit_caused(&mut state, precursor, EventKind::Scheduler(
+            SchedulerEvent::StackAdded {
+                stack, controller: CASTER,
+                disclosure: Some(PublicStackAnnouncement {
+                    source: room_source,
+                    program: ProgramRef { card: card.into(), ability: Some(format!("{card}:room:front:8")) },
+                    basis: StackDisclosureBasis::PublicSource,
+                }),
+            }
+        )).unwrap();
+        // Exercise the ordinary draw owner against a distinct, historical parent ID.
+        entry.action_announcement = Some(announced);
+        let execute = |state: &mut State| {
+            assert!(matches!(start(state, &catalog, &entry, CASTER, 3).unwrap(),
+                EffectProgress::Complete(_)));
+            let (attempts, faces) = captured(state, CASTER, announced).unwrap();
+            assert_eq!((attempts, faces.len()), (3, 3));
+            assert!(!was_free_cast_source(state, stack, faces[0].object));
+            events::publish_hand_disclosure(state, Some(announced), EventKind::HandRevealed {
+                owner: CASTER, contents: faces.clone(),
+            }).unwrap();
+            assert!(!was_free_cast_source(state, stack, prior));
+            assert!(!was_free_cast_source(state, StackId(16), faces[0].object));
+            for face in &faces {
+                assert!(was_free_cast_source(state, stack, face.object));
+            }
+            let saved = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+            events::publish_hand_disclosure(state, Some(announced), EventKind::HandRevealed {
+                owner: CASTER, contents: vec![faces[0].clone()],
+            }).unwrap();
+            assert!(!was_free_cast_source(state, stack, faces[0].object));
+            saved
+        };
+        let mut replay = state.clone();
+        assert_eq!(execute(&mut state), execute(&mut replay));
     }
 
     #[test]

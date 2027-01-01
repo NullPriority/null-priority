@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
-use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::{ManaColor, TokenDefinition};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 
@@ -49,9 +49,7 @@ pub(crate) fn lower_extra_turn_tail(
         ));
     }
     if map.contains_key("spell_color_history_version") {
-        return Err(err(
-            "extra_turn with `spell_color_history_version` awaits cast-color history condition",
-        ));
+        return lower_opponent_cast_color_turn(ctx, map, targets);
     }
     require_exact_keys(map, &["op", "player", "source"], "extra_turn")?;
     if str_field(map, "source") != Some("$source") {
@@ -87,6 +85,72 @@ pub(crate) fn lower_extra_turn_tail(
     };
 
     Ok(Operation::ExtraTurn { recipient })
+}
+
+pub(crate) fn has_grouped_turn_and_return(ability: &crate::lowering::input::AbilityIR) -> bool {
+    ability.effects.first().is_some_and(|effect| effect["op"] == "extra_turn"
+        && effect["player"].as_str().is_some_and(|player| player.starts_with("$target_group.")))
+}
+
+pub(crate) fn lower_grouped_turn_and_return(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    flat: &[TargetRequirement],
+    groups: &[TargetGroup],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let bad = || err("grouped extra turn requires its exact player and optional nonland permanent");
+    let ability=ctx.current_ability.ok_or_else(bad)?;
+    let terms=TargetGroup::extra_turn_and_nonland_return(groups).ok_or_else(bad)?;
+    if ctx.schema_version<6 || !flat.is_empty() || ctx.has_instruction_children()
+        || ctx.current_mode.is_some() || ability.event!="resolve" || ability.active_zone!="stack"
+        || ability.destination.as_deref()!=Some("exile")
+        || !["target.revalidate_resolution","turn.extra.fixed_after_current",
+            "permanent.return.owner_hand","resolution.effect.fixed_homogeneous_target_set",
+            "target.permanent.characteristic_predicate","zone.exile.resolving_spell",
+        ].into_iter().all(|cap| ctx.has_capability(cap))
+        || ability.target_schema.as_ref()!=Some(&json!({"groups":[
+            {"categories":["player"],"id":"clause_0","max":1,"min":1,"player_relation":"any","zones":["player"]},
+            {"categories":["permanent"],"id":"clause_1","max":1,"min":0,"types_none":["land"],"zones":["battlefield"]}
+        ]}))
+        || ability.effects!=[
+            json!({"op":"extra_turn","player":"$target_group.clause_0.0","source":"$source"}),
+            json!({"op":"return_permanent_targets_to_owner_hand","cards":"$target_group.clause_1","maximum_targets":1}),
+        ]
+    { return Err(bad()); }
+    let index=ctx.current_instruction_index.filter(|&index| ability.effects.get(index)==Some(effect))
+        .ok_or_else(bad)?;
+    terms.get(index).cloned().ok_or_else(bad)
+}
+
+fn lower_opponent_cast_color_turn(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let invalid = || err("extra_turn spell_color_history_version requires one exact untargeted resolving spell");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    require_exact_keys(map, &["op", "player", "source", "spell_color_history_version",
+        "opponent_cast_color"], "extra_turn")?;
+    if ctx.schema_version < 6 || !ctx.has_capability("turn.extra.fixed_after_current")
+        || !targets.is_empty() || ctx.current_instruction_index != Some(0)
+        || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || ability.event != "resolve" || ability.active_zone != "stack"
+        || ability.target_schema.is_some() || ability.effects.len() != 1
+        || ability.effects[0].as_object() != Some(map)
+        || str_field(map, "player") != Some("$controller")
+        || str_field(map, "source") != Some("$source")
+        || map["spell_color_history_version"].as_u64() != Some(1)
+    {
+        return Err(invalid());
+    }
+    let color = crate::lowering::predicates::parse_color(
+        str_field(map, "opponent_cast_color").ok_or_else(invalid)?,
+    )?;
+    if color == ManaColor::Colorless {
+        return Err(invalid());
+    }
+    Ok(Operation::ExtraTurnIfOpponentCastColor { color })
 }
 
 #[cfg(test)]
@@ -137,6 +201,61 @@ mod tests {
 
     fn as_map(val: &Value) -> &Map<String, Value> {
         val.as_object().expect("test payload must be object")
+    }
+
+    #[test]
+    fn extra_turn_and_optional_return_lower_two_independent_groups() {
+        let effects=vec![
+            json!({"op":"extra_turn","player":"$target_group.clause_0.0","source":"$source"}),
+            json!({"op":"return_permanent_targets_to_owner_hand","cards":"$target_group.clause_1","maximum_targets":1})
+        ];
+        let (record,mut program)=make_ctx_data(effects);
+        let ability=&mut program.abilities[0];
+        ability.target_schema=Some(json!({"groups":[
+            {"categories":["player"],"id":"clause_0","max":1,"min":1,"player_relation":"any","zones":["player"]},
+            {"categories":["permanent"],"id":"clause_1","max":1,"min":0,"types_none":["land"],"zones":["battlefield"]}
+        ]}));
+        ability.destination=Some("exile".into());
+        ability.capability_dependencies=["target.revalidate_resolution","turn.extra.fixed_after_current",
+            "permanent.return.owner_hand","resolution.effect.fixed_homogeneous_target_set",
+            "target.permanent.characteristic_predicate","zone.exile.resolving_spell"]
+            .into_iter().map(str::to_owned).collect();
+        let lower=|program:&CardProgram,index| {
+            let ability=&program.abilities[0];
+            let ctx=LoweringContext::new(&record,program,6).for_ability(ability).unwrap().for_instruction(index);
+            let groups=crate::lowering::targets::lower_target_groups(&ctx,ability.target_schema.as_ref().unwrap())?;
+            lower_grouped_turn_and_return(&ctx,&ability.effects[index],&[],&groups)
+        };
+        assert_eq!(lower(&program,0).unwrap(),Operation::ExtraTurn {
+            recipient:RecipientRef::AnnouncedPlayerSet { group:0 },
+        });
+        assert_eq!(lower(&program,1).unwrap(),Operation::ReturnToHandTargets { targets:vec![1] });
+        program.abilities[0].destination=Some("graveyard".into());
+        assert!(lower(&program,0).is_err());
+        program.abilities[0].destination=Some("exile".into());
+        program.abilities[0].target_schema.as_mut().unwrap()["groups"][1]["min"]=json!(1);
+        assert!(lower(&program,0).is_err());
+    }
+
+    #[test]
+    fn opponent_cast_color_turn_requires_exact_color_source_and_frame() {
+        let effect=json!({"op":"extra_turn", "player":"$controller","source":"$source",
+            "opponent_cast_color":"U","spell_color_history_version":1});
+        let (record,mut program)=make_ctx_data(vec![effect.clone()]);
+        program.abilities[0].capability_dependencies.push("turn.extra.fixed_after_current".into());
+        let lower=|program:&CardProgram, targets:&[TargetRequirement]| {
+            let ability=&program.abilities[0];
+            let ctx=LoweringContext::new(&record,program,6).for_ability(ability).unwrap().for_instruction(0);
+            lower_extra_turn_tail(&ctx,as_map(&ability.effects[0]),targets,&mut Vec::new())
+        };
+        assert_eq!(lower(&program,&[]).unwrap(),Operation::ExtraTurnIfOpponentCastColor { color:ManaColor::Blue });
+        assert!(lower(&program,&[TargetRequirement::Player]).is_err());
+        for (field,value) in [("player",json!("$target.0")),("source",json!("$stack")),
+            ("opponent_cast_color",json!("C")),("spell_color_history_version",json!(2))] {
+            program.abilities[0].effects[0][field]=value;
+            assert!(lower(&program,&[]).is_err());
+            program.abilities[0].effects[0]=effect.clone();
+        }
     }
 
     #[test]

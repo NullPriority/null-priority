@@ -486,7 +486,10 @@ impl Policy {
             // Price formation already accounts for ordinary mana sources. The
             // baseline does not float mana, choose arbitrary activations, or concede.
             Action::Activate { .. }
+            | Action::TurnFaceUp { .. }
+            | Action::ExileForLater { .. }
             | Action::UndoMana { .. }
+            | Action::UnlockRoom { .. }
             | Action::Concede
             | Action::ChooseTriggerTargets { .. } => None,
         }

@@ -42,7 +42,7 @@
 //! - `artifacts::token::{PredefinedTokenKind, PredefinedTokenSpec, predefined_token_by_profile,
 //!   blood_discard_cost}` — read-only predefined token specs and canonical Blood discard cost
 
-pub use super::source_slots::{DerivativeAbilityKind, PrintedCombatKeyword, StaticComposition};
+pub use super::source_slots::{DerivativeAbilityKind, KeywordCastPrice, PrintedCombatKeyword, StaticComposition};
 
 use super::{
     AbilityDefinition, AbilityId, CapabilityProfile, CardDefinition, CardId, Catalog,
@@ -567,6 +567,20 @@ pub enum ProjectionSlotRepresentation {
         equip: bool,
     },
     AuraEnchant,
+    /// Printed keyword text enclosed by one executable level band.
+    LevelerBandKeywords {
+        owner: String,
+        band: u8,
+        keywords: Vec<Keyword>,
+        wire_sha256: String,
+    },
+    /// Printed keywords that execute only inside one Station threshold.
+    StationSymbolKeywords {
+        owner: String,
+        minimum: u32,
+        keywords: Vec<Keyword>,
+        wire_sha256: String,
+    },
     /// A printed trigger that executes on the sole token created by the parent.
     TokenGrantedTrigger {
         parent: String,
@@ -584,6 +598,14 @@ pub enum ProjectionSlotRepresentation {
         parent: String,
         wire_sha256: String,
     },
+    EnchantedEquipmentStatic {
+        parent: String,
+        wire_sha256: String,
+    },
+    SpellGrantedLandMana {
+        parent: String,
+        wire_sha256: String,
+    },
     PrintedCombatTrigger {
         keyword: PrintedCombatKeyword,
         wire_sha256: String,
@@ -592,10 +614,21 @@ pub enum ProjectionSlotRepresentation {
         ability: String,
         price: ManaCost,
     },
+    AuthoredSpellPrice {
+        ability: String,
+        price: super::CostSpec,
+        spell_wire_sha256: String,
+    },
     RepeatableCastPrice {
         ability: String,
         price: ManaCost,
         spell_wire_sha256: String,
+    },
+    KeywordCastPrice {
+        keyword: KeywordCastPrice,
+        price: ManaCost,
+        spell_wire_sha256: String,
+        entry_wire_sha256: Option<String>,
     },
     DiscardSquadPrice {
         wire_sha256: String,
@@ -615,6 +648,10 @@ pub enum ProjectionSlotRepresentation {
         color_sha256: String,
         excluded: Option<super::ManaColor>,
     },
+    TappedDepletionEntry {
+        tapped_sha256: String,
+        counters_sha256: String,
+    },
     /// A checked source line whose static components have distinct native owners.
     StaticComposition {
         composition: StaticComposition,
@@ -623,6 +660,37 @@ pub enum ProjectionSlotRepresentation {
     CyclingCatalog {
         ability: String,
     },
+    MiracleAsDrawnReveal {
+        trigger: String,
+        trigger_wire_sha256: String,
+        spell_wire_sha256: String,
+    },
+    SharedRoomDoors {
+        spell_wire_sha256: [String; 2],
+    },
+    SecondaryPermanentSpell {
+        wire_sha256: String,
+    },
+}
+
+/// Find the exact trigger and paid spell bound by an intrinsic Miracle clause.
+pub fn miracle_source_members<'a>(
+    card: &'a CardDefinition, reveal: &str, face: &str, line: u32, version: u16,
+) -> Option<(&'a AbilityDefinition, &'a AbilityDefinition)> {
+    source_slots::miracle_source_members(card, reveal, face, line, version)
+}
+
+/// Find the checked native Station threshold and activation for one printed keyword row.
+pub fn station_keyword_members<'a>(
+    card: &'a CardDefinition,
+    key: &str,
+    face: &str,
+    line: u32,
+    version: u16,
+) -> Option<(&'a super::AbilityDefinition, u32, &'a super::AbilityDefinition, u32,
+    &'a super::continuous::StationSymbol)>
+{
+    source_slots::station_keyword_members(card, key, face, line, version)
 }
 
 /// Resolve only the admitted, face-local bodies contributed by this static source.
@@ -677,6 +745,32 @@ pub fn implicit_spell_id(
     source_slots::implicit_spell_id(card, schema_version)
 }
 
+/// The authored Prepared inset and its exact source-local delayed copy companion.
+pub fn prepared_next_cast_pair(card: &CardDefinition) -> Option<(&AbilityDefinition, &AbilityDefinition)> {
+    card.prepared_next_cast_pair()
+}
+
+/// The canonical empty spell of a separately castable modal permanent back.
+pub fn secondary_permanent_spell(card: &CardDefinition) -> Option<&AbilityDefinition> {
+    source_slots::secondary_permanent_spell(card)
+}
+
+/// The exact embedded grant and its instruction index in an admitted spell body.
+pub fn granted_spell_trigger(spell: &AbilityDefinition) -> Option<(usize, &super::GrantedAbility)> {
+    source_slots::granted_spell_trigger(spell)
+}
+
+/// Read the exact modifier that represents an Aura's quoted Equipment static.
+pub fn enchanted_equipment_static_modifier<'a>(
+    card: &CardDefinition,
+    parent: &'a AbilityDefinition,
+    face: &str,
+    line: u32,
+    schema_version: u16,
+) -> Option<&'a super::ContinuousModifier> {
+    source_slots::enchanted_equipment_static_modifier(card, parent, face, line, schema_version)
+}
+
 /// Check whether an ability definition is a Cycling hand activation.
 pub fn is_cycling_ability(definition: &AbilityDefinition) -> bool {
     source_slots::is_cycling(definition)
@@ -686,6 +780,13 @@ pub fn is_cycling_ability(definition: &AbilityDefinition) -> bool {
 pub fn ability_has_scry(definition: &AbilityDefinition) -> Result<bool, ProjectionIssue> {
     source_slots::has_scry(definition)
         .map_err(|error| ProjectionIssue::source_slots(None, error.to_string()))
+}
+
+/// Check one exact axis of a life-total characteristic definition.
+pub fn is_life_total_stat_definition(
+    ability: &AbilityDefinition, axis: super::EffectiveStat,
+) -> bool {
+    source_slots::is_life_total_stat_definition(ability, axis)
 }
 
 /// Check whether an ability definition matches the ordinary Equip activation shape.
@@ -729,15 +830,35 @@ pub fn build_card_source_slots(
                 ProjectionSlotRepresentation::PrintedKeywords { keywords, equip } => {
                     source_slots::SlotRepresentation::PrintedKeywords { keywords, equip }
                 }
+                ProjectionSlotRepresentation::LevelerBandKeywords {
+                    owner,
+                    band,
+                    keywords,
+                    wire_sha256,
+                } => source_slots::SlotRepresentation::LevelerBandKeywords {
+                    owner,
+                    band,
+                    keywords,
+                    wire_sha256,
+                },
                 ProjectionSlotRepresentation::AuraEnchant => {
                     source_slots::SlotRepresentation::AuraEnchant
                 }
+                ProjectionSlotRepresentation::StationSymbolKeywords {
+                    owner, minimum, keywords, wire_sha256,
+                } => source_slots::SlotRepresentation::StationSymbolKeywords {
+                    owner, minimum, keywords, wire_sha256,
+                },
                 ProjectionSlotRepresentation::TokenGrantedTrigger { parent, token, amount, wire_sha256 } => {
                     source_slots::SlotRepresentation::TokenGrantedTrigger { parent, token, amount, wire_sha256 }
                 }
                 ProjectionSlotRepresentation::DerivativeAbility { parent, token, child, wire_sha256 } => {
                     source_slots::SlotRepresentation::DerivativeAbility { parent, token, child, wire_sha256 }
                 }
+                ProjectionSlotRepresentation::EnchantedEquipmentStatic { parent, wire_sha256 } =>
+                    source_slots::SlotRepresentation::EnchantedEquipmentStatic { parent, wire_sha256 },
+                ProjectionSlotRepresentation::SpellGrantedLandMana { parent, wire_sha256 } =>
+                    source_slots::SlotRepresentation::SpellGrantedLandMana { parent, wire_sha256 },
                 ProjectionSlotRepresentation::SpellGrantedTrigger { parent, wire_sha256 } => {
                     source_slots::SlotRepresentation::SpellGrantedTrigger { parent, wire_sha256 }
                 }
@@ -747,8 +868,12 @@ pub fn build_card_source_slots(
                 ProjectionSlotRepresentation::CastCost { ability, price } => {
                     source_slots::SlotRepresentation::CastCost { ability, price }
                 }
+                ProjectionSlotRepresentation::AuthoredSpellPrice { ability, price, spell_wire_sha256 } =>
+                    source_slots::SlotRepresentation::AuthoredSpellPrice { ability, price, spell_wire_sha256 },
                 ProjectionSlotRepresentation::RepeatableCastPrice { ability, price, spell_wire_sha256 } =>
                     source_slots::SlotRepresentation::RepeatableCastPrice { ability, price, spell_wire_sha256 },
+                ProjectionSlotRepresentation::KeywordCastPrice { keyword, price, spell_wire_sha256, entry_wire_sha256 } =>
+                    source_slots::SlotRepresentation::KeywordCastPrice { keyword, price, spell_wire_sha256, entry_wire_sha256 },
                 ProjectionSlotRepresentation::DiscardSquadPrice { wire_sha256, spell_wire_sha256 } =>
                     source_slots::SlotRepresentation::DiscardSquadPrice { wire_sha256, spell_wire_sha256 },
                 ProjectionSlotRepresentation::NonlegendaryPartnerWith { companion, partner, wire_sha256 } =>
@@ -757,8 +882,19 @@ pub fn build_card_source_slots(
                     source_slots::SlotRepresentation::DerivedStat { power_sha256, toughness_sha256 },
                 ProjectionSlotRepresentation::TappedColorEntry { tapped_sha256, color_sha256, excluded } =>
                     source_slots::SlotRepresentation::TappedColorEntry { tapped_sha256, color_sha256, excluded },
+                ProjectionSlotRepresentation::TappedDepletionEntry { tapped_sha256, counters_sha256 } =>
+                    source_slots::SlotRepresentation::TappedDepletionEntry { tapped_sha256, counters_sha256 },
                 ProjectionSlotRepresentation::StaticComposition { composition, wire_sha256 } =>
                     source_slots::SlotRepresentation::StaticComposition { composition, wire_sha256 },
+                ProjectionSlotRepresentation::SharedRoomDoors { spell_wire_sha256 } =>
+                    source_slots::SlotRepresentation::SharedRoomDoors { spell_wire_sha256 },
+                ProjectionSlotRepresentation::SecondaryPermanentSpell { wire_sha256 } =>
+                    source_slots::SlotRepresentation::SecondaryPermanentSpell { wire_sha256 },
+                ProjectionSlotRepresentation::MiracleAsDrawnReveal {
+                    trigger, trigger_wire_sha256, spell_wire_sha256,
+                } => source_slots::SlotRepresentation::MiracleAsDrawnReveal {
+                    trigger, trigger_wire_sha256, spell_wire_sha256,
+                },
                 ProjectionSlotRepresentation::CyclingCatalog { ability } => {
                     source_slots::SlotRepresentation::CyclingCatalog { ability }
                 }
@@ -970,6 +1106,174 @@ mod tests {
             abilities: Vec::new(),
             legendary: false,
         }
+    }
+
+    #[test]
+    fn leveler_projection_preserves_the_band_receipt_and_rejects_the_wrong_band() {
+        use crate::game::artifacts::continuous::QualifiedContinuousModifier;
+
+        let owner = format!("{CARD_ID}:static:front:n2");
+        let child = format!("{CARD_ID}:static:front:n6");
+        let modifier: QualifiedContinuousModifier = serde_json::from_value(serde_json::json!({
+            "base": {
+                "recipients": {"kind": "source_object", "predicate": {
+                    "zones": ["battlefield"], "types_all": ["creature"]
+                }},
+                "modifier": {"power": 0, "toughness": 0}
+            },
+            "leveler_bands": {"bands": [
+                {"minimum_level": 1, "maximum_level": 3, "power": 2, "toughness": 2},
+                {"minimum_level": 4, "power": 4, "toughness": 4, "keywords": [Keyword::Flying],
+                 "semantic_keys": [child]}
+            ]}
+        }))
+        .unwrap();
+        let mut card = sample_token_maker_card(CARD_ID, "Leveler", ABILITY_ID, TOKEN_ID);
+        card.card_types = vec![CardType::Creature];
+        card.power = Some(1);
+        card.toughness = Some(1);
+        card.abilities[0].id = format!("{CARD_ID}:spell:front");
+        card.abilities[0].instructions.clear();
+        card.abilities.push(fixture_ability(
+            &owner,
+            AbilityKind::QualifiedContinuous { modifier },
+            vec![],
+            vec![],
+        ));
+        let digest = canonical_json_sha256(&card.abilities[1], "").unwrap();
+        let build = |band, wire_sha256| {
+            build_card_source_slots(
+                &card,
+                card.source.card_program_fingerprint.clone(),
+                true,
+                vec![
+                    ProjectionSourceSlot {
+                        key: owner.clone(),
+                        face_id: "front".into(),
+                        source_line: Some(2),
+                        representation: ProjectionSlotRepresentation::Ability {
+                            keywords: vec![],
+                            equip: false,
+                            scry: false,
+                            cycling: false,
+                            wire_sha256: digest.clone(),
+                        },
+                    },
+                    ProjectionSourceSlot {
+                        key: child.clone(),
+                        face_id: "front".into(),
+                        source_line: Some(6),
+                        representation: ProjectionSlotRepresentation::LevelerBandKeywords {
+                            owner: owner.clone(),
+                            band,
+                            keywords: vec![Keyword::Flying],
+                            wire_sha256,
+                        },
+                    },
+                ],
+                6,
+            )
+        };
+        let slots = build(1, digest.clone()).unwrap();
+        let wire = serde_json::to_value(slots.0).unwrap();
+        assert_eq!(
+            wire["slots"][1]["representation"],
+            serde_json::json!({
+                "kind": "leveler_band_keywords", "owner": owner, "band": 1,
+                "keywords": [Keyword::Flying], "wire_sha256": digest
+            })
+        );
+        assert!(build(0, digest.clone()).is_err());
+        assert!(build(1, "0".repeat(64)).is_err());
+    }
+
+    #[test]
+    fn station_symbol_projection_binds_threshold_activation_and_rejects_forged_slots() {
+        use crate::game::artifacts::activation::{
+            ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
+        };
+        use crate::game::artifacts::continuous::QualifiedContinuousModifier;
+        use crate::game::artifacts::cost::{CostSpec, ObjectCost};
+        use crate::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
+        use crate::game::artifacts::ObjectPredicate;
+        use crate::game::state::Zone;
+
+        let owner = format!("{CARD_ID}:static:front:n2:station-symbol-scope");
+        let child = format!("{CARD_ID}:static:front:n3");
+        let producer = format!("{CARD_ID}:ability:ab1");
+        let modifier: QualifiedContinuousModifier = serde_json::from_value(serde_json::json!({
+            "base": {
+                "recipients": {"kind":"source_object", "predicate":{"zones":["battlefield"]}},
+                "modifier":{"power":0,"toughness":0}
+            },
+            "station_symbols":{"symbols":[{"minimum":4},
+                {"minimum":8,"power":3,"toughness":4,"keywords":[Keyword::Flying],
+                    "semantic_keys":[child]}]}
+        })).unwrap();
+        let mut card = sample_token_maker_card(CARD_ID, "Station fixture", ABILITY_ID, TOKEN_ID);
+        card.card_types = vec![CardType::Artifact];
+        card.subtypes = vec!["spacecraft".into()];
+        card.power = Some(3);
+        card.toughness = Some(4);
+        card.keywords.clear();
+        card.abilities[0].id = format!("{CARD_ID}:spell:front");
+        card.abilities[0].instructions.clear();
+        let mut activate = fixture_ability(&producer, AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: ActivationAccess::BattlefieldController, timing: ActivationTiming::Sorcery,
+                cost: ActivationCost { mana: ManaCost { generic:0, colored:[0;6] },
+                    tap_source:false, untap_source:false, sacrifice_source:false, exile_source:false,
+                    discard_source:false, life_payment:0, energy_payment:0, loyalty_delta:None,
+                    crew_power:None, selected_cost:None, station:None },
+                result: ActivationResult::Stack, spend_restriction: None, requirements: Default::default(),
+            },
+        }, vec![], vec![Operation::Station]);
+        activate.costs = Some(CostSpec {
+            objects: vec![ObjectCost::Selected { term: SelectedCost {
+                operation: SelectedOperation::Tap, access: PayerAccess::ControlledBattlefield,
+                source_relation: SourceRelation::Another, count: 1,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature], ..Default::default()
+                }),
+            } }],
+            ..Default::default()
+        });
+        card.abilities.push(activate);
+        card.abilities.push(fixture_ability(&owner, AbilityKind::QualifiedContinuous { modifier },
+            vec![], vec![]));
+        let digest = canonical_json_sha256(&card.abilities[2], "").unwrap();
+        let build = |candidate: &CardDefinition, slot: Option<ProjectionSourceSlot>| {
+            let native_slots = candidate.abilities[1..].iter().zip([1, 2]).map(|(native, line)| {
+                ProjectionSourceSlot {
+                    key: native.id.clone(), face_id: "front".into(), source_line: Some(line),
+                    representation: ProjectionSlotRepresentation::Ability {
+                        keywords: vec![], equip: false, cycling: false, scry: false,
+                        wire_sha256: canonical_json_sha256(native, "").unwrap(),
+                    },
+                }
+            });
+            build_card_source_slots(candidate, candidate.source.card_program_fingerprint.clone(),
+                true, native_slots.chain(slot).collect(), 6)
+        };
+        let slot = |line, minimum, keyword, wire_sha256| ProjectionSourceSlot {
+            key: child.clone(), face_id: "front".into(), source_line: Some(line),
+            representation: ProjectionSlotRepresentation::StationSymbolKeywords {
+                owner: owner.clone(), minimum, keywords: vec![keyword], wire_sha256,
+            },
+        };
+        let valid = slot(3, 8, Keyword::Flying, digest.clone());
+        let checked = build(&card, Some(valid.clone())).unwrap();
+        let wire = serde_json::to_value(checked.0).unwrap();
+        assert_eq!(wire["slots"][2]["representation"]["kind"], "station_symbol_keywords");
+        assert!(build(&card, None).is_err());
+        assert!(build(&card, Some(slot(2, 8, Keyword::Flying, digest.clone()))).is_err());
+        assert!(build(&card, Some(slot(3, 4, Keyword::Flying, digest.clone()))).is_err());
+        assert!(build(&card, Some(slot(3, 8, Keyword::Trample, digest))).is_err());
+        assert!(build(&card, Some(slot(3, 8, Keyword::Flying, "0".repeat(64)))).is_err());
+        let [ObjectCost::Selected { term }] =
+            card.abilities[1].costs.as_mut().unwrap().objects.as_mut_slice() else { panic!("Station payment") };
+        term.source_relation = SourceRelation::Eligible;
+        assert!(build(&card, Some(valid)).is_err());
     }
 
     fn sample_source_slot_receipt(card: &CardDefinition) -> source_slots::SourceSlotReceipt {

@@ -12,6 +12,7 @@ pub mod damage_filter;
 pub mod damage_rules;
 pub mod deck_construction;
 mod derivative_address;
+mod dungeon;
 #[cfg(test)]
 pub(crate) use self::derivative_address::derivative_id;
 pub(crate) use self::derivative_address::derivative_id_for_mode;
@@ -36,6 +37,7 @@ pub mod recipient;
 mod registration;
 pub mod selected_cost;
 pub(crate) mod source_slots;
+pub mod sticker_sheet;
 pub mod target_prohibition;
 pub(crate) mod target_plan;
 pub mod token;
@@ -106,7 +108,8 @@ pub use instruction::{
 };
 pub use instruction_path::InstructionPath;
 pub use library::{
-    BasicLandDestination, ImpulseDuration, LibraryInstruction, LibrarySelectionMax, MillFollowup,
+    BasicLandDestination, CombatImpulse, ImpulseDuration, LibraryInstruction, LibrarySelectionMax,
+    MillFollowup, ParleyReward, RevealedTopLife,
     MillPlayer, RemainderOrder, RevealUntilSelectedDestination, RevealUntilSelection,
     VariableSelectedDestination, VariableSelectionPolicy,
 };
@@ -128,8 +131,8 @@ pub use private_selection::{
 };
 pub use program::{
     AbilityDefinition, AbilityKind, AttachedActivationScope, AttachedGoadSubtype,
-    CounterProhibitionRule, ExertAsAttacksSpec,
-    HandSizeScope, LegendRuleExemption, PlayerTargetProtection,
+    BattlefieldActivationBanScope, CounterProhibitionRule, ExertAsAttacksSpec,
+    HandSizeScope, LegendRuleExemption, PlayerActivationBanScope, PlayerTargetProtection,
     ModeDefinition, TokenCreationReplacementRule, TokenReplacementController,
     TokenReplacementEffect, TokenReplacementFilter, TokenReplacementQuantity,
     TokenReplacementSpec, ToughnessAssignmentRule, ToughnessAssignmentScope,
@@ -212,11 +215,12 @@ pub enum CardType {
     Planeswalker,
     Battle,
     Kindred,
+    Dungeon,
 }
 
 impl CardType {
     pub const fn requires_v6(self) -> bool {
-        matches!(self, Self::Planeswalker | Self::Battle | Self::Kindred)
+        matches!(self, Self::Planeswalker | Self::Battle | Self::Kindred | Self::Dungeon)
     }
 }
 
@@ -285,6 +289,11 @@ pub enum Keyword {
     Intimidate,
     Islandwalk,
     LegendaryLandwalk,
+    NonbasicLandwalk,
+    SnowLandwalk,
+    SnowForestwalk,
+    SnowSwampwalk,
+    Desertwalk,
     Melee,
     Modular,
     Mountainwalk,
@@ -349,6 +358,11 @@ impl Keyword {
         )
     }
 
+    pub const fn is_qualified_landwalk(self) -> bool {
+        matches!(self, Self::LegendaryLandwalk | Self::NonbasicLandwalk | Self::SnowLandwalk
+            | Self::SnowForestwalk | Self::SnowSwampwalk | Self::Desertwalk)
+    }
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::Flying => "Flying",
@@ -387,6 +401,11 @@ impl Keyword {
             Self::Intimidate => "Intimidate",
             Self::Islandwalk => "Islandwalk",
             Self::LegendaryLandwalk => "Legendary landwalk",
+            Self::NonbasicLandwalk => "Nonbasic landwalk",
+            Self::SnowLandwalk => "Snow landwalk",
+            Self::SnowForestwalk => "Snow forestwalk",
+            Self::SnowSwampwalk => "Snow swampwalk",
+            Self::Desertwalk => "Desertwalk",
             Self::Melee => "Melee",
             Self::Modular => "Modular",
             Self::Mountainwalk => "Mountainwalk",
@@ -442,9 +461,9 @@ impl CardLayout {
         matches!(self, Self::Transform | Self::Flip)
     }
 
-    /// CR 712.11 / CR 715.3b: FaceState::Back may exist on Zone::Stack without transformed_timestamp.
+    /// FaceState::Back represents the chosen spell face without a transform timestamp.
     pub const fn allows_back_face_on_stack(self) -> bool {
-        matches!(self, Self::ModalDfc | Self::Adventure)
+        matches!(self, Self::ModalDfc | Self::Adventure | Self::Split | Self::Prepare)
     }
 
     /// CR 712.11: FaceState::Back may exist on Zone::Battlefield without transformed_timestamp.
@@ -552,7 +571,142 @@ pub struct CardDefinition {
     pub source: CardProvenance,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct LiveAbilityPrograms<'a>([&'a [AbilityDefinition]; 2]);
+
+impl<'a> LiveAbilityPrograms<'a> {
+    pub(crate) const fn single(programs: &'a [AbilityDefinition]) -> Self {
+        Self([programs, &[]])
+    }
+
+    pub(crate) fn iter(self) -> std::iter::Chain<std::slice::Iter<'a, AbilityDefinition>,
+        std::slice::Iter<'a, AbilityDefinition>>
+    {
+        self.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for LiveAbilityPrograms<'a> {
+    type Item = &'a AbilityDefinition;
+    type IntoIter = std::iter::Chain<std::slice::Iter<'a, AbilityDefinition>,
+        std::slice::Iter<'a, AbilityDefinition>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0[0].iter().chain(self.0[1].iter())
+    }
+}
+
 impl CardDefinition {
+    /// All authored programs, for registration or a previously sealed stack ID.
+    /// Never use this iterator to offer an action on a live object.
+    pub(crate) fn all_face_abilities(&self) -> impl Iterator<Item = &AbilityDefinition> {
+        self.abilities.iter().chain(self.secondary_face.iter().flat_map(|face| face.abilities.iter()))
+    }
+
+    pub(crate) fn live_secondary_face(&self, card: &crate::game::state::Card) -> Option<&CardFaceDefinition> {
+        use crate::game::state::{FaceState, Zone};
+        if card.face_state() != FaceState::Back || card.face_down {
+            return None;
+        }
+        let active = match card.zone {
+            Zone::Battlefield => matches!(self.layout, CardLayout::Transform | CardLayout::Flip | CardLayout::ModalDfc),
+            Zone::Stack => self.layout.allows_back_face_on_stack(),
+            _ => false,
+        };
+        self.secondary_face.as_ref().filter(|_| active)
+    }
+
+    pub(crate) fn live_aura_enchant(&self, card: &crate::game::state::Card) -> Option<&AuraEnchant> {
+        if card.face_down {
+            return None;
+        }
+        self.live_secondary_face(card).map_or(self.aura_enchant.as_ref(), |face| face.aura_enchant.as_ref())
+    }
+
+    pub(crate) fn modal_back_resolves_to_battlefield(&self, stack_card: &crate::game::state::Card) -> bool {
+        stack_card.zone == crate::game::state::Zone::Stack
+            && self.layout.allows_non_transformed_back_on_battlefield()
+            && self.live_secondary_face(stack_card).is_some_and(|face| {
+                !face.card_types.iter().any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
+            })
+    }
+
+    pub(crate) fn live_face_abilities(&self, card: &crate::game::state::Card) -> &[AbilityDefinition] {
+        if card.face_down || card.phased_out {
+            return &[];
+        }
+        self.live_secondary_face(card).map_or(&self.abilities, |face| &face.abilities)
+    }
+
+    pub(crate) fn live_programs<'a>(&'a self, card: &super::state::Card) -> LiveAbilityPrograms<'a> {
+        use super::state::{RoomDoor, Zone};
+        if card.face_down || card.phased_out {
+            return LiveAbilityPrograms::single(&[]);
+        }
+        let secondary = self.secondary_face.as_ref().map_or(&[][..], |face| face.abilities.as_slice());
+        if self.printed_room_faces().is_some() {
+            if card.zone == Zone::Battlefield {
+                let Some(doors) = card.unlocked_doors.as_ref() else {
+                    return LiveAbilityPrograms::single(&[]);
+                };
+                let left = if doors.is_unlocked(RoomDoor::Left) { self.abilities.as_slice() } else { &[] };
+                let right = if doors.is_unlocked(RoomDoor::Right) { secondary } else { &[] };
+                return LiveAbilityPrograms([left, right]);
+            }
+            if card.zone != Zone::Stack {
+                return LiveAbilityPrograms([self.abilities.as_slice(), secondary]);
+            }
+        }
+        LiveAbilityPrograms::single(self.live_face_abilities(card))
+    }
+
+    /// The named face of a real transforming pair, distinct from its catalog title.
+    pub(crate) fn transform_face_programs(
+        &self,
+        face: super::state::FaceState,
+    ) -> Option<(&str, &[AbilityDefinition])> {
+        use super::state::FaceState;
+
+        if self.layout != CardLayout::Transform {
+            return None;
+        }
+        let back = self.secondary_face.as_ref()?;
+        let front = match self.name.split_once(" // ") {
+            Some((front, suffix))
+                if !front.is_empty() && suffix == back.name && !suffix.contains(" // ") => front,
+            Some(_) => return None,
+            None => self.name.as_str(),
+        };
+        match face {
+            FaceState::Front => Some((front, &self.abilities)),
+            FaceState::Back => Some((&back.name, &back.abilities)),
+        }
+    }
+
+    /// A Room is the shared-type form of a split card. Printed order is authoritative.
+    pub fn printed_room_faces(&self) -> Option<[&str; 2]> {
+        if self.layout != CardLayout::Split || self.card_types != [CardType::Enchantment]
+            || self.subtypes.as_slice() != ["room"]
+        {
+            return None;
+        }
+        let (left, right) = self.name.split_once(" // ")?;
+        let secondary = self.secondary_face.as_ref()?;
+        (!left.is_empty() && !right.is_empty() && left != right && !right.contains(" // ")
+            && secondary.name == right && secondary.face_id == right
+            && secondary.card_types == [CardType::Enchantment]
+            && secondary.subtypes.as_slice() == ["room"])
+            .then_some([left, right])
+    }
+
+    pub fn room_door_cost(&self, door: super::state::RoomDoor) -> Option<ManaCost> {
+        self.printed_room_faces()?;
+        match door {
+            super::state::RoomDoor::Left => self.mana_cost,
+            super::state::RoomDoor::Right => self.secondary_face.as_ref()?.mana_cost,
+        }
+    }
+
     pub fn has_type(&self, card_type: CardType) -> bool {
         self.card_types.contains(&card_type)
     }
@@ -561,6 +715,83 @@ impl CardDefinition {
         self.abilities
             .iter()
             .find(|ability| ability.kind == AbilityKind::Spell)
+    }
+
+    /// The separate instant or sorcery inset of a physical Prepared card.
+    pub(crate) fn prepared_inset(&self) -> Option<&CardFaceDefinition> {
+        if self.layout != CardLayout::Prepare || self.token || !self.has_type(CardType::Creature) {
+            return None;
+        }
+        let inset = self.secondary_face.as_ref()?;
+        let spell = match inset.abilities.as_slice() {
+            [spell] => spell,
+            [spell, _] if self.prepared_next_cast_pair().is_some() => spell,
+            _ => return None,
+        };
+        (matches!(inset.card_types.as_slice(), [CardType::Instant] | [CardType::Sorcery])
+            && !inset.face_id.is_empty() && inset.mana_cost.is_some()
+            && spell.kind == AbilityKind::Spell && !spell.instructions.is_empty())
+            .then_some(inset)
+    }
+
+    /// The exact source-local next-spell copy companion on a Prepared inset.
+    pub(crate) fn prepared_next_cast_pair(&self) -> Option<(&AbilityDefinition, &AbilityDefinition)> {
+        use self::instruction::{DelayedScheduleTiming, NextCastSpellScope, StackCopySource, StackCopyTargetMode};
+        let face = self.secondary_face.as_ref()?;
+        let [spell, child] = face.abilities.as_slice() else { return None };
+        if self.layout != CardLayout::Prepare || self.token || !self.has_type(CardType::Creature)
+            || !matches!(face.card_types.as_slice(), [CardType::Instant] | [CardType::Sorcery])
+            || face.mana_cost.is_none()
+            || spell.id != format!("{}:spell:{}", self.id, face.face_id)
+            || child.id != format!("{}:delayed:0", spell.id)
+            || spell.kind != AbilityKind::Spell || spell.has_mode_shape() || spell.costs.is_some()
+            || !spell.targets.is_empty() || !spell.target_groups.is_empty()
+            || !matches!(child.kind, AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary })
+            || child.has_mode_shape() || child.costs.is_some()
+            || !child.targets.is_empty() || !child.target_groups.is_empty()
+            || !matches!(spell.instructions.as_slice(), [Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::SameTurnNextSpellCast {
+                    scope: NextCastSpellScope::InstantOrSorcery, maximum_mana_value: None,
+                },
+                ability_id, bind_source: false, object_binding: None,
+            }] if ability_id == &child.id)
+            || !matches!(child.instructions.as_slice(), [Operation::CopyStackItem {
+                source: StackCopySource::EventSpellCopySource,
+                target_mode: StackCopyTargetMode::Retarget,
+            }])
+        {
+            return None;
+        }
+        Some((spell, child))
+    }
+
+    /// Inset profile currently supported by the paid priority route.
+    pub(crate) fn paid_prepared_inset(&self) -> Option<&CardFaceDefinition> {
+        let face = self.prepared_inset()?;
+        let spell = &face.abilities[0];
+        let ordinary_targets = spell.target_groups.is_empty() || (spell.targets.is_empty()
+            && matches!(spell.target_groups.as_slice(), [group] if {
+                use self::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+                let creature = TargetRequirement::Object { predicate: ObjectPredicate {
+                    zones: vec![crate::game::state::Zone::Battlefield],
+                    types_any: vec![CardType::Creature], ..Default::default()
+                }};
+                (group.requirement == TargetRequirement::Creature || group.requirement == creature)
+                    && *group == TargetGroup::new(TargetGroupId(0), group.requirement.clone(),
+                        TargetCount::Range { minimum: 1, maximum: 2 })
+            }));
+        (ordinary_targets && !spell.has_mode_shape()
+            && spell.costs.as_ref().is_none_or(|cost| {
+                let mut unsupported = cost.clone();
+                unsupported.x_units = 0;
+                unsupported.extended_mana = None;
+                cost.x_units <= 1 && unsupported == CostSpec::default()
+                    && cost.extended_mana.as_ref().is_none_or(|mana| {
+                        use self::cost::SpecialManaSymbol;
+                        mana.x_count == 0 && matches!(mana.symbols.as_slice(), [SpecialManaSymbol::Hybrid { .. }])
+                    })
+            }))
+            .then_some(face)
     }
 
     pub fn reconfigure_attach_ability(&self) -> Option<&AbilityDefinition> {
@@ -817,6 +1048,12 @@ struct Pack {
     pub emblems: Vec<EmblemDefinition>,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum ProgramLocation {
+    Primary(usize),
+    Secondary(usize),
+}
+
 #[derive(Debug)]
 pub struct Catalog {
     schema_version: u16,
@@ -824,14 +1061,17 @@ pub struct Catalog {
     pack_fingerprint: String,
     provenance: PackProvenance,
     cards: Vec<CardDefinition>,
+    pack_len: usize,
     card_index: BTreeMap<CardId, usize>,
-    ability_index: BTreeMap<AbilityId, (usize, usize)>,
+    ability_index: BTreeMap<AbilityId, (usize, ProgramLocation)>,
     effect_index: EffectIndex,
     decks: Vec<DeckDefinition>,
     registered_decks: Vec<RegisteredDeck>,
     emblems: Vec<EmblemDefinition>,
     tracks_upkeep_boundaries: bool,
     pub(crate) tracks_permanent_activations: bool,
+    pub(crate) tracks_expend: bool,
+    pub(crate) tracks_player_speed: bool,
 }
 
 type EffectIndex = BTreeMap<
@@ -884,7 +1124,7 @@ impl Catalog {
             },
             |_, _, _, _| {},
         )?;
-        let derivatives_checked = catalog.cards().filter(|card| card.token).count();
+        let derivatives_checked = catalog.cards.iter().filter(|card| card.token).count();
         Ok(ArtifactAdmissionReport {
             fingerprint: catalog.pack_fingerprint,
             schema_version: catalog.schema_version,
@@ -985,6 +1225,8 @@ impl Catalog {
             ));
         }
         pack.cards.extend(token_rows);
+        let pack_len = pack.cards.len();
+        dungeon::append_for_pack(&mut pack.cards, pack.schema_version)?;
         let (card_index, ability_index, tracks_upkeep_boundaries) =
             index_pack_cards(&pack.cards, pack.schema_version)?;
         validate_emblems(&pack.emblems, pack.schema_version)?;
@@ -994,7 +1236,10 @@ impl Catalog {
             pack_fingerprint: pack.fingerprint,
             provenance: pack.provenance,
             tracks_permanent_activations: tracks_permanent_activations(&pack.cards),
+            tracks_expend: tracks_expend(&pack.cards),
+            tracks_player_speed: tracks_player_speed(&pack.cards),
             cards: pack.cards,
+            pack_len,
             card_index,
             ability_index,
             effect_index: EffectIndex::new(),
@@ -1029,7 +1274,55 @@ impl Catalog {
     pub fn ability(&self, id: &str) -> Option<&AbilityDefinition> {
         self.ability_index
             .get(id)
-            .map(|&(card, ability)| &self.cards[card].abilities[ability])
+            .and_then(|&(card, location)| match location {
+                ProgramLocation::Primary(index) => self.cards[card].abilities.get(index),
+                ProgramLocation::Secondary(index) => self.cards[card].secondary_face.as_ref()?.abilities.get(index),
+            })
+    }
+
+    pub(crate) fn face_for_ability(&self, id: &str) -> Option<CardFaceRef<'_>> {
+        let &(index, location) = self.ability_index.get(id)?;
+        let card = self.cards.get(index)?;
+        let secondary = match location {
+            ProgramLocation::Primary(_) => None,
+            ProgramLocation::Secondary(_) => Some(card.secondary_face.as_ref()?),
+        };
+        Some(match secondary {
+            None => CardFaceRef {
+                name: &card.name,
+                card_types: &card.card_types,
+                legendary: card.legendary,
+                basic: card.basic,
+                snow: card.snow,
+                world: card.world,
+                subtypes: &card.subtypes,
+                power: card.power,
+                toughness: card.toughness,
+                keywords: &card.keywords,
+                colors: &card.colors,
+                mana_cost: card.mana_cost,
+                aura_enchant: card.aura_enchant.as_ref(),
+                saga_final_chapter: card.saga_final_chapter,
+                abilities: &card.abilities,
+            },
+            Some(face) => CardFaceRef {
+                name: &face.name,
+                card_types: &face.card_types,
+                legendary: face.legendary,
+                basic: face.basic,
+                snow: face.snow,
+                world: face.world,
+                subtypes: &face.subtypes,
+                power: face.power,
+                toughness: face.toughness,
+                keywords: &face.keywords,
+                colors: &face.colors,
+                mana_cost: face.mana_cost,
+                aura_enchant: face.aura_enchant.as_ref(),
+                saga_final_chapter: face.saga_final_chapter,
+                abilities: &face.abilities,
+            },
+        })
     }
 
     pub fn card_for_ability(&self, id: &str) -> Option<&CardDefinition> {
@@ -1040,6 +1333,19 @@ impl Catalog {
 
     pub fn token(&self, id: &str) -> Option<&CardDefinition> {
         self.card(id).filter(|definition| definition.token)
+    }
+
+    /// Return a pack token only at the canonical non-modal root of its parent ability.
+    pub(in crate::game) fn token_at_instruction_root(
+        &self,
+        id: &str,
+        parent_ability: &str,
+        root: usize,
+    ) -> Option<&CardDefinition> {
+        let path = derivative_address::require_derivative_path(
+            id, parent_ability, self.schema_version, None,
+        ).ok()?;
+        (path.root() == root).then(|| self.token(id)).flatten()
     }
 
     pub fn schema_version(&self) -> u16 {
@@ -1058,7 +1364,7 @@ impl Catalog {
     }
 
     pub fn cards(&self) -> impl ExactSizeIterator<Item = &CardDefinition> {
-        self.cards.iter()
+        self.cards[..self.pack_len].iter()
     }
 
     pub fn decks(&self) -> &[DeckDefinition] {
@@ -1336,6 +1642,60 @@ pub(crate) fn fixture_ability(
 }
 
 #[cfg(test)]
+pub(crate) fn fixture_forest(id: &str) -> CardDefinition {
+    CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
+        id: id.into(),
+        name: "Forest".into(),
+        card_types: vec![CardType::Land],
+        legendary: false,
+        basic: true,
+        snow: false,
+        world: false,
+        token: false,
+        subtypes: vec!["forest".into()],
+        power: None,
+        toughness: None,
+        keywords: vec![],
+        colors: vec![],
+        color_identity: vec![ManaColor::Green],
+        mana_cost: None,
+        aura_enchant: None,
+        abilities: vec![fixture_ability(
+            format!("{id}:static:front:intrinsic-mana-forest"),
+            AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost { generic: 0, colored: [0; 6] },
+                        tap_source: true,
+                        untap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        discard_source: false,
+                        life_payment: 0,
+                        energy_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                        selected_cost: None,
+                        station: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0])),
+                    spend_restriction: None,
+                    requirements: Default::default(),
+                },
+            },
+            vec![],
+            vec![],
+        )],
+        source: fixture_card_provenance(),
+        saga_final_chapter: None,
+    }
+}
+
+#[cfg(test)]
 pub(super) fn fixture_catalog(cards: Vec<CardDefinition>) -> Result<Catalog, ArtifactError> {
     fixture_catalog_with_tokens(cards, Vec::new())
 }
@@ -1466,6 +1826,23 @@ fn validate_emblems(
     Ok(())
 }
 
+fn tracks_expend(cards: &[CardDefinition]) -> bool {
+    cards.iter().flat_map(|card| {
+        card.abilities.iter().chain(card.secondary_face.iter().flat_map(|face| &face.abilities))
+    }).any(|ability| {
+        matches!(&ability.kind, AbilityKind::Triggered { event }
+            if event.subscriptions().iter().any(|sub| matches!(sub.timing,
+                crate::game::events::Timing::Expend { .. })))
+    })
+}
+
+fn tracks_player_speed(cards: &[CardDefinition]) -> bool {
+    cards.iter().any(|card| {
+        card.abilities.iter().chain(card.secondary_face.iter().flat_map(|face| &face.abilities))
+            .any(|ability| matches!(ability.kind, AbilityKind::StartYourEngines))
+    })
+}
+
 fn tracks_permanent_activations(cards: &[CardDefinition]) -> bool {
     cards.iter().flat_map(|card| &card.abilities).any(|ability| {
         matches!(&ability.kind, AbilityKind::Triggered { event }
@@ -1480,7 +1857,7 @@ fn index_pack_cards(
 ) -> Result<
     (
         BTreeMap<CardId, usize>,
-        BTreeMap<AbilityId, (usize, usize)>,
+        BTreeMap<AbilityId, (usize, ProgramLocation)>,
         bool,
     ),
     ArtifactError,
@@ -1497,7 +1874,10 @@ fn index_pack_cards(
                 card.id
             )));
         }
-        for (ability_index_value, ability) in card.abilities.iter().enumerate() {
+        let primary = card.abilities.iter().enumerate().map(|(i, a)| (ProgramLocation::Primary(i), a));
+        let secondary = card.secondary_face.iter().flat_map(|face| face.abilities.iter().enumerate())
+            .map(|(i, a)| (ProgramLocation::Secondary(i), a));
+        for (ability_index_value, ability) in primary.chain(secondary) {
             if ability_index
                 .insert(ability.id.clone(), (card_index_value, ability_index_value))
                 .is_some()
@@ -1511,7 +1891,7 @@ fn index_pack_cards(
     }
     let tracks_upkeep_boundaries = schema_version >= 5
         && cards.iter().any(|card| {
-            card.abilities.iter().any(|ability| {
+            card.all_face_abilities().any(|ability| {
                 ability
                     .instructions
                     .iter()
@@ -1536,6 +1916,8 @@ fn prepare_synthetic_catalog(
         ));
     }
     cards.extend(token_rows);
+    let pack_len = cards.len();
+    dungeon::append_for_pack(&mut cards, schema_version)?;
     let (card_index, ability_index, tracks_upkeep_boundaries) =
         index_pack_cards(&cards, schema_version)?;
     Ok(Catalog {
@@ -1544,7 +1926,10 @@ fn prepare_synthetic_catalog(
         pack_fingerprint: "0".repeat(64),
         provenance,
         tracks_permanent_activations: tracks_permanent_activations(&cards),
+            tracks_expend: tracks_expend(&cards),
+        tracks_player_speed: tracks_player_speed(&cards),
         cards,
+        pack_len,
         card_index,
         ability_index,
         effect_index: EffectIndex::new(),
@@ -1666,6 +2051,255 @@ mod tests {
             canonical_fingerprint(&receipt, "receipt_sha256").expect("receipt hash");
         receipt["receipt_sha256"] = serde_json::Value::String(receipt_sha256);
         serde_json::from_value(receipt).expect("deserialize source slot receipt")
+    }
+
+    #[test]
+    fn prepared_entry_keeps_its_incarnation_through_control_and_snapshot_changes() {
+        use crate::game::events::{self, ZoneProposal};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, State, Zone};
+
+        let id = "00000000-0000-0000-0000-000000000095";
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let mut card = test_instant_card(id, "Fixture Student", &format!("{id}:spell:front"), "");
+        card.layout = CardLayout::Prepare;
+        card.card_types = vec![CardType::Creature];
+        card.power = Some(2);
+        card.toughness = Some(2);
+        card.abilities[0].instructions.clear();
+        card.abilities.push(fixture_ability(
+            &format!("{id}:entry:prepared"),
+            AbilityKind::Entry { rule: EntryRule::EntersPrepared },
+            vec![], vec![],
+        ));
+        card.secondary_face = Some(CardFaceDefinition {
+            face_id: "Inset".into(), name: "Fixture spell".into(),
+            card_types: vec![CardType::Sorcery], legendary: false, basic: false,
+            snow: false, world: false, subtypes: vec![], power: None, toughness: None,
+            loyalty: None, defense: None, keywords: vec![], colors: vec![ManaColor::White],
+            mana_cost: Some(ManaCost { generic: 1, colored: [1, 0, 0, 0, 0, 0] }),
+            aura_enchant: None, saga_final_chapter: None,
+            abilities: vec![fixture_ability(
+                &format!("{id}:spell:Inset"), AbilityKind::Spell, vec![],
+                vec![Operation::GainLife { amount: 2 }],
+            )],
+        });
+        assert!(validation::validate_card(&card, 6).is_ok());
+        let mut unsupported = card.clone();
+        unsupported.secondary_face.as_mut().unwrap().abilities[0].costs = Some(CostSpec {
+            extended_mana: Some(cost::ExtendedManaCost {
+                symbols: vec![cost::SpecialManaSymbol::Phyrexian { color: ManaColor::White, life_cost: 2 }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert!(validation::validate_card(&unsupported, 6).unwrap_err().to_string()
+            .contains("executable paid inset copy cast"));
+        let mut targeted = card.clone();
+        targeted.color_identity.push(ManaColor::Blue);
+        let target_face = targeted.secondary_face.as_mut().unwrap();
+        target_face.colors.push(ManaColor::Blue);
+        target_face.mana_cost = Some(ManaCost { generic: 1, colored: [0; 6] });
+        let targeted_spell = &mut target_face.abilities[0];
+        targeted_spell.targets = vec![TargetRequirement::Creature];
+        targeted_spell.instructions = vec![Operation::AddCounters {
+            target: 0, kind: CounterKind::PlusOnePlusOne, count: 1,
+        }];
+        targeted_spell.costs = Some(CostSpec {
+            extended_mana: Some(cost::ExtendedManaCost {
+                symbols: vec![cost::SpecialManaSymbol::Hybrid { left: ManaColor::White, right: ManaColor::Blue }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert_ne!(EntryRule::EntersPrepared.stacking_axis(), EntryRule::Tapped.stacking_axis());
+        let mut malformed = card.clone();
+        malformed.secondary_face.as_mut().unwrap().mana_cost = None;
+        assert!(EntryRule::EntersPrepared.validate_for_definition(&malformed).is_err());
+
+        let catalog = fixture_catalog_v6(vec![card]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "prepared-entry".into(), seed: 1, first_player: alice,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![FixtureCard {
+                definition: id.into(), owner: alice, controller: alice, zone: Zone::Hand,
+                tapped: false, commander: false,
+            }],
+        }).unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        let hand = state.card(state.objects_in(alice, Zone::Hand)[0]).unwrap().reference();
+        assert!(state.commit_prepared(&catalog, hand).is_err());
+        let entry = ZoneProposal::for_object(&state, hand, Zone::Battlefield, Some(alice)).unwrap();
+        let permanent = events::move_zone(&mut state, &catalog, entry).unwrap().object;
+        assert_eq!(state.prepared_inset(&catalog, alice, permanent).unwrap().face_id, "Inset");
+        assert!(state.prepared_inset(&catalog, bob, permanent).is_none());
+        assert!(!state.commit_prepared(&catalog, permanent).unwrap());
+        state.change_control(permanent, bob).unwrap();
+        let mut restored = state.snapshot(catalog.fingerprint()).restore(&catalog).unwrap();
+        assert!(restored.prepared_inset(&catalog, alice, permanent).is_none());
+        assert!(restored.prepared_inset(&catalog, bob, permanent).is_some());
+        let new_hand = restored.move_object(permanent, Zone::Hand, None).unwrap();
+        assert!(!restored.object(new_hand).unwrap().is_prepared());
+        assert!(restored.prepared_inset(&catalog, bob, permanent).is_none());
+        assert!(restored.commit_prepared(&catalog, permanent).is_err());
+        use crate::game::Game;
+        use crate::game::scheduler::stack;
+        use crate::game::state::Snapshot;
+        use crate::game::wire::{Action, Command, Selection, Viewer};
+        use std::sync::Arc;
+
+        let catalog = Arc::new(catalog);
+        let mut game = Game::from_checked_fixture(Arc::clone(&catalog), Fixture {
+            game_id: "paid-prepared".into(), seed: 1, first_player: alice,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![FixtureCard {
+                definition: id.into(), owner: alice, controller: alice, zone: Zone::Battlefield,
+                tapped: false, commander: false,
+            }],
+        }).unwrap();
+        let carrier = game.trusted_state().battlefield().next().unwrap().reference();
+        game.state.commit_prepared(&catalog, carrier).unwrap();
+        let command = |game: &Game, actor, accepts: &dyn Fn(&Action) -> bool| {
+            let decision = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+            decision.offers.iter().find(|offer| accepts(&offer.action)).map(|offer| Command {
+                pilot: actor, expected_revision: decision.revision, decision_id: decision.id,
+                offer_id: offer.id, selection: Selection { choices: vec![] },
+            })
+        };
+        let inset = format!("{id}:spell:Inset");
+        let want = |action: &Action| matches!(action, Action::Cast { source, ability }
+            if *source == carrier && ability == &inset);
+        assert!(command(&game, alice, &want).is_none());
+        assert!(game.trusted_state().object(carrier).unwrap().is_prepared());
+        game.state.add_mana(alice, [1, 0, 0, 0, 0, 1]).unwrap();
+        let cast = command(&game, alice, &want).expect("printed-cost inset offer");
+        let before = game.snapshot();
+        let mut repeated = Game::restore(Arc::clone(&catalog), before).unwrap();
+        game.submit(&cast).unwrap();
+        repeated.submit(&cast).unwrap();
+        assert_eq!(serde_json::to_value(game.snapshot()).unwrap(),
+            serde_json::to_value(repeated.snapshot()).unwrap());
+        let entry = stack(game.trusted_state()).last().unwrap();
+        let copy = entry.object.source.unwrap();
+        assert_ne!(copy.id, carrier.id);
+        assert!(!entry.is_copy);
+        assert_eq!(entry.paid_cost.as_ref().unwrap().announced_source, carrier);
+        assert_eq!(game.trusted_state().object(carrier).unwrap().zone, Zone::Battlefield);
+        assert!(!game.trusted_state().object(carrier).unwrap().is_prepared());
+        assert_eq!(game.trusted_state().player(alice).unwrap().mana, [0; 6]);
+
+        let saved = game.snapshot();
+        let mut forged = serde_json::to_value(&saved).unwrap();
+        let saved_entry = &mut forged["state"]["scheduler"]["stack"][0];
+        saved_entry["paid_cost"]["announced_source"] = serde_json::to_value(copy).unwrap();
+        assert!(Game::restore(Arc::clone(&catalog), serde_json::from_value::<Snapshot>(forged).unwrap()).is_err());
+        let mut reopened = Game::restore(Arc::clone(&catalog), saved).unwrap();
+        for actor in [alice, bob] {
+            let pass = command(&reopened, actor, &|action| *action == Action::Pass).unwrap();
+            reopened.submit(&pass).unwrap();
+        }
+        assert_eq!(reopened.trusted_state().player(alice).unwrap().life, 42);
+        assert!(reopened.trusted_state().object(copy).is_err());
+        assert!(reopened.trusted_state().objects_in(alice, Zone::Graveyard).is_empty());
+
+        use crate::game::wire::{ChoiceInput, ChoiceValue, Target};
+        let mut grouped = targeted.clone();
+        let targeted_catalog = Arc::new(fixture_catalog_v6(vec![targeted]).unwrap());
+        let mut targeted_game = Game::from_checked_fixture(Arc::clone(&targeted_catalog), Fixture {
+            game_id: "paid-prepared-targeted-hybrid".into(), seed: 1, first_player: alice,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![FixtureCard {
+                definition: id.into(), owner: alice, controller: alice, zone: Zone::Battlefield,
+                tapped: false, commander: false,
+            }],
+        }).unwrap();
+        let source = targeted_game.trusted_state().battlefield().next().unwrap().reference();
+        targeted_game.state.commit_prepared(&targeted_catalog, source).unwrap();
+        targeted_game.state.add_mana(alice, [0, 1, 0, 0, 0, 1]).unwrap();
+        let cast_inset = |action: &Action| matches!(action, Action::Cast { source: from, ability }
+            if *from == source && ability == &inset);
+        let issued = targeted_game.observe(Viewer::Seat(alice)).unwrap().decision.unwrap();
+        let casts: Vec<_> = issued.offers.iter().filter(|offer| cast_inset(&offer.action)).collect();
+        let [offer] = casts.as_slice() else { panic!("expected only the payable hybrid route") };
+        let blue = offer.choices.iter().find(|slot| slot.id == "prepared_hybrid").unwrap();
+        assert_eq!(blue.options, [ChoiceValue::Option { id: "blue".into() }]);
+        let own = ChoiceValue::Target { target: Target::Object { object: source } };
+        assert!(offer.choices.iter().any(|slot| slot.id == "target_0" && slot.options.contains(&own)));
+        let mut targeted_cast = command(&targeted_game, alice, &cast_inset).unwrap();
+        targeted_cast.selection.choices = vec![
+            ChoiceInput { slot: blue.id.clone(), values: blue.options.clone() },
+            ChoiceInput { slot: "target_0".into(), values: vec![own] },
+        ];
+        let mut wrong = targeted_cast.clone();
+        wrong.selection.choices[0].values = vec![ChoiceValue::Option { id: "white".into() }];
+        let before = targeted_game.snapshot();
+        assert!(targeted_game.submit(&wrong).is_err());
+        assert_eq!(serde_json::to_value(&before).unwrap(), serde_json::to_value(targeted_game.snapshot()).unwrap());
+        targeted_game.submit(&targeted_cast).unwrap();
+        let mut restored_target = Game::restore(targeted_catalog, targeted_game.snapshot()).unwrap();
+        for actor in [alice, bob] {
+            let pass = command(&restored_target, actor, &|action| *action == Action::Pass).unwrap();
+            restored_target.submit(&pass).unwrap();
+        }
+        let carrier = restored_target.trusted_state().object(source).unwrap();
+        assert_eq!(carrier.zone, Zone::Battlefield);
+        assert_eq!(carrier.counters.get("+1/+1"), Some(&1));
+        assert!(!carrier.is_prepared());
+
+        use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        let grouped_inset = grouped.secondary_face.as_mut().unwrap();
+        let grouped_spell = &mut grouped_inset.abilities[0];
+        grouped_spell.targets.clear();
+        grouped_spell.costs = None;
+        grouped_spell.target_groups = vec![TargetGroup::new(TargetGroupId(0), TargetRequirement::Creature,
+            TargetCount::Range { minimum: 1, maximum: 2 })];
+        grouped_spell.instructions = vec![Operation::ModifyTargets {
+            targets: vec![0, 1], up_to: Some(2), condition: None,
+            modifier: crate::game::layers::Modifier {
+                power: 2, toughness: 2, keywords: vec![], remove_keywords: vec![],
+                protection: vec![], granted_abilities: vec![],
+            },
+        }];
+        assert!(grouped.paid_prepared_inset().is_some());
+        let mut optional = grouped.clone();
+        optional.secondary_face.as_mut().unwrap().abilities[0].target_groups[0].count = TargetCount::UpTo(2);
+        assert!(optional.paid_prepared_inset().is_none());
+
+        let grouped_catalog = Arc::new(fixture_catalog_v6(vec![grouped]).unwrap());
+        let mut grouped_game = Game::from_checked_fixture(Arc::clone(&grouped_catalog), Fixture {
+            game_id: "paid-prepared-group".into(), seed: 1, first_player: alice,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: vec![FixtureCard {
+                definition: id.into(), owner: alice, controller: alice, zone: Zone::Battlefield,
+                tapped: false, commander: false,
+            }],
+        }).unwrap();
+        let carrier = grouped_game.trusted_state().battlefield().next().unwrap().reference();
+        grouped_game.state.commit_prepared(&grouped_catalog, carrier).unwrap();
+        grouped_game.state.add_mana(alice, [0, 0, 0, 0, 0, 1]).unwrap();
+        let cast = |action: &Action| matches!(action, Action::Cast { source, ability }
+            if *source == carrier && ability == &inset);
+        let mut selected = command(&grouped_game, alice, &cast).unwrap();
+        let before = grouped_game.snapshot();
+        assert!(grouped_game.submit(&selected).is_err());
+        assert_eq!(serde_json::to_value(before).unwrap(), serde_json::to_value(grouped_game.snapshot()).unwrap());
+        selected.selection.choices = vec![ChoiceInput { slot: "target_group_0".into(),
+            values: vec![ChoiceValue::Target { target: Target::Object { object: carrier } }] }];
+        grouped_game.submit(&selected).unwrap();
+        let mut replay = Game::restore(Arc::clone(&grouped_catalog), grouped_game.snapshot()).unwrap();
+        for actor in [alice, bob] {
+            let pass = command(&replay, actor, &|action| *action == Action::Pass).unwrap();
+            replay.submit(&pass).unwrap();
+        }
+        assert!(!replay.trusted_state().object(carrier).unwrap().is_prepared());
+        let facts = crate::game::layers::current_characteristics(replay.trusted_state(), &grouped_catalog, carrier)
+            .unwrap().unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(4), Some(4)));
+
     }
 
     #[test]

@@ -297,8 +297,11 @@ fn amount_uses_target(amount: &crate::game::artifacts::quantity::AmountExpr) -> 
         AmountExpr::Captured(
             BoundAmountRef::TargetPlayerHandCount { .. }
             | BoundAmountRef::TargetPlayerGraveyardCount { .. }
+            | BoundAmountRef::GraveyardTargetManaValue
+            | BoundAmountRef::AnnouncedOpponentsCreatureCount
             | BoundAmountRef::TargetCharacteristic { .. },
         ) => true,
+        AmountExpr::TargetPlayerBattlefieldCount { .. } => true,
         AmountExpr::Adjusted { expr, .. } => amount_uses_target(expr),
         _ => false,
     }
@@ -323,7 +326,18 @@ pub(super) fn validate_root(
     {
         return Err(invalid_artifact("A single graveyard return requires the all-player mill prefix"));
     }
+    if matches!(operation, Operation::EncodeCipher) && !(catalog.schema_version() >= 6
+        && matches!(ability.kind, AbilityKind::Spell) && !ability.has_mode_shape()
+        && matches!(instructions.last(), Some(Operation::EncodeCipher))
+        && instructions.iter().filter(|op| matches!(op, Operation::EncodeCipher)).count() == 1)
+    {
+        return Err(invalid_artifact("Cipher requires an exact terminal spell instruction"));
+    }
     let exact_choice = match operation {
+        Operation::CastEncodedCopy => Some(catalog.schema_version() >= 6
+            && matches!(ability.kind, AbilityKind::Triggered { event: TriggerEvent::EncodedCombatDamage })
+            && matches!(instructions, [Operation::CastEncodedCopy]) && targets.is_empty()
+            && target_groups.is_empty() && ability.costs.is_none() && !ability.has_mode_shape()),
         Operation::BounceForPowerCounters => Some(targets.is_empty() && matches!(&ability.kind,
             AbilityKind::Triggered { event } if matches!(event.subscriptions(),
                 [sub] if matches!(&sub.timing, crate::game::events::Timing::Step {
@@ -368,6 +382,23 @@ pub(super) fn validate_root(
         {
             return Err(invalid_artifact("Collective damage requires its exact source and targets"));
         }
+    }
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    if operation.amount_operands().any(|mut amount| {
+        while let AmountExpr::Adjusted { expr, .. } = amount {
+            amount = expr;
+        }
+        matches!(amount, AmountExpr::Captured(BoundAmountRef::GraveyardTargetManaValue))
+    }) && (catalog.schema_version() < 6
+        || !matches!(ability.kind, AbilityKind::Spell | AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        })
+        || !matches!(targets, [TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }])
+        || !target_groups.is_empty() || ability.has_mode_shape()
+        || !matches!(instructions, [first, second, ..] if previous == Some(first) && second == operation
+            && crate::game::effects::zone_results::graveyard_target_value_pair(first, second)))
+    {
+        return Err(invalid_artifact("graveyard target value lost its preceding same-slot zone move"));
     }
     validate_result_operands(
         catalog,
@@ -448,6 +479,12 @@ pub(super) fn validate_root(
             } | LibraryInstruction::MillTargetGroupEachGraveyard { .. }
         }
     );
+    // These foreign-library effects bind the opponent through the library
+    // instruction, rather than Operation::target_slot.
+    let uses_foreign_library_target = matches!(operation, Operation::Library {
+        instruction: LibraryInstruction::PlayOpponentTopThisTurn
+            | LibraryInstruction::PlayOpponentTopThreeNextOwnTurn,
+    });
     let uses_give_control_target = matches!(
         operation,
         Operation::GiveControl {
@@ -472,18 +509,25 @@ pub(super) fn validate_root(
         Operation::DrawFor {
             recipient: RecipientRef::AnnouncedPlayerSet { .. },
             ..
+        } | Operation::GainLifeAmount {
+            recipient: RecipientRef::AnnouncedPlayerSet { .. },
+            ..
         }
     );
     let uses_amount_target = operation.amount_operands().any(amount_uses_target);
     Ok(operation.target_slot().is_some()
         || matches!(operation, Operation::TapWhileSourceControlled { .. })
         || matches!(operation, Operation::PlaceCounterGroup { .. })
-        || matches!(operation, Operation::AttachTargetEquipment { .. })
+        || matches!(operation, Operation::AttachTargetEquipment { .. } | Operation::AttachTargetAuraOrEquipment)
         || uses_life_target
         || matches!(operation, Operation::PlaceCounterGroups { .. })
         || uses_draw_target_group
         || uses_token_recipient_target
+        || matches!(operation, Operation::CreateTokenCopyBatch {
+            subjects: crate::game::artifacts::instruction::TokenCopyBatchSubjects::AnnouncedOpposingCreatures,
+        })
         || uses_mill_target
+        || uses_foreign_library_target
         || uses_give_control_target
         || uses_exchange_control_target
         || uses_amount_target
@@ -493,6 +537,8 @@ pub(super) fn validate_root(
                 announced_target_count: true,
                 ..
             } | Operation::DestroyForControllerTokens { .. }
+            | Operation::MoveAnnouncedTargets { .. }
+            | Operation::ModifyAnnouncedCreatures { .. }
             | Operation::DestroyTargets {
                 announced_target_count: true,
                 ..
@@ -501,12 +547,24 @@ pub(super) fn validate_root(
                 ..
             } | Operation::PutGraveyardTargetsInLibrary { .. }
             | Operation::ReanimateGraveyardTargetsWithSelfDamage
+            | Operation::ReanimateSmallGraveyardCreaturesThenCounter
             | Operation::ProhibitDamageGroupBlocking
+            | Operation::ReturnDistinctOpponentPermanentsToHand
+            | Operation::TapAnnouncedPermanentsOfTargetPlayer
+            | Operation::ExileSameGraveyardThenDrain
             | Operation::PhaseOutTargets {}
+            | Operation::AirbendTargets { .. }
             | Operation::SetTargetGroupColorUntilEndOfTurn { .. }
+            | Operation::GrantFlyingToAnnouncedAttackers
+            | Operation::ModifyTargetThroughNextTurn { target: None, .. }
+            | Operation::FightWithEnchantedCreature { target: None }
+            | Operation::SetCreatureSubtypeSet {
+                recipients: crate::game::artifacts::instruction::SubtypeSetRecipients::UpToTwoCreatures, ..
+            }
         )
         || matches!(operation, Operation::CreaturePowerDamage { .. })
         || super::zone_results::is_creature_exile_body(operation)
+        || super::zone_results::graveyard_creature_life_or_draw(operation)
         || super::zone_results::prior_zone_permanent_condition_target(operation).is_some())
 }
 
@@ -529,6 +587,7 @@ pub(super) fn validate_version(
             | Operation::ModifySourceDynamic { .. }
             | Operation::ModifyBoundAttackerDynamic { .. }
             | Operation::ModifyBoundEntryObject { .. }
+            | Operation::ModifyBoundPowerCostPermanent { .. }
             | Operation::OfferGraftCounterMovement
             | Operation::ModifySourceCharacteristics { .. }
             | Operation::ModifySelectionCharacteristics { .. }

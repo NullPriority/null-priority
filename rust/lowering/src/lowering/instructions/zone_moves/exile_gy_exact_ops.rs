@@ -131,6 +131,32 @@ pub(crate) fn lower_exile_public_graveyard_card(
     )))
 }
 
+/// Exile an optional same-graveyard selection and condition a fixed drain on the actual result.
+pub(crate) fn lower_same_graveyard_exile_with_drain(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    let expected = serde_json::json!({
+        "op":"exile_public_graveyard_targets","cards":"$targets","maximum_targets":2,
+        "followup":{"outcome":"drain_two_once","schema_version":1,"scope":"up_to_two_same_graveyard"}
+    });
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || ctx.current_instruction_index != Some(0)
+        || !ctx.current_ability.is_some_and(|ability|
+            (ability.event.as_str(), ability.active_zone.as_str()) == ("permanent.enter.self", "battlefield")
+            && ability.effects.as_slice() == std::slice::from_ref(&expected)
+            && ["card.exile.public_graveyard_targeted_outcomes", "life.change.effect", "target.revalidate_resolution"]
+                .into_iter().all(|capability| ability.has_capability(capability)))
+        || effect != &expected || groups != [TargetGroup::same_owner_graveyard_cards(2)]
+    {
+        return Err(err("graveyard exile drain requires its exact optional same-owner group"));
+    }
+    Ok(Operation::ExileSameGraveyardThenDrain)
+}
+
 /// Closed lowerer for `"exile_public_graveyard_targets"` (64 corpus occ / 57 non-mirror).
 ///
 /// Admits `{"op", "cards": "$targets", "maximum_targets": N}` (integer `N >= 1`) when

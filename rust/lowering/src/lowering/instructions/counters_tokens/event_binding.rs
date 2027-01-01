@@ -156,6 +156,7 @@ pub(crate) enum CounterEventFrame {
     PermanentEnterSelf,
     PermanentGraveyard,
     LandEnter,
+    LandPlayed,
     CounterPut,
     SpellCast,
     CardSecondDraw,
@@ -182,6 +183,7 @@ impl CounterEventFrame {
             Self::PermanentEnterSelf => ("permanent.enter.self", "battlefield"),
             Self::PermanentGraveyard => ("permanent.graveyard", "battlefield"),
             Self::LandEnter => ("land.enter", "battlefield"),
+            Self::LandPlayed => ("land.played", "battlefield"),
             Self::CounterPut => ("counter.put", "battlefield"),
             Self::SpellCast => ("spell.cast", "battlefield"),
             Self::CardSecondDraw => ("card.second_draw", "battlefield"),
@@ -299,6 +301,7 @@ pub(crate) fn parse_counter_event_frame(
         ("permanent.enter.self", "battlefield") => Ok(CounterEventFrame::PermanentEnterSelf),
         ("permanent.graveyard", "battlefield") => Ok(CounterEventFrame::PermanentGraveyard),
         ("land.enter", "battlefield") => Ok(CounterEventFrame::LandEnter),
+        ("land.played", "battlefield") => Ok(CounterEventFrame::LandPlayed),
         ("counter.put", "battlefield") => Ok(CounterEventFrame::CounterPut),
         ("spell.cast", "battlefield") => Ok(CounterEventFrame::SpellCast),
         ("card.second_draw", "battlefield") => Ok(CounterEventFrame::CardSecondDraw),
@@ -359,7 +362,9 @@ pub(crate) const fn is_binding_admitted_for_frame(
                 | CounterEventFrame::PermanentTap
                 | CounterEventFrame::CounterPut
                 | CounterEventFrame::CreatureEnter
+                | CounterEventFrame::PermanentEnter
                 | CounterEventFrame::SpellCast
+                | CounterEventFrame::LandPlayed
         ),
         CounterObjectBinding::TargetIndex { index: 0 } => matches!(
             frame,
@@ -808,5 +813,38 @@ mod tests {
             })
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod land_play_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn committed_land_play_places_counters_only_on_the_bound_source() {
+        let mut effect = json!({
+            "amount": 1,
+            "card": "$source.zone_object",
+            "counter": "+1/+1",
+            "op": "place_counters",
+            "source": "$source"
+        });
+        let node = effect.as_object().unwrap();
+        assert!(matches!(
+            lower_counter_event_obj(node, "land.played", "battlefield", 6).unwrap(),
+            CounterPlacementLoweringOutcome::Direct(Operation::AddSourceCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            })
+        ));
+        assert!(lower_counter_event_obj(node, "land.played", "graveyard", 6).is_err());
+        effect["card"] = json!("$event.counter_object");
+        assert!(lower_counter_event_obj(
+            effect.as_object().unwrap(),
+            "land.played",
+            "battlefield",
+            6
+        ).is_err());
     }
 }

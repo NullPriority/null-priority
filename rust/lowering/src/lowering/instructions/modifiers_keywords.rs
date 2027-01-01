@@ -141,7 +141,7 @@ fn lower_target_protection(
     use _np_rules_native::game::artifacts::ManaColor;
     use _np_rules_native::game::artifacts::protection::ProtectionQuality;
 
-    if !is_event_zone(ctx, "activate", "battlefield")
+    if !(is_event_zone(ctx, "activate", "battlefield") || is_spell_source(ctx))
         || !is_permanent_or_alternatives_target_list(targets, ctx.schema_version)
         || !has_all_caps(
             ctx,
@@ -153,7 +153,7 @@ fn lower_target_protection(
             ],
         )
     {
-        return Err(err("protection grant requires a battlefield activation and one permanent target"));
+        return Err(err("protection grant requires a resolving spell or battlefield activation and one permanent target"));
     }
     let spec = lower_grant_protection_fragment_ext(u32::from(ctx.schema_version), map)?;
     let quality = match spec.fragment.quality {
@@ -255,8 +255,16 @@ pub(super) fn lower_target_or_source_modifier(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("card").and_then(Value::as_object).and_then(|card| str_field(card,"relation")) == Some("equipped_object")
+        && map["power"]["kind"] == "cast_x_effect_amount"
+    {
+        return lower_equipped_power_from_paid_x(ctx,map,targets);
+    }
     if let Some(growth) = declared_target_growth(ctx, map, targets)? {
         return Ok(growth);
+    }
+    if map.contains_key("query_temporary_keyword") {
+        return type_grants::lower_sacrifice_legendary_keyword(ctx,map,targets);
     }
     if map.contains_key("ability_fragment") {
         // A plain keyword cannot preserve the parameterized protection quality.
@@ -276,6 +284,30 @@ pub(super) fn lower_target_or_source_modifier(
         }
         .map_err(|_| existing_err),
     }
+}
+
+fn lower_equipped_power_from_paid_x(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "card", "power", "toughness"])?;
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !is_event_zone(ctx, "activate", "battlefield") || !targets.is_empty()
+        || !ctx.face.map_or(ctx.record.type_line.as_str(), |face| face.type_line.as_str())
+            .split_whitespace().any(|word| word == "Equipment")
+        || str_field(map, "op") != Some("modify_stats_until_end_of_turn")
+        || map["card"] != serde_json::json!({
+            "kind":"source_attachment","relation":"equipped_object","required_card_type":"permanent","schema_version":2
+        })
+        || map["power"] != serde_json::json!({"coefficient":1,"kind":"cast_x_effect_amount","schema_version":1})
+        || req_i32(map,"toughness")? != 0
+        || !has_all_caps(ctx,&[
+            "activation.mana_cost.announced_x", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "object.reference.source_attachment_information", "quantity_expression.declared_effect_amount",
+        ])
+    {
+        return Err(err("equipped power requires its paid X activation and exact attachment reference"));
+    }
+    Ok(Operation::ModifyEquippedPowerByPaidX)
 }
 
 fn is_granted_ability_fragment_kind(kind: &str) -> bool {
@@ -364,6 +396,10 @@ fn lower_granted_ability_fragments_opt(
             ability,
             GrantedAbility::WardGeneric { .. }
                 | GrantedAbility::WardLife { .. }
+                | GrantedAbility::WardCollectEvidence { .. }
+                | GrantedAbility::WardDiscardOrGeneric { .. }
+                | GrantedAbility::WardDiscardOne
+                | GrantedAbility::WardSacrifice { .. }
                 | GrantedAbility::WardSacrificePermanent
         );
         if is_ward || !granted.contains(&ability) {
@@ -853,6 +889,78 @@ pub(super) fn lower_source_modifier(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("declared_attack_stats")
+        && ctx.schema_version >= 6 && targets.is_empty() && !ctx.has_instruction_children()
+        && ctx.current_mode.is_none()
+        && let Some(ability) = ctx.current_ability
+        && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        && matches!(
+            crate::lowering::triggers::combat::attack::lower_w8_attack_trigger_or_error(
+                ctx.schema_version, ability,
+            )?, Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: _np_rules_native::game::artifacts::trigger::TriggerEvent::Subscription(sub)
+            }) if matches!(sub.timing, _np_rules_native::game::events::Timing::Attack {
+                subject: _np_rules_native::game::events::AttackSubject::OpponentAttackRecipientGroup
+            })
+        )
+    {
+        return Ok(Operation::GrantMenaceToAttackRecipientGroup);
+    }
+    if map.contains_key("capacity") {
+        return lower_temporary_block_capacity(ctx, map, targets);
+    }
+    if str_field(map, "permission") == Some("use_toughness") {
+        return crate::lowering::combat_restrictions::lower_temporary_toughness_assignment(ctx, map, targets);
+    }
+    if map.contains_key("subtype_set_result") {
+        return lower_creature_subtype_set(ctx, map, targets, &[]);
+    }
+    if map.contains_key("set_creature_subtypes")
+        && map.get("schema_version").and_then(Value::as_u64) == Some(11)
+    {
+        return type_grants::lower_source_subtype_and_keyword_loss(ctx, map, targets);
+    }
+    if map.contains_key("controller_hand_base_stats") {
+        require_exact_keys(map, &["op", "controller_hand_base_stats"])?;
+        if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+            || !is_event_zone(ctx, "activate", "battlefield") || !targets.is_empty()
+            || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+            || map["controller_hand_base_stats"].as_u64() != Some(1)
+            || !has_all_caps(ctx, &[
+                "continuous.resolution.controller_hand_base_stats",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            ])
+        {
+            return Err(err("controller hand base stats requires its untargeted battlefield activation"));
+        }
+        return Ok(Operation::SetControllerCreatureBasesToHandSize);
+    }
+    if map.contains_key("until_controller_next_turn")
+        && map.get("schema_version").and_then(Value::as_u64) == Some(11)
+    {
+        return lower_attacked_creature_next_turn(ctx, map, targets);
+    }
+    // End-of-turn replacement is already admitted for spells, activated abilities,
+    // and choice children. Additions and zone-object lifetimes have different owners.
+    if map.get("schema_version").and_then(Value::as_u64) == Some(22)
+        && map.contains_key("color_mode")
+        && !matches!(
+            (str_field(map, "color_mode"), str_field(map, "duration")),
+            (Some("set"), Some("until_end_of_turn" | "end_of_turn")),
+        )
+    {
+        return type_grants::lower_scoped_activated_color(ctx, map, targets);
+    }
+    if map.get("schema_version").and_then(Value::as_u64) == Some(14)
+        && map.get("duration").and_then(Value::as_str) == Some("zone_object")
+    {
+        return lower_fixed_spell_or_permanent_color(ctx, map, targets);
+    }
+    if map.contains_key("while_source_remains_tapped")
+        && map.get("schema_version").and_then(Value::as_u64) == Some(6)
+    {
+        return lower_source_tapped_modifier(ctx, map, targets);
+    }
     if let Some(growth) = declared_target_growth(ctx, map, targets)? {
         return Ok(growth);
     }
@@ -933,6 +1041,367 @@ pub(super) fn lower_source_modifier(
     }
 }
 
+pub(crate) fn distinct_creature_modifiers(effects: &[Value]) -> bool {
+    matches!(effects, [first, second]
+        if first["op"] == "modify_stats_until_end_of_turn"
+            && first["card"] == "$target_group.clause_0.0"
+            && second["op"] == "apply_source_characteristics_until_end_of_turn"
+            && second["cards"] == "$target_group.clause_1")
+}
+
+pub(crate) fn lower_distinct_creature_modifiers(
+    ctx: &LoweringContext<'_>,
+    effects: &[Value],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<[Operation; 2]> {
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use _np_rules_native::game::artifacts::instruction::CreatureClauseAction;
+    let ([first, second], [first_group, second_group]) = (effects, groups) else {
+        return Err(err("distinct modifiers require exactly two ordered creature clauses"));
+    };
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || !distinct_creature_modifiers(effects)
+        || first_group.id != TargetGroupId(0) || second_group.id != TargetGroupId(1)
+        || !matches!(first_group.count, TargetCount::Fixed(1) | TargetCount::Range { minimum:1, maximum:1 })
+        || second_group.count != TargetCount::up_to(1)
+        || groups.iter().any(|g| !g.globally_distinct || g.division.is_some() || g.division_spec.is_some()
+            || !crate::lowering::targets::is_creature_target_list(std::slice::from_ref(&g.requirement)))
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_target_characteristic_set", "target.revalidate_resolution",
+        ])
+    {
+        return Err(err("distinct modifiers must bind one creature and up to one other creature"));
+    }
+    let first = first.as_object().ok_or_else(|| err("missing first creature modifier"))?;
+    let second = second.as_object().ok_or_else(|| err("missing second creature modifier"))?;
+    require_exact_keys(first, &["op", "card", "power", "toughness"])?;
+    require_exact_keys(second, &["op", "cards", "keywords", "maximum_targets", "power", "schema_version", "toughness"])?;
+    if second["keywords"] != serde_json::json!([]) || second["schema_version"].as_u64() != Some(6)
+        || second["maximum_targets"].as_u64() != Some(1)
+    {
+        return Err(err("optional clause must be one fixed stat modifier"));
+    }
+    let make = |group, map: &Map<String,Value>| -> LoweringResult<Operation> {
+        let power = req_i32(map,"power")?;
+        let toughness = req_i32(map,"toughness")?;
+        build_modifier(power,toughness,vec![])?;
+        Ok(Operation::ApplyCreatureClause {
+            group, action: CreatureClauseAction::ModifyFixedStats { power, toughness },
+        })
+    };
+    Ok([make(0,first)?,make(1,second)?])
+}
+
+pub(super) fn lower_creature_subtype_set(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use _np_rules_native::game::artifacts::instruction::{CreatureSubtypeSet, SubtypeSetRecipients};
+
+    require_exact_keys(map, &["op", "schema_version", "subjects", "subtype_set_result"])?;
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+        || map["schema_version"].as_u64() != Some(25)
+        || !(is_spell_source(ctx) || is_event_zone(ctx, "activate", "battlefield"))
+        || !has_all_caps(ctx, &["continuous.resolution.creature_subtype_set_result", "target.revalidate_resolution"])
+    {
+        return Err(err("requires a resolving version-25 creature subtype set result"));
+    }
+    let result = map["subtype_set_result"].as_object().ok_or_else(|| err("missing creature subtype result"))?;
+    require_exact_keys(result, &["scope", "subtype_set", "modifier", "base", "flying"])?;
+    if !result["base"].is_null() || result["flying"] != Value::Bool(false) {
+        return Err(err("combined base P/T and flying requires its own layer-7b result"));
+    }
+    let recipients = match (str_field(result, "scope"), str_field(map, "subjects"), targets, groups) {
+        (Some("one_creature"), Some("$targets"), _, []) if crate::lowering::targets::is_creature_target_list(targets) =>
+            SubtypeSetRecipients::OneCreature,
+        (Some("target_players_creatures"), Some("$target.0"), [TargetRequirement::Player], []) if is_spell_source(ctx) =>
+            SubtypeSetRecipients::TargetPlayersCreatures,
+        (Some("up_to_two_creatures"), Some("$targets"), [], [group]) if is_spell_source(ctx)
+            && group.id == TargetGroupId(0) && group.count == TargetCount::up_to(2)
+            && group.division.is_none() && group.division_spec.is_none()
+            && crate::lowering::targets::is_creature_target_list(std::slice::from_ref(&group.requirement)) =>
+            SubtypeSetRecipients::UpToTwoCreatures,
+        _ => return Err(err("unsupported creature subtype recipient declaration")),
+    };
+    let set = match str_field(result, "subtype_set") {
+        Some("all") => CreatureSubtypeSet::All,
+        Some("none") => CreatureSubtypeSet::None,
+        _ => return Err(err("subtype set must be all or none")),
+    };
+    let delta = serde_json::from_value::<Option<[i32; 2]>>(result["modifier"].clone())
+        .map_err(|_| err("subtype set stat delta must be null or an exact integer pair"))?;
+    let operation = Operation::SetCreatureSubtypeSet { recipients, set, delta };
+    operation.validate().map_err(|e| err(e.detail))?;
+    Ok(operation)
+}
+
+fn lower_attacked_creature_next_turn(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+
+    require_exact_keys(map, &[
+        "op", "card", "keywords", "power", "toughness", "schema_version",
+        "remove_keywords", "until_controller_next_turn",
+    ])?;
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !is_event_zone(ctx, "creature.attacks", "battlefield")
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+        || str_field(map, "card") != Some("$target.0")
+        || map["until_controller_next_turn"] != Value::Bool(true)
+        || map["keywords"] != serde_json::json!([])
+        || !crate::lowering::targets::is_creature_target_list(targets)
+        || !matches!(targets,[TargetRequirement::Object { predicate }]
+            if predicate.controller_seat == Some(ControllerSeatBinding::DefendingPlayer))
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_keyword_removal", "continuous.resolution.until_controller_next_turn",
+            "target.revalidate_resolution", "trigger.event.normalized_self_attack",
+        ])
+    {
+        return Err(err("next-turn combat modifier requires the attacking source and a defending-player creature"));
+    }
+    let removed = lower_modifier_keywords(&map["remove_keywords"], ctx.schema_version)?;
+    let modifier = build_modifier_with_abilities_and_removals(
+        req_i32(map, "power")?, req_i32(map, "toughness")?, vec![], removed, vec![],
+    )?;
+    Ok(Operation::ModifyTargetThroughNextTurn { target: Some(0), modifier })
+}
+
+pub(super) fn lower_optional_creature_next_turn(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use crate::lowering::targets::multiplicity::MaximumTargetsSpec;
+    use stat_changes_modify_multi::{
+        MultiModifierDuration, MultiTargetModifierSpec, StatDeltaSpec, parse_apply_source_characteristics_multi,
+    };
+
+    let [group] = groups else {
+        return Err(err("next-turn creature modifier needs one optional target group"));
+    };
+    if !is_event_zone(ctx, "activate", "battlefield") || ctx.current_mode.is_some()
+        || ctx.has_instruction_children() || group.id != TargetGroupId(0)
+        || group.count != TargetCount::up_to(1)
+        || group.division.is_some() || group.division_spec.is_some()
+        || !crate::lowering::targets::is_creature_target_list(std::slice::from_ref(&group.requirement))
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_target_characteristic_set",
+            "continuous.resolution.until_controller_next_turn", "target.revalidate_resolution",
+        ])
+    {
+        return Err(err("next-turn creature modifier needs its battlefield activation and one up-to-one creature group"));
+    }
+    let MultiTargetModifierSpec::StatsAndKeywords {
+        stats: StatDeltaSpec::Fixed { power, toughness }, keywords,
+        maximum_targets: MaximumTargetsSpec::Fixed(1), announced_target_count: false,
+        duration: MultiModifierDuration::UntilControllerNextTurn, schema_version: 6,
+    } = parse_apply_source_characteristics_multi(map, ctx.schema_version)?
+    else {
+        return Err(err("expected a fixed version-6 next-turn creature modifier"));
+    };
+    Ok(Operation::ModifyTargetThroughNextTurn {
+        target: None, modifier: build_modifier(power, toughness, keywords)?,
+    })
+}
+
+fn lower_selection_next_turn(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::CardType;
+
+    let mut keys = vec!["op", "predicate", "power", "toughness", "until_controller_next_turn"];
+    if map.contains_key("keywords") {
+        keys.push("keywords");
+    }
+    require_exact_keys(map, &keys)?;
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !targets.is_empty()
+        || map["until_controller_next_turn"] != Value::Bool(true)
+        || str_field(map, "op") != Some("modify_all_matching_permanents_until_end_of_turn")
+        || !(is_event_zone(ctx, "activate", "battlefield") || is_spell_source(ctx)
+            || is_event_zone(ctx, "permanent.enter.self", "battlefield"))
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.until_controller_next_turn",
+        ])
+    {
+        return Err(err("next-turn cohort needs an untargeted resolving permanent ability or spell"));
+    }
+    let power = req_i32(map, "power")?;
+    let toughness = req_i32(map, "toughness")?;
+    let predicate = lower_object_predicate_ext(
+        &map["predicate"], None, None, None, ctx.schema_version, true, true, true,
+    )?;
+    if predicate.zones != [Zone::Battlefield]
+        || ((power != 0 || toughness != 0)
+            && !predicate.types_all.contains(&CardType::Creature) && predicate.types_any != [CardType::Creature])
+    {
+        return Err(err("next-turn cohort requires battlefield recipients and creature scope for stats"));
+    }
+    let modifier = build_modifier(power, toughness, optional_modifier_keywords(map, ctx.schema_version)?)?;
+    Ok(Operation::ModifySelectionThroughNextTurn { predicate, modifier })
+}
+
+fn lower_fixed_spell_or_permanent_color(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::ManaColor;
+    use crate::lowering::context::mana_color_from_symbol;
+
+    require_exact_keys(map, &["op", "card", "colors", "duration", "schema_version"])?;
+    if ctx.schema_version < 6 || !is_spell_source(ctx) || ctx.current_mode.is_some()
+        || ctx.has_instruction_children()
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+        || str_field(map, "card") != Some("$target.0")
+        || map["schema_version"].as_u64() != Some(14)
+        || str_field(map, "duration") != Some("zone_object")
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map)
+        })
+        || !matches!(targets, [target] if target.is_spell_or_battlefield_permanent())
+        || !has_all_caps(ctx, &["target.revalidate_resolution", "zone.object.fixed_resolution_color"])
+    {
+        return Err(err("fixed zone-object color requires one spell-or-permanent target"));
+    }
+    let colors = map["colors"].as_array().ok_or_else(|| err("color setting needs a colors array"))?;
+    let color = match colors.as_slice() {
+        [] => None,
+        [color] => Some(color.as_str()
+            .filter(|symbol| matches!(*symbol, "W" | "U" | "B" | "R" | "G"))
+            .and_then(mana_color_from_symbol)
+            .filter(|color| *color != ManaColor::Colorless)
+            .ok_or_else(|| err("invalid fixed color symbol"))?),
+        _ => return Err(err("fixed color setting can use at most one color")),
+    };
+    Ok(Operation::SetTargetZoneColor { target: 0, colors: color.into_iter().collect() })
+}
+
+fn lower_source_tapped_modifier(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use crate::lowering::targets::multiplicity::MaximumTargetsSpec;
+    use stat_changes_modify_multi::{
+        MultiModifierDuration, MultiTargetModifierSpec, StatDeltaSpec, parse_apply_source_characteristics_multi,
+    };
+
+    let MultiTargetModifierSpec::StatsAndKeywords {
+        stats: StatDeltaSpec::Fixed { power, toughness },
+        keywords,
+        maximum_targets: MaximumTargetsSpec::Fixed(1),
+        announced_target_count: false,
+        duration: MultiModifierDuration::WhileSourceRemainsTapped,
+        schema_version: 6,
+    } = parse_apply_source_characteristics_multi(map, ctx.schema_version)?
+    else {
+        return Err(err("tapped-source modifier requires fixed stats or keywords and one target"));
+    };
+    if ctx.schema_version < 6 || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || !is_event_zone(ctx, "activate", "battlefield")
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map)
+        })
+        || !crate::lowering::targets::is_creature_target_list(targets)
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_target_characteristic_set",
+            "continuous.resolution.while_source_remains_tapped",
+            "target.revalidate_resolution",
+        ])
+    {
+        return Err(err("tapped-source modifier requires a single targeted battlefield activation"));
+    }
+    let operation = Operation::ModifyCreatureWhileSourceTapped {
+        target: 0, modifier: build_modifier(power, toughness, keywords)?,
+    };
+    operation.validate().map_err(|e| err(e.detail))?;
+    Ok(operation)
+}
+
+fn lower_temporary_block_capacity(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+
+    require_exact_keys(map, &["op", "card", "power", "toughness", "schema_version", "capacity"])?;
+    if ctx.schema_version < 6 || ctx.has_instruction_children() || ctx.current_mode.is_some()
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+        || map["schema_version"].as_u64() != Some(10)
+        || !has_all_caps(ctx, &[
+            "combat.block.capacity", "combat.block.capacity.temporary",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        ])
+    {
+        return Err(err("temporary block capacity requires its dedicated source-clause shape"));
+    }
+    let capacity = map["capacity"].as_object().ok_or_else(|| err("invalid block capacity"))?;
+    require_exact_keys(capacity, &["additional", "unlimited", "schema_version"])?;
+    if capacity["schema_version"].as_u64() != Some(1) {
+        return Err(err("invalid block capacity version"));
+    }
+    let restriction = match (capacity["additional"].as_u64(), capacity["unlimited"].as_bool()) {
+        (Some(0), Some(true)) => DeclarationRestriction::UnlimitedBlockCapacity,
+        (Some(additional @ 1..), Some(false)) => DeclarationRestriction::AdditionalBlockCapacity {
+            count: u16::try_from(additional).map_err(|_| err("additional block capacity exceeds u16"))?,
+        },
+        _ => return Err(err("block capacity requires either an addition or unlimited blocks")),
+    };
+    restriction.validate(ctx.schema_version).map_err(|e| err(e.detail))?;
+    let power = req_i32(map, "power")?;
+    let toughness = req_i32(map, "toughness")?;
+    let stats_change = power != 0 || toughness != 0;
+    match str_field(map, "card") {
+        Some("$source.zone_object") if !stats_change && targets.is_empty()
+            && is_event_zone(ctx, "activate", "battlefield") =>
+            Ok(Operation::GrantSelfDeclarationRestriction { restriction }),
+        Some("$target.0") if is_spell_source(ctx)
+            && crate::lowering::targets::is_creature_target_list(targets)
+            && ctx.has_capability("target.revalidate_resolution") =>
+        {
+            let grant = Operation::GrantDeclarationRestriction { target: 0, restriction };
+            if !stats_change {
+                return Ok(grant);
+            }
+            let ability = require_ability(ctx)?;
+            let bound_clause = match ability.effects.as_slice() {
+                [only] => ctx.current_instruction_index == Some(0) && only.as_object() == Some(map),
+                [untap, modifier] => ctx.current_instruction_index == Some(1)
+                    && *untap == serde_json::json!({"op":"untap","card":"$target.0"})
+                    && modifier.as_object() == Some(map)
+                    && ctx.has_capability("permanent.untap.effect"),
+                _ => false,
+            };
+            if !bound_clause {
+                return Err(err("block capacity with stats requires its bound modifier clause"));
+            }
+            Ok(Operation::Sequence { body: vec![
+                Operation::ModifyTarget {
+                    target: 0, condition: None, modifier: build_modifier(power, toughness, vec![])?,
+                },
+                grant,
+            ] })
+        }
+        _ => Err(err("temporary block capacity must bind its source or one creature target")),
+    }
+}
+
 fn lower_source_modifier_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -948,6 +1417,28 @@ fn lower_source_modifier_base(
 
     if let Some(operation) = activated_stat_x(ctx, map, targets)? {
         return Ok(operation);
+    }
+    if str_field(map, "card") == Some("$event.power_cost_permanent") {
+        if ctx.schema_version < 6 || !targets.is_empty()
+            || crate::lowering::triggers::tap_mana::power_cost_contributor_subscription(ab).is_none()
+            || !ab.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+            || !ab.has_capability("continuous.resolution.fixed_source_characteristics_until_end_of_turn")
+        {
+            return Err(err("power cost modifier needs the exact contributor trigger"));
+        }
+        require_exact_keys(map, &["op", "card", "power", "toughness", "keywords",
+            "base_power", "base_toughness", "set_card_types", "set_colors", "set_subtypes"])?;
+        if ["base_power", "base_toughness", "set_card_types", "set_colors", "set_subtypes"]
+            .iter().any(|key| !map[*key].is_null())
+        {
+            return Err(err("power cost modifier supports only fixed deltas and keyword grants"));
+        }
+        let keywords = req_array(map, "keywords")?.iter().map(|value| {
+            let name = value.as_str().ok_or_else(|| err("invalid power cost keyword"))?;
+            parse_single_keyword(name, ctx.schema_version)
+        }).collect::<LoweringResult<Vec<_>>>()?;
+        let modifier = build_modifier(req_i32(map, "power")?, req_i32(map, "toughness")?, keywords)?;
+        return Ok(Operation::ModifyBoundPowerCostPermanent { modifier });
     }
     // V6 predicate-based temporary granted_abilities selection modifier
     // (e.g. Divergent Growth, Retraction-style board grants, Showstopper, Sozin's Comet).
@@ -1320,6 +1811,41 @@ pub(super) fn lower_selection_modifier(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(protection) = map.get("protection_from_each_color") {
+        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+        use _np_rules_native::game::artifacts::CardType;
+        if ctx.schema_version < 6 || !is_spell_source(ctx) || !targets.is_empty()
+            || protection.as_bool() != Some(true)
+            || !ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+        {
+            return Err(err("protection from each color requires an untargeted fixed spell modifier"));
+        }
+        let mut base = map.clone();
+        base.remove("protection_from_each_color");
+        let Operation::ModifySelection { predicate, mut modifier } =
+            lower_selection_modifier_base(ctx, &base, targets, derivatives)?
+        else {
+            return Err(err("protection from each color requires fixed characteristics"));
+        };
+        if predicate != (ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature], ..ObjectPredicate::default()
+        }) || modifier.power != 0 || modifier.toughness != 0
+        {
+            return Err(err("protection from each color requires the currently controlled creature set"));
+        }
+        modifier.protection.push(ProtectionQuality::AllColors);
+        return Ok(Operation::ModifySelection { predicate, modifier });
+    }
+    if map.contains_key("until_controller_next_turn")
+        && map.contains_key("power") && map.contains_key("toughness")
+    {
+        return lower_selection_next_turn(ctx, map, targets);
+    }
+    if map.contains_key("counter_snapshot_prevention_version") {
+        return lower_counter_snapshot_protection(ctx, map, targets);
+    }
     if map.get("target_player_stat_untap_version").and_then(Value::as_u64) == Some(3) {
         require_exact_keys(map, &["op", "player", "power", "toughness", "target_player_stat_untap_version"])?;
         if ctx.schema_version < 6
@@ -1360,6 +1886,56 @@ pub(super) fn lower_selection_modifier(
                 .map_err(|_| existing_err)
         }
     }
+}
+
+fn lower_counter_snapshot_protection(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::CardType;
+    use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectStatePredicate};
+
+    require_exact_keys(map, &[
+        "op", "predicate", "power", "toughness", "keywords",
+        "counter_snapshot_prevention_version",
+    ])?;
+    if ctx.schema_version < 6
+        || !is_event_zone(ctx, "activate", "battlefield")
+        || !targets.is_empty()
+        || str_field(map, "op") != Some("modify_all_matching_permanents_until_end_of_turn")
+        || map["counter_snapshot_prevention_version"].as_u64() != Some(2)
+        || req_i32(map, "power")? != 0 || req_i32(map, "toughness")? != 0
+        || map["keywords"] != serde_json::json!(["Hexproof", "Indestructible"])
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "permanent.indestructible.ordinary",
+            "state_query.permanent.any_counter",
+            "target.protection.hexproof_permanent",
+        ])
+    {
+        return Err(err("expected the controlled countered creature protection snapshot"));
+    }
+    let predicate = lower_object_predicate_ext(
+        &map["predicate"], None, None, None, ctx.schema_version, true, true, true,
+    )?;
+    let expected = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::ContextController,
+        types_all: vec![CardType::Creature],
+        state_predicate: Some(ObjectStatePredicate {
+            has_any_counter: Some(true),
+            ..ObjectStatePredicate::default()
+        }),
+        ..ObjectPredicate::default()
+    };
+    if predicate != expected {
+        return Err(err("counter snapshot requires exactly the controller's countered creatures"));
+    }
+    Ok(Operation::ModifySelection {
+        predicate,
+        modifier: build_modifier(0, 0, vec![Keyword::Hexproof, Keyword::Indestructible])?,
+    })
 }
 
 fn lower_asymmetric_selection(
@@ -1430,6 +2006,41 @@ fn lower_selection_modifier_base(
     }
 
     let allow_v6_pred = ctx.schema_version >= 6;
+
+    if ctx.schema_version >= 6 && map["power"] == map["toughness"]
+        && map["power"] == serde_json::json!({
+            "kind":"cast_x_effect_amount","schema_version":1,"coefficient":-1
+        })
+        && is_spell_source(ctx) && targets.is_empty() && !has_keywords
+        && has_all_caps(ctx, &[
+            "casting.additional_cost.announced_x_life",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "quantity_expression.declared_effect_amount",
+        ])
+    {
+        use _np_rules_native::game::artifacts::CardType;
+        let ability = require_ability(ctx)?;
+        if !crate::lowering::costs::lower_spell_cost(ctx, ability)?
+            .is_some_and(|cost| cost.has_announced_x_life())
+        {
+            return Err(err("negative paired X modifier requires the declared X life price"));
+        }
+        let predicate = lower_object_predicate_ext(
+            &map["predicate"], None, None, None, ctx.schema_version, true, true, true,
+        )?;
+        if predicate != (ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            ..Default::default()
+        }) {
+            return Err(err("the X life price modifier requires the whole battlefield creature cohort"));
+        }
+        let amount = lower_amount_with_bindings(&map["power"], None, None, ctx.schema_version)?;
+        let operation = Operation::ModifySelectionAsymmetric {
+            predicate, power: amount.clone(), toughness: amount, keywords: Vec::new(),
+        };
+        operation.validate().map_err(|e| err(e.detail))?;
+        return Ok(operation);
+    }
 
     // Dynamic paired +X/+X selection modifier (e.g. Overwhelming Stampede, public query, or X).
     if map["power"].is_object() || map["toughness"].is_object() {
@@ -1771,6 +2382,15 @@ mod tests {
             let mut bad = effect.clone();
             bad["keyword"] = json!("Flying");
             assert!(lower(&program, 6, &bad, TargetRequirement::Creature).is_err());
+            program.abilities[0].event = "resolve".into();
+            program.abilities[0].active_zone = "stack".into();
+            assert!(matches!(
+                lower(&program, 6, &effect, TargetRequirement::Creature).unwrap(),
+                Operation::ModifyTarget { target: 0, condition: None, .. }
+            ));
+            program.abilities[0].active_zone = "battlefield".into();
+            assert!(lower(&program, 6, &effect, TargetRequirement::Creature).is_err());
+            program.abilities[0].event = "activate".into();
             program.abilities[0].capability_dependencies.retain(|cap| cap != "protection.typed.debt");
             assert!(lower(&program, 6, &effect, TargetRequirement::Creature).is_err());
         }
@@ -2320,6 +2940,44 @@ mod tests {
     }
 
     #[test]
+    fn counter_snapshot_protection_requires_controlled_countered_creatures() {
+        let effect = json!({
+            "op":"modify_all_matching_permanents_until_end_of_turn",
+            "predicate":{
+                "zones":["battlefield"], "controller":"$controller", "types_all":["creature"],
+                "state_predicate":{"minimum_total_counter_count":1}
+            },
+            "power":0, "toughness":0, "keywords":["Hexproof","Indestructible"],
+            "counter_snapshot_prevention_version":2
+        });
+        let (record, program) = make_modifier_ctx("activate", "battlefield", vec![
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "permanent.indestructible.ordinary",
+            "state_query.permanent.any_counter",
+            "target.protection.hexproof_permanent",
+        ], effect.clone());
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let lower = |value: &Value, targets: &[TargetRequirement]| {
+            lower_selection_modifier(&ctx, value.as_object().unwrap(), targets, &mut Vec::new())
+        };
+        let Operation::ModifySelection { predicate, modifier } = lower(&effect, &[]).unwrap() else {
+            panic!("expected a fixed selection modifier");
+        };
+        assert_eq!(predicate.state_predicate.unwrap().has_any_counter, Some(true));
+        assert_eq!(modifier.keywords, [Keyword::Hexproof, Keyword::Indestructible]);
+        assert!(lower(&effect, &[TargetRequirement::Creature]).is_err());
+        for (key, replacement) in [
+            ("controller", json!("$opponent")),
+            ("state_predicate", json!({"minimum_total_counter_count": 2})),
+            ("types_all", json!(["artifact"])),
+        ] {
+            let mut bad = effect.clone();
+            bad["predicate"][key] = replacement;
+            assert!(lower(&bad, &[]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn controller_stats_then_untap_version_three_is_exact() {
         let effect = json!({
             "op":"modify_all_matching_permanents_until_end_of_turn",
@@ -2343,6 +3001,442 @@ mod tests {
                 bad[key] = value;
                 assert!(lower(&bad, &[]).is_err());
             }
+        }
+    }
+
+    #[test]
+    fn equipped_power_binds_the_paid_x_and_rejects_an_aura_reference() {
+        let node = json!({"op":"modify_stats_until_end_of_turn","card":{
+            "kind":"source_attachment","relation":"equipped_object","required_card_type":"permanent","schema_version":2},
+            "power":{"coefficient":1,"kind":"cast_x_effect_amount","schema_version":1},"toughness":0});
+        let (mut record,mut program)=make_modifier_ctx("activate","battlefield",vec![
+            "activation.mana_cost.announced_x","continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "object.reference.source_attachment_information","quantity_expression.declared_effect_amount",
+        ],node.clone());
+        record.type_line="Artifact — Equipment".into();
+        program.faces[0].type_line=record.type_line.clone();
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        assert_eq!(lower_target_or_source_modifier(&ctx,node.as_object().unwrap(),&[],&mut vec![]).unwrap(),
+            Operation::ModifyEquippedPowerByPaidX);
+        let mut bad=node;
+        bad["card"]["relation"]=json!("enchanted_object");
+        assert!(lower_equipped_power_from_paid_x(&ctx,bad.as_object().unwrap(),&[]).is_err());
+    }
+
+    #[test]
+    fn distinct_stat_clauses_require_one_first_and_up_to_one_other() {
+        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use _np_rules_native::game::artifacts::instruction::CreatureClauseAction;
+        let effects = [
+            json!({"op":"modify_stats_until_end_of_turn","card":"$target_group.clause_0.0","power":2,"toughness":2}),
+            json!({"op":"apply_source_characteristics_until_end_of_turn","cards":"$target_group.clause_1",
+                "keywords":[],"maximum_targets":1,"power":1,"toughness":1,"schema_version":6}),
+        ];
+        let (record,program)=make_modifier_ctx("resolve","stack",vec![
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_target_characteristic_set", "target.revalidate_resolution",
+        ],effects[0].clone());
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let mut groups=[
+            TargetGroup::new(TargetGroupId(0),TargetRequirement::Creature,TargetCount::Fixed(1)),
+            TargetGroup::new(TargetGroupId(1),TargetRequirement::Creature,TargetCount::up_to(1)),
+        ];
+        for group in &mut groups { group.globally_distinct=true; }
+        assert_eq!(lower_distinct_creature_modifiers(&ctx,&effects,&groups).unwrap(),[
+            Operation::ApplyCreatureClause {group:0,action:CreatureClauseAction::ModifyFixedStats{power:2,toughness:2}},
+            Operation::ApplyCreatureClause {group:1,action:CreatureClauseAction::ModifyFixedStats{power:1,toughness:1}},
+        ]);
+        groups[1].globally_distinct=false;
+        assert!(lower_distinct_creature_modifiers(&ctx,&effects,&groups).is_err());
+        groups[1].globally_distinct=true;
+        groups[1].count=TargetCount::Fixed(1);
+        assert!(lower_distinct_creature_modifiers(&ctx,&effects,&groups).is_err());
+    }
+
+    #[test]
+    fn hand_size_base_stats_require_the_untargeted_battlefield_activation() {
+        let effect=json!({"op":"apply_source_characteristics_until_end_of_turn","controller_hand_base_stats":1});
+        let (record,program)=make_modifier_ctx("activate","battlefield",vec![
+            "continuous.resolution.controller_hand_base_stats",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        ],effect.clone());
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let lower=|node:&Value,targets:&[TargetRequirement]| lower_source_modifier(&ctx,node.as_object().unwrap(),targets,&mut vec![]);
+        assert_eq!(lower(&effect,&[]).unwrap(),Operation::SetControllerCreatureBasesToHandSize);
+        assert!(lower(&effect,&[TargetRequirement::Creature]).is_err());
+        let mut bad=effect;
+        bad["controller_hand_base_stats"]=json!(true);
+        assert!(lower(&bad,&[]).is_err());
+    }
+
+    #[test]
+    fn fixed_subtype_sets_preserve_recipient_domains_and_reject_riders() {
+        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use _np_rules_native::game::artifacts::instruction::{CreatureSubtypeSet, SubtypeSetRecipients};
+        let effect = json!({"op":"apply_source_characteristics_until_end_of_turn","schema_version":25,
+            "subjects":"$targets","subtype_set_result":{"scope":"up_to_two_creatures","subtype_set":"all",
+                "modifier":[2,0],"base":null,"flying":false}});
+        let (record, program) = make_modifier_ctx("resolve","stack",vec![
+            "continuous.resolution.creature_subtype_set_result", "target.revalidate_resolution"
+        ],effect.clone());
+        let ctx = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let group = TargetGroup::new(TargetGroupId(0),TargetRequirement::Creature,TargetCount::up_to(2));
+        let lower = |node:&Value, targets:&[TargetRequirement], groups:&[TargetGroup]| {
+            lower_creature_subtype_set(&ctx,node.as_object().unwrap(),targets,groups)
+        };
+        assert_eq!(lower(&effect,&[],std::slice::from_ref(&group)).unwrap(),Operation::SetCreatureSubtypeSet {
+            recipients:SubtypeSetRecipients::UpToTwoCreatures,set:CreatureSubtypeSet::All,delta:Some([2,0]),
+        });
+        let mut bad=effect.clone();
+        bad["subtype_set_result"]["base"]=json!([4,4]);
+        assert!(lower(&bad,&[],std::slice::from_ref(&group)).is_err());
+        let mut wrong_group=group.clone();
+        wrong_group.count=TargetCount::Fixed(2);
+        assert!(lower(&effect,&[],&[wrong_group]).is_err());
+        let mut player=effect.clone();
+        player["subjects"]=json!("$target.0");
+        player["subtype_set_result"]["scope"]=json!("target_players_creatures");
+        player["subtype_set_result"]["subtype_set"]=json!("none");
+        assert_eq!(lower(&player,&[TargetRequirement::Player],&[]).unwrap(),Operation::SetCreatureSubtypeSet {
+            recipients:SubtypeSetRecipients::TargetPlayersCreatures,set:CreatureSubtypeSet::None,delta:Some([2,0]),
+        });
+        assert!(lower(&player,&[TargetRequirement::Creature],&[]).is_err());
+    }
+
+    #[test]
+    fn next_turn_modifiers_keep_group_cardinality_and_locked_selection() {
+        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        let cohort = json!({
+            "op":"modify_all_matching_permanents_until_end_of_turn",
+            "predicate":{"zones":["battlefield"],"controller":"$controller","types_all":["creature"]},
+            "power":1,"toughness":0,"keywords":["Lifelink"],"until_controller_next_turn":true
+        });
+        let (record, program) = make_modifier_ctx("activate", "battlefield", vec![
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_target_characteristic_set",
+            "continuous.resolution.until_controller_next_turn", "target.revalidate_resolution",
+        ], cohort.clone());
+        let ctx = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let Operation::ModifySelectionThroughNextTurn { predicate, modifier } =
+            lower_selection_modifier(&ctx, cohort.as_object().unwrap(), &[], &mut vec![]).unwrap()
+        else { panic!("expected resolution-time cohort") };
+        assert_eq!(predicate.controller, _np_rules_native::game::artifacts::ControllerRelation::ContextController);
+        assert_eq!(modifier.keywords, [Keyword::Lifelink]);
+        let mut wrong = cohort.clone();
+        wrong["predicate"]["types_all"] = json!(["artifact"]);
+        assert!(lower_selection_modifier(&ctx, wrong.as_object().unwrap(), &[], &mut vec![]).is_err());
+        let targeted = json!({
+            "op":"apply_source_characteristics_until_end_of_turn","cards":"$targets","schema_version":6,
+            "maximum_targets":1,"power":-5,"toughness":0,"keywords":[],"until_controller_next_turn":true,
+        });
+        let mut group = TargetGroup::new(TargetGroupId(0), TargetRequirement::Creature, TargetCount::up_to(1));
+        assert_eq!(lower_optional_creature_next_turn(&ctx, targeted.as_object().unwrap(), std::slice::from_ref(&group)).unwrap(),
+            Operation::ModifyTargetThroughNextTurn {
+                target: None,
+                modifier: Modifier { power: -5, ..Default::default() },
+            });
+        group.count = TargetCount::Fixed(1);
+        assert!(lower_optional_creature_next_turn(&ctx, targeted.as_object().unwrap(), &[group]).is_err());
+    }
+
+    #[test]
+    fn scoped_color_replacement_preserves_spell_activation_and_choice_dispatch() {
+        use _np_rules_native::game::artifacts::ManaColor;
+        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+
+        let node = json!({
+            "op":"apply_source_characteristics_until_end_of_turn", "schema_version":22,
+            "card":"$target.0", "colors":["U"], "color_mode":"set", "duration":"until_end_of_turn",
+        });
+        let capabilities = vec![
+            "target.revalidate_resolution", "zone.object.fixed_resolution_color",
+            "zone.object.fixed_resolution_color_scope",
+        ];
+        let permanent = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], ..Default::default()
+        }};
+        for (event, zone, choice_child) in [
+            ("resolve", "stack", false),
+            ("activate", "battlefield", false),
+            ("activate", "battlefield", true),
+        ] {
+            let effect = if choice_child {
+                json!({
+                    "op":"choose_option", "player":"$controller", "prompt":"Choose a color for the target.",
+                    "options":[{"id":"U","label":"Blue"}], "then_by_choice":{"U":[node.clone()]},
+                })
+            } else {
+                node.clone()
+            };
+            let (record, program) = make_modifier_ctx(event, zone, capabilities.clone(), effect);
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            if choice_child {
+                let lowered = crate::lowering::instructions::lower_instruction_with_derivatives(
+                    &ctx, &program.abilities[0].effects[0], std::slice::from_ref(&permanent), &mut vec![],
+                ).unwrap();
+                assert!(matches!(lowered, Operation::ChooseOption { options, .. }
+                    if matches!(options.as_slice(), [body]
+                        if matches!(body.as_slice(), [Operation::ModifyTargetCharacteristics {
+                            colors: Some(colors), persistent: false, ..
+                        }] if colors == &[ManaColor::Blue]))));
+            }
+            let child = if choice_child {
+                ctx.with_instruction_child(InstructionBranch::OptionBranch { index: 0 }, 0)
+            } else {
+                ctx
+            };
+            let lower = |value: &Value, target: &TargetRequirement| lower_source_modifier(
+                &child, value.as_object().unwrap(), std::slice::from_ref(target), &mut vec![],
+            );
+            assert!(matches!(lower(&node, &permanent).unwrap(), Operation::ModifyTargetCharacteristics {
+                target: 0, colors: Some(colors), persistent: false, ..
+            } if colors == [ManaColor::Blue]));
+            let mut alias = node.clone();
+            alias["duration"] = json!("end_of_turn");
+            assert_eq!(lower(&alias, &permanent).unwrap(), lower(&node, &permanent).unwrap());
+
+            let mut malformed = node.clone();
+            malformed["colors"] = json!(["U", "U"]);
+            assert!(lower(&malformed, &permanent).is_err());
+            malformed = node.clone();
+            malformed["extra"] = json!(true);
+            assert!(lower(&malformed, &permanent).is_err());
+            assert!(lower(&node, &TargetRequirement::StackSpell {
+                exclude_self: true, predicate: None,
+            }).is_err());
+        }
+    }
+
+    #[test]
+    fn scoped_color_operands_keep_stack_and_battlefield_lifetimes_distinct() {
+        use _np_rules_native::game::artifacts::ManaColor;
+        let eot = json!({"op":"apply_source_characteristics_until_end_of_turn","schema_version":22,
+            "card":"$target.0","colors":["U"],"color_mode":"add","duration":"until_end_of_turn"});
+        let (record,program)=make_modifier_ctx("activate","battlefield",vec![
+            "target.revalidate_resolution","zone.object.fixed_resolution_color","zone.object.fixed_resolution_color_scope",
+        ],eot.clone());
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let permanent=TargetRequirement::Object { predicate:ObjectPredicate {
+            zones:vec![Zone::Battlefield],..Default::default()
+        }};
+        let stack=TargetRequirement::StackSpell {exclude_self:true,predicate:None};
+        let lower=|node:&Value, target:&TargetRequirement| lower_source_modifier(
+            &ctx,node.as_object().unwrap(),std::slice::from_ref(target),&mut vec![]);
+        assert_eq!(lower(&eot,&permanent).unwrap(),Operation::AddTargetColorUntilEndOfTurn{target:0,color:ManaColor::Blue});
+        assert!(lower(&eot,&stack).is_err());
+        let mut zone=eot.clone();
+        zone["colors"]=json!([]);
+        zone["color_mode"]=json!("set");
+        zone["duration"]=json!("zone_object");
+        assert_eq!(lower(&zone,&stack).unwrap(),Operation::SetTargetZoneColor{target:0,colors:vec![]});
+        assert!(lower(&zone,&permanent).is_err());
+        zone["duration"]=json!("until_end_of_turn");
+        assert!(matches!(lower(&zone,&permanent).unwrap(),Operation::ModifyTargetCharacteristics {
+            colors:Some(colors), persistent:false,.. } if colors.is_empty()));
+    }
+
+    #[test]
+    fn scoped_indefinite_color_choice_preserves_the_controlled_permanent_and_palette() {
+        use _np_rules_native::game::artifacts::{ControllerRelation, ManaColor};
+        let palette = [("W", "White"), ("U", "Blue"), ("B", "Black"), ("R", "Red"), ("G", "Green")];
+        let options: Vec<_> = palette.iter().map(|(id, label)| json!({"id": id, "label": label})).collect();
+        let branches: Map<String, Value> = palette.into_iter().map(|(color, _)| {
+            (color.to_owned(), json!([{
+                "op":"apply_source_characteristics_until_end_of_turn", "schema_version":22,
+                "card":"$target.0", "colors":[color], "color_mode":"set", "duration":"zone_object",
+            }]))
+        }).collect();
+        let effect = json!({
+            "op":"choose_option", "player":"$controller", "prompt":"Choose a color for the target.",
+            "options":options, "then_by_choice":branches,
+        });
+        let caps = vec![
+            "target.revalidate_resolution", "zone.object.fixed_resolution_color",
+            "zone.object.fixed_resolution_color_scope",
+        ];
+        let (record, mut program) = make_modifier_ctx("activate", "battlefield", caps, effect.clone());
+        let controlled = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            ..Default::default()
+        }};
+        let unrestricted = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], ..Default::default()
+        }};
+        let lower = |program: &crate::lowering::input::CardProgram, target: &TargetRequirement| {
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            crate::lowering::instructions::lower_instruction_with_derivatives(
+                &ctx, &program.abilities[0].effects[0], std::slice::from_ref(target), &mut vec![],
+            )
+        };
+        let Operation::ChooseOption { target: Some(0), options, .. } = lower(&program, &controlled).unwrap()
+        else { panic!("expected an anchored permanent color choice"); };
+        assert_eq!(options.len(), 5);
+        for (body, color) in options.iter().zip([
+            ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green,
+        ]) {
+            assert!(matches!(body.as_slice(), [Operation::ModifyTargetCharacteristics {
+                target: 0, persistent: true, colors: Some(colors), ..
+            }] if colors == &[color]));
+        }
+        assert!(lower(&program, &unrestricted).is_err());
+        program.abilities[0].effects[0]["then_by_choice"]["U"][0]["colors"] = json!(["W"]);
+        assert!(lower(&program, &controlled).is_err());
+    }
+
+    #[test]
+    fn source_subtype_replacement_retains_the_same_object_and_rejects_partial_packets() {
+        let node=json!({"op":"apply_source_characteristics_until_end_of_turn","schema_version":11,
+            "card":"$source.zone_object","power":0,"toughness":0,"keywords":[],
+            "remove_keywords":["Defender"],"set_creature_subtypes":["human"]});
+        let (record,program)=make_modifier_ctx("activate","battlefield",vec![
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_keyword_removal",
+            "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+        ],node.clone());
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let lower=|node:&Value|lower_source_modifier(&ctx,node.as_object().unwrap(),&[],&mut vec![]);
+        assert_eq!(lower(&node).unwrap(),Operation::SetSourceCreatureSubtypeAndLoseKeyword {
+            subtype:"human".to_owned(),keyword:Keyword::Defender,
+        });
+        let mut wrong=node;
+        wrong["set_creature_subtypes"]=json!(["equipment"]);
+        assert!(lower(&wrong).is_err());
+    }
+
+    #[test]
+    fn fixed_zone_color_preserves_spell_or_permanent_domain_and_colorless() {
+        use _np_rules_native::game::artifacts::ManaColor;
+        let effect = json!({"op":"apply_source_characteristics_until_end_of_turn",
+            "card":"$target.0","colors":["B"],"duration":"zone_object","schema_version":14});
+        let (record, mut program) = make_modifier_ctx("resolve", "stack", vec![
+            "target.revalidate_resolution", "zone.object.fixed_resolution_color",
+        ], effect.clone());
+        let target = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Stack, Zone::Battlefield], ..Default::default()
+        }};
+        for (colors, expected) in [(json!(["B"]), Some(ManaColor::Black)), (json!([]), None)] {
+            let mut node = effect.clone();
+            node["colors"] = colors;
+            program.abilities[0].effects[0] = node.clone();
+            let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+            let lower = |value: &Value, targets: &[TargetRequirement]| {
+                lower_source_modifier(&ctx, value.as_object().unwrap(), targets, &mut Vec::new())
+            };
+            assert_eq!(lower(&node, std::slice::from_ref(&target)).unwrap(),
+                Operation::SetTargetZoneColor { target: 0, colors: expected.into_iter().collect() });
+            assert!(lower(&node, &one_creature_target()).is_err());
+            node["colors"] = json!(["C"]);
+            assert!(lower(&node, std::slice::from_ref(&target)).is_err());
+        }
+    }
+
+    #[test]
+    fn source_tapped_modifier_checks_its_exact_duration_and_target() {
+        let effect = json!({
+            "op":"apply_source_characteristics_until_end_of_turn","cards":"$targets",
+            "maximum_targets":1,"power":2,"toughness":2,"keywords":["Vigilance"],
+            "schema_version":6,"while_source_remains_tapped":true
+        });
+        let (record, program) = make_modifier_ctx("activate", "battlefield", vec![
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "continuous.resolution.fixed_target_characteristic_set",
+            "continuous.resolution.while_source_remains_tapped",
+            "target.revalidate_resolution",
+        ], effect.clone());
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let lower = |value: &Value, targets: &[TargetRequirement]| {
+            lower_source_modifier(&ctx, value.as_object().unwrap(), targets, &mut Vec::new())
+        };
+        let creature = [TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                ..Default::default()
+            },
+        }];
+        assert_eq!(lower(&effect, &creature).unwrap(),
+            Operation::ModifyCreatureWhileSourceTapped {
+                target: 0, modifier: Modifier {
+                    power: 2, toughness: 2, keywords: vec![Keyword::Vigilance], ..Default::default()
+                },
+            });
+        for (key, value) in [("while_source_remains_tapped", json!(false)),
+            ("maximum_targets", json!(2)), ("until_controller_next_turn", json!(true))] {
+            let mut invalid = effect.clone();
+            invalid[key] = value;
+            assert!(lower(&invalid, &creature).is_err());
+        }
+        assert!(lower(&effect, &one_creature_target()).is_err());
+        assert!(lower(&effect, &[]).is_err());
+        assert!(lower(&effect, &[TargetRequirement::Player]).is_err());
+    }
+
+    #[test]
+    fn temporary_block_capacity_with_stats_does_not_drop_the_second_effect() {
+        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+        for (toughness, additional, unlimited, untap) in [(2, 1, false, true), (6, 0, true, false)] {
+            let raw = json!({"op":"apply_source_characteristics_until_end_of_turn",
+                "card":"$target.0","power":2,"toughness":toughness,"schema_version":10,
+                "capacity":{"additional":additional,"unlimited":unlimited,"schema_version":1}});
+            let (record, mut program) = make_modifier_ctx("resolve", "stack", vec![
+                "combat.block.capacity", "combat.block.capacity.temporary",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "target.revalidate_resolution", "permanent.untap.effect",
+            ], raw.clone());
+            if untap {
+                program.abilities[0].effects.insert(0,json!({"op":"untap","card":"$target.0"}));
+            }
+            let base = LoweringContext::new(&record,&program,6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(if untap { 1 } else { 0 });
+            let targets = [TargetRequirement::Creature];
+            let op = lower_source_modifier(&ctx,raw.as_object().unwrap(),&targets,&mut vec![]).unwrap();
+            let expected = if unlimited { DeclarationRestriction::UnlimitedBlockCapacity }
+                else { DeclarationRestriction::AdditionalBlockCapacity { count: 1 } };
+            assert!(matches!(op,Operation::Sequence { body } if matches!(body.as_slice(), [
+                Operation::ModifyTarget { target: 0, condition: None, modifier },
+                Operation::GrantDeclarationRestriction { target: 0, restriction },
+            ] if modifier.power == 2 && modifier.toughness == toughness && *restriction == expected)));
+            let mut forged = raw;
+            forged["card"] = json!("$target.1");
+            assert!(lower_source_modifier(&ctx,forged.as_object().unwrap(),&targets,&mut vec![]).is_err());
+        }
+    }
+
+    #[test]
+    fn temporary_block_capacity_preserves_source_target_and_capacity_kind() {
+        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+        for (event, zone, card, amount, unlimited, targets, expected) in [
+            ("activate", "battlefield", "$source.zone_object", 1, false, vec![],
+                Operation::GrantSelfDeclarationRestriction {
+                    restriction: DeclarationRestriction::AdditionalBlockCapacity { count: 1 },
+                }),
+            ("resolve", "stack", "$target.0", 0, true, vec![TargetRequirement::Creature],
+                Operation::GrantDeclarationRestriction {
+                    target: 0, restriction: DeclarationRestriction::UnlimitedBlockCapacity,
+                }),
+        ] {
+            let node = json!({"op":"apply_source_characteristics_until_end_of_turn",
+                "card":card,"power":0,"toughness":0,"schema_version":10,
+                "capacity":{"additional":amount,"unlimited":unlimited,"schema_version":1}});
+            let (record, program) = make_modifier_ctx(event, zone, vec![
+                "combat.block.capacity", "combat.block.capacity.temporary",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "target.revalidate_resolution",
+            ], node.clone());
+            let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+            let lower = |value: &Value, targets: &[TargetRequirement]| {
+                lower_source_modifier(&ctx, value.as_object().unwrap(), targets, &mut Vec::new())
+            };
+            assert_eq!(lower(&node,&targets).unwrap(), expected);
+            assert!(lower(&node, &one_creature_target()).is_err());
+            assert!(lower(&node,&[TargetRequirement::Player]).is_err());
+            let mut invalid = node.clone();
+            invalid["capacity"]["additional"] = json!(if unlimited {1} else {0});
+            assert!(lower(&invalid, &targets).is_err());
+            invalid = node.clone();
+            invalid["power"] = json!(1);
+            assert!(lower(&invalid, &targets).is_err());
         }
     }
 

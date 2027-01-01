@@ -1,5 +1,12 @@
 //! Damage, allocated damage, creature-power damage, life/drain, and draw lowering.
 
+mod damage_followups;
+mod combat_recipients;
+
+use self::damage_followups::{lower_damage_batch_followup, lower_targeted_damage_with_life_gain, targeted_turn_prohibition_frame, validate_targeted_damage_amount};
+use self::combat_recipients::{lower_combat_victim_creature_damage, lower_damage_controller_cohort, lower_damage_to_defending_player, lower_damaged_creature_controller};
+
+mod announced_quantities;
 pub(crate) mod allocated_damage;
 pub(crate) mod allocated_damage_damage_combat;
 pub(crate) mod creature_power_power_damage_ext;
@@ -11,6 +18,7 @@ pub(crate) mod targeted_damage_scoped_damage;
 
 pub(crate) mod creature_power;
 pub(crate) mod life_changes;
+pub(super) mod recipient_sets;
 pub(crate) mod scoped_damage;
 pub(crate) mod targeted_damage;
 
@@ -54,6 +62,67 @@ pub(super) fn lower_damage(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if str_field(map, "target") == Some("$event.permanent_object")
+        && targets.is_empty() && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+        && let Some(ability) = ctx.current_ability
+        && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        && crate::lowering::triggers::combat::participant_damage::lower_combat_participant_trigger(
+            ctx.schema_version, ability,
+        )?.is_some()
+    {
+        return Ok(Operation::DamageCombatParticipant {
+            amount: crate::lowering::triggers::combat::participant_damage::combat_participant_damage_amount(map)?,
+        });
+    }
+    if map.contains_key("committed_excess_life_version") {
+        use crate::lowering::layouts_extra::{EVENT_ROOM_DOOR_UNLOCKED, has_checked_room_unlock};
+        require_exact_keys(map, &["op", "amount", "target", "source", "committed_excess_life_version"])?;
+        let ability = require_ability(ctx)?;
+        if ability.event != EVENT_ROOM_DOOR_UNLOCKED || !has_checked_room_unlock(ctx)
+            || ctx.has_instruction_children() || ctx.current_mode.is_some()
+            || map["source"] != "$source" || map["target"] != "$target.0"
+            || map["committed_excess_life_version"].as_u64() != Some(1)
+            || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+            || ability.target_schema.as_ref() != Some(&serde_json::json!({
+                "categories":["permanent"],"controller_relation":"opponent",
+                "count":1,"types_any":["creature"],"zones":["battlefield"]
+            }))
+            || !matches!(targets, [TargetRequirement::Object { predicate }]
+                if predicate.zones == [Zone::Battlefield] && predicate.controller == ControllerRelation::Opponent
+                    && (predicate.types_any == [CardType::Creature] || predicate.types_all == [CardType::Creature]))
+            || !has_all_caps(ctx, &["damage.amount.positive", "damage.result.committed_excess_life",
+                "damage.source.stack_current_or_lki", "life.change.effect"])
+        {
+            return Err(err("excess-damage life gain requires the Room's exact opposing creature target"));
+        }
+        let amount = i32::try_from(req_positive_u32(map, "amount")?)
+            .map_err(|_| err("excess damage amount exceeds i32"))?;
+        return Ok(Operation::TargetedDamageWithExcessLifeGain { amount: AmountExpr::Fixed(amount), target: 0 });
+    }
+    if map.contains_key("dealt_life_gain_version") {
+        return lower_targeted_damage_with_life_gain(ctx, map, targets, derivatives);
+    }
+    if map.contains_key("exact_damage_recipient_v1") {
+        use _np_rules_native::game::artifacts::{DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation};
+        let ability = require_ability(ctx)?;
+        let raw = serde_json::json!({"op":"damage","amount":2,"exact_damage_recipient_v1":1,
+            "source":"$source","target":"$context.target","target_kind":"$context.target_kind",
+            "target_logical_object_id":"$context.target_logical_object_id"});
+        if ctx.schema_version < 6 || ability.event != "damage.dealt" || !targets.is_empty()
+            || ability.target_schema.is_some() || raw.as_object() != Some(map)
+            || !has_all_caps(ctx,&["trigger.event.normalized_damage","damage.amount.positive",
+                "damage.source.stack_current_or_lki","trigger.effect.fixed_event"])
+            || crate::lowering::triggers::combat::damage::lower_damage_dealt_filter(ctx, ability)?
+                != Some(DamageDealtFilter {
+                    source_relation: DamageSourceRelation::OtherControlledBySourceController,
+                    recipient: DamageRecipientFilter::Any, amount_exact: Some(1),
+                    ..DamageDealtFilter::default()
+                })
+        {
+            return Err(err("exact damage recipient requires its committed single-damage occurrence"));
+        }
+        return Ok(Operation::DamageToCommittedTarget { amount: 2 });
+    }
     if map.contains_key("unpreventable") {
         require_exact_keys(map, &["op", "amount", "target", "source", "unpreventable"])?;
         if ctx.schema_version < 6 || !is_spell_source(ctx) || !ctx.has_instruction_children()
@@ -109,7 +178,7 @@ pub(super) fn lower_damage(
     }
 }
 
-fn resolve_target_group_slot_ref(
+pub(super) fn resolve_target_group_slot_ref(
     ctx: &LoweringContext<'_>,
     raw: &str,
     targets: &[TargetRequirement],
@@ -362,12 +431,85 @@ fn lower_damage_base(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("target") == Some(&serde_json::json!({
+        "kind":"occurrence_controller_information", "schema_version":1
+    })) && ctx.current_ability.is_some_and(|ab| matches!(ab.event.as_str(),
+        "land.enter" | "creature.enter" | "creature.blocks"))
+    {
+        require_exact_keys(map, &["op", "source", "target", "amount"])?;
+        let ability = require_ability(ctx)?;
+        let family_capability = if ability.event == "creature.blocks" {
+            "trigger.event.normalized_public_action"
+        } else {
+            "trigger.event.normalized_zone_change"
+        };
+        if ctx.schema_version < 6
+            || ability.active_zone != "battlefield"
+            || ability.target_schema.is_some()
+            || !targets.is_empty()
+            || ability.effects.len() != 1
+            || ability.effects[0].as_object() != Some(map)
+            || str_field(map, "op") != Some("damage")
+            || str_field(map, "source") != Some("$source")
+            || !has_all_caps(ctx, &[family_capability, "trigger.effect.fixed_event",
+                "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+                "resolution.event_player.fixed_damage", "resolution.event_player.fixed_result",
+                "resolution.target_controller_information"])
+        {
+            return Err(err("occurrence damage requires the exact entrant's or blocker's controller"));
+        }
+        return Ok(Operation::DamageTo {
+            amount: req_positive_u32(map, "amount")?,
+            recipient: RecipientRef::OccurrenceController,
+        });
+    }
+
+    if map.get("target") == Some(&serde_json::json!({
+        "kind":"source_attachment","relation":"enchanted_object",
+        "required_card_type":"permanent","schema_version":2
+    })) {
+        require_exact_keys(map, &["op", "source", "target", "amount"])?;
+        let ab = require_ability(ctx)?;
+        let exact_event = match ab.event.as_str() {
+            "permanent.enter.self" => ab.event_condition.is_none()
+                && ctx.has_capability("trigger.event.normalized_zone_change"),
+            "step.begin" => ab.event_condition.as_ref() == Some(&serde_json::json!({"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"step","op":"eq","value":"upkeep"}
+            ]})) && ctx.has_capability("trigger.effect.fixed_event"),
+            _ => false,
+        };
+        if ctx.schema_version < 6 || !exact_event || ab.active_zone != "battlefield"
+            || !crate::lowering::attachments::is_aura_face(ctx)
+            || !targets.is_empty() || ab.target_schema.is_some() || ab.effects.len() != 1
+            || ab.effects[0].as_object() != Some(map)
+            || str_field(map, "op") != Some("damage") || str_field(map, "source") != Some("$source")
+            || !has_all_caps(ctx, &["attachment.reference.current_or_lki", "damage.amount.positive",
+                "damage.effect.fixed_referenced_recipient", "damage.result.multitype_permanent",
+                "damage.source.stack_current_or_lki", "object.reference.source_attachment_information"])
+        {
+            return Err(err("attachment damage requires its untargeted Aura arrival or upkeep"));
+        }
+        return Ok(Operation::DamageSourceAttachment { amount: req_positive_u32(map, "amount")? });
+    }
+
+    if map.get("target") == Some(&serde_json::json!({
+        "kind":"occurrence_controller_information","schema_version":1
+    })) && is_event_zone(ctx, "damage.received", "battlefield")
+    {
+        require_exact_keys(map, &["op", "source", "target", "amount"])?;
+        return lower_damaged_creature_controller(ctx, map, targets, false);
+    }
     if let Some(source) = map.get("source").and_then(Value::as_object) {
         require_exact_keys(map, &["op", "source", "target", "amount"])?;
         require_exact_keys(source, &["kind", "schema_version", "event"])?;
         let ab = require_ability(ctx)?;
+        if ab.event == "permanent.enter" && targets == [TargetRequirement::OpponentPlayerOrPlaneswalker]
+        {
+            return recipient_sets::lower_optional_entrant_damage(ctx, map, source);
+        }
         if ctx.schema_version < 6 || ab.active_zone != "battlefield"
-            || !matches!(targets, [TargetRequirement::AnyTarget])
+            || !matches!(targets, [TargetRequirement::AnyTarget | TargetRequirement::DamageableOrPlayer { .. }])
             || str_field(map, "target") != Some("$target.0")
             || str_field(source, "kind") != Some("event_damage_source")
             || str_field(source, "event") != Some(ab.event.as_str())
@@ -378,6 +520,13 @@ fn lower_damage_base(
             return Err(err("event damage must bind its exact triggering object and one any target"));
         }
         let amount = match ab.event.as_str() {
+            "damage.received" if matches!(targets, [TargetRequirement::DamageableOrPlayer { .. }])
+                && has_all_caps(ctx, &["trigger.event.normalized_received_damage",
+                    "quantity_expression.scalar_effect_amount", "target.revalidate_resolution"])
+                && map["amount"] == serde_json::json!({
+                    "kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1,
+                    "coefficient":1,"binding_id":null,"history_fact":null,"characteristic":null
+                }) => AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
             "creature.attacks" => {
                 let fixed = req_positive_u32(map, "amount")?;
                 AmountExpr::Fixed(i32::try_from(fixed).map_err(|_| err("attack damage exceeds i32"))?)
@@ -394,21 +543,80 @@ fn lower_damage_base(
                 }
                 count
             }
+            "damage.received" if ctx.has_capability("attachment.reference.current_or_lki")
+                && ctx.has_capability("quantity_expression.declared_effect_amount")
+                && crate::lowering::triggers::combat::damage::is_exact_attached_creature_damage_received(ctx, ab)? =>
+            {
+                let amount = lower_amount_with_bindings(&map["amount"], None, None, ctx.schema_version)?;
+                if amount != AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) {
+                    return Err(err("attached recipient damage requires the exact committed amount"));
+                }
+                amount
+            }
             _ => return Err(err("unsupported event damage source")),
         };
         return Ok(Operation::DamageFromOccurrence { amount, target: 0 });
     }
+    if map.contains_key("damage_off_turn_cast_controller") {
+        require_exact_keys(map, &["op", "amount", "source", "target", "damage_off_turn_cast_controller"])?;
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || !is_event_zone(ctx, "spell.cast", "battlefield")
+            || !targets.is_empty() || ability.target_schema.is_some()
+            || ability.effects.len() != 1 || ability.effects[0].as_object() != Some(map)
+            || str_field(map, "op") != Some("damage") || str_field(map, "source") != Some("$source")
+            || str_field(map, "target") != Some("$context.controller")
+            || as_u16(&map["damage_off_turn_cast_controller"]) != Some(1)
+            || ability.event_condition.as_ref() != Some(&serde_json::json!({
+                "field":"controller","op":"ne","value":"$active_player"
+            }))
+            || !has_all_caps(ctx, &["damage.amount.positive", "damage.result.player_life",
+                "damage.source.stack_current_or_lki", "trigger.effect.fixed_event",
+                "trigger.event.normalized_spell_cast", "trigger.spell_cast.off_turn_caster_damage"])
+        {
+            return Err(err("off-turn damage requires the exact caster and their off-turn spell occurrence"));
+        }
+        return Ok(Operation::DamageTo {
+            amount: req_positive_u32(map, "amount")?,
+            recipient: RecipientRef::ContextPlayer,
+        });
+    }
     if map.contains_key("temporary_damage_prevention_prohibition") {
         let ab = require_ability(ctx)?;
-        if ctx.schema_version < 6 || !is_spell_source(ctx) || !targets.is_empty()
-            || ab.target_schema.is_some() || ab.effects.len() != 1 || ctx.has_instruction_children()
+        let standalone = targets.is_empty() && ab.target_schema.is_none()
+            && ab.effects.len() == 1 && !ctx.has_instruction_children();
+        let guarded_damage = matches!(targets, [TargetRequirement::AnyTarget])
+            && ctx.instruction_path().is_some_and(|path| path.root() == 0 && matches!(
+                path.children(), [child] if child.slot == 0
+                    && child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Then))
+            && matches!(ab.effects.as_slice(), [guard, hit]
+                if guard.get("op").and_then(Value::as_str) == Some("apply_if_public_condition")
+                    && guard.pointer("/condition/kind").and_then(Value::as_str) == Some("controller_creature_numeric_exists")
+                    && guard.get("otherwise_effects").is_none()
+                    && guard.get("effects").and_then(Value::as_array).is_some_and(|body|
+                        matches!(body.as_slice(), [child] if child.as_object() == Some(map)))
+                    && hit.as_object().is_some_and(|hit|
+                        exact_keys(hit, &["op", "source", "target", "amount"])
+                            && str_field(hit, "op") == Some("damage")
+                            && str_field(hit, "source") == Some("$source")
+                            && str_field(hit, "target") == Some("$target.0")
+                            && req_positive_u32(hit, "amount").is_ok()))
+            && has_all_caps(ctx, &["condition.creature.fixed_numeric_exists", "resolution.effect.public_condition"]);
+        let targeted_damage = ctx.current_instruction_index == Some(1)
+            && targeted_turn_prohibition_frame(ctx, targets)?;
+        if ctx.schema_version < 6 || !is_spell_source(ctx) || !(standalone || guarded_damage || targeted_damage)
             || !ctx.has_capability("damage.prevention.prohibition.static")
             || serde_json::json!({"op":"damage","source":"$stack",
                 "temporary_damage_prevention_prohibition":1}).as_object() != Some(map)
         {
-            return Err(err("turn prevention prohibition requires one untargeted resolving spell"));
+            return Err(err("turn prevention prohibition lacks its resolving spell frame"));
         }
         return Ok(Operation::ProhibitPreventionUntilEndOfTurn);
+    }
+    if str_field(map, "target") == Some("$context.defending_player")
+        && ctx.has_capability("trigger.event.normalized_self_attack")
+        && is_event_zone(ctx, "creature.attacks", "battlefield")
+    {
+        return lower_damage_to_defending_player(ctx, map, targets);
     }
     if str_field(map, "source") != Some("$source") {
         return Err(err("damage instruction requires `$source` binding"));
@@ -465,6 +673,23 @@ fn lower_damage_base(
             amount: req_positive_u32(map, "amount")?,
             recipient: RecipientRef::ContextPlayer,
         });
+    }
+
+    if target_ref == "$event.entry_object" {
+        let ab = require_ability(ctx)?;
+        if ctx.schema_version < 6 || !targets.is_empty()
+            || ab.active_zone != "battlefield"
+            || !matches!(ab.event.as_str(), "creature.enter" | "land.enter" | "permanent.enter" | "artifact.enter")
+            || ab.target_schema.is_some() || ab.effects.len() != 1
+            || ab.effects[0].as_object() != Some(map)
+            || ab.has_coverage("one_or_more_event_batch")
+            || !has_all_caps(ctx, &["damage.amount.positive", "damage.effect.fixed_referenced_recipient",
+                "damage.result.multitype_permanent", "damage.source.stack_current_or_lki",
+                "trigger.effect.fixed_event", "trigger.event.normalized_zone_change"])
+        {
+            return Err(err("entrant damage requires the exact untargeted battlefield arrival"));
+        }
+        return Ok(Operation::DamageEntryObject { amount: req_positive_u32(map, "amount")? });
     }
 
     if target_ref == "$event.block_counterpart" {
@@ -620,6 +845,13 @@ fn lower_damage_base(
         });
     }
 
+    if target_ref == "$controller" && is_event_zone(ctx, "step.begin", "battlefield")
+        && map.get("amount").and_then(|amount| amount.pointer("/quantity/query/subtypes_all"))
+            == Some(&serde_json::json!(["treasure"]))
+        && ctx.has_capability("quantity_expression.public_query_effect_amount")
+    {
+        return recipient_sets::lower_upkeep_treasure_damage(ctx, map, targets);
+    }
     if target_ref == "$context.controller" && ctx.schema_version >= 6 && targets.is_empty() {
         let ability = require_ability(ctx)?;
         if ability.event == "land.enter" && ability.active_zone == "battlefield"
@@ -832,6 +1064,7 @@ fn lower_damage_base(
             return Ok(Operation::DamageAmount { amount, target: target_slot });
         }
         let amount = lower_amount_with_bindings(amount_val, None, None, ctx.schema_version)?;
+        validate_targeted_damage_amount(ctx, amount_val, targets, target_slot, &amount)?;
         match &amount {
             AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
                 if is_spell_source(ctx) {
@@ -882,6 +1115,23 @@ pub(super) fn lower_damage_batch(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if is_event_zone(ctx, "spell.mana_paid", "battlefield")
+        && str_field(map, "op") == Some("damage_each_opponent")
+    {
+        require_exact_keys(map, &["op", "amount", "source"])?;
+        if str_field(map, "source") != Some("$source")
+            || !has_all_caps(ctx, &["damage.amount.positive", "damage.result.player_life",
+                "damage.source.stack_current_or_lki", "trigger.effect.fixed_event"])
+            || !super::helpers::is_single_expend_source(ctx, map, targets)?
+        {
+            return Err(err("Expend damage requires one exact source and opponent cohort"));
+        }
+        let amount = i32::try_from(req_positive_u32(map, "amount")?)
+            .map_err(|_| err("Expend damage exceeds the native amount bound"))?;
+        return Ok(Operation::DamageBatch { batch: DamageBatch {
+            amount: AmountExpr::Fixed(amount), recipients: vec![RecipientRef::Opponents],
+        }});
+    }
     if map.get("source").is_some_and(Value::is_object)
         && str_field(map, "op") == Some("damage_each_opponent")
     {
@@ -917,6 +1167,20 @@ pub(super) fn lower_damage_batch(
         }
         return Err(err("unrepresented event source or opponent cohort"));
     }
+    if is_event_zone(ctx, "spell.cast", "battlefield")
+        && str_field(map, "op") == Some("damage_each_opponent")
+        && ctx.has_capability("permanent.class.fixed_lifecycle")
+        && map.get("amount").and_then(|amount| amount.get("origin")).and_then(Value::as_str)
+            == Some("committed_cast_spell_mana_value")
+        && ctx.has_capability("trigger.condition.cast_paid_with_treasure_mana")
+    {
+        return recipient_sets::lower_treasure_paid_cast_damage(ctx, map, targets);
+    }
+    if is_event_zone(ctx, "card.cycled", "battlefield")
+        && str_field(map, "op") == Some("damage_each_opponent")
+    {
+        return recipient_sets::lower_cycling_opponent_damage(ctx, map, targets);
+    }
     match lower_damage_batch_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
@@ -942,7 +1206,24 @@ fn lower_damage_batch_base(
         return Err(err("scoped damage batch requires schema version 3+"));
     }
     let v6 = ctx.schema_version >= 6;
-    require_resolving_source(ctx, v6, v6)?;
+    let monstrous_source = v6 && is_event_zone(ctx, "permanent.designated_monstrous.self", "battlefield")
+        && has_all_caps(ctx, &["permanent.designation.monstrous",
+            "trigger.event.normalized_permanent_designation", "damage.batch.fixed_set"])
+        && matches!(crate::lowering::triggers::lower_trigger(ctx, require_ability(ctx)?),
+            Ok(Some(_np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
+                    _np_rules_native::game::events::Subscription {
+                        timing: _np_rules_native::game::events::Timing::SelfBecameMonstrous, ..
+                    }),
+            })));
+    let qualified_graveyard_source = v6
+        && is_event_zone(ctx, "card.leave_graveyard.lookback.v1", "battlefield")
+        && has_all_caps(ctx, &["trigger.subscription.fixed_multi_event",
+            "trigger.event.normalized_zone_change", "damage.batch.fixed_set"])
+        && scoped_damage::has_bound_creature_graveyard_triggers(ctx)?;
+    if !monstrous_source && !qualified_graveyard_source {
+        require_resolving_source(ctx, v6, v6)?;
+    }
     if !targets.is_empty()
         || str_field(map, "source") != Some("$source")
         || !ctx.has_capability("damage.source.stack_current_or_lki")
@@ -1010,6 +1291,9 @@ fn lower_damage_batch_base(
             require_exact_keys(map, &["op", "source", "amount", "groups"])?;
             let groups = req_array(map, "groups")?;
             match groups.as_slice() {
+                [only] if qualified_graveyard_source && is_opponents_player_group(only) => {
+                    vec![RecipientRef::Opponents]
+                }
                 [only] if is_all_players_group(only) => {
                     if !v6 {
                         return Err(err(
@@ -1057,6 +1341,10 @@ fn lower_damage_batch_base(
                         lower_battlefield_group(second, false, ctx.schema_version)?,
                     ]
                 }
+                [first, second] if v6 && is_opponents_player_group(second) => vec![
+                    lower_battlefield_group(first, false, ctx.schema_version)?,
+                    RecipientRef::Opponents,
+                ],
                 [first, second] if is_all_players_group(second) => {
                     if !v6 {
                         return Err(err(
@@ -1068,9 +1356,20 @@ fn lower_damage_batch_base(
                         RecipientRef::AllPlayers,
                     ]
                 }
+                [first, second] if v6 && ctx.has_capability("damage.batch.fixed_set")
+                    && ctx.has_capability("damage.result.multitype_permanent") => {
+                    let pair = vec![
+                        lower_battlefield_group(first, false, ctx.schema_version)?,
+                        lower_battlefield_group(second, false, ctx.schema_version)?,
+                    ];
+                    if !DamageBatch::is_battlefield_union(&pair) {
+                        return Err(err("battlefield damage union requires two distinct damageable cohorts"));
+                    }
+                    pair
+                }
                 _ => {
                     return Err(err(
-                        "damage_fixed_set requires one permanent set, all players, or opponents/all players plus one permanent set",
+                        "damage_fixed_set requires one supported cohort or a closed pair of cohorts",
                     ));
                 }
             }
@@ -1096,6 +1395,39 @@ pub(super) fn lower_damage_fixed_set(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if is_event_zone(ctx, "activate", "battlefield")
+        && ctx.has_capability("activation.mana_cost.announced_x")
+        && map.get("amount").and_then(|amount| amount.get("kind")).and_then(Value::as_str)
+            == Some("cast_x_effect_amount")
+    {
+        return announced_quantities::paid_activation_x(ctx, map, targets);
+    }
+    let has_announced_cohort = map.get("groups").and_then(Value::as_array).is_some_and(|groups|
+        groups.iter().any(|group| group.get("controller_relation").and_then(Value::as_str) == Some("target_player")));
+    if map.get("target_and_controlled_creatures_version").and_then(as_u16) == Some(1)
+        || has_announced_cohort
+    {
+        match lower_damage_controller_cohort(ctx, map, targets) {
+            Ok(operation) => return Ok(operation),
+            Err(error) if ctx.current_mode.is_some() || map.contains_key("target_and_controlled_creatures_version") => return Err(error),
+            Err(_) => {}
+        }
+    }
+    if map.contains_key("dealt_life_gain_version") || map.contains_key("death_exile_scope") {
+        return lower_damage_batch_followup(ctx, map, targets);
+    }
+    if is_event_zone(ctx, "damage.dealt", "battlefield")
+        && map.get("fixed_target_controller_damage").and_then(|rider| rider.get("schema_version"))
+            .and_then(as_u16) == Some(3)
+    {
+        require_exact_keys(map, &["op", "source", "amount", "fixed_target_controller_damage"])?;
+        return lower_damaged_creature_controller(ctx, map, targets, true);
+    }
+    if map.get("groups").and_then(Value::as_array).is_some_and(|groups|
+        groups.iter().any(|group| group.get("kind").and_then(Value::as_str) == Some("damaged_player_creatures")))
+    {
+        return lower_combat_victim_creature_damage(ctx, map, targets);
+    }
     if map.contains_key("announced_allocation")
         || map.contains_key("multikicker_target_spell_version")
     {
@@ -1321,6 +1653,9 @@ fn is_v6_creature_target_req(req: &TargetRequirement) -> bool {
 }
 
 fn is_v6_damageable_target_req(req: &TargetRequirement) -> bool {
+    if matches!(req, TargetRequirement::DamageableOrPlayer { .. }) {
+        return true;
+    }
     is_v6_creature_target_req(req)
         || matches!(
             req,
@@ -1351,6 +1686,25 @@ pub(super) fn lower_creature_power_damage(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("source").and_then(Value::as_object).and_then(|source| str_field(source, "kind")) == Some("source_attachment") {
+        return creature_power::lower_enchanted_fight(ctx, map, targets, &[]);
+    }
+    if str_field(map, "target") == Some("$context.player")
+        && is_event_zone(ctx, "spell.cast", "battlefield")
+    {
+        return creature_power::lower_source_power_damage_to_opposing_caster(ctx, map, targets);
+    }
+    if matches!(str_field(map, "kind"), Some("controller_set" | "target_power_creatures_and_opponents")) {
+        return creature_power::lower_creature_cohort_damage(ctx, map, targets);
+    }
+    if str_field(map, "kind") == Some("self_set") {
+        return creature_power::lower_simultaneous_creature_self_damage(ctx, map, targets);
+    }
+    if str_field(map, "source") == Some("$context.card")
+        && map.get("schema_version").and_then(Value::as_u64) == Some(3)
+    {
+        return creature_power::lower_occurrence_creature_power_damage(ctx, map, targets);
+    }
     if ctx.schema_version < 4 {
         return Err(err(
             "creature_power_damage requires a V4+ resolving spell with two target roles",
@@ -1603,6 +1957,109 @@ pub(super) fn lower_life(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if str_field(map, "scope") == Some("controller_opponents") && map.contains_key("public_life_gain_version") {
+        return recipient_sets::lower_received_damage_opponent_gain(ctx, map, targets);
+    }
+    if map.contains_key("committed_damage_dealer_subtype") {
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || !targets.is_empty()
+            || !is_event_zone(ctx, "damage.dealt", "battlefield") || ability.effects.len() != 1
+            || ability.event_condition.as_ref() != Some(&serde_json::json!({
+                "field":"source_subtypes","op":"contains_any","value":["sliver"]
+            }))
+            || !has_all_caps(ctx, &["life.change.effect", "quantity_expression.scalar_effect_amount",
+                "resolution.damage_dealer.subtype_controller_result", "trigger.effect.fixed_event",
+                "trigger.event.normalized_damage", "trigger.placement.apnap"])
+            || Some(map) != serde_json::json!({
+                "op":"life","source":"$source","committed_damage_dealer_subtype":"sliver",
+                "delta":{"binding_id":null,"characteristic":null,"coefficient":1,"history_fact":null,
+                    "kind":"scalar_effect_amount","origin":"committed_event_amount","schema_version":1},
+                "player":{"kind":"damage_dealer_controller_information","schema_version":2}
+            }).as_object()
+        {
+            return Err(err("damage life gain requires the exact subtype-filtered dealer occurrence"));
+        }
+        return Ok(Operation::GainLifeForSliverDamageDealer);
+    }
+    if map.get("delta").and_then(|amount| amount.get("kind")).and_then(Value::as_str)
+        == Some("cast_x_effect_amount")
+    {
+        if is_event_zone(ctx, "activate", "battlefield") && ctx.has_capability("activation.mana_cost.announced_x") {
+            return announced_quantities::paid_activation_x(ctx, map, targets);
+        }
+        if map["delta"]["schema_version"].as_u64() == Some(5) {
+            return announced_quantities::half_own_cast_x(ctx, map, targets);
+        }
+    }
+    if map.contains_key("public_life_gain_version") {
+        let ab = require_ability(ctx)?;
+        require_exact_keys(map, &["op", "scope", "delta", "public_life_gain_version"])?;
+        let self_entry = is_event_zone(ctx, "permanent.enter.self", "battlefield")
+            && targets.is_empty() && ab.target_schema.is_none()
+            && ctx.has_capability("trigger.event.normalized_zone_change")
+            && matches!(ab.effects.as_slice(), [gain] if gain.as_object() == Some(map));
+        let after_exile = is_spell_source(ctx) && ctx.current_instruction_index == Some(1)
+            && is_creature_target_list(targets)
+            && has_all_caps(ctx, &["permanent.exile.effect", "resolution.effect_sequence.fixed_clauses",
+                "target.revalidate_resolution"])
+            && matches!(ab.effects.as_slice(), [exile, gain] if gain.as_object() == Some(map)
+                && *exile == serde_json::json!({"op":"exile_permanent","card":"$target.0"}));
+        if ctx.schema_version < 6 || ctx.instruction_child_depth != 0 || !ab.modes.is_empty()
+            || !(self_entry || after_exile)
+            || str_field(map, "op") != Some("life") || str_field(map, "scope") != Some("all_active_players")
+            || as_u16(&map["public_life_gain_version"]) != Some(1)
+            || !has_all_caps(ctx, &["life.change.effect", "life.gain.fixed_public_scope"])
+        {
+            return Err(err("all-player life gain requires its exact self-entry or spell exile prelude"));
+        }
+        return Ok(Operation::GainLifeAmount {
+            amount: AmountExpr::Fixed(i32::try_from(req_positive_u32(map, "delta")?)
+                .map_err(|_| err("fixed life gain exceeds i32"))?),
+            recipient: RecipientRef::AllPlayers,
+        });
+    }
+    if map.contains_key("committed_snow_mana_search_life") {
+        require_exact_keys(map, &["op","player","delta","committed_snow_mana_search_life"])?;
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || !is_spell_source(ctx) || !targets.is_empty()
+            || str_field(map, "op") != Some("life")
+            || str_field(map, "player") != Some("$controller")
+            || as_u16(&map["delta"]) != Some(1)
+            || as_u16(&map["committed_snow_mana_search_life"]) != Some(1)
+            || !has_all_caps(ctx, &["life.change.effect", "mana.result.snow_spent_search_life",
+                "library.search.fixed_counted"])
+            || ctx.current_instruction_index != Some(1)
+            || ability.effects.len() != 2
+            || ability.effects[0].get("op").and_then(Value::as_str) != Some("search")
+        {
+            return Err(err("snow mana life requires its exact controller search and casting cost"));
+        }
+        return Ok(Operation::GainLifeAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::CastSnowManaCount),
+            recipient: RecipientRef::Controller,
+        });
+    }
+    if let Some(raw) = map.get("temporary_life_gain_prohibition") {
+        let ability = require_ability(ctx)?;
+        require_exact_keys(map, &["op", "source", "temporary_life_gain_prohibition"])?;
+        let relation = raw.as_object().ok_or_else(|| err("missing life gain prohibition scope"))?;
+        require_exact_keys(relation, &["affected_player_relation", "schema_version"])?;
+        let opponents_only = match str_field(relation, "affected_player_relation") {
+            Some("opponent") if is_event_zone(ctx, "activate", "battlefield")
+                && targets.is_empty() && ability.target_schema.is_none()
+                && ability.effects.len() == 1 && ability.effects[0].as_object() == Some(map) => true,
+            Some("any") if is_spell_source(ctx) && targeted_turn_prohibition_frame(ctx, targets)? => false,
+            _ => return Err(err("life gain prohibition lacks its exact player scope and resolving frame")),
+        };
+        if ctx.schema_version < 6 || ctx.has_instruction_children()
+            || str_field(map, "op") != Some("life") || str_field(map, "source") != Some("$stack")
+            || as_u16(&relation["schema_version"]) != Some(1)
+            || !has_all_caps(ctx, &["life.change.effect", "life.gain.prohibition.static"])
+        {
+            return Err(err("life gain prohibition has an invalid resolving source"));
+        }
+        return Ok(Operation::ProhibitLifeGainUntilEndOfTurn { opponents_only });
+    }
     if str_field(map, "player") == Some("$target.0") {
         return lower_life_base(ctx, map, targets, derivatives);
     }
@@ -1700,6 +2157,24 @@ fn lower_life_base(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version >= 6 && targets.is_empty() && str_field(map, "player") == Some("$context.player")
+        && ctx.current_instruction_index == Some(1) && ctx.instruction_child_depth == 0
+        && ctx.has_capability("life.change.effect")
+        && ctx.has_capability("trigger.result.opponent_own_library_search_sacrifice_life")
+        && crate::lowering::current_opponent_own_library_search(ctx)
+    {
+        require_exact_keys(map, &["op", "player", "delta"])?;
+        let loss = map["delta"].as_i64().and_then(|delta| i32::try_from(delta).ok())
+            .and_then(i32::checked_neg).filter(|loss| *loss > 0)
+            .ok_or_else(|| err("searcher life change must be a fixed negative delta"))?;
+        return Ok(Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(loss),
+                losers: RecipientRef::ContextPlayer,
+                gain: CompanionGain::None,
+            },
+        });
+    }
+    if ctx.schema_version >= 6 && targets.is_empty() && str_field(map, "player") == Some("$context.player")
         && is_event_zone(ctx, "step.begin", "battlefield")
         && has_all_caps(ctx, &["life.change.effect", "quantity_expression.upkeep_hand_difference",
             "trigger.event.scheduled_player_result"])
@@ -1767,6 +2242,38 @@ fn lower_life_base(
         return Ok(Operation::GainLifeAmount {
             amount: AmountExpr::Fixed(amount),
             recipient: RecipientRef::TargetOwner { slot: 0 },
+        });
+    }
+    if let Some(player) = map.get("player").and_then(Value::as_object)
+        && is_target_info_ref(player, "target_controller_information")
+        && map.get("delta") == Some(&serde_json::json!({
+            "kind":"scalar_effect_amount","origin":"target_characteristic","schema_version":1,
+            "binding_id":null,"coefficient":1,"history_fact":null,"characteristic":"mana_value"
+        }))
+    {
+        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        require_exact_keys(map, &["op", "player", "delta"])?;
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || !is_spell_source(ctx) || ctx.instruction_child_depth != 0
+            || ctx.current_instruction_index != Some(1) || str_field(map, "op") != Some("life")
+            || !matches!(targets, [TargetRequirement::Object { predicate }]
+                if predicate.zones == [Zone::Battlefield]
+                    && (predicate.types_all == [CardType::Artifact] || predicate.types_any == [CardType::Artifact]))
+            || !matches!(ability.effects.as_slice(), [destroy, result] if result.as_object() == Some(map)
+                && destroy == &serde_json::json!({"op":"destroy","card":"$target.0","regeneration_prohibited":true}))
+            || !has_all_caps(ctx, &[
+                "life.change.effect", "permanent.destroy.effect", "permanent.destroy.regeneration_prohibition",
+                "quantity_expression.scalar_effect_amount", "resolution.effect_program.target_recipient_result",
+                "resolution.target_controller_information", "target.revalidate_resolution",
+            ])
+        {
+            return Err(err("target mana value life gain requires its preceding artifact destruction"));
+        }
+        return Ok(Operation::GainLifeAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                slot: 0, characteristic: PaidObjectCharacteristic::ManaValue,
+            }),
+            recipient: RecipientRef::TargetController { slot: 0 },
         });
     }
     // Retained target-controller life gain following exile/destroy/library-move on $target.0 (V6+).
@@ -1953,6 +2460,9 @@ pub(super) fn lower_lose_life(
     {
         return Ok(Operation::LoseLifeForTargetSpellManaValue);
     }
+    if super::library_hand::draw::uses_paired_death_counter_loss(ctx) {
+        return super::library_hand::draw::lower_paired_death_counter_loss(ctx, map, targets);
+    }
     match lower_lose_life_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
@@ -1975,7 +2485,13 @@ fn lower_lose_life_base(
         return Err(err("lose_life requires schema version 6+"));
     }
     let ability = require_ability(ctx)?;
+    if map.contains_key("half_life_drain") {
+        return recipient_sets::lower_cast_entry_half_drain(ctx, map, targets);
+    }
 
+    if let Some(op) = life_changes::lower_opposing_entrant_owner_life_loss(ctx, map, targets)? {
+        return Ok(op);
+    }
     if str_field(map, "scope") == Some("all_active_players")
         && map.get("amount") == Some(&serde_json::json!({
             "kind": "third_quantity", "divisor": 3, "rounding": "up", "schema_version": 1
@@ -2001,6 +2517,43 @@ fn lower_lose_life_base(
         });
     }
 
+    if let Some(per_player) = map.get("amount").and_then(Value::as_object)
+        && str_field(per_player, "kind") == Some("per_player_public_query_life_loss_amount")
+    {
+        use _np_rules_native::game::artifacts::quantity::{QueryDomain, QueryReduction};
+        require_exact_keys(map, &["op", "scope", "amount"])?;
+        require_exact_keys(per_player, &["kind", "schema_version", "relation", "amount"])?;
+        if !targets.is_empty() || ability.target_schema.is_some()
+            || str_field(map, "op") != Some("lose_life")
+            || str_field(map, "scope") != Some("all_active_players")
+            || str_field(per_player, "relation") != Some("all_active_players")
+            || as_u16(&per_player["schema_version"]) != Some(1)
+            || !(is_spell_source(ctx) || is_event_zone(ctx, "activate", "battlefield"))
+            || !has_all_caps(ctx, &["life.change.effect", "life.loss.per_player_public_quantity",
+                "quantity_expression.public_query_effect_amount"])
+        {
+            return Err(err("per-player life loss requires the all-player scope on a resolving spell or activation"));
+        }
+        let count = per_player["amount"].as_object().ok_or_else(|| err("missing per-player quantity"))?;
+        require_exact_keys(count, &["kind", "schema_version", "coefficient", "quantity"])?;
+        if str_field(count, "kind") != Some("public_query_effect_amount")
+            || as_u16(&count["schema_version"]) != Some(1)
+            || count["quantity"].get("schema_version").and_then(as_u16) != Some(1)
+        {
+            return Err(err("per-player life loss requires a version-one public count"));
+        }
+        let quantity = crate::lowering::quantities::lower_public_query(&count["quantity"], ctx.schema_version)?;
+        if quantity.domain != QueryDomain::Battlefield || quantity.reduction != QueryReduction::Count {
+            return Err(err("per-player life loss requires a controlled battlefield count"));
+        }
+        let operation = Operation::LoseLifeByPlayerCount {
+            predicate: quantity.predicate,
+            multiplier: req_positive_u32(count, "coefficient")?,
+        };
+        operation.validate().map_err(|error| err(error.detail))?;
+        return Ok(operation);
+    }
+
     // Each-opponent scope.
     if map.contains_key("scope") {
         require_exact_keys(map, &["op", "scope", "amount"])?;
@@ -2021,6 +2574,54 @@ fn lower_lose_life_base(
     }
 
     require_exact_keys(map, &["op", "player", "amount"])?;
+    if str_field(map, "player") == Some("$context.player")
+        && req_field(map, "amount")? == &serde_json::json!({
+            "binding_id":null, "characteristic":"mana_value", "coefficient":1,
+            "history_fact":null, "kind":"scalar_effect_amount",
+            "origin":"committed_cast_spell_mana_value", "schema_version":8
+        })
+    {
+        if ability.event != "spell.cast" || ability.active_zone != "battlefield"
+            || !targets.is_empty() || ability.target_schema.is_some()
+            || ability.effects.as_slice() != [serde_json::Value::Object(map.clone())]
+            || !has_all_caps(ctx, &[
+                "life.change.effect", "quantity_expression.cast_spell_mana_value",
+                "quantity_expression.scalar_effect_amount", "resolution.event_player.fixed_result",
+                "trigger.effect.fixed_event", "trigger.event.normalized_spell_cast",
+            ])
+        {
+            return Err(err("cast mana-value loss needs a single caster-bound effect"));
+        }
+        return Ok(Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue),
+                losers: RecipientRef::ContextPlayer,
+                gain: CompanionGain::None,
+            },
+        });
+    }
+    if str_field(map, "player") == Some("$context.player")
+        && req_field(map, "amount")? == &serde_json::json!({
+            "kind":"current_turn_spell_count_life","recipient":"event_caster","schema_version":1
+        })
+    {
+        if ctx.schema_version < 6 || ability.event != "spell.cast" || ability.active_zone != "battlefield"
+            || !targets.is_empty() || ability.target_schema.is_some()
+            || !matches!(ability.effects.as_slice(), [sole] if sole.as_object() == Some(map))
+            || !has_all_caps(ctx, &["condition.history.fixed_public_query", "life.change.effect",
+                "resolution.event_player.fixed_result", "trigger.effect.fixed_event",
+                "trigger.event.normalized_spell_cast"])
+        {
+            return Err(err("current turn cast count requires the exact spell event player"));
+        }
+        return Ok(Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Captured(BoundAmountRef::ContextCasterSpellsCastThisTurn),
+                losers: RecipientRef::ContextPlayer,
+                gain: CompanionGain::None,
+            },
+        });
+    }
     let amount = lower_life_amount(ctx, req_field(map, "amount")?)?;
     let losers = match req_str(map, "player")? {
         "$context.controller" => {
@@ -2089,10 +2690,18 @@ fn lower_lose_life_base(
             if !targets.is_empty() {
                 return Err(err("context player lose_life requires no targets"));
             }
-            if !matches!(
-                ability.event.as_str(),
-                "step.begin" | "spell.cast" | "card.drawn"
-            ) || ability.active_zone != "battlefield"
+            let is_second_draw = ability.event == "card.second_draw"
+                && ability.target_schema.is_none()
+                && ability.effects.as_slice() == [serde_json::Value::Object(map.clone())]
+                && matches!(amount, AmountExpr::Fixed(1..))
+                && has_all_caps(ctx, &["life.change.effect",
+                    "resolution.event_player.fixed_result", "trigger.effect.fixed_event",
+                    "trigger.event.normalized_card_draw"])
+                && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                    "field":"player", "op":"ne", "value":"$source.controller"
+                }));
+            if !(matches!(ability.event.as_str(), "step.begin" | "spell.cast" | "card.drawn")
+                || is_second_draw) || ability.active_zone != "battlefield"
             {
                 return Err(err(
                     "context player lose_life requires a battlefield step/spell/draw trigger",
@@ -2213,7 +2822,15 @@ fn lower_life_batch_base(
         }
         _ => return Err(err("unexpected life batch opcode")),
     };
-    let amount = lower_batch_amount(ctx, req_field(map, "amount")?, "amount")?;
+    let raw = req_field(map, "amount")?;
+    let amount = if raw.get("kind").and_then(Value::as_str) == Some("per_player_public_query_life_loss_amount") {
+        if op != "lose_life_each_opponent" || !ctx.has_capability("life.loss.per_player_public_quantity") {
+            return Err(err("per-opponent quantity requires the exact loss-only opponent batch"));
+        }
+        lower_amount_with_bindings(raw, None, None, ctx.schema_version)?
+    } else {
+        lower_batch_amount(ctx, raw, "amount")?
+    };
     Ok(Operation::LifeBatch {
         batch: LifeBatch {
             amount,
@@ -2283,6 +2900,14 @@ pub(super) fn lower_draw(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.get("count").is_some_and(|count|
+        count["kind"] == "cast_x_effect_amount" && count["schema_version"].as_u64() == Some(5))
+    {
+        return announced_quantities::half_own_cast_x(ctx, map, targets);
+    }
+    if super::library_hand::draw::uses_source_death_counter(ctx, map) {
+        return super::library_hand::draw::lower_draw_w9(ctx, map, targets, derivatives);
+    }
     match lower_draw_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
@@ -2298,6 +2923,24 @@ fn lower_draw_base(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("other_attack_draw_version")
+        && targets.is_empty() && !ctx.has_instruction_children() && ctx.current_mode.is_none()
+        && let Some(ability) = ctx.current_ability
+        && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+        && matches!(
+            crate::lowering::triggers::combat::declared_attack_draw::lower_declaration_draw(
+                ctx.schema_version, ability,
+            )?,
+            Some(_np_rules_native::game::artifacts::TriggerEvent::Subscription(sub))
+                if matches!(sub.timing, _np_rules_native::game::events::Timing::Attack {
+                    subject: _np_rules_native::game::events::AttackSubject::PlayerAttacks {
+                        attacker: _np_rules_native::game::events::PlayerAttackedAttacker::Opponent, min_attackers: 2,
+                    },
+                })
+        )
+    {
+        return Ok(Operation::DrawForAttackAvoidingController);
+    }
     let has_private = map.contains_key("private");
     if has_private {
         require_exact_keys(map, &["op", "player", "count", "private"])?;
@@ -2353,6 +2996,40 @@ fn lower_draw_base(
             if supported {
                 return Ok(Operation::DrawFor {
                     amount: count, recipient: RecipientRef::TargetController { slot: 0 },
+                });
+            }
+        }
+    }
+
+    if map.get("player") == Some(&serde_json::json!({
+        "kind": "occurrence_controller_information", "schema_version": 1
+    })) && ctx.schema_version >= 6
+        && targets.is_empty() && ctx.current_mode.is_none() && !ctx.has_instruction_children()
+        && has_all_caps(ctx, &[
+            "resolution.event_player.fixed_result", "resolution.target_controller_information",
+            "trigger.event.block_pair_counterpart", "zone.draw.library_to_hand",
+        ])
+    {
+        let ability = require_ability(ctx)?;
+        let creature = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        if ability.active_zone == "battlefield"
+            && matches!(ability.effects.as_slice(), [effect] if effect.as_object() == Some(map))
+            && matches!(
+                crate::lowering::triggers::combat::becomes_blocked::classify_becomes_blocked_by(
+                    ctx.schema_version, ability,
+                )?, Some(_np_rules_native::game::events::Timing::BecomesBlockedBy {
+                    blocker: Some(predicate)
+                }) if predicate == creature
+            )
+        {
+            require_exact_keys(map, &["op", "player", "count", "private"])?;
+            if map["private"].as_bool() == Some(true) && req_positive_u32(map, "count")? == 1 {
+                return Ok(Operation::DrawFor {
+                    amount: 1, recipient: RecipientRef::OccurrenceController,
                 });
             }
         }
@@ -2435,6 +3112,30 @@ fn lower_draw_base(
         return Ok(Operation::DrawFor {
             amount,
             recipient: RecipientRef::AnnouncedTarget { slot },
+        });
+    }
+
+    if str_field(map, "player") == Some("$context.controller") {
+        use _np_rules_native::game::{artifacts::AbilityKind, events::{Timing, ZoneTiming}};
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || !has_private || !targets.is_empty()
+            || ability.target_schema.is_some()
+            || !has_all_caps(ctx, &[
+                "zone.draw.library_to_hand",
+                "resolution.event_player.fixed_result",
+                "trigger.event.normalized_zone_change",
+            ])
+            || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+                Some(AbilityKind::Triggered { event }) if !event.subscriptions().is_empty()
+                    && event.subscriptions().iter().all(|sub| matches!(&sub.timing,
+                        Timing::Zone { transition: ZoneTiming::Enter, .. }
+                        | Timing::ZoneFiltered { transition: ZoneTiming::Enter, .. })))
+        {
+            return Err(err("entry controller draw requires an untargeted committed arrival"));
+        }
+        return Ok(Operation::DrawFor {
+            amount: req_positive_u32(map, "count")?,
+            recipient: RecipientRef::OccurrenceController,
         });
     }
 
@@ -3378,6 +4079,56 @@ mod tests {
     }
 
     #[test]
+    fn draw_for_entrant_controller_requires_a_qualified_arrival() {
+        let (record, mut program) = life_ctx_data(None, "permanent.enter", "battlefield");
+        let ability = &mut program.abilities[0];
+        ability.event_condition = Some(json!({"all":[
+            {"field":"types","op":"contains_any","value":["creature"]},
+            {"field":"power","op":"gte","value":4}
+        ]}));
+        ability.capability_dependencies = [
+            "resolution.event_player.fixed_result", "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change", "trigger.event.qualified_zone_change",
+            "trigger.placement.apnap", "zone.draw.library_to_hand",
+        ].map(str::to_string).to_vec();
+        ability.coverage.extend([
+            "triggered_ability", "fixed-typed-event-effect-trigger",
+            "trigger-event-normalized-zone-change", "fixed-event-player-result",
+        ].map(str::to_string));
+        let raw = json!({"op":"draw","player":"$context.controller","count":1,"private":true});
+        ability.effects = vec![raw.clone()];
+
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(lower_draw(&ctx, raw.as_object().unwrap(), &[], &mut vec![]).unwrap(),
+            Operation::DrawFor { amount: 1, recipient: RecipientRef::OccurrenceController });
+        let mut malformed = raw;
+        malformed["private"] = json!(false);
+        assert!(lower_draw(&ctx, malformed.as_object().unwrap(), &[], &mut vec![]).is_err());
+    }
+
+    #[test]
+    fn snow_search_life_uses_cast_payment_and_rejects_missing_search() {
+        let (record, mut program) = life_ctx_data(Some("{2}{W}"),"resolve","stack");
+        let raw = json!({"op":"life","player":"$controller","delta":1,"committed_snow_mana_search_life":1});
+        program.abilities[0].effects = vec![json!({"op":"search"}), raw.clone()];
+        program.abilities[0].capability_dependencies = [
+            "life.change.effect","mana.result.snow_spent_search_life","library.search.fixed_counted",
+        ].map(str::to_string).to_vec();
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record,program,6);
+            let ctx = ctx.for_ability(&program.abilities[0]).unwrap().for_instruction(1);
+            lower_life(&ctx,raw.as_object().unwrap(),&[],&mut vec![])
+        };
+        assert_eq!(lower(&program).unwrap(),Operation::GainLifeAmount {
+            recipient: RecipientRef::Controller,
+            amount: AmountExpr::Captured(BoundAmountRef::CastSnowManaCount),
+        });
+        program.abilities[0].effects[0] = json!({"op":"draw"});
+        assert!(lower(&program).is_err());
+    }
+
+    #[test]
     fn lower_draw_context_player_v6() {
         let (rec, prog) = life_ctx_data(Some("{1}{U}"), "resolve", "stack");
         let base_v6 = LoweringContext::new(&rec, &prog, 6);
@@ -3407,6 +4158,38 @@ mod tests {
             "count": 0
         }));
         assert!(lower_draw_base(&ctx_v6, &zero_count, &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn caster_loss_reads_only_the_exact_committed_cast_mana_value() {
+        let node = json!({
+            "op":"lose_life","player":"$context.player",
+            "amount":{"binding_id":null,"characteristic":"mana_value","coefficient":1,
+                "history_fact":null,"kind":"scalar_effect_amount",
+                "origin":"committed_cast_spell_mana_value","schema_version":8}
+        });
+        let (record, mut program) = life_ctx_data(Some("{2}{B}"), "spell.cast", "battlefield");
+        program.abilities[0].effects = vec![node.clone()];
+        program.abilities[0].capability_dependencies = [
+            "life.change.effect","quantity_expression.cast_spell_mana_value",
+            "quantity_expression.scalar_effect_amount","resolution.event_player.fixed_result",
+            "trigger.effect.fixed_event","trigger.event.normalized_spell_cast",
+        ].map(str::to_owned).to_vec();
+        let lower = |program: &crate::lowering::input::CardProgram, version| {
+            let ctx = LoweringContext::new(&record, program, version);
+            let ability = &program.abilities[0];
+            lower_lose_life(&ctx.for_ability(ability).unwrap(), ability.effects[0].as_object().unwrap(),
+                &[], &mut Vec::new())
+        };
+        assert!(matches!(lower(&program, 6).unwrap(), Operation::LifeBatch { batch }
+            if batch.losers == RecipientRef::ContextPlayer
+                && batch.amount == AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue)));
+        assert!(lower(&program, 5).is_err());
+        let mut bad = program.clone();
+        bad.abilities[0].effects[0]["amount"]["coefficient"] = json!(2);
+        assert!(lower(&bad, 6).is_err());
+        program.abilities[0].event = "card.drawn".into();
+        assert!(lower(&program, 6).is_err());
     }
 
     #[test]
@@ -3655,6 +4438,101 @@ mod tests {
             "amount": 2
         }));
         assert!(lower_lose_life_base(&ctx_v6, &unknown, &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn opponent_second_draw_life_loss_binds_only_the_drawing_seat() {
+        let (record, mut program) = damage_ctx_data(None, "card.second_draw", "battlefield");
+        let node = json!({"op":"lose_life","amount":2,"player":"$context.player"});
+        let ability = &mut program.abilities[0];
+        ability.effects = vec![node.clone()];
+        ability.event_condition = Some(json!({"field":"player","op":"ne","value":"$source.controller"}));
+        ability.capability_dependencies = ["life.change.effect", "resolution.event_player.fixed_result",
+            "trigger.effect.fixed_event", "trigger.event.normalized_card_draw"]
+            .into_iter().map(str::to_owned).collect();
+        let run = |prog: &CardProgram, targets: &[TargetRequirement]| {
+            let ctx = LoweringContext::new(&record, prog, 6).for_ability(&prog.abilities[0]).unwrap();
+            lower_lose_life(&ctx, node.as_object().unwrap(), targets, &mut Vec::new())
+        };
+        assert_eq!(run(&program, &[]).unwrap(), Operation::LifeBatch { batch: LifeBatch {
+            amount: AmountExpr::Fixed(2), losers: RecipientRef::ContextPlayer, gain: CompanionGain::None,
+        }});
+        assert!(run(&program, &[TargetRequirement::Player]).is_err());
+        program.abilities[0].event_condition.as_mut().unwrap()["op"] = json!("eq");
+        assert!(run(&program, &[]).is_err());
+    }
+
+    #[test]
+    fn off_turn_damage_rejects_the_wrong_actor_or_turn_guard() {
+        let (record, mut program) = damage_ctx_data(None, "spell.cast", "battlefield");
+        let node = json!({"op":"damage","amount":4,"source":"$source","target":"$context.controller",
+            "damage_off_turn_cast_controller":1});
+        let ability = &mut program.abilities[0];
+        ability.effects = vec![node.clone()];
+        ability.event_condition = Some(json!({"field":"controller","op":"ne","value":"$active_player"}));
+        ability.capability_dependencies = ["damage.amount.positive","damage.result.player_life",
+            "damage.source.stack_current_or_lki","trigger.effect.fixed_event",
+            "trigger.event.normalized_spell_cast","trigger.spell_cast.off_turn_caster_damage"]
+            .into_iter().map(str::to_owned).collect();
+        let lower = |program: &CardProgram, node: &Value| {
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(&program.abilities[0]).unwrap();
+            lower_damage(&ctx, node.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        assert_eq!(lower(&program, &node).unwrap(), Operation::DamageTo {
+            amount: 4, recipient: RecipientRef::ContextPlayer,
+        });
+        let mut wrong = node.clone();
+        wrong["target"] = json!("$controller");
+        program.abilities[0].effects[0] = wrong.clone();
+        assert!(lower(&program, &wrong).is_err());
+        program.abilities[0].effects[0] = node.clone();
+        program.abilities[0].event_condition.as_mut().unwrap()["value"] = json!("$source.controller");
+        assert!(lower(&program, &node).is_err());
+    }
+
+    #[test]
+    fn modal_flat_damage_cohort_requires_a_mode_local_target_receipt() {
+        let (record, program) = damage_ctx_data(None, "resolve", "stack");
+        let body = json!({"op":"damage_fixed_set","source":"$source","amount":1,"groups":[
+            {"kind":"permanents","controller_relation":"target_player","target_controller":"$target.0",
+             "query":{"colorless":null,"colors_all":[],"colors_any":[],"controller":null,
+             "exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],
+             "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+             "tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]}}
+        ]});
+        let mut ability = program.abilities[0].clone();
+        ability.capability_dependencies = ["damage.batch.fixed_set","damage.source.stack_current_or_lki",
+            "damage.amount.positive","damage.result.multitype_permanent","target.revalidate_resolution"]
+            .into_iter().map(str::to_owned).collect();
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&ability).unwrap();
+        let map = body.as_object().unwrap();
+        let mut derivatives = Vec::new();
+        assert!(matches!(lower_damage_fixed_set(&ctx, map, &[TargetRequirement::OpponentPlayer], &mut derivatives),
+            Ok(Operation::DamageBatch { .. })));
+        let mode = ctx.for_mode(2).unwrap();
+        assert!(lower_damage_fixed_set(&mode, map, &[TargetRequirement::OpponentPlayer], &mut derivatives)
+            .unwrap_err().message.contains("selected mode"));
+    }
+
+    #[test]
+    fn saga_creature_then_opponent_groups_lower_as_one_damage_batch() {
+        let (record, mut program) = damage_ctx_data(None, "saga.chapter.1", "battlefield");
+        let node = json!({"amount":2,"groups":[{"controller_relation":"any","kind":"permanents","query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"target_controller":null},{"kind":"players","relation":"opponents"}],"op":"damage_fixed_set","source":"$source"});
+        let ab = &mut program.abilities[0];
+        ab.coverage.push("current_ability_fragment_required".into());
+        ab.effects = vec![node.clone()];
+        ab.capability_dependencies = ["damage.batch.fixed_set","damage.result.multitype_permanent",
+            "damage.result.player_life","damage.source.stack_current_or_lki"].into_iter().map(str::to_owned).collect();
+        let ctx = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        let result = lower_damage_fixed_set(&ctx,node.as_object().unwrap(),&[],&mut Vec::new()).unwrap();
+        assert!(matches!(result,Operation::DamageBatch { batch }
+            if batch.amount == AmountExpr::Fixed(2) && matches!(batch.recipients.as_slice(),
+                [RecipientRef::Battlefield { predicate },RecipientRef::Opponents]
+                    if predicate.types_all == [CardType::Creature])));
+        let mut invalid = node.clone();
+        invalid["groups"][1]["relation"] = json!("controller");
+        assert!(lower_damage_fixed_set(&ctx,invalid.as_object().unwrap(),&[],&mut Vec::new()).is_err());
     }
 
     fn damage_ctx_data(
@@ -4054,6 +4932,33 @@ mod tests {
     }
 
     #[test]
+    fn opposing_upkeep_damage_reads_that_players_current_hand() {
+        let (rec, mut prog) = life_ctx_data(None, "step.begin", "battlefield");
+        let ability = &mut prog.abilities[0];
+        ability.capability_dependencies = [
+            "quantity_expression.upkeep_hand_difference",
+            "trigger.event.scheduled_player_result",
+        ].into_iter().map(str::to_owned).collect();
+        ability.event_condition = Some(json!({"all":[
+            {"field":"step","op":"eq","value":"upkeep"},
+            {"field":"player","op":"ne","value":"$source.controller"}
+        ]}));
+        let hit = json!({"op":"damage","source":"$source","target":"$context.player","amount":{
+            "kind":"scalar_effect_amount","origin":"upkeep_participant_hand_difference",
+            "schema_version":14,"binding_id":null,"characteristic":null,"history_fact":null,
+            "coefficient":1,"hand_difference":{"schema_version":2,"constant":0,"direction":"hand_minus_constant"}
+        }});
+        ability.effects = vec![hit.clone()];
+        let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        assert!(matches!(lower_damage(&ctx, &obj(hit.clone()), &[], &mut vec![]),
+            Ok(Operation::DamageToAmount { recipient: RecipientRef::ContextPlayer,
+                amount: AmountExpr::Captured(BoundAmountRef::ContextPlayerHandCount) })));
+        let mut forged = hit;
+        forged["amount"]["hand_difference"]["constant"] = json!(1);
+        assert!(lower_damage(&ctx, &obj(forged), &[], &mut vec![]).is_err());
+    }
+
+    #[test]
     fn equipped_hand_trigger_binds_two_distinct_players() {
         let (rec, mut prog) = life_ctx_data(None, "damage.dealt", "battlefield");
         let ab = &mut prog.abilities[0];
@@ -4288,6 +5193,55 @@ mod tests {
         raw["unpreventable"] = json!(true);
         raw["extra"] = json!(true);
         assert!(lower(&child,&raw).is_err());
+    }
+
+    #[test]
+    fn attached_damage_bodies_bind_the_damaged_creature_controller_and_amount() {
+        let (rec, mut prog) = life_ctx_data(None, "damage.received", "battlefield");
+        let ability = &mut prog.abilities[0];
+        ability.capability_dependencies = [
+            "attachment.reference.current_or_lki", "trigger.event.normalized_received_damage",
+            "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+            "damage.source.event_object_current_or_lki", "target.public.player_or_damageable_permanent",
+            "quantity_expression.declared_effect_amount", "quantity_expression.scalar_effect_amount",
+            "resolution.event_player.fixed_damage", "resolution.event_player.fixed_result",
+            "resolution.target_controller_information", "life.change.effect",
+        ].into_iter().map(str::to_owned).collect();
+        let condition = json!({"all":[
+            {"field":"source_attachment_target_ref","op":"eq","value":"$context.card"},
+            {"field":"target_kind","op":"eq","value":"permanent"},
+            {"field":"target_types","op":"contains_any","value":["creature"]}
+        ]});
+        ability.event_condition = Some(condition.clone());
+        let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        let recipient = json!({"kind":"occurrence_controller_information","schema_version":1});
+        let mut amount = json!({"kind":"scalar_effect_amount","origin":"committed_event_amount",
+            "schema_version":1,"coefficient":1,"binding_id":null,"history_fact":null,"characteristic":null});
+        let damage = |amount| obj(json!({"op":"damage","source":"$source","target":recipient,"amount":amount}));
+        let lose = |amount| obj(json!({"op":"lose_life","player":recipient,"amount":amount}));
+        assert!(matches!(lower_damage(&ctx, &damage(amount.clone()), &[], &mut vec![]).unwrap(),
+            Operation::DamageToAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+                recipient: RecipientRef::OccurrenceController,
+            }));
+        assert!(matches!(life_changes::lower_lose_life_w9(&ctx, &lose(amount.clone()), &[], &mut vec![]).unwrap(),
+            Operation::LifeBatch { batch } if batch.losers == RecipientRef::OccurrenceController
+                && batch.amount == AmountExpr::Captured(BoundAmountRef::CommittedEventAmount)));
+        let reflected = |amount| obj(json!({"op":"damage","source":{
+            "kind":"event_damage_source","schema_version":1,"event":"damage.received"},
+            "target":"$target.0","amount":amount}));
+        assert!(matches!(lower_damage(&ctx, &reflected(amount.clone()),
+            &[TargetRequirement::AnyTarget], &mut vec![]).unwrap(),
+            Operation::DamageFromOccurrence { target: 0,
+                amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) }));
+        amount["coefficient"] = json!(2);
+        assert!(lower_damage(&ctx, &reflected(amount.clone()),
+            &[TargetRequirement::AnyTarget], &mut vec![]).is_err());
+        assert!(lower_damage(&ctx, &damage(amount.clone()), &[], &mut vec![]).is_err());
+        assert!(life_changes::lower_lose_life_w9(&ctx, &lose(amount), &[], &mut vec![]).is_err());
+        prog.abilities[0].event_condition = Some(json!({"field":"target","op":"eq","value":"$source.ref"}));
+        let wrong_role = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        assert!(lower_damage(&wrong_role, &damage(json!(1)), &[], &mut vec![]).is_err());
     }
 
     #[test]
@@ -4623,6 +5577,79 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn self_monstrous_damage_keeps_both_opponent_cohorts() {
+        let effect = json!({
+            "op":"damage_fixed_set","source":"$source","amount":2,
+            "groups":[
+                {"kind":"players","relation":"opponents"},
+                {"kind":"permanents","controller_relation":"opponents","target_controller":null,
+                    "query":{"types_all":["creature"],"zones":["battlefield"]}}
+            ]
+        });
+        let (record, mut program) = damage_ctx_data(None, "permanent.designated_monstrous.self", "battlefield");
+        let ability = &mut program.abilities[0];
+        ability.effects = vec![effect.clone()];
+        ability.event_condition = Some(json!({"field":"card","op":"eq","value":"$source.ref"}));
+        ability.coverage.push("current_ability_fragment_required".into());
+        ability.capability_dependencies = [
+            "permanent.designation.monstrous", "trigger.event.normalized_permanent_designation",
+            "damage.batch.fixed_set", "damage.source.stack_current_or_lki",
+        ].into_iter().map(String::from).collect();
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+            lower_damage_fixed_set(&ctx, &obj(effect.clone()), &[], &mut vec![])
+        };
+        let Operation::DamageBatch { batch } = lower(&program).unwrap()
+        else { panic!("expected simultaneous damage batch") };
+        assert!(matches!(batch.recipients.as_slice(), [
+            RecipientRef::Opponents, RecipientRef::Battlefield { predicate },
+        ] if predicate.controller == ControllerRelation::Opponent
+            && predicate.types_all == [CardType::Creature]));
+        program.abilities[0].event_condition.as_mut().unwrap()["value"] = json!("$context.permanent");
+        assert!(lower(&program).is_err());
+    }
+
+    #[test]
+    fn graveyard_cohort_damage_requires_all_three_original_occurrence_branches() {
+        let (record, mut program) = damage_ctx_data(None, "card.leave_graveyard.lookback.v1", "battlefield");
+        let effect = json!({
+            "op":"damage_fixed_set", "source":"$source", "amount":1,
+            "groups":[{"kind":"players","relation":"opponents"}]
+        });
+        let ability = &mut program.abilities[0];
+        ability.effects = vec![effect.clone()];
+        ability.capability_dependencies = [
+            "trigger.subscription.fixed_multi_event", "trigger.event.normalized_zone_change",
+            "damage.batch.fixed_set", "damage.amount.positive", "damage.source.stack_current_or_lki",
+            "damage.result.player_life",
+        ].into_iter().map(String::from).collect();
+        ability.event_condition = Some(json!({"event_subscriptions":[
+            {"event":"card.leave_graveyard.lookback.v1","condition":{"all":[
+                {"field":"owner","op":"eq","value":"$source.controller"},
+                {"field":"types","op":"contains_any","value":["creature"]}
+            ]}},
+            {"event":"creature.dies","condition":{"field":"card","op":"ne","value":"$source.ref"}},
+            {"event":"card.enter_graveyard","condition":{"all":[
+                {"field":"from","op":"ne","value":"battlefield"},
+                {"field":"types","op":"contains_any","value":["creature"]}
+            ]}}
+        ]}));
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+            lower_damage_fixed_set(&ctx, effect.as_object().unwrap(), &[], &mut vec![])
+        };
+        assert!(matches!(lower(&program).unwrap(), Operation::DamageBatch { batch }
+            if batch.recipients == [RecipientRef::Opponents] && batch.amount == AmountExpr::Fixed(1)));
+        let mut wrong_role = program.clone();
+        wrong_role.abilities[0].event_condition.as_mut().unwrap()["event_subscriptions"][0]
+            ["condition"]["all"][0]["op"] = json!("ne");
+        assert!(lower(&wrong_role).is_err());
+        program.abilities[0].event_condition.as_mut().unwrap()["event_subscriptions"]
+            .as_array_mut().unwrap().pop();
+        assert!(lower(&program).is_err());
     }
 
     #[test]

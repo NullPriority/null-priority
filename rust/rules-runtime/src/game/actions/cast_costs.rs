@@ -1,28 +1,32 @@
 //! Timing, prospective spell facts and frozen total cost.
 
+mod declared_targets;
+mod opponent_limits;
+
 use super::cast_paths::{AdditionalCastDiscount, CastPath, offered_cast_route, source_paths};
 use super::payment::Price;
 use super::resources::{SpendContext, SpendScope};
 use super::{PriorityContext, definition};
 use crate::game::artifacts::action_targets::AffectedSpellController;
 use crate::game::artifacts::cost::CostPaymentModifier;
-use crate::game::artifacts::object_predicate::DamageHistoryFilter;
+use crate::game::artifacts::object_predicate::{DamageHistoryFilter, StackItemFilter, TargetPredicateFilter};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog,
-    CastCostModifier, CastPermission, ManaCost, ObjectPredicate,
+    CastCostModifier, CastPermission, ManaColor, ManaCost, ObjectPredicate,
 };
 use crate::game::events::{DamageTarget, EventKind, event_time, has_event_time, journal};
 use crate::game::layers::predicates::matches_with_state;
 use crate::game::layers::{
-    CastingSubject, CharacteristicRead, MatchContext, ReadStage, casting_characteristics, matches,
+    CastingSubject, CharacteristicRead, MatchContext, ReadStage, casting_characteristics_for_method, matches,
     public_condition_holds, read_quantity_wide,
 };
-use crate::game::scheduler::{StackEntry, StackKind};
+use crate::game::scheduler::{StackEntry, StackKind, stack};
 use std::collections::BTreeSet;
 
 use crate::game::state::{Card, FaceState, ObjectRef, PermittedPlayPrice, Player, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode, Offer, Target};
 
+#[derive(Clone)]
 pub(super) struct CastQuote<'a> {
     pub ability: std::borrow::Cow<'a, AbilityDefinition>,
     pub price: Price,
@@ -31,6 +35,8 @@ pub(super) struct CastQuote<'a> {
     pub spend_scope: SpendScope,
     pub default_destination: Zone,
     pub path: CastPath<'a>,
+    pub offering: Option<super::offering::Choice>,
+    pub harmonize: Option<super::harmonize::Choice>,
 }
 
 /// Preserve increases when declaration terms are recomputed for a payment
@@ -44,6 +50,8 @@ fn quoted_prices(
 ) -> (Price, Price) {
     let tax = match permission {
         Some(PermittedPlayPrice::PrintedPlusGenericTax { generic }) => i64::from(generic),
+        // The permission selects the zero printed base route, with its fixed alternative {2}.
+        Some(PermittedPlayPrice::AirbendTwo) => 2,
         _ => 0,
     };
     let before = Price::new(base, prior).add_generic(increase).add_generic(tax);
@@ -70,16 +78,46 @@ pub(super) fn cast_quotes_with_targets<'a>(
     printed: &'a CardDefinition,
     targets: &[Target],
 ) -> Result<Vec<CastQuote<'a>>, Error> {
-    let paths = source_paths(state, catalog, player, context, card, printed)?;
+    quotes_for_window(state, catalog, player, context, card, printed, targets, None)
+}
+
+pub(super) fn quotes_for_window<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    player: &Player,
+    context: PriorityContext,
+    card: &Card,
+    printed: &'a CardDefinition,
+    targets: &[Target],
+    resolving: Option<crate::game::scheduler::child_cast::ChildMana>,
+) -> Result<Vec<CastQuote<'a>>, Error> {
+    let paths = if resolving.is_some() {
+        super::cast_paths::paths_for_window(state, catalog, player, context, card, printed, resolving)?
+    } else {
+        source_paths(state, catalog, player, context, card, printed)?
+    };
     if paths.is_empty() {
         return Ok(Vec::new());
     }
     let legendary_sorcery_enforced = state.rules_profile().action_modes().legendary_sorcery()
         == super::LegendarySorceryRule::ControlledLegendaryEnabler;
-    let (increase, reduction, colors, spend_scope, default_destination) =
-        generic_reduction(state, catalog, card, player, targets)?;
+    let disguise = crate::game::artifacts::cast_permissions::CastMethod::Disguise;
     let mut quotes = Vec::with_capacity(paths.len());
+    let mut previous_face_quote = None;
     for path in paths {
+        // Bestow changes the prospective types even for the same physical face.
+        // Never reuse the ordinary creature quote for an Aura or vice versa.
+        let bestow = path.method == super::CastMethod::Bestow;
+        let face_down = path.method == disguise;
+        let key = (path.face, bestow, face_down);
+        if previous_face_quote.is_none_or(|(previous, _)| previous != key) {
+            let computed = generic_reduction(
+                state, catalog, card, player, targets, path.face, bestow, face_down,
+            )?;
+            previous_face_quote = Some((key, computed));
+        }
+        let (_, (increase, reduction, colors, spend_scope, default_destination)) =
+            previous_face_quote.expect("active path has its face and method quote");
         let secondary = match path.face {
             FaceState::Front => None,
             FaceState::Back => printed.secondary_face.as_ref(),
@@ -89,7 +127,8 @@ pub(super) fn cast_quotes_with_targets<'a>(
             || printed.has_type(CardType::Sorcery),
             |face| face.card_types.contains(&CardType::Sorcery),
         );
-        if legendary_sorcery_enforced
+        if path.method != disguise
+            && legendary_sorcery_enforced
             && is_legendary
             && is_sorcery
             && !controls_legendary_spell_enabler(state, catalog, player)?
@@ -99,8 +138,10 @@ pub(super) fn cast_quotes_with_targets<'a>(
         let abilities = secondary.map_or(printed.abilities.as_slice(), |face| {
             face.abilities.as_slice()
         });
-        let normal = secondary
-            .map_or_else(
+        let normal = if path.method == disguise {
+            Some(super::disguise::spell_program())
+        } else {
+            secondary.map_or_else(
                 || printed.spell_ability(),
                 |face| {
                     face.abilities
@@ -108,7 +149,7 @@ pub(super) fn cast_quotes_with_targets<'a>(
                         .find(|ability| ability.kind == AbilityKind::Spell)
                 },
             )
-            .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell program"))?;
+        }.ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell program"))?;
         let prior = path
             .commander()
             .and_then(|id| player.commander_casts.get(&id))
@@ -148,26 +189,77 @@ pub(super) fn cast_quotes_with_targets<'a>(
                 .map(|grant| grant.price)
                 .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Cast lost its quoted play permission"))
         }).transpose()?;
+        let reduction = if path.method == super::CastMethod::Flashback
+            && has_commander_flashback(printed, path.face)
+        {
+            reduction.saturating_add(i64::from(super::commander_flashback::reduction(state, catalog, player.id)?))
+        } else { reduction };
         let (before_reduction, _) =
             quoted_prices(&path.base, prior, increase, reduction, permission);
-        let spend_scope = if card.zone == Zone::Exile
-            && permission == Some(PermittedPlayPrice::PrintedAnyColor)
-        {
-            SpendScope::ExiledSpellAnyColor(spend_scope.context())
-        } else {
-            spend_scope
+        let spend_scope = match (card.zone, permission) {
+            (Zone::Exile, Some(PermittedPlayPrice::PrintedAnyColor)) =>
+                SpendScope::ExiledSpellAnyColor(spend_scope.context()),
+            (Zone::Exile, Some(PermittedPlayPrice::PrintedAnyType)) =>
+                SpendScope::ExiledSpellAnyType(spend_scope.context()),
+            _ => spend_scope,
         };
         let before_reduction = before_reduction.adjust_colors(colors);
+        let before_reduction = match ability.costs.as_ref().and_then(|spec| spec.per_target_mana.as_ref()) {
+            Some(fee) => before_reduction.add_repetitions(&fee.mana, fee.charged_targets(targets.len())?),
+            None => before_reduction,
+        };
         let price = apply_generic_reduction(before_reduction, reduction);
-        quotes.push(CastQuote {
-            ability: crate::game::artifacts::cast_permissions::priced_spell(printed, ability, path.method)?,
-            price,
-            before_reduction,
-            reduction,
-            spend_scope,
-            default_destination,
-            path,
-        });
+        let mut priced = crate::game::artifacts::cast_permissions::priced_spell(printed, ability, path.method)?;
+        if let Some(crate::game::scheduler::child_cast::ChildMana::Alternative { x_units, .. }) = resolving {
+            let costs = priced.to_mut().costs.get_or_insert_with(Default::default);
+            if (x_units > 0) != (costs.x_units > 0) {
+                return Err(Error::new(ErrorCode::InvalidArtifact, "Child alternate X differs from the authored spell"));
+            }
+            costs.x_units = x_units;
+            // The closed alternative base is the complete mana price.
+            costs.extended_mana = None;
+        }
+        if path.method == crate::game::artifacts::CastMethod::Harmonize {
+            let with_tap = super::harmonize::priced_spell(printed, ability, true)?;
+            for tap in super::harmonize::choices(state, catalog, player.id, card.reference(), &with_tap)? {
+                let reduced = reduction.saturating_add(i64::from(tap.power.max(0)));
+                quotes.push(CastQuote {
+                    ability: with_tap.clone(),
+                    price: apply_generic_reduction(before_reduction, reduced),
+                    before_reduction,
+                    reduction: reduced,
+                    spend_scope,
+                    default_destination,
+                    path,
+                    offering: None,
+                    harmonize: Some(tap),
+                });
+            }
+            quotes.push(CastQuote {
+                ability: priced, price, before_reduction, reduction, spend_scope, default_destination, path,
+                offering: None, harmonize: None,
+            });
+        } else if path.method == crate::game::artifacts::CastMethod::Offering {
+            for offering in super::offering::choices(state, catalog, player.id, card.reference(), &priced)? {
+                quotes.push(CastQuote {
+                    ability: priced.clone(),
+                    price: price.reduce_offering(offering.credit),
+                    before_reduction,
+                    reduction,
+                    spend_scope,
+                    default_destination,
+                    path,
+                    offering: Some(offering),
+                    harmonize: None,
+                });
+            }
+        } else {
+            quotes.push(CastQuote {
+                ability: priced, price, before_reduction, reduction, spend_scope, default_destination, path,
+                offering: None,
+                harmonize: None,
+            });
+        }
     }
     Ok(quotes)
 }
@@ -193,11 +285,24 @@ pub(super) fn offered_quote<'a>(
         definition(catalog, card)?,
     )?
     .into_iter()
-    .find(|quote| quote.ability.id == ability && quote.path.offered_route() == route))
+    .find(|quote| quote.ability.id == ability && quote.path.offered_route() == route
+        && quote.offering.is_none_or(|offering| super::offering::matches_offer(offer, offering.subject))
+        && (quote.path.method != crate::game::artifacts::CastMethod::Harmonize
+            || super::harmonize::matches_offer(offer, quote.harmonize))
+        && super::prepared_cast::matches_offer(offer, quote.path.prepared_hybrid())))
 }
 
-/// Apply only generic cost reductions, clamping at `{0}` generic so
-/// `Price.generic` never goes negative and every colored mana pip stays intact.
+pub(super) fn has_commander_flashback(card: &CardDefinition, face: FaceState) -> bool {
+    let programs = match face {
+        FaceState::Front => card.abilities.as_slice(),
+        FaceState::Back => card.secondary_face.as_ref().map_or(&[][..], |back| back.abilities.as_slice()),
+    };
+    programs.iter().any(|program| matches!(program.kind, AbilityKind::CastPermission {
+        permission: CastPermission::CommanderFlashback { .. }
+    }))
+}
+
+/// Apply generic reductions without touching colored pips.
 #[allow(dead_code)]
 pub(super) fn apply_generic_reduction(price: Price, reduction: i64) -> Price {
     let current_generic = i64::try_from(price.advice().1).unwrap_or(i64::MAX);
@@ -315,6 +420,25 @@ fn declared_target_matches_predicate(
     }
     let frame = CharacteristicRead::new(state, catalog);
     for target in targets {
+        if let Target::Stack { stack: id } = *target
+            && let Some(TargetPredicateFilter::StackItem(
+                filter @ StackItemFilter::TargetsControlledCreatureWithPowerAtLeast(_),
+            )) = predicate.target_predicate
+        {
+            if let Some(entry) = stack(state).iter().find(|entry| entry.id == id)
+                && super::targets::stack_item_targets_match(
+                    &frame,
+                    super::targets::TargetContext {
+                        actor: context.controller, source: context.source, source_stack: None,
+                    },
+                    entry,
+                    filter,
+                )?
+            {
+                return Ok(true);
+            }
+            continue;
+        }
         let Target::Object { object } = *target else {
             continue;
         };
@@ -383,24 +507,93 @@ fn matches_damage_history(
     })
 }
 
+fn spell_has_x_cost(ability: &AbilityDefinition) -> bool {
+    ability.costs.as_ref().is_some_and(|cost|
+        cost.x_units > 0 || cost.extended_mana.as_ref().is_some_and(|mana| mana.x_count > 0))
+}
+
+fn is_first_own_x_spell(state: &State, catalog: &Catalog, actor: SeatId) -> Result<bool, Error> {
+    if !has_event_time(state) {
+        return Err(Error::new(ErrorCode::InvalidState, "first X spell requires committed cast times"));
+    }
+    for row in journal(state) {
+        let EventKind::SpellCast { seat, ability, .. } = &row.kind else { continue; };
+        if *seat != actor
+            || event_time(state, row.id).is_none_or(|stamp| stamp.turn_sequence != state.turn_sequence())
+            || *ability == super::disguise::spell_program().id
+        {
+            continue;
+        }
+        if crate::game::events::occurrences::cast_has_printed_x(catalog, ability) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn is_first_matching_spell(
+    state: &State, caster: SeatId, predicate: &ObjectPredicate, context: MatchContext,
+) -> Result<bool, Error> {
+    if !has_event_time(state) {
+        return Err(Error::new(ErrorCode::InvalidState, "spell ordinal requires timed casts"));
+    }
+    for row in journal(state) {
+        let EventKind::SpellCast { seat, source, facts, .. } = &row.kind else { continue; };
+        if *seat != caster || event_time(state, row.id).is_none_or(|stamp| stamp.turn_sequence != state.turn_sequence()) {
+            continue;
+        }
+        let facts = facts.as_ref().filter(|facts| facts.reference == *source && facts.controller == caster)
+            .ok_or_else(|| Error::new(ErrorCode::InvalidState, "matching spell ordinal lacks committed cast facts"))?;
+        if matches(facts, predicate, context) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn controlled_creature_type_discount(
+    state: &State, catalog: &Catalog, caster: SeatId, unit: u16, maximum: u16,
+) -> Result<i64, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    let creature_types = crate::game::effects::CREATURE_SUBTYPES;
+    let mut kinds = BTreeSet::new();
+    for permanent in state.battlefield().filter(|card| card.controller == caster && !card.phased_out) {
+        let Some(facts) = frame.current(permanent.reference())? else { continue; };
+        if facts.has_type(CardType::Creature) {
+            if facts.all_creature_types {
+                kinds.extend(creature_types.iter().copied().map(str::to_owned));
+                break;
+            }
+            kinds.extend(facts.subtypes.iter().map(|kind| kind.to_ascii_lowercase()).filter(|kind|
+                creature_types.binary_search(&kind.as_str()).is_ok()));
+        }
+    }
+    Ok(((kinds.len() as i64) * i64::from(unit)).min(i64::from(maximum)))
+}
+
 fn generic_reduction(
     state: &State,
     catalog: &Catalog,
     card: &Card,
     player: &Player,
     targets: &[Target],
+    face: FaceState,
+    bestow: bool,
+    face_down: bool,
 ) -> Result<(i64, i64, [i64; 5], SpendScope, Zone), Error> {
     let casting = || {
-        casting_characteristics(
-            state,
-            catalog,
-            CastingSubject {
-                source: card.reference(),
-                actor: player.id,
-                origin: card.zone,
-            },
-        )
+        let subject = CastingSubject {
+            source: card.reference(),
+            actor: player.id,
+            origin: card.zone,
+        };
+        if face_down {
+            crate::game::layers::prospective_disguise_facts(state, catalog, subject)
+        } else {
+            casting_characteristics_for_method(state, catalog, subject, face, bestow)
+        }
     };
+    let preparing_inset = card.zone == Zone::Battlefield && face == FaceState::Back;
     let mut subject = (catalog.schema_version() >= 4).then(casting).transpose()?;
     let default_destination = match subject.as_ref() {
         Some(facts) => spell_destination(|kind| facts.has_type(kind)),
@@ -408,6 +601,18 @@ fn generic_reduction(
             let printed = definition(catalog, card)?;
             spell_destination(|kind| printed.has_type(kind))
         }
+    };
+    let printed_cost_has_x = if face_down || subject.is_none() {
+        false
+    } else {
+        let printed = definition(catalog, card)?;
+        let primary = printed.spell_ability();
+        let secondary = printed.secondary_face.as_ref().and_then(|face| face.abilities.iter()
+            .find(|ability| ability.kind == AbilityKind::Spell));
+        match face {
+            FaceState::Front => primary,
+            FaceState::Back => secondary,
+        }.and_then(|program| program.costs.as_ref()).is_some_and(|cost| cost.x_units > 0)
     };
     let spend_scope = match subject.as_ref() {
         Some(facts) => SpendScope::Context(
@@ -417,7 +622,14 @@ fn generic_reduction(
                 card.zone,
                 false,
             )
-            .with_subtypes(facts.subtypes.iter().map(String::as_str)),
+            .with_spell_identity(
+                facts.legendary,
+                facts.has_keyword(crate::game::artifacts::Keyword::Devoid),
+                preparing_inset || card.owner == player.id,
+            )
+            .with_subtypes(facts.subtypes.iter().map(String::as_str))
+            .with_all_creature_types(facts.all_creature_types)
+            .with_prospective_cast(face_down, facts.mana_value, printed_cost_has_x),
         ),
         None => SpendScope::Other,
     };
@@ -432,14 +644,15 @@ fn generic_reduction(
                 && state.synthetic_token_form(source.reference()).is_none()
         })
         .map(|source| (source, false));
-    for (source, own_spell) in std::iter::once((card, true)).chain(ambient) {
+    for (source, own_spell) in (!face_down && !preparing_inset).then_some((card, true)).into_iter().chain(ambient) {
         let source_def = definition(catalog, source)?;
-        for ability in &source_def.abilities {
+        for ability in source_def.live_programs(source) {
             let AbilityKind::CastCost { modifier } = &ability.kind else {
                 continue;
             };
             if !own_spell
-                && !crate::game::layers::class_level_ability_active(
+                && !crate::game::layers::component_ability_active(
+                    state,
                     source,
                     source_def,
                     &ability.id,
@@ -450,7 +663,8 @@ fn generic_reduction(
             if modifier.applies_to_self != own_spell {
                 continue;
             }
-            if !modifier_applies_to_caster(modifier.affected_controller, source.controller, player.id)
+            let controller = if own_spell { player.id } else { source.controller };
+            if !modifier_applies_to_caster(modifier.affected_controller, controller, player.id)
             {
                 continue;
             }
@@ -511,6 +725,151 @@ fn generic_reduction(
                     continue;
                 }
                 match &modifier.rule {
+                    Some(CastPriceRule::AuraOnAttachedObject) => {
+                        if !declared_targets::includes_attached_object(state, source, targets) {
+                            continue;
+                        }
+                    }
+                    Some(CastPriceRule::InstantOrSorceryTargetColors { reduction }) => {
+                        if !declared_targets::includes_instant_or_sorcery(state, catalog, targets)? {
+                            continue;
+                        }
+                        for (total, amount) in colors.iter_mut().zip(reduction) {
+                            *total = total.saturating_sub(i64::from(*amount));
+                        }
+                    }
+                    Some(CastPriceRule::DistinctTargets { creatures_only }) => {
+                        let count = declared_targets::distinct_count(state, catalog, targets, *creatures_only)?;
+                        total_increase = total_increase.saturating_add(count.saturating_mul(i64::from(modifier.generic_increase)));
+                        total_reduction = total_reduction.saturating_add(count.saturating_mul(i64::from(modifier.generic_reduction)));
+                        continue;
+                    }
+                    Some(CastPriceRule::NotCastersTurn) if state.active_player() == player.id => continue,
+                    Some(CastPriceRule::ChosenCreatureType { colored_reduction }) => {
+                        let Some(chosen) = state.chosen_creature_type(source.reference()) else {
+                            continue;
+                        };
+                        if !facts.all_creature_types && !facts.subtypes.iter().any(|kind| kind.eq_ignore_ascii_case(chosen)) {
+                            continue;
+                        }
+                        for (total, reduction) in colors.iter_mut().zip(colored_reduction) {
+                            *total = total.saturating_sub(i64::from(*reduction));
+                        }
+                    }
+                    Some(CastPriceRule::ControllerLifeBelowStart) => {
+                        let missing = i64::from(state.config().starting_life) - i64::from(player.life);
+                        total_reduction = total_reduction.saturating_add(
+                            missing.max(0).saturating_mul(i64::from(modifier.generic_reduction)),
+                        );
+                        continue;
+                    }
+                    Some(CastPriceRule::BattlefieldAndPlayerCounters) => {
+                        let mut count = 0i64;
+                        for active in state.players().iter().filter(|seat| seat.in_game) {
+                            let total = state.player_counter_total(active.id)?;
+                            count = count.saturating_add(i64::try_from(total).unwrap_or(i64::MAX));
+                        }
+                        for permanent in state.battlefield().filter(|card| !card.phased_out) {
+                            for amount in permanent.counters.values() {
+                                count = count.saturating_add(i64::from(*amount));
+                            }
+                        }
+                        total_reduction = total_reduction.saturating_add(
+                            count.saturating_mul(i64::from(modifier.generic_reduction)),
+                        );
+                        continue;
+                    }
+                    Some(CastPriceRule::OpponentBattlefieldCountAdvantage { card_type, minimum }) => {
+                        let (own, maximum) = public_battlefield_count_pair(state, catalog, player.id, *card_type)?;
+                        if maximum.saturating_sub(own) < i64::from(*minimum) {
+                            continue;
+                        }
+                    }
+                    Some(CastPriceRule::MaximumOpponentBattlefieldCount { card_type }) => {
+                        let (_, maximum) = public_battlefield_count_pair(state, catalog, player.id, *card_type)?;
+                        total_reduction = total_reduction.saturating_add(
+                            maximum.saturating_mul(i64::from(modifier.generic_reduction)),
+                        );
+                        continue;
+                    }
+                    Some(CastPriceRule::OpponentWithoutBasicLand) => {
+                        if !opponent_limits::land_threshold(state, catalog, player.id, None)? {
+                            continue;
+                        }
+                    }
+                    Some(CastPriceRule::OpponentLandThreshold { minimum }) => {
+                        if !opponent_limits::land_threshold(state, catalog, player.id, Some(*minimum))? {
+                            continue;
+                        }
+                    }
+                    Some(CastPriceRule::OpponentGraveyardThreshold { minimum }) => {
+                        let condition = crate::game::artifacts::quantity::PublicCondition::OpponentGraveyardCountAtLeast {
+                            minimum: *minimum,
+                        };
+                        if !public_condition_holds(state, catalog, &condition, context, None)? {
+                            continue;
+                        }
+                    }
+                    Some(CastPriceRule::OpponentWithEmptyHand) => {
+                        if !state.players().iter().any(|opponent| {
+                            opponent.in_game && opponent.id != player.id
+                                && state.objects_in(opponent.id, Zone::Hand).is_empty()
+                        }) {
+                            continue;
+                        }
+                    }
+                    Some(CastPriceRule::OpponentCastTwoSpells) => {
+                        if !has_event_time(state) {
+                            return Err(Error::new(ErrorCode::InvalidState, "opponent cast threshold requires timed casts"));
+                        }
+                        if state.players().iter().any(|opponent| {
+                            opponent.in_game && opponent.id != player.id
+                                && journal(state).iter().filter(|row| {
+                                    matches!(row.kind, EventKind::SpellCast { seat, .. } if seat == opponent.id)
+                                        && event_time(state, row.id).is_some_and(|stamp| stamp.turn_sequence == state.turn_sequence())
+                                }).take(2).count() == 2
+                        }) {
+                            colors[ManaColor::Blue.index()] = colors[ManaColor::Blue.index()].saturating_sub(1);
+                        }
+                    }
+                    Some(CastPriceRule::ColoredPerObject { color }) => {
+                        let quantity = modifier.quantity.as_ref().ok_or_else(|| {
+                            Error::new(ErrorCode::InvalidArtifact, "colored per-object reduction requires a quantity")
+                        })?;
+                        let stage = if quantity.needs_completed_stats() {
+                            ReadStage::Complete
+                        } else {
+                            ReadStage::StablePublic
+                        };
+                        let units = read_quantity_wide(state, catalog, quantity, context, stage)?
+                            .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "colored reduction count is unavailable"))?;
+                        colors[color.index()] = colors[color.index()].saturating_sub(units.max(0));
+                        continue;
+                    }
+                    Some(CastPriceRule::FirstOwnXSpell) => {
+                        let printed = definition(catalog, card)?;
+                        let subject = match face {
+                            FaceState::Front => printed.spell_ability(),
+                            FaceState::Back => printed.secondary_face.as_ref().and_then(|back|
+                                back.abilities.iter().find(|program| program.kind == AbilityKind::Spell)),
+                        };
+                        if face_down || !subject.is_some_and(spell_has_x_cost)
+                            || !is_first_own_x_spell(state, catalog, player.id)?
+                        {
+                            continue;
+                        }
+                    }
+                    Some(CastPriceRule::FirstMatchingSpell) => {
+                        if !is_first_matching_spell(state, player.id, &modifier.predicate, context)? {
+                            continue;
+                        }
+                    }
+                    Some(CastPriceRule::ControlledCreatureTypes { maximum }) => {
+                        total_reduction = total_reduction.saturating_add(controlled_creature_type_discount(
+                            state, catalog, player.id, modifier.generic_reduction, *maximum,
+                        )?);
+                        continue;
+                    }
                     Some(CastPriceRule::SecondSpell) => {
                         if !has_event_time(state) {
                             return Err(Error::new(ErrorCode::InvalidState, "spell ordinal requires timed casts"));
@@ -592,10 +951,29 @@ fn generic_reduction(
         let facts = subject
             .as_ref()
             .expect("next-spell cost grant prepares spell facts");
-        let granted = state.next_spell_cost_reduction(player.id, facts, card.face_down);
+        let granted = state.next_spell_cost_reduction(player.id, facts, face_down);
         total_reduction = total_reduction.saturating_add(granted);
     }
     Ok((total_increase, total_reduction, colors, spend_scope, default_destination))
+}
+
+fn public_battlefield_count_pair(
+    state: &State,
+    catalog: &Catalog,
+    caster: SeatId,
+    card_type: CardType,
+) -> Result<(i64, i64), Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut counts = std::collections::BTreeMap::<SeatId, i64>::new();
+    for card in state.battlefield().filter(|card| !card.phased_out) {
+        if frame.current(card.reference())?.is_some_and(|facts| facts.has_type(card_type)) {
+            let count = counts.entry(card.controller).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+    let maximum = state.players().iter().filter(|seat| seat.in_game && seat.id != caster)
+        .filter_map(|seat| counts.get(&seat.id).copied()).max().unwrap_or(0);
+    Ok((counts.get(&caster).copied().unwrap_or(0), maximum))
 }
 
 fn controls_legendary_spell_enabler(
@@ -616,6 +994,88 @@ fn controls_legendary_spell_enabler(
         }
     }
     Ok(false)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct BuybackPrice<'a> {
+    pub mana: ManaCost,
+    pub graveyard_resolution: bool,
+    additional: &'a [crate::game::artifacts::cast_permissions::BuybackAdditionalCost],
+}
+
+impl BuybackPrice<'_> {
+    pub fn life(self) -> u32 {
+        use crate::game::artifacts::cast_permissions::BuybackAdditionalCost;
+        match self.additional.first() {
+            Some(BuybackAdditionalCost::LifePayment { amount }) => *amount,
+            _ => 0,
+        }
+    }
+
+    pub(super) fn for_quote(self, quote: &CastQuote<'_>) -> bool {
+        if self.additional.is_empty() {
+            return quote.default_destination == Zone::Battlefield
+                || (quote.default_destination == Zone::Graveyard && self.graveyard_resolution);
+        }
+        quote.default_destination == Zone::Graveyard && quote.ability.costs.is_none()
+    }
+
+    pub(super) fn object_spec(self) -> crate::game::artifacts::cost::CostSpec {
+        use crate::game::artifacts::cast_permissions::BuybackAdditionalCost;
+        let mut spec = crate::game::artifacts::cost::CostSpec::default();
+        for term in self.additional {
+            match term {
+                BuybackAdditionalCost::Selected { term } => spec.objects.push(
+                    crate::game::artifacts::cost::ObjectCost::Selected { term: term.clone() },
+                ),
+                BuybackAdditionalCost::RandomDiscard { count } => spec.random_discard = *count,
+                BuybackAdditionalCost::LifePayment { .. } => {}
+            }
+        }
+        spec
+    }
+
+    pub fn paid_ability<'a>(self, mut ability: std::borrow::Cow<'a, AbilityDefinition>)
+        -> Result<std::borrow::Cow<'a, AbilityDefinition>, Error>
+    {
+        if self.additional.is_empty() { return Ok(ability); }
+        if ability.costs.is_some() {
+            return Err(Error::new(ErrorCode::InvalidState, "Buyback overlaps another supplemental spell price"));
+        }
+        let spec = self.object_spec();
+        if !spec.objects.is_empty() || spec.random_discard != 0 {
+            ability.to_mut().costs = Some(spec);
+        }
+        Ok(ability)
+    }
+}
+
+/// Resolve the sole optional printed Buyback price on the selected cast face.
+pub(crate) fn buyback_price(version: u16, printed: &CardDefinition, face: FaceState)
+    -> Option<BuybackPrice<'_>>
+{
+    if version < 6 { return None; }
+    let (types, abilities) = match face {
+        FaceState::Front => (&printed.card_types, &printed.abilities),
+        FaceState::Back => {
+            let face = printed.secondary_face.as_ref()?;
+            (&face.card_types, &face.abilities)
+        }
+    };
+    let mut permissions = abilities.iter().filter_map(|ability| match &ability.kind {
+        AbilityKind::CastPermission { permission: permission @ CastPermission::Buyback { .. } } => {
+            Some(permission)
+        }
+        _ => None,
+    });
+    let (mana, additional) = permissions.next()?.buyback_live_price()?;
+    let graveyard_resolution = types.iter().any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery));
+    if permissions.next().is_some() || types.contains(&CardType::Land)
+        || (!additional.is_empty() && !graveyard_resolution)
+    {
+        return None;
+    }
+    Some(BuybackPrice { mana, additional, graveyard_resolution })
 }
 
 fn spell_destination(has_type: impl Fn(CardType) -> bool) -> Zone {
@@ -651,7 +1111,16 @@ pub(crate) fn spell_default_destination(
             "Resolving card definition is missing",
         )
     })?;
-    Ok(spell_destination(|kind| printed.has_type(kind)))
+    // Copies have no paid cast receipt, so use the registered face of the
+    // exact copied program rather than reclassifying the other half.
+    let secondary = printed.secondary_face.as_ref().filter(|face| {
+        entry.object.program.ability.as_deref().is_some_and(|id|
+            face.abilities.iter().any(|ability| ability.id == id))
+    });
+    Ok(spell_destination(|kind| secondary.map_or_else(
+        || printed.has_type(kind),
+        |face| face.card_types.contains(&kind),
+    )))
 }
 
 /// Single authoritative candidate check shared by Escape offering,
@@ -779,6 +1248,8 @@ mod tests {
         ] {
             let (before_reduction, price) = quoted_prices(&base, 0, 2, 1, permission);
             let quote = CastQuote {
+                offering: None,
+                harmonize: None,
                 ability: std::borrow::Cow::Borrowed(&ability), price, before_reduction, reduction: 1,
                 spend_scope: SpendScope::Other, default_destination: Zone::Graveyard,
                 path: CastPath {

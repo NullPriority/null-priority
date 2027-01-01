@@ -116,7 +116,8 @@ pub fn prepare_aura_entry(
     entry: AuraEntry,
 ) -> Result<AuraEntryProgress, Error> {
     let card = state.object(source)?;
-    let admitted = aura_enchant(catalog, card);
+    let bestowed = bestowed_enchant(catalog, card);
+    let admitted = aura_enchant(catalog, card).or(bestowed.as_ref());
     if admitted != Some(spec) {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
@@ -480,7 +481,7 @@ pub(crate) fn current_umbra_sources(
             .catalog()
             .card(&state.object(aura)?.definition)
             .ok_or_else(|| invalid_state("Umbra source has no printed definition"))?;
-        for ability in &source_definition.abilities {
+        for ability in source_definition.live_programs(state.object(aura)?) {
             if matches!(ability.kind, AbilityKind::UmbraArmor) {
                 protections.push(UmbraLink {
                     aura,
@@ -528,7 +529,7 @@ pub(crate) fn ongoing_attachment_is_legal_in(
         &recipient.protection,
         Some(ProtectionSource::from_facts(facts)),
     )? {
-        let Some(other) = characteristics.protection_without_own_color_grant(
+        let Some(other) = characteristics.protection_for_existing_attachment(
             link.recipient, link.source,
         )? else {
             return Ok(false);
@@ -540,7 +541,10 @@ pub(crate) fn ongoing_attachment_is_legal_in(
     if has_subtype(facts, "aura") {
         let source = state.object(link.source)?;
         let granted_predicate;
-        let predicate = if let Some(spec) = aura_enchant(characteristics.catalog(), source) {
+        let bestowed = bestowed_enchant(characteristics.catalog(), source);
+        let predicate = if let Some(spec) = aura_enchant(characteristics.catalog(), source)
+            .or(bestowed.as_ref())
+        {
             let Some(pred) = &spec.predicate else {
                 return Ok(false);
             };
@@ -605,58 +609,87 @@ pub(crate) fn prepare_controlled_attachments(
     let read = CharacteristicRead::new(state, catalog);
     let mut result = BTreeMap::new();
     for source in state.battlefield().filter(|card| card.controller == actor && !card.phased_out) {
-        let reference = source.reference();
-        let Some(facts) = read.current(reference)? else { continue; };
-        let mut effect = None;
-        let legal = if has_subtype(&facts, "aura") {
-            if let Some(enchant) = aura_enchant(catalog, source) {
-                aura_can_attach(&facts)? && match recipient {
-                    AttachmentTarget::Object(object) => {
-                        if let Some(predicate) = &enchant.predicate {
-                            eligible_attachment_recipient(&read, &facts, actor, object, predicate)?
-                        } else {
-                            false
-                        }
-                    }
-                    AttachmentTarget::Player(seat) => {
-                        enchant.player.is_some() && live_player(state, seat)
-                    }
-                }
-            } else if crate::game::layers::has_granted_enchant_creature(state, reference) {
-                aura_can_attach(&facts)? && match recipient {
-                    AttachmentTarget::Object(object) => eligible_attachment_recipient(
-                        &read,
-                        &facts,
-                        actor,
-                        object,
-                        &creature_predicate(ControllerRelation::Any, false),
-                    )?,
-                    AttachmentTarget::Player(_) => false,
-                }
-            } else {
-                return Err(unsupported("A controlled Aura needs its admitted Enchant restriction"));
-            }
-        } else if has_subtype(&facts, "equipment") {
-            let AttachmentTarget::Object(object) = recipient else { continue; };
-            let Some(attach_effect) = resolve_equipment_mode(&read, &facts)? else { continue; };
-            effect = attach_effect;
-            eligible_attachment_recipient(
-                &read,
-                &facts,
-                actor,
-                object,
-                &creature_predicate(ControllerRelation::Any, false),
-            )?
-        } else {
-            false
-        };
-        if legal {
-            result.insert(reference, PreparedControlledAttachment {
-                source: reference, recipient, previous: source.attached_to, effect,
-            });
+        if let Some(plan) = prepare_one_controlled_attachment(state, catalog, &read, source, actor, recipient)? {
+            result.insert(plan.source, plan);
         }
     }
     Ok(result)
+}
+
+pub(crate) fn prepare_controlled_attachment(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    recipient: AttachmentTarget,
+) -> Result<Option<PreparedControlledAttachment>, Error> {
+    let Ok(source) = state.object(source) else {
+        return Ok(None);
+    };
+    if source.zone != Zone::Battlefield || source.phased_out || source.controller != actor {
+        return Ok(None);
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    prepare_one_controlled_attachment(state, catalog, &read, source, actor, recipient)
+}
+
+fn prepare_one_controlled_attachment(
+    state: &State,
+    catalog: &Catalog,
+    read: &CharacteristicRead<'_>,
+    source: &Card,
+    actor: SeatId,
+    recipient: AttachmentTarget,
+) -> Result<Option<PreparedControlledAttachment>, Error> {
+    let reference = source.reference();
+    let Some(facts) = read.current(reference)? else { return Ok(None); };
+    let mut effect = None;
+    let legal = if has_subtype(&facts, "aura") {
+        let bestowed = bestowed_enchant(catalog, source);
+        if let Some(enchant) = aura_enchant(catalog, source).or(bestowed.as_ref()) {
+            aura_can_attach(&facts)? && match recipient {
+                AttachmentTarget::Object(object) => {
+                    if let Some(predicate) = &enchant.predicate {
+                        eligible_attachment_recipient(read, &facts, actor, object, predicate)?
+                    } else {
+                        false
+                    }
+                }
+                AttachmentTarget::Player(seat) => {
+                    enchant.player.is_some() && live_player(state, seat)
+                }
+            }
+        } else if crate::game::layers::has_granted_enchant_creature(state, reference) {
+            aura_can_attach(&facts)? && match recipient {
+                AttachmentTarget::Object(object) => eligible_attachment_recipient(
+                    read,
+                    &facts,
+                    actor,
+                    object,
+                    &creature_predicate(ControllerRelation::Any, false),
+                )?,
+                AttachmentTarget::Player(_) => false,
+            }
+        } else {
+            return Err(unsupported("A controlled Aura needs its admitted Enchant restriction"));
+        }
+    } else if has_subtype(&facts, "equipment") {
+        let AttachmentTarget::Object(object) = recipient else { return Ok(None); };
+        let Some(attach_effect) = resolve_equipment_mode(read, &facts)? else { return Ok(None); };
+        effect = attach_effect;
+        eligible_attachment_recipient(
+            read,
+            &facts,
+            actor,
+            object,
+            &creature_predicate(ControllerRelation::Any, false),
+        )?
+    } else {
+        false
+    };
+    Ok(legal.then_some(PreparedControlledAttachment {
+        source: reference, recipient, previous: source.attached_to, effect,
+    }))
 }
 
 pub fn prepare_equipment_attachment(
@@ -915,10 +948,17 @@ fn resolve_equipment_mode(
     ))
 }
 
+pub(crate) fn bestowed_enchant(catalog: &Catalog, card: &Card) -> Option<AuraEnchant> {
+    if !card.is_bestowed() || catalog.schema_version() < 6 {
+        return None;
+    }
+    crate::game::artifacts::attachment::bestow_enchant(catalog.card(&card.definition)?)
+}
+
 fn aura_enchant<'a>(catalog: &'a Catalog, card: &Card) -> Option<&'a AuraEnchant> {
     catalog
         .card(&card.definition)
-        .and_then(|definition| definition.aura_enchant.as_ref())
+        .and_then(|definition| definition.live_aura_enchant(card))
 }
 
 fn live_player(state: &State, seat: SeatId) -> bool {

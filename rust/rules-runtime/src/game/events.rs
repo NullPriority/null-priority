@@ -6,6 +6,7 @@ use super::wire::Target;
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 
+mod board_mana;
 mod combat_observers;
 mod counters;
 pub(crate) use combat_observers::publish_damage as publish_combat_damage_observers;
@@ -16,15 +17,21 @@ mod destruction_regeneration;
 mod draw_progress;
 mod entry;
 mod entry_observers;
+pub(crate) use entry_observers::shares_public_name;
 mod entry_precommit;
 mod event_context;
 mod event_time_index;
 pub use event_context::{EventChanges, EventScope, event_changes, event_scope, hand_change_owner};
+pub(crate) mod haunt;
 mod history;
 mod library_disclosure;
+pub(crate) use library_disclosure::publish_airbend_arrival;
 mod library_results;
 mod life;
+pub(crate) mod player_speed;
+pub(crate) mod initiative;
 mod life_replacement;
+pub(crate) use life_replacement::{expire_life_gain_prohibitions, prohibit_life_gain_this_turn};
 mod mana_potential;
 mod mana_production;
 mod modifiers;
@@ -72,7 +79,7 @@ pub use destruction_regeneration::{
     prepare_destructions, prune_death_exile_marks,
     resume_destruction, validate_destruction_continuation,
 };
-pub(crate) use draw_progress::{drawn_card_matches, effective_draw_amount_before_attempts};
+pub(crate) use draw_progress::{commit_draw_with_miracle_window, drawn_card_matches, effective_draw_amount_before_attempts, historical_first_draw};
 pub use draw_progress::{
     DrawProgress, DrawReason, DrawReplacementKind, DrawReplacementOutcome,
     DrawReplacementProgress, DrawReplacementSpec, DrawResult, DrawWithReplacementResult,
@@ -86,6 +93,7 @@ pub use draw_progress::{
 pub use history::event_at;
 pub(crate) use history::{crime_events_in_turn, event_at_rows, has_committed_crime_in_turn};
 pub use event_time_index::{EventTimePhase, EventTimeStamp};
+pub(crate) use history::controller_had_battlefield_departure_this_turn;
 pub use library_disclosure::{
     ExileFace, FaceUpExileProof, LibraryRevealReceipt, face_up_exile_proof_matches, face_up_exile_proof_matches_timing,
     public_library_top_matches, publish_effect_discard, publish_face_up_exile,
@@ -94,6 +102,8 @@ pub use library_disclosure::{
 };
 pub(crate) use library_disclosure::{
     publish_hand_disclosure, publish_attacking_opponent_top, publish_opponent_top_for_turn,
+    publish_combat_impulse_exile,
+    is_controller_end_step, publish_end_step_opponent_top, publish_opponent_top_prefix_until_next_own_turn,
     reveal_public_library_top_caused, shuffle_library_below_selection,
     validate_held_public_library_reveal_caused,
 };
@@ -117,7 +127,7 @@ pub use replacement_order::{
     apply_token_creation_replacements, next_offer_for_resume, validate_resume_candidates,
 };
 pub(crate) use life::pay_activation_life;
-pub(crate) use mana_production::mana_modes;
+pub(crate) use mana_production::{exact_mana_cost_payment, mana_modes};
 pub(crate) use mana_production::{
     produce_chosen_effect_mana, produce_effect_mana, produce_fixed_effect_mana,
     publish_resolution_mana_paid, publish_resolution_mana_paid_with_catalog,
@@ -133,6 +143,7 @@ pub use mana_production::{
     mana_was_produced_by_treasure,
     prepare_mana_production,
 };
+pub(crate) use occurrences::publish_spell_mana_paid;
 pub use occurrences::{
     PreparedTargetAnnouncement, TargetedPermanent, TriggerContext, TriggerReceiptId,
     attack_recipient_for_trigger, bound_soulbond_entry,
@@ -146,17 +157,22 @@ pub use occurrences::{
     publish_step,
     validate_trigger_receipt, validate_waiting_trigger_receipts,
 };
-pub(crate) use occurrences::discover_attachment_changed;
+pub(crate) use occurrences::{
+    discover_attachment_changed, publish_transformation, publish_room_unlocked,
+};
 pub use owner::{change_permanent_control, change_permanent_control_caused};
 pub use subscriptions::{
     AttachmentTargetKind, AttackSubject, BecameTargetSubject, BecomesBlockedSubject, BlockSubject,
     BoundMember, Cardinality, CasterScope, DamageRecipientKind, DrawFacts, DrawMode,
-    EntryComparison, InterveningCondition, LibraryTiming, PlayerAttackedAttacker, PlayerAttackedDefender,
+    EntryComparison, InterveningCondition, LibraryTiming, LifeGainScope, PlayerAttackedAttacker, PlayerAttackedDefender,
     SelfCombatDamageRecipient, SourceRoster, StackKindFilter, StepPlayer, SubjectRelation,
     PaidEntryCopyReceipt, Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
+pub(crate) use occurrences::{bound_enlist_donor, publish_enlisted};
+pub(crate) use tap::commit_public_tap_state_snapshot;
 pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
-pub(crate) use tap::{attached_untap_prohibited, pay_selected_tap, validate_selected_tap_payment};
+pub(crate) use tap::{attached_untap_prohibited, pay_power_cost_tap, pay_selected_tap, validate_selected_tap_payment};
+pub(crate) use triggers::created_token_group_firing;
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
     advance_delays, enqueue_reflexive_trigger, has_waiting_trigger_from, next_triggers,
@@ -165,6 +181,7 @@ pub use triggers::{
 };
 pub(crate) use triggers::{enqueue_state_trigger, waiting_triggers_for_source};
 pub use turn_occurrences::controller_created_token_this_turn;
+pub(crate) use turn_occurrences::controller_tokens_created_this_turn;
 pub(crate) use turn_occurrences::opponent_dealt_damage_this_turn;
 
 /// Read committed mana events so a declined or countered trigger does not
@@ -184,6 +201,7 @@ pub(crate) fn mana_added_by_ability_this_turn(
 }
 
 
+pub(crate) use zone::commit_bestowed_spell_to_stack;
 pub use zone::{
     ConditionalEntryCounter, LibraryPlacement, MadnessRedirect, ZoneArrival, ZoneChoice,
     ZoneChoiceKind,
@@ -197,8 +215,14 @@ pub use zone::{
 pub(crate) use zone::{
     commit_effect_sacrifices,
     enter_face_down, ResolvedZoneMoves, commit_permitted_zone_change, commit_stack_spell_zone,
-    validate_permitted_zone_arrival,
+    validate_permitted_zone_arrival, commit_hand_special_exile, place_disguised_spell, resolve_disguised_spell,
 };
+
+pub(crate) fn historical_battlefield_control(
+    state: &State, event: EventId, object: ObjectRef, controller: SeatId,
+) -> bool {
+    history::crime_object_at(state, event, object) == Some((Zone::Battlefield, controller))
+}
 
 #[derive(Debug)]
 pub enum EventError {
@@ -233,6 +257,13 @@ impl From<StateError> for EventError {
 #[serde(transparent)]
 pub struct EventId(pub u64);
 
+/// A public attachment reference captured by the authorized activation owner.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActivationAttachmentSnapshot {
+    pub equipped: Option<ObjectRef>,
+}
+
 impl EventId {
     fn is_zero(&self) -> bool {
         self.0 == 0
@@ -247,18 +278,53 @@ pub struct Event {
     pub kind: EventKind,
 }
 
+/// Locked Offering price and the exact sacrifice occurrence paid for the cast.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfferingPayment {
+    pub subject: ObjectRef,
+    pub departure: EventId,
+    pub credit: crate::game::artifacts::ManaCost,
+    pub colored: [u32; 6],
+    pub generic: u64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 pub enum EventKind {
     Scheduler(SchedulerEvent),
     Combat(super::combat::CombatEvent),
     StateBased(super::sba::SbaEvent),
+    InitiativeChanged {
+        previous: Option<SeatId>,
+        current: Option<SeatId>,
+        origin: initiative::InitiativeOrigin,
+    },
+    DungeonEntered {
+        owner: SeatId,
+        visit: super::effects::dungeon::DungeonVisit,
+        source: ObjectRef,
+        mode: super::effects::dungeon::VentureMode,
+    },
+    DungeonCompleted {
+        owner: SeatId,
+        visit: super::effects::dungeon::DungeonVisit,
+        source: ObjectRef,
+    },
     TriggerDiscovered {
         occurrence: Trigger,
     },
     LandPlayed {
         seat: SeatId,
         land: ObjectRef,
+    },
+    /// The exact exile movement is the cause. A foretold face stays private.
+    HandExileSpecialAction {
+        seat: SeatId,
+        action: crate::game::wire::ExileForLaterKind,
+        spent: super::state::ManaPool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spent_sources: Vec<super::state::SpentManaPortion>,
     },
     ManaAdded {
         seat: SeatId,
@@ -292,6 +358,12 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         treasure: bool,
     },
+    PermanentTransformed {
+        before: CharacteristicFacts,
+        after: CharacteristicFacts,
+        from_face: super::state::FaceState,
+        to_face: super::state::FaceState,
+    },
     TapChanged {
         before: CharacteristicFacts,
         tapped: bool,
@@ -311,6 +383,11 @@ pub enum EventKind {
         bundle: crate::game::artifacts::ManaBundle,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         snow: bool,
+    },
+    SpellManaPaid {
+        seat: SeatId,
+        source: ObjectRef,
+        spent: crate::game::state::ManaPool,
     },
     ResolutionManaPaid {
         stack: crate::game::state::StackId,
@@ -348,7 +425,15 @@ pub enum EventKind {
         controller: SeatId,
         zone_event: EventId,
     },
+    FixedAlternateAuthorized {
+        seat: SeatId,
+        source: ObjectRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        land: Option<CharacteristicFacts>,
+    },
     AbilityActivated {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        equipment_attachment: Option<ActivationAttachmentSnapshot>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         payer_cost: Option<super::artifacts::activation_requirements::PayerCostReceipt>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -365,6 +450,9 @@ pub enum EventKind {
         waterbend: Option<super::artifacts::cost::WaterbendPayment>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         loyalty_x: Option<u32>,
+        /// Authored mana X for a Channel damage activation, sealed at commitment.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel_x: Option<u32>,
     },
     TargetsAnnounced {
         stack: super::state::StackId,
@@ -373,6 +461,11 @@ pub enum EventKind {
         ability: AbilityId,
         targets: Vec<Target>,
         permanents: Vec<TargetedPermanent>,
+    },
+    SpellModifiersGranted {
+        stack: super::state::StackId,
+        controller: SeatId,
+        benefits: Vec<crate::game::artifacts::instruction::CastBenefit>,
     },
     SpellCast {
         seat: SeatId,
@@ -387,6 +480,10 @@ pub enum EventKind {
         kicker_paid: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         warped: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        evoked: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offering: Option<OfferingPayment>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         announced_x: Option<u32>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -431,6 +528,14 @@ pub enum EventKind {
         owner: SeatId,
         contents: Vec<ExileFace>,
     },
+    ForetoldCardsRevealed {
+        owner: SeatId,
+        contents: Vec<ExileFace>,
+    },
+    DisguiseRevealed {
+        owner: SeatId,
+        contents: Vec<ExileFace>,
+    },
     HandRevealed {
         owner: SeatId,
         contents: Vec<ExileFace>,
@@ -455,6 +560,16 @@ pub enum EventKind {
         issued_turn: Option<u64>,
         contents: Vec<ExileFace>,
     },
+    /// Public only after payment and the in-place turn. The cause identifies
+    /// the original manifest receipt on this exact battlefield incarnation.
+    TurnedFaceUp {
+        permanent: ObjectRef,
+        controller: SeatId,
+        facts: Box<CharacteristicFacts>,
+        spent: [u32; 6],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spent_sources: Vec<super::state::SpentManaPortion>,
+    },
     ObjectManifested {
         object: ObjectRef,
         controller: SeatId,
@@ -474,6 +589,11 @@ pub enum EventKind {
     LifeChanged {
         seat: SeatId,
         delta: i32,
+    },
+    PlayerSpeedChanged {
+        seat: SeatId,
+        before: Option<u8>,
+        after: u8,
     },
     LifeGained {
         seat: SeatId,
@@ -505,6 +625,10 @@ pub enum EventKind {
         active: SeatId,
         phased_in: Vec<ObjectRef>,
         phased_out: Vec<ObjectRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        enlisted_power: Vec<(ObjectRef, i32)>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attached_damage_sources: Vec<DamageSource>,
     },
     AttackerBecameBlocked {
         attacker: ObjectRef,
@@ -522,6 +646,12 @@ pub enum EventKind {
         merged_card: crate::game::artifacts::CardId,
     },
     /// CR 716.2a: emitted when a Class permanent's level advances to `level` (2 or 3).
+    RoomUnlocked {
+        permanent: ObjectRef,
+        controller: SeatId,
+        door: super::state::RoomDoor,
+        unlocked_mask: u8,
+    },
     ClassLevelChanged {
         permanent: ObjectRef,
         controller: SeatId,
@@ -574,6 +704,11 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         equipment: Vec<crate::game::attachments::AttachedCombatObserver>,
     },
+    /// Exact attachments to the damaged creature when the causal damage was committed.
+    DamageRecipientAttachments {
+        creature: ObjectRef,
+        providers: Vec<ObjectRef>,
+    },
     RegenerationShieldCreated {
         subject: ObjectRef,
         creator: SeatId,
@@ -616,6 +751,8 @@ pub enum EventKind {
         target: DamageTarget,
         amount: u32,
     },
+    /// CR 702.55: the card exiled by haunt and the exact creature it haunts.
+    HauntLinked { exile: ObjectRef, haunted: ObjectRef, owner: SeatId, card: String, death: EventId },
     DelayedTriggerFired {
         trigger: DelayedTriggerId,
         controller: SeatId,
@@ -649,6 +786,8 @@ pub struct EventState {
     )]
     turn_occurrences: turn_occurrences::TurnOccurrences,
     damage: damage::ModifierState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    life_gain_prohibition: Option<life_replacement::TurnGainProhibition>,
     #[serde(
         default,
         skip_serializing_if = "destruction_regeneration::RegenerationState::is_empty"
@@ -737,6 +876,24 @@ impl EventState {
             {
                 return Err(EventError::Invalid("journal is missing a causal event"));
             }
+            if let EventKind::PermanentTransformed { before, after, from_face, to_face } = &event.kind
+                && (before.reference != after.reference || before.controller != after.controller
+                    || before.zone != Zone::Battlefield || after.zone != Zone::Battlefield
+                    || from_face.toggled() != *to_face)
+            {
+                return Err(EventError::Invalid("malformed committed transformation"));
+            }
+            if matches!(event.kind, EventKind::SpellCast { evoked: true, origin, .. }
+                if origin != Zone::Hand || self.event_time.is_none())
+            {
+                return Err(EventError::Invalid("Evoke requires a committed V6 hand cast"));
+            }
+            if let EventKind::SpellCast { offering: Some(proof), origin, .. } = &event.kind
+                && (*origin != Zone::Hand || self.event_time.is_none()
+                    || proof.departure.is_zero() || proof.departure >= event.id)
+            {
+                return Err(EventError::Invalid("Offering requires a committed hand cast and earlier sacrifice"));
+            }
             if matches!(event.kind, EventKind::Damage { combat, combat_source: Some(_), .. }
                 if !combat || self.event_time.is_none())
             {
@@ -746,6 +903,15 @@ impl EventState {
                 if assigned_target.is_some() != self.event_time.is_some())
             {
                 return Err(EventError::Invalid("damage assignment facts use the wrong event carrier"));
+            }
+            if let EventKind::ZoneChanged { details: Some(details), destination, to, entry, .. } = &event.kind
+                && details.entered_face_down
+                && (self.event_time.is_none() || *destination != Zone::Battlefield
+                    || !entry.as_ref().is_some_and(|facts| {
+                        Some(facts.reference) == *to && facts.zone == Zone::Battlefield
+                    }))
+            {
+                return Err(EventError::Invalid("invalid face-down arrival receipt"));
             }
             if let EventKind::ZoneChanged { details, .. } = &event.kind
                 && details.as_ref().and_then(|details| details.participants).is_some()
@@ -759,6 +925,7 @@ impl EventState {
         if self.event_time.is_none()
             && self.journal.iter().any(|row| matches!(&row.kind,
                 EventKind::SpellCast { spent_sources, .. }
+                    | EventKind::TurnedFaceUp { spent_sources, .. }
                     | EventKind::AbilityActivated { spent_sources, .. } if !spent_sources.is_empty()))
         {
             return Err(EventError::Invalid("final mana attribution requires current event history"));
@@ -793,6 +960,9 @@ impl EventState {
         if self.damage.prevention_prohibited_turn.is_some_and(|turn| turn != committed_turn) {
             return Err(EventError::Invalid("damage prevention prohibition belongs to another turn"));
         }
+        if self.life_gain_prohibition.as_ref().is_some_and(|rule| !rule.valid_for_turn(committed_turn)) {
+            return Err(EventError::Invalid("malformed turn life gain prohibition"));
+        }
         self.trigger_usage.validate(committed_turn)?;
         self.draws.validate_turn(committed_turn)?;
         self.regeneration.validate_turn(committed_turn)
@@ -800,6 +970,7 @@ impl EventState {
 
     pub fn validate_catalog(&self, catalog: &Catalog) -> Result<(), EventError> {
         if catalog.schema_version() < 6 && (self.damage.prevention_prohibited_turn.is_some()
+            || self.life_gain_prohibition.is_some()
             || self.event_time.is_some()
             || self.journal.iter().any(|event| matches!(event.kind,
                 EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
@@ -808,13 +979,29 @@ impl EventState {
                     | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. }
                     | EventKind::Exploited { .. }
                     | EventKind::BecameMonstrous { .. }
+                    | EventKind::PermanentTransformed { .. }
+                    | EventKind::TurnedFaceUp { .. }
                     | EventKind::ClassLevelChanged { .. }
+                    | EventKind::RoomUnlocked { .. }
                     | EventKind::AbilityActivated { payer_cost: Some(_), .. }
                     | EventKind::AbilityActivated { waterbend: Some(_), .. }
                     | EventKind::AbilityActivated { loyalty_x: Some(_), .. }
+                    | EventKind::AbilityActivated { channel_x: Some(_), .. }
+                    | EventKind::AbilityActivated { equipment_attachment: Some(_), .. }
                     | EventKind::PermanentExerted { .. })))
         {
             return Err(EventError::Invalid("event time index requires the V6 carrier"));
+        }
+        for event in &self.journal {
+            if let EventKind::AbilityActivated { ability, equipment_attachment, .. } = &event.kind {
+                let needs_snapshot = catalog.ability(ability).is_some_and(|definition| matches!(
+                    definition.instructions.as_slice(),
+                    [crate::game::artifacts::Operation::PhaseOutEquippedCreature],
+                ));
+                if equipment_attachment.is_some() != needs_snapshot {
+                    return Err(EventError::Invalid("activation attachment snapshot differs from its admitted ability"));
+                }
+            }
         }
         if catalog.schema_version() < 5 && !self.private_zone_links.is_empty() {
             return Err(EventError::Invalid(
@@ -877,12 +1064,12 @@ pub(crate) fn has_event_time(state: &State) -> bool {
     state.events.event_time.is_some()
 }
 
-pub(crate) fn validate_event_time(state: &State) -> Result<(), EventError> {
+pub(crate) fn validate_event_time(state: &State, catalog: &Catalog) -> Result<(), EventError> {
     let Some(index) = &state.events.event_time else { return Ok(()); };
     let actual = &state.events.journal;
     let bounds = actual.first().zip(actual.last()).map(|(first, last)| (first.id, last.id));
     index.validate(bounds, state.revision(), state.turn_sequence(), state.players().len())?;
-    event_context::validate_untap_phasing_receipts(state)
+    event_context::validate_untap_phasing_receipts(state, catalog)
 }
 
 pub(crate) fn validate_turn_occurrences(state: &State) -> Result<(), EventError> {
@@ -899,17 +1086,50 @@ pub(crate) fn validate_turn_occurrences(state: &State) -> Result<(), EventError>
     Ok(())
 }
 
+/// Commander color identity uses designated physical cards and their original
+/// Oracle definitions, regardless of the commanders' current zones or control.
+pub(crate) fn commander_identity_life_due(
+    state: &State, catalog: &super::artifacts::Catalog, seat: SeatId,
+) -> Result<u32, EventError> {
+    let mut colors = [false; 5];
+    for card in state.cards().filter(|card| card.commander.is_some() && card.owner == seat) {
+        let definition = catalog.card(&card.definition)
+            .ok_or(EventError::Invalid("commander definition is absent from the catalog"))?;
+        for color in &definition.color_identity {
+            if let Some(seen) = colors.get_mut(color.index()) {
+                *seen = true;
+            }
+        }
+    }
+    Ok(colors.into_iter().map(u32::from).sum())
+}
+
 /// Validate against the private departure ledger without copying hand or
 /// library identities into the activation announcement.
 pub(crate) fn validate_payer_cost(
-    state: &State, activation: &Event, price: Option<super::artifacts::activation_requirements::ActivationSourcePayment>,
+    state: &State, catalog: &super::artifacts::Catalog, activation: &Event,
+    price: Option<super::artifacts::activation_requirements::ActivationSourcePayment>,
+    chosen_color_mana_price: bool,
 ) -> Result<(), EventError> {
     use super::artifacts::activation_requirements::{ActivationSourcePayment as Price, PayerCostReceipt as Paid};
     use super::artifacts::cost::CostSlotId;
-    let EventKind::AbilityActivated { seat, source, ability, payer_cost, .. } = &activation.kind else {
+    let EventKind::AbilityActivated { seat, source, ability, payer_cost, spent, .. } = &activation.kind else {
         return Err(EventError::Invalid("activation cost lacks an announcement"));
     };
     let invalid = || EventError::Invalid("activation price differs from committed events");
+    if chosen_color_mana_price {
+        let Some(Paid::SourceChosenColorMana { color }) = *payer_cost else {
+            return Err(invalid());
+        };
+        if price.is_some() || color == super::artifacts::ManaColor::Colorless
+            || spent.iter().enumerate().any(|(index, amount)| index != color.index() && *amount != 0)
+            || state.object(*source).is_ok_and(|card| card.zone == Zone::Battlefield
+                && !card.phased_out && state.chosen_color(*source) != Some(color))
+        {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
     let fresh = |id: EventId| {
         id < activation.id && !journal(state).iter().rev().filter(|row|row.id < activation.id)
             .take_while(|row| row.id > id)
@@ -951,6 +1171,18 @@ pub(crate) fn validate_payer_cost(
                 return Err(invalid());
             }
         }
+        (Some(Price::CommanderIdentityLife), Some(Paid::CommanderIdentityLife { amount, paid })) => {
+            if amount != commander_identity_life_due(state, catalog, *seat)? {
+                return Err(invalid());
+            }
+            match paid {
+                None if amount == 0 => {}
+                Some(id) if fresh(id) && amount > 0 && matches!(event_at(state,id).map(|row| &row.kind),
+                    Some(EventKind::ActivationLifePaid { seat:actor,source:object,ability:name,amount: actual })
+                        if actor == seat && object == source && name == ability && *actual == amount) => {}
+                _ => return Err(invalid()),
+            }
+        }
         (Some(Price::HalfLifeUp), Some(Paid::HalfLifeUp { basis, paid })) => {
             let due = Price::half_life_up(basis);
             match paid {
@@ -976,6 +1208,17 @@ pub fn tail(state: &State) -> EventId {
     state.events.last_event()
 }
 
+pub(crate) fn miracle_waiting_for(state: &State, catalog: &Catalog, source: ObjectRef) -> bool {
+    state.events.triggers.waiting()
+        .chain(crate::game::scheduler::pending_trigger_frames(state))
+        .any(|trigger| trigger.source == Some(source)
+            && crate::game::scheduler::miracle::permission(catalog, &trigger.card)
+                .is_some_and(|ability| ability.id == trigger.ability)
+            && crate::game::scheduler::miracle::revealed(
+                state, trigger.controller, source, &trigger.card, trigger.cause,
+            ))
+}
+
 pub(crate) fn last_event_id(state: &State) -> Option<EventId> {
     let id = state.events.last_event();
     (id.0 != 0).then_some(id)
@@ -989,6 +1232,48 @@ pub fn events_after(state: &State, cursor: EventId) -> &[Event] {
 pub fn emit(state: &mut State, kind: EventKind) -> Result<EventId, EventError> {
     let time = state.events.event_time.as_ref().map(|_| EventTimeStamp::capture(state));
     state.events.append_at(None, kind, time)
+}
+
+/// Disclose foretold identities at departure or after a terminal result.
+pub(crate) fn reveal_foretold_cards(
+    state: &mut State,
+    departing: Option<&[SeatId]>,
+) -> Result<(), EventError> {
+    if departing.is_none() && state.result().is_none() {
+        return Err(EventError::Invalid("foretell disclosure requires a terminal result"));
+    }
+    let mut revealed = std::collections::BTreeMap::<SeatId, Vec<ExileFace>>::new();
+    for designation in state.hand_special_exile_actions() {
+        if designation.kind != crate::game::state::ExileDesignationKind::Foretell
+            || departing.is_some_and(|seats| !seats.contains(&designation.actor))
+        {
+            continue;
+        }
+        let card = state.object(designation.object)?;
+        revealed.entry(designation.actor).or_default().push(ExileFace {
+            object: designation.object,
+            definition: card.definition.clone(),
+        });
+    }
+    for (owner, contents) in revealed {
+        emit(state, EventKind::ForetoldCardsRevealed { owner, contents })?;
+    }
+    Ok(())
+}
+
+pub(crate) fn publish_hand_exile_action(
+    state: &mut State,
+    movement: EventId,
+    kind: EventKind,
+) -> Result<EventId, EventError> {
+    mana_production::validate_final_action_mana(state, &kind)?;
+    emit_caused(state, movement, kind)
+}
+
+pub(crate) fn cascade_grant_source_at(
+    state: &State, event: EventId, object: ObjectRef,
+) -> Option<(Zone, SeatId)> {
+    history::crime_object_at(state, event, object)
 }
 
 pub fn emit_caused(
@@ -1146,14 +1431,15 @@ mod transaction_tests {
     #[test]
     fn waterbend_announcement_is_optional_and_preserves_the_locked_price() {
         let mut event = EventKind::AbilityActivated {
-            permanent_types: Vec::new(), payer_cost: None,
+            equipment_attachment: None,
+                permanent_types: Vec::new(), payer_cost: None,
             seat: SeatId(0),
             source: ObjectRef { id: crate::game::state::ObjectId(7), incarnation: 1 },
             ability: "card:activate:one".into(),
             targets: vec![],
             spent: [0; 6],
             spent_sources: vec![],
-            waterbend: None, loyalty_x: None,
+            waterbend: None, loyalty_x: None, channel_x: None,
         };
         let legacy = serde_json::to_string(&event).unwrap();
         assert!(!legacy.contains("waterbend"));

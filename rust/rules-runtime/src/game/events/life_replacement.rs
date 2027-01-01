@@ -119,6 +119,41 @@ impl LifeReplacementRule {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TurnGainProhibition {
+    turn: u64,
+    players: BTreeSet<SeatId>,
+}
+
+impl TurnGainProhibition {
+    pub(super) fn valid_for_turn(&self, turn: u64) -> bool {
+        self.turn == turn && !self.players.is_empty()
+    }
+}
+
+pub(crate) fn prohibit_life_gain_this_turn(state: &mut State, actor: SeatId, opponents_only: bool) {
+    let turn = state.turn_sequence();
+    let players: BTreeSet<_> = crate::game::scheduler::apnap_order(state).into_iter()
+        .filter(|seat| !opponents_only || *seat != actor).collect();
+    if players.is_empty() {
+        return;
+    }
+    let rule = state.events.life_gain_prohibition.get_or_insert_with(|| TurnGainProhibition {
+        turn, players: BTreeSet::new(),
+    });
+    rule.players.extend(players);
+}
+
+pub(crate) fn expire_life_gain_prohibitions(state: &mut State) {
+    state.events.life_gain_prohibition = None;
+}
+
+fn turn_prohibits_gain(state: &State, seat: SeatId) -> bool {
+    state.events.life_gain_prohibition.as_ref().is_some_and(|rule|
+        rule.turn == state.turn_sequence() && rule.players.contains(&seat))
+}
+
 /// Final net outcome of replacing a single player's life-gain or life-loss event.
 /// Exactly one of `gain` or `loss` will be non-zero for a replaced positive event,
 /// or both will be `0` if the event was replaced with no life change.
@@ -317,15 +352,12 @@ pub fn resolve_life_gain(
     seat: SeatId,
     amount: u32,
 ) -> Result<LifeChangeResolution, EventError> {
-    if amount == 0 {
+    if amount == 0 || turn_prohibits_gain(state, seat) {
         return Ok(LifeChangeResolution::default());
     }
     let rules = collect_active_life_rules(state, catalog)?;
     if rules.is_empty() {
-        return Ok(LifeChangeResolution {
-            gain: amount,
-            loss: 0,
-        });
+        return Ok(LifeChangeResolution { gain: amount, loss: 0 });
     }
     let mut used = BTreeSet::new();
     apply_gain_rules_inner(seat, amount, state.active_player(), &rules, &mut used)
@@ -341,6 +373,9 @@ pub fn is_life_gain_prohibited(
     catalog: &Catalog,
     seat: SeatId,
 ) -> Result<bool, EventError> {
+    if turn_prohibits_gain(state, seat) {
+        return Ok(true);
+    }
     let rules = collect_active_life_rules(state, catalog)?;
     Ok(rules.iter().any(|entry| match entry.rule {
         LifeReplacementRule::GainProhibited { scope }
@@ -388,6 +423,12 @@ pub fn resolve_life_loss(
             gain: 0,
             loss: amount,
         });
+    }
+    if is_radiation && turn_prohibits_gain(state, seat) && rules.iter().any(|entry|
+        matches!(entry.rule, LifeReplacementRule::RadiationLossToGain { scope }
+            if scope.matches(seat, entry.controller)))
+    {
+        return Ok(LifeChangeResolution::default());
     }
     let mut used = BTreeSet::new();
     apply_loss_rules_inner(

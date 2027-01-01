@@ -104,6 +104,25 @@ pub(super) fn lower_context_player_damage_amount(
             })?;
             require_exact_keys(hd, &["constant", "direction", "schema_version"])?;
             let hd_sv = hd["schema_version"].as_i64().unwrap_or(0);
+            if hd_sv == 2 {
+                let ability = require_ability(ctx)?;
+                let atom = |field, op, value| serde_json::json!({"field":field,"op":op,"value":value});
+                let upkeep = atom("step", "eq", "upkeep");
+                let opponent = atom("player", "ne", "$source.controller");
+                if hd["constant"].as_i64() != Some(0)
+                    || hd["direction"].as_str() != Some("hand_minus_constant")
+                    || !has_all_caps(ctx, &[
+                        "quantity_expression.upkeep_hand_difference",
+                        "trigger.event.scheduled_player_result",
+                    ])
+                    || ![serde_json::json!({"all":[&upkeep,&opponent]}),
+                        serde_json::json!({"all":[&opponent,&upkeep]})].iter()
+                        .any(|condition| ability.event_condition.as_ref() == Some(condition))
+                {
+                    return Err(err("hand count damage requires the exact opponent upkeep receipt"));
+                }
+                return Ok(AmountExpr::Captured(BoundAmountRef::ContextPlayerHandCount));
+            }
             if !matches!(hd_sv, 1 | 3) {
                 return Err(err(format!(
                     "unsupported hand_difference schema_version {hd_sv}"
@@ -386,6 +405,23 @@ pub(crate) fn lower_damage_w9(
                 ));
             }
             let ability = require_ability(ctx)?;
+            if ability.event == "damage.received"
+                && ability.target_schema.is_none()
+                && has_all_caps(ctx, &[
+                    "damage.amount.positive", "damage.result.player_life",
+                    "damage.source.stack_current_or_lki", "quantity_expression.declared_effect_amount",
+                    "resolution.event_player.fixed_damage", "resolution.target_controller_information",
+                ])
+                && crate::lowering::triggers::combat::damage::is_exact_attached_creature_damage_received(ctx, ability)?
+            {
+                let amount = lower_amount_with_bindings(req_field(map, "amount")?, None, None, ctx.schema_version)?;
+                if amount != AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) {
+                    return Err(err("attached damage requires the exact committed amount"));
+                }
+                return Ok(Operation::DamageToAmount {
+                    amount, recipient: RecipientRef::OccurrenceController,
+                });
+            }
             if ability.event != "permanent.tap"
                 || ability.active_zone != "battlefield"
                 || ability.target_schema.is_some()
@@ -571,6 +607,7 @@ pub(crate) fn lower_damage_w9(
     }
     if ctx.schema_version >= 6 && amount_val.is_object() {
         let amount = lower_amount_with_bindings(amount_val, None, None, ctx.schema_version)?;
+        super::validate_targeted_damage_amount(ctx, amount_val, targets, 0, &amount)?;
         match &amount {
             AmountExpr::Captured(BoundAmountRef::AnnouncedX) => {
                 if !is_spell_source(ctx) {

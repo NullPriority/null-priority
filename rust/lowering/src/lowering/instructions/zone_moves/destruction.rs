@@ -216,6 +216,115 @@ pub(crate) fn lower_destroy(
     }
 
     if ctx.schema_version >= 6
+        && str_field(map, "card") == Some("$event.permanent_object")
+        && is_event_zone(ctx, "damage.received", "battlefield")
+    {
+        require_allowed_keys(map, &["op", "card", "regeneration_prohibited"], "destroy")?;
+        if str_field(map, "op") != Some("destroy")
+            || !targets.is_empty() || !ctx.has_capability("resolution.event_object.fixed_result")
+        {
+            return Err(err("damage-received destruction requires the untargeted damage recipient"));
+        }
+        let regeneration = parse_regeneration(map, "destroy")?;
+        if regeneration == RegenerationPolicy::Prohibited
+            && !ctx.has_capability("permanent.destroy.regeneration_prohibition")
+        {
+            return Err(err("damage-received destruction lacks its declared regeneration prohibition"));
+        }
+        return Ok(Operation::DestroyEventObject {
+            ref_kind: _np_rules_native::game::artifacts::instruction::EventObjectRef::DamagedPermanent,
+            regeneration,
+        });
+    }
+
+    if ctx.schema_version >= 6
+        && is_event_zone(ctx, "resolve", "stack")
+        && ctx.has_capability("permanent.destroy.target_artifact_treasure_result")
+    {
+        use _np_rules_native::game::artifacts::instruction::DestroyAllFollowup;
+        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+        use _np_rules_native::game::artifacts::CardType;
+        require_exact_keys(map, &["op","card","followup"], "artifact destruction followup")?;
+        let expected = ObjectPredicate { zones: vec![Zone::Battlefield],
+            types_any: vec![CardType::Artifact, CardType::Land], ..ObjectPredicate::default() };
+        if str_field(map, "op") != Some("destroy") || str_field(map, "card") != Some("$target.0")
+            || !matches!(targets, [TargetRequirement::Object { predicate }] if predicate == &expected)
+            || !ctx.has_capability("permanent.destroy.effect")
+            || !ctx.has_capability("token.creation.fixed_definition")
+            || !ctx.has_capability("target.revalidate_resolution")
+        {
+            return Err(err("artifact destruction followup needs its one artifact-or-land target"));
+        }
+        let Some(followup) = map.get("followup").and_then(Value::as_object) else {
+            return Err(err("artifact destruction followup must be an object"));
+        };
+        require_exact_keys(followup, &["schema_version","token"], "artifact destruction followup")?;
+        let token = &followup["token"];
+        if followup["schema_version"].as_u64() != Some(1)
+            || token.get("controller").and_then(Value::as_str) != Some("$controller")
+            || token.get("op").and_then(Value::as_str) != Some("create_token")
+            || token.get("quantity").and_then(Value::as_u64) != Some(1)
+            || token.pointer("/characteristics/type_line").and_then(Value::as_str) != Some("Token Artifact — Treasure")
+            || token.pointer("/characteristics/activated_ability_profile").and_then(Value::as_str)
+                != Some("tap_sac_any_color_mana_v1")
+        {
+            return Err(err("artifact destruction followup needs one fixed Treasure"));
+        }
+        let token = crate::lowering::tokens::lower_fixed_token(ctx, token)?;
+        let token = crate::lowering::tokens::register_token(derivatives, token);
+        return Ok(Operation::DestroyAllWithFollowup {
+            batch: DestructionBatch {
+                recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+            scope: ObjectPredicate { zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Artifact], ..ObjectPredicate::default() },
+            followup: DestroyAllFollowup::CreateTokenPerDestroyed { token, tapped: false },
+        });
+    }
+
+    if ctx.schema_version >= 6 && (map.contains_key("revolt_mana_value_destruction_version")
+        || map.contains_key("conditional_destroy_target_state"))
+    {
+        use _np_rules_native::game::artifacts::instruction::CreatureDestructionCondition;
+        if !crate::lowering::targets::is_creature_target_list(targets)
+            || str_field(map, "op") != Some("destroy")
+            || str_field(map, "card") != Some("$target.0")
+            || !ctx.has_capability("permanent.destroy.effect")
+            || !ctx.has_capability("target.revalidate_resolution")
+        {
+            return Err(err("conditional destruction needs its single creature target"));
+        }
+        let condition = if map.contains_key("revolt_mana_value_destruction_version") {
+            require_exact_keys(map, &["op", "card", "revolt_mana_value_destruction_version"], "destroy")?;
+            if map["revolt_mana_value_destruction_version"].as_u64() != Some(1)
+                || !is_event_zone(ctx, "resolve", "stack")
+                || !ctx.has_capability("condition.history.fixed_public_query")
+                || !ctx.has_capability("permanent.destroy.revolt_mana_value")
+            {
+                return Err(err("revolt needs its resolving spell and committed departure query"));
+            }
+            CreatureDestructionCondition::ManaValueWithBattlefieldDeparture { maximum: 2, raised_maximum: 4 }
+        } else {
+            let expected = serde_json::json!({"op":"destroy","card":"$target.0",
+                "conditional_destroy_target_state":1,"target_condition":{"has_any_counter":false,
+                    "queries_any":[{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                        "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                        "owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":true,
+                        "token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]}]}});
+            if expected.as_object() != Some(map)
+                || !is_event_zone(ctx, "spell.cast", "battlefield")
+                || !ctx.has_capability("continuous.resolution.temporary_target_interactions")
+                || !ctx.has_capability("effect.choice.optional_fixed")
+            {
+                return Err(err("conditional destruction needs its resolving tapped-creature check"));
+            }
+            CreatureDestructionCondition::Tapped
+        };
+        return Ok(Operation::DestroyCreatureIf { target: 0, condition });
+    }
+
+    if ctx.schema_version >= 6
         && (map.contains_key("followup")
             || map.contains_key("revolt_mana_value_destruction_version")
             || map.contains_key("conditional_destroy_target_state")
@@ -521,7 +630,11 @@ fn lower_destroy_all_with_followup(
                     err("`destroy_all` create_token followup `tapped` must be boolean")
                 })?,
             };
-            let token_def = crate::lowering::tokens::lower_fixed_token(ctx, &token)?;
+            let mut token_definition = tok_map.clone();
+            token_definition.remove("tapped");
+            let token_def = crate::lowering::tokens::lower_fixed_token(
+                ctx, &Value::Object(token_definition),
+            )?;
             let token_id = crate::lowering::tokens::register_token(derivatives, token_def);
             DestroyAllFollowup::CreateTokenPerDestroyed {
                 token: token_id,
@@ -618,6 +731,92 @@ pub(crate) mod tests {
     use super::super::bounce::lower_bounce;
     use super::super::exile::{lower_exile_all, lower_move_public_zone_set};
     use serde_json::json;
+    #[test]
+    fn targeted_artifact_destruction_counts_only_committed_artifacts_for_treasure() {
+        use _np_rules_native::game::artifacts::instruction::DestroyAllFollowup;
+        let effect = json!({"op":"destroy","card":"$target.0","followup":{"schema_version":1,"token":{
+            "op":"create_token","controller":"$controller","name":"Treasure Token","quantity":1,
+            "characteristics":{"type_line":"Token Artifact — Treasure","literal_token_name_version":1,
+                "activated_ability_profile":"tap_sac_any_color_mana_v1",
+                "display_text":"{T}, Sacrifice this token: Add one mana of any color."}
+        }}});
+        let (record, mut program) = make_ctx_data("resolve","stack",vec![
+            "mana.activated.fixed_output","permanent.destroy.effect",
+            "permanent.destroy.target_artifact_treasure_result","token.creation.fixed_definition",
+            "target.revalidate_resolution",
+        ],vec![effect]);
+        let targets = [TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Artifact, CardType::Land],
+            ..ObjectPredicate::default()
+        }}];
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0])
+                .unwrap().for_instruction(0);
+            let mut derivatives = Vec::new();
+            let operation = crate::lowering::instructions::lower_instruction_with_derivatives(
+                &ctx, &program.abilities[0].effects[0], &targets, &mut derivatives,
+            )?;
+            Ok::<_, crate::lowering::context::LoweringError>((operation, derivatives))
+        };
+        let (operation, derivatives) = lower(&program).unwrap();
+        let [derivative] = derivatives.as_slice() else { panic!("one Treasure derivative") };
+        assert_eq!(derivative.parent_ability, program.abilities[0].key);
+        assert!(matches!(operation, Operation::DestroyAllWithFollowup {
+            batch: DestructionBatch { recipients: RecipientRef::AnnouncedTarget { slot:0 },.. },
+            scope, followup: DestroyAllFollowup::CreateTokenPerDestroyed { token, tapped:false },
+        } if scope.types_all == [CardType::Artifact] && token == derivative.id));
+        program.abilities[0].effects[0]["followup"]["token"]["quantity"] = json!(2);
+        assert!(lower(&program).is_err());
+    }
+
+    #[test]
+    fn tapped_creature_requirement_is_a_destruction_result_guard() {
+        use _np_rules_native::game::artifacts::instruction::CreatureDestructionCondition;
+        let effect = json!({"op":"destroy","card":"$target.0",
+            "conditional_destroy_target_state":1,"target_condition":{"has_any_counter":false,
+                "queries_any":[{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                    "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                    "owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":true,
+                    "token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]}]}});
+        let (record, mut program) = make_ctx_data("spell.cast","battlefield",vec![
+            "permanent.destroy.effect","target.revalidate_resolution",
+            "continuous.resolution.temporary_target_interactions","effect.choice.optional_fixed",
+        ],vec![effect]);
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+            lower_destroy(&ctx, program.abilities[0].effects[0].as_object().unwrap(),
+                &[TargetRequirement::Creature], &mut vec![])
+        };
+        assert_eq!(lower(&program).unwrap(), Operation::DestroyCreatureIf {
+            target:0,condition:CreatureDestructionCondition::Tapped,
+        });
+        program.abilities[0].effects[0]["target_condition"]["queries_any"][0]["tapped"] = json!(false);
+        assert!(lower(&program).is_err());
+    }
+
+    #[test]
+    fn revolt_destruction_checks_threshold_at_resolution_and_rejects_wrong_sources() {
+        use _np_rules_native::game::artifacts::instruction::CreatureDestructionCondition;
+        let effect = json!({"op":"destroy","card":"$target.0","revolt_mana_value_destruction_version":1});
+        let (record, mut program) = make_ctx_data("resolve","stack",vec![
+            "condition.history.fixed_public_query","permanent.destroy.effect",
+            "permanent.destroy.revolt_mana_value","target.revalidate_resolution"
+        ],vec![effect.clone()]);
+        let lower = |program: &CardProgram, targets: &[TargetRequirement]| {
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+            lower_destroy(&ctx, program.abilities[0].effects[0].as_object().unwrap(), targets, &mut vec![])
+        };
+        assert_eq!(lower(&program,&[TargetRequirement::Creature]).unwrap(),
+            Operation::DestroyCreatureIf {
+                target:0, condition: CreatureDestructionCondition::ManaValueWithBattlefieldDeparture {
+                    maximum:2, raised_maximum:4,
+                },
+            });
+        assert!(lower(&program,&[TargetRequirement::Player]).is_err());
+        program.abilities[0].effects[0]["revolt_mana_value_destruction_version"] = json!(2);
+        assert!(lower(&program,&[TargetRequirement::Creature]).is_err());
+    }
+
     pub(crate) fn make_ctx_data(
         event: &str,
         zone: &str,
@@ -674,6 +873,61 @@ pub(crate) mod tests {
         v.as_object().expect("test JSON must be an object")
     }
 
+
+    #[test]
+    fn destruction_followup_preserves_tapped_token_entry() {
+        let creatures = json!({
+            "controller_relation": "any", "target_controller": null, "exclude_source": false,
+            "query": { "zones": ["battlefield"], "types_all": ["creature"] }
+        });
+        let mut node = json!({
+            "op": "destroy_all", "source": "$source", "set": creatures,
+            "followup": {
+                "schema_version": 1,
+                "scope": {
+                    "controller_relation": "any", "target_controller": null, "exclude_source": false,
+                    "query": {"zones": ["battlefield"], "types_all": ["creature"], "token": false}
+                },
+                "effect": {
+                    "op": "create_token", "controller": "$controller", "name": "Treasure Token",
+                    "quantity": 1, "tapped": true, "characteristics": {
+                        "type_line": "Token Artifact \u{2014} Treasure", "literal_token_name_version": 1,
+                        "activated_ability_profile": "tap_sac_any_color_mana_v1",
+                        "display_text": "{T}, Sacrifice this token: Add one mana of any color."
+                    }
+                }
+            }
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![
+            "mana.activated.fixed_output", "permanent.destroy.fixed_set",
+            "permanent.destroy.result_quantity", "token.creation.fixed_definition",
+        ], vec![node.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut tokens = Vec::new();
+        assert!(matches!(lower_destroy_all(&ctx, as_map(&node), &[], &mut tokens).unwrap(),
+            Operation::DestroyAllWithFollowup {
+                followup: DestroyAllFollowup::CreateTokenPerDestroyed { tapped: true, .. }, ..
+            }
+        ));
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].card_types, [CardType::Artifact]);
+        assert_eq!(tokens[0].subtypes, ["treasure"]);
+        use _np_rules_native::game::artifacts::{AbilityKind, ActivationResult, ManaColor, ManaColorDomain, ManaOutput};
+        assert!(matches!(tokens[0].abilities.as_slice(), [ability]
+            if matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.cost.tap_source && activation.cost.sacrifice_source
+                    && matches!(&activation.result,
+                        ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+                        if colors.as_slice() == [ManaColor::White, ManaColor::Blue, ManaColor::Black,
+                            ManaColor::Red, ManaColor::Green]))));
+        let mut invalid_treasure = node.clone();
+        invalid_treasure["followup"]["effect"]["characteristics"]["type_line"] =
+            serde_json::json!("Token Artifact - Treasure");
+        assert!(lower_destroy_all(&ctx, as_map(&invalid_treasure), &[], &mut tokens).is_err());
+        node["followup"]["effect"]["tapped"] = serde_json::json!("true");
+        assert!(lower_destroy_all(&ctx, as_map(&node), &[], &mut tokens).is_err());
+    }
 
     #[test]
     fn destroy_all_followup_rejects_incoherent_or_unknown_count_contracts() {
@@ -1155,6 +1409,29 @@ pub(crate) mod tests {
         );
     }
 
+
+    #[test]
+    fn received_damage_destruction_preserves_declared_regeneration_policy() {
+        use _np_rules_native::game::artifacts::instruction::EventObjectRef;
+        let raw = json!({"op":"destroy","card":"$event.permanent_object","regeneration_prohibited":true});
+        let (record, mut program) = make_ctx_data("damage.received","battlefield",vec![
+            "resolution.event_object.fixed_result",
+            "permanent.destroy.regeneration_prohibition",
+        ],vec![raw.clone()]);
+        let lower = |program: &CardProgram, raw: &Value| {
+            let base = LoweringContext::new(&record,program,6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_destroy(&ctx,as_map(raw),&[],&mut vec![])
+        };
+        assert_eq!(lower(&program,&raw).unwrap(),Operation::DestroyEventObject {
+            ref_kind: EventObjectRef::DamagedPermanent,regeneration: RegenerationPolicy::Prohibited,
+        });
+        let mut forged = raw.clone();
+        forged["regeneration_prohibited"] = json!(false);
+        assert!(lower(&program,&forged).is_err());
+        program.abilities[0].capability_dependencies.retain(|cap| cap != "permanent.destroy.regeneration_prohibition");
+        assert!(lower(&program,&raw).is_err());
+    }
 
     #[test]
     fn wave8m_w8_hooks_validate_and_fail_closed_cleanly() {

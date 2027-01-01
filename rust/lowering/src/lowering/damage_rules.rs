@@ -13,7 +13,7 @@ use _np_rules_native::game::artifacts::damage_rules::{
     PreventionProhibitionScope,
 };
 use _np_rules_native::game::artifacts::object_predicate::{
-    ControllerRelation, CounterMinimumFilter, ObjectPredicate, ObjectStatePredicate,
+    CombatStateFilter, ControllerRelation, CounterMinimumFilter, ObjectPredicate, ObjectStatePredicate,
 };
 use _np_rules_native::game::artifacts::{AbilityKind, CardType, ManaColor};
 use _np_rules_native::game::state::Zone;
@@ -24,6 +24,9 @@ const EVENT_PERMISSION: &str = "damage.permission";
 const HANDLER_QUANTITY_V1: &str = "replacement.damage.quantity.v1";
 const HANDLER_QUANTITY_V2: &str = "replacement.damage.quantity.v2";
 const HANDLER_SOURCE_QUALIFIED_DOUBLE_V1: &str = "replacement.damage.source_qualified_double.v1";
+const HANDLER_EQUIPPED_DOUBLE_DEALT: &str = "replacement.damage.equipped_combat_double_dealt.v1";
+const HANDLER_EQUIPPED_DOUBLE_RECEIVED: &str = "replacement.damage.equipped_combat_double_received.v1";
+const HANDLER_ENCHANTED_DOUBLE_DEALT: &str = "replacement.damage.attached_creature_combat_double.v1";
 const HANDLER_RED_OR_ARTIFACT_BONUS_V1: &str = "replacement.damage.red-or-artifact-bonus.v1";
 const HANDLER_PREVENT_FIXED_V1: &str = "prevention.damage.fixed.v1";
 const HANDLER_PREVENT_FIXED_V2: &str = "prevention.damage.fixed.v2";
@@ -408,6 +411,119 @@ fn lower_quantity_rule(
     finish_rule(ctx, rule)
 }
 
+/// Decode the overloaded legacy characteristic array only for a permanent
+/// recipient. Creature subtype names use the canonical rules vocabulary.
+fn parse_permanent_prevention_query(
+    kinds: Option<&Value>,
+    characteristics: Option<&Value>,
+    relation: Option<&Value>,
+    colors: Option<&Value>,
+    exclude_source: bool,
+) -> LoweringResult<ObjectPredicate> {
+    let invalid = || LoweringError::native("invalid filtered damage recipient");
+    if kinds != Some(&serde_json::json!(["permanent"])) {
+        return Err(invalid());
+    }
+    let relation = exact_str(relation.unwrap_or(&Value::Null), "target_controller_relation")?;
+    let mut query = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: parse_controller_relation(relation, "damage target")?,
+        exclude_source,
+        ..ObjectPredicate::default()
+    };
+    if colors.is_some() {
+        query.colors_any = parse_sorted_colors(colors, "target_colors_any")?;
+        if query.colors_any.is_empty() {
+            return Err(invalid());
+        }
+    }
+    let qualifiers = characteristics.and_then(Value::as_array).ok_or_else(invalid)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for value in qualifiers {
+        let name = exact_str(value, "target characteristic")?;
+        if !seen.insert(name) {
+            return Err(invalid());
+        }
+        match name {
+            "attacking" => query.combat_state = Some(CombatStateFilter::Attacking),
+            "token" => query.token = Some(true),
+            name => {
+                if let Some(card_type) = card_type_from_name(name) {
+                    query.types_all.push(card_type);
+                } else if _np_rules_native::game::effects::CREATURE_SUBTYPES.contains(&name) {
+                    query.subtypes_all.push(name.to_string());
+                } else {
+                    return Err(invalid());
+                }
+            }
+        }
+    }
+    if !query.types_all.contains(&CardType::Creature) {
+        return Err(invalid());
+    }
+    query.types_all.sort();
+    query.subtypes_all.sort();
+    Ok(query)
+}
+
+fn lower_filtered_prevent_all(
+    ctx: &LoweringContext<'_>,
+    entry: &Map<String, Value>,
+    combat: Option<bool>,
+) -> LoweringResult<Option<AbilityKind>> {
+    let scope = entry.get("scope").and_then(Value::as_object).ok_or_else(|| {
+        LoweringError::native("filtered damage prevention scope must be an object")
+    })?;
+    let characteristics = scope.get("target_characteristics_all");
+    let advanced_filter = scope.contains_key("target_colors_any")
+        || scope.get("excluded_target_ref").is_some_and(|value| !value.is_null())
+        || characteristics.and_then(Value::as_array).is_some_and(|items| {
+            items.iter().any(|item| match item.as_str() {
+                Some("token") => true,
+                Some(name) => _np_rules_native::game::effects::CREATURE_SUBTYPES.contains(&name),
+                None => false,
+            })
+        });
+    if !advanced_filter {
+        return Ok(None);
+    }
+    let invalid = || LoweringError::native("unsupported filtered static damage prevention scope");
+    if entry.len() != 3
+        || entry.get("source_controller_turn_only") != Some(&Value::Bool(false))
+        || scope.len() != 15 + usize::from(scope.contains_key("target_colors_any"))
+        || scope.get("target_ref") != Some(&Value::Null)
+        || scope.get("excluded_source_ref") != Some(&Value::Null)
+        || scope.get("source_controller_relation").and_then(Value::as_str) != Some("any")
+        || [
+            "source_characteristics_all", "source_characteristics_any",
+            "source_characteristics_none", "source_colors_any", "source_colors_none",
+            "target_characteristics_any", "target_characteristics_none",
+        ].into_iter().any(|field| !is_empty_array(scope.get(field)))
+    {
+        return Err(invalid());
+    }
+    let exclude_source = match scope.get("excluded_target_ref") {
+        Some(Value::Null) => false,
+        Some(value) if value.as_str() == Some("$source") => true,
+        _ => return Err(invalid()),
+    };
+    let source = match scope.get("source_ref") {
+        Some(Value::Null) => ObjectPredicate::default(),
+        Some(value) if value.as_str() == Some("$source") => ObjectPredicate {
+            is_source: true,
+            ..ObjectPredicate::default()
+        },
+        _ => return Err(invalid()),
+    };
+    let recipient = parse_permanent_prevention_query(
+        scope.get("target_kinds"), characteristics, scope.get("target_controller_relation"),
+        scope.get("target_colors_any"), exclude_source,
+    )?;
+    finish_rule(ctx, DamageRule::PreventMatchingPermanent {
+        source, recipient, combat, amount: None,
+    })
+}
+
 fn lower_fixed_prevention_rule(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -451,6 +567,29 @@ fn lower_fixed_prevention_rule(
         ));
     }
     let is_v2_condition = is_v2 || condition.len() == 9;
+    let target_types = condition.get("target_types_all");
+    if handler_id == HANDLER_PREVENT_FIXED_V1
+        && !is_v2_condition
+        && target_types.and_then(Value::as_array).is_some_and(|items| {
+            items.iter().any(|item| item.as_str().is_some_and(|name|
+                _np_rules_native::game::effects::CREATURE_SUBTYPES.contains(&name)))
+        })
+    {
+        if condition.len() != 6 || !condition.contains_key("combat") {
+            return Err(LoweringError::native("filtered fixed prevention condition fields are closed"));
+        }
+        let recipient = parse_permanent_prevention_query(
+            condition.get("target_kinds"), target_types,
+            condition.get("target_controller_relation"), None, false,
+        )?;
+        let mut source_condition = condition.clone();
+        source_condition.insert("target_types_all".into(), serde_json::json!(["creature"]));
+        let (source, _, combat) =
+            parse_damage_source_and_recipient(&source_condition, false)?;
+        return finish_rule(ctx, DamageRule::PreventMatchingPermanent {
+            source, recipient, combat, amount: Some(amount_i32 as u32),
+        });
+    }
     let (source, mut recipient, combat) =
         parse_damage_source_and_recipient(condition, is_v2_condition)?;
     if handler_id == HANDLER_PREVENT_EQUIPPED_V4 {
@@ -607,6 +746,9 @@ fn lower_prevent_all_rule(
             )));
         }
     };
+    if let Some(rule) = lower_filtered_prevent_all(ctx, entry, combat)? {
+        return Ok(Some(rule));
+    }
     let source_controller_turn_only = match entry.get("source_controller_turn_only") {
         None | Some(Value::Null) => false,
         Some(value) => exact_bool(value, "scope.source_controller_turn_only")?,
@@ -905,6 +1047,17 @@ fn lower_source_qualified_double(
             "unsupported source_qualified_double modification (multiplier={multiplier}, additional={additional})"
         )));
     }
+    if scope == "self_combat_damage_to_player" {
+        if multiplier != 2 {
+            return Err(LoweringError::native("self combat damage doubling requires multiplier 2"));
+        }
+        return finish_rule(ctx, DamageRule::Multiply {
+            factor: 2,
+            source: ObjectPredicate { is_source: true, ..ObjectPredicate::default() },
+            recipient: DamageRecipientPredicate::AnyPlayer,
+            combat: Some(true),
+        });
+    }
     let source = match scope {
         "red_instant_or_sorcery_spell" => ObjectPredicate {
             zones: vec![Zone::Stack],
@@ -961,6 +1114,57 @@ fn lower_source_qualified_double(
             combat: None,
         },
     )
+}
+
+fn lower_attachment_combat_doubling(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    map: &Map<String, Value>,
+    handler: &str,
+) -> LoweringResult<Option<AbilityKind>> {
+    use serde_json::json;
+    let received = handler == HANDLER_EQUIPPED_DOUBLE_RECEIVED;
+    let cap = if handler == HANDLER_ENCHANTED_DOUBLE_DEALT {
+        "damage.replacement.enchanted_creature_combat_double"
+    } else {
+        "damage.replacement.equipped_creature_combat_double"
+    };
+    let (source_types, target_kinds) = if received {
+        (json!(["creature"]), json!(["permanent"]))
+    } else {
+        (json!([]), json!(["player", "permanent"]))
+    };
+    let expected = json!({
+        "handler_id":handler, "event":EVENT_DAMAGE, "schema_version":1,
+        "condition":{
+            "combat":true, "source_controller_relation":"any", "source_types_all":source_types,
+            "target_controller_relation":"any", "target_kinds":target_kinds, "target_types_all":[]
+        },
+        "modification":{"additional":0,"multiplier":2}
+    });
+    if expected.as_object() != Some(map)
+        || ![cap, "attachment.reference.current_or_lki", "damage.replacement.static_quantity"]
+            .into_iter().all(|required| ability.has_capability(required))
+    {
+        return Err(LoweringError::native("unsupported attachment combat damage doubling"));
+    }
+    let source = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        is_source_attached_object: (!received).then_some(true),
+        exclude_attached_object: received,
+        ..ObjectPredicate::default()
+    };
+    finish_rule(ctx, DamageRule::Multiply {
+        factor: 2,
+        source,
+        recipient: if received {
+            DamageRecipientPredicate::SourceAttachedObjectOfType { card_type: CardType::Creature }
+        } else {
+            DamageRecipientPredicate::Any
+        },
+        combat: Some(true),
+    })
 }
 
 fn lower_red_or_artifact_bonus(
@@ -1717,14 +1921,33 @@ pub fn lower_damage_rule(
             Some(handler_id @ (HANDLER_QUANTITY_V1 | HANDLER_QUANTITY_V2)) => {
                 lower_quantity_rule(ctx, map, handler_id)
             }
-            Some(HANDLER_SOURCE_QUALIFIED_DOUBLE_V1) => lower_source_qualified_double(ctx, map),
+            Some(HANDLER_SOURCE_QUALIFIED_DOUBLE_V1) => {
+                if map.get("condition").and_then(|condition| condition.get("scope"))
+                    .and_then(Value::as_str) == Some("self_combat_damage_to_player")
+                    && !["damage.replacement.source_qualified_double", "damage.replacement.static_quantity"]
+                        .into_iter().all(|cap| ability.has_capability(cap))
+                {
+                    return Err(LoweringError::native("self combat damage doubling capability is missing"));
+                }
+                lower_source_qualified_double(ctx, map)
+            }
+            Some(handler @ (HANDLER_EQUIPPED_DOUBLE_DEALT | HANDLER_EQUIPPED_DOUBLE_RECEIVED
+                | HANDLER_ENCHANTED_DOUBLE_DEALT)) => lower_attachment_combat_doubling(ctx, ability, map, handler),
             Some(HANDLER_RED_OR_ARTIFACT_BONUS_V1) => lower_red_or_artifact_bonus(ctx, map),
             Some(
                 handler_id @ (HANDLER_PREVENT_FIXED_V1
                 | HANDLER_PREVENT_FIXED_V2
                 | HANDLER_PREVENT_UNTAPPED_V3
                 | HANDLER_PREVENT_EQUIPPED_V4),
-            ) => lower_fixed_prevention_rule(ctx, map, handler_id),
+            ) => {
+                let lowered = lower_fixed_prevention_rule(ctx, map, handler_id)?;
+                if matches!(lowered, Some(AbilityKind::DamageRule { rule: DamageRule::PreventMatchingPermanent { .. } }))
+                    && !ability.has_capability("damage.prevention.static_fixed")
+                {
+                    return Err(LoweringError::native("filtered fixed prevention requires fixed damage prevention capability"));
+                }
+                Ok(lowered)
+            }
             Some(HANDLER_PREVENT_SELF_COUNTER_V1) => lower_prevent_self_counter_rule(ctx, map),
             Some(handler_id @ (HANDLER_REDIRECT_TO_SOURCE_V1 | HANDLER_REDIRECT_TO_SOURCE_HYPHEN_V1)) => {
                 lower_redirect_to_source_rule(ctx, map, handler_id)
@@ -1776,6 +1999,11 @@ pub fn lower_damage_rule(
                     return Err(LoweringError::native(
                         "attacker prevention requires persistent damage prevention capability",
                     ));
+                }
+                if matches!(lowered, Some(AbilityKind::DamageRule { rule: DamageRule::PreventMatchingPermanent { .. } }))
+                    && !ability.has_capability("damage.prevention.persistent_amount")
+                {
+                    return Err(LoweringError::native("filtered prevention requires persistent damage prevention capability"));
                 }
                 Ok(lowered)
             }
@@ -1863,6 +2091,62 @@ mod tests {
             "combat": combat,
             "exclude_source_ref": exclude_source_ref,
         })
+    }
+
+    #[test]
+    fn filtered_permanent_prevention_preserves_subtype_combat_and_exclusion() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let handler = json!({
+            "handler_id":HANDLER_PREVENT_ALL_V1, "schema_version":1, "event":"damage",
+            "modification":{"amount":"all"},
+            "condition":{"scopes":[{
+                "damage_kind":"any", "source_controller_turn_only":false,
+                "scope":{
+                    "source_controller_relation":"any","target_controller_relation":"source_controller",
+                    "target_kinds":["permanent"],"source_characteristics_all":[],
+                    "source_characteristics_any":[],"source_characteristics_none":[],
+                    "source_colors_any":[],"source_colors_none":[],
+                    "target_characteristics_all":["attacking","creature","soldier"],
+                    "target_characteristics_any":[],"target_characteristics_none":[],
+                    "source_ref":null,"target_ref":null,
+                    "excluded_source_ref":null,"excluded_target_ref":"$source"
+                }
+            }]}
+        });
+        let ability = damage_ability(handler, EVENT_DAMAGE, &["damage.prevention.persistent_amount"]);
+        assert_eq!(lower_damage_rule(&ctx, &ability).unwrap(),
+            Some(AbilityKind::DamageRule { rule: DamageRule::PreventMatchingPermanent {
+                source: ObjectPredicate::default(),
+                recipient: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    subtypes_all: vec!["soldier".to_string()],
+                    exclude_source: true,
+                    combat_state: Some(CombatStateFilter::Attacking),
+                    ..ObjectPredicate::default()
+                },
+                combat: None,
+                amount: None,
+            }}));
+        for (field, value) in [
+            ("target_kinds", json!(["player"])),
+            ("excluded_target_ref", json!("$target.0")),
+            ("target_characteristics_all", json!(["blocking","creature","soldier"])),
+            ("target_characteristics_all", json!(["creature","not-a-creature-type"])),
+            ("extra", json!(true)),
+        ] {
+            let mut bad = ability.clone();
+            bad.handlers[0]["condition"]["scopes"][0]["scope"][field] = value;
+            assert!(lower_damage_rule(&ctx, &bad).is_err());
+        }
+        let mut missing = ability.clone();
+        missing.capability_dependencies.clear();
+        assert!(lower_damage_rule(&ctx, &missing).is_err());
+        let old = LoweringContext::new(&record, &program, 5);
+        assert!(lower_damage_rule(&old, &ability).is_err());
     }
 
     #[test]
@@ -2503,7 +2787,7 @@ mod tests {
                     "modification": { "multiplier": 2, "additional": 0 },
                 }),
                 EVENT_DAMAGE,
-                &[],
+                &["damage.replacement.source_qualified_double", "damage.replacement.static_quantity"],
             )
         };
 
@@ -2593,8 +2877,64 @@ mod tests {
             other => panic!("unexpected ability kind: {other:?}"),
         }
 
-        assert!(lower_damage_rule(&ctx_v6, &make("self_combat_damage_to_player")).is_err());
+        let self_combat = make("self_combat_damage_to_player");
+        assert_eq!(lower_damage_rule(&ctx_v6, &self_combat).unwrap(),
+            Some(AbilityKind::DamageRule { rule: DamageRule::Multiply {
+                factor: 2,
+                source: ObjectPredicate { is_source: true, ..ObjectPredicate::default() },
+                recipient: DamageRecipientPredicate::AnyPlayer,
+                combat: Some(true),
+            }}));
+        let mut malformed = self_combat;
+        malformed.handlers[0]["modification"]["multiplier"] = json!(3);
+        assert!(lower_damage_rule(&ctx_v6, &malformed).is_err());
         assert!(lower_damage_rule(&ctx_v6, &make("source_chosen_creature_type")).is_err());
+    }
+
+    #[test]
+    fn attachment_combat_doubling_keeps_dealer_and_recipient_roles() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        for (handler, cap, received, kinds, source_types) in [
+            (HANDLER_EQUIPPED_DOUBLE_DEALT, "damage.replacement.equipped_creature_combat_double",
+                false, json!(["player","permanent"]), json!([])),
+            (HANDLER_EQUIPPED_DOUBLE_RECEIVED, "damage.replacement.equipped_creature_combat_double",
+                true, json!(["permanent"]), json!(["creature"])),
+            (HANDLER_ENCHANTED_DOUBLE_DEALT, "damage.replacement.enchanted_creature_combat_double",
+                false, json!(["player","permanent"]), json!([])),
+        ] {
+            let ability = damage_ability(json!({
+                "handler_id":handler, "event":EVENT_DAMAGE, "schema_version":1,
+                "condition":{
+                    "combat":true, "source_controller_relation":"any", "source_types_all":source_types,
+                    "target_controller_relation":"any", "target_kinds":kinds, "target_types_all":[]
+                },
+                "modification":{"additional":0,"multiplier":2}
+            }), EVENT_DAMAGE, &[cap, "attachment.reference.current_or_lki",
+                "damage.replacement.static_quantity"]);
+            assert_eq!(lower_damage_rule(&ctx, &ability).unwrap(),
+                Some(AbilityKind::DamageRule { rule: DamageRule::Multiply {
+                    factor: 2,
+                    source: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        is_source_attached_object: (!received).then_some(true),
+                        exclude_attached_object: received,
+                        ..ObjectPredicate::default()
+                    },
+                    recipient: if received {
+                        DamageRecipientPredicate::SourceAttachedObjectOfType { card_type: CardType::Creature }
+                    } else { DamageRecipientPredicate::Any },
+                    combat: Some(true),
+                }}));
+            let mut bad = ability.clone();
+            bad.handlers[0]["condition"]["combat"] = json!(false);
+            assert!(lower_damage_rule(&ctx, &bad).is_err());
+            let mut bad = ability;
+            bad.handlers[0]["modification"]["multiplier"] = json!(3);
+            assert!(lower_damage_rule(&ctx, &bad).is_err());
+        }
     }
 
     #[test]
@@ -2756,7 +3096,8 @@ mod tests {
             }),
         ] {
             let ab = damage_ability(handler, EVENT_DAMAGE, &[]);
-            assert!(lower_damage_rule(&ctx, &ab).unwrap().is_none());
+            let error = lower_damage_rule(&ctx, &ab).unwrap_err();
+            assert_eq!(error.message, "unsupported attachment combat damage doubling");
         }
 
         // A matched pair is one schema-v6 prevention effect, never two independent shields.

@@ -9,15 +9,11 @@
 //! (`"dungeon-room:{dungeon}:{index}"`) match `quorune/dungeon_catalog.py` and
 //! `quorune/dungeon_progress.py` verbatim.
 //!
-//! NOTE ON ROOM TRIGGERED ABILITIES:
-//! In paper MTG, entering a dungeon room triggers that room's ability and
-//! completing a bottommost room removes the dungeon as a state-based action
-//! (CR 704.5t) after that ability leaves the stack. Because `rules-runtime`
-//! does not yet enqueue catalog-backed `dungeon-room:{dungeon}:{index}` stack
-//! triggers, entering a bottommost room records completion immediately and
-//! clears `active` so subsequent ventures advance cleanly to incarnation
-//! `completed + 1`. Each outcome exposes `room_program_key` for follow-up
-//! trigger wiring.
+//! Room triggers enter the ordinary APNAP queue. A bottommost visit remains
+//! active until its original triggers leave the queue and stack or the owner
+//! ventures again.
+
+pub(crate) mod rooms;
 
 use std::collections::BTreeMap;
 
@@ -571,8 +567,8 @@ pub(crate) fn complete_active_if_bottommost(
 /// Validate and commit entering `room` for `player` on `journey`.
 ///
 /// Rejects forged room references, wrong dungeons, backwards/non-adjacent edges,
-/// or entering an active dungeon at a non-zero index. Immediately records
-/// completion when `room` is the bottommost room of its dungeon.
+/// or starting a dungeon at a non-zero index. Only a prior terminal
+/// visit can complete as part of a subsequent venture (CR 309.6).
 pub(crate) fn commit_room_entry(
     journey: &mut DungeonJourney,
     player: SeatId,
@@ -581,10 +577,10 @@ pub(crate) fn commit_room_entry(
 ) -> Result<VentureOutcome, Error> {
     room.validate()?;
     journey.validate()?;
-    // Defensively close an active bottommost visit if one existed.
-    let prior_completion = complete_active_if_bottommost(journey, player)?;
-
-    let entered = match journey.active {
+    // Stage retirement so a forged destination cannot alter the old journey.
+    let mut staged = journey.clone();
+    let prior_completion = complete_active_if_bottommost(&mut staged, player)?;
+    let entered = match staged.active {
         None => {
             if room.index != 0 {
                 return Err(invalid_state(format!(
@@ -593,7 +589,7 @@ pub(crate) fn commit_room_entry(
                     room.index
                 )));
             }
-            let incarnation = journey
+            let incarnation = staged
                 .completed
                 .checked_add(1)
                 .ok_or_else(|| invalid_state("dungeon incarnation overflow"))?;
@@ -616,18 +612,14 @@ pub(crate) fn commit_room_entry(
         }
     };
 
-    journey.active = Some(entered);
-    let completed = if room.is_bottommost() {
-        Some(journey.record_completion(player, room.dungeon, entered.incarnation)?)
-    } else {
-        prior_completion
-    };
+    staged.active = Some(entered);
+    *journey = staged;
 
     Ok(VentureOutcome {
         player,
         entered,
         room_program_key: room.program_key(),
-        completed,
+        completed: prior_completion,
         initiative_changed,
     })
 }
@@ -638,6 +630,7 @@ pub(crate) fn commit_room_entry(
 pub(crate) struct VentureRoomRequest {
     controller: SeatId,
     mode: VentureMode,
+    before: DungeonJourney,
     destinations: Vec<DungeonRoomRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     initiative_changed: Option<(Option<SeatId>, SeatId)>,
@@ -678,9 +671,9 @@ impl VentureRoomRequest {
                 "venture room choice controller is out of the game",
             ));
         }
-        if self.destinations.is_empty() {
+        if self.destinations.len() < 2 {
             return Err(invalid_state(
-                "venture room choice requires at least one destination",
+                "venture room choice requires a branch",
             ));
         }
         let journey = dungeon_state
@@ -689,7 +682,7 @@ impl VentureRoomRequest {
             .unwrap_or_default();
         journey.validate()?;
         let live = next_destinations(&journey, self.mode);
-        if live != self.destinations {
+        if self.before != journey || live != self.destinations {
             return Err(invalid_state(
                 "venture room offer differs from the current dungeon position",
             ));
@@ -807,6 +800,7 @@ fn begin_venture_with_initiative(
         _ => Ok(VentureProgress::Pending(VentureRoomRequest {
             controller,
             mode,
+            before: dungeon_state.journey(controller).cloned().unwrap_or_default(),
             destinations,
             initiative_changed,
         })),
@@ -876,7 +870,7 @@ pub(crate) fn transfer_departing_initiative(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, Catalog,
@@ -921,7 +915,7 @@ mod tests {
                 id: format!("{SPELL_ID}:spell"),
                 kind: AbilityKind::Spell,
                 targets: vec![],
-                instructions: vec![Operation::VentureIntoDungeon],
+                instructions: vec![Operation::Draw { amount: 1 }],
                 costs: None,
                 modes: vec![],
                 mode_count: None,
@@ -941,8 +935,9 @@ mod tests {
         .unwrap()
     }
 
-    fn setup_state(player_count: usize) -> (Catalog, State) {
-        let catalog = dummy_catalog();
+    pub(crate) fn setup_state(player_count: usize) -> (Catalog, State) {
+        let mut catalog = dummy_catalog();
+        catalog.install_dungeon_test_programs().unwrap();
         let players = (0..player_count)
             .map(|i| FixturePlayer {
                 label: format!("P{}", i + 1),
@@ -971,7 +966,7 @@ mod tests {
         (catalog, state)
     }
 
-    fn pick(room: &str) -> Selection {
+    pub(crate) fn pick(room: &str) -> Selection {
         Selection {
             choices: vec![ChoiceInput {
                 slot: DUNGEON_CHOICE_SLOT.into(),
@@ -1024,7 +1019,7 @@ mod tests {
 
     #[test]
     fn ordinary_venture_prompts_advances_and_completes() {
-        let (_catalog, state) = setup_state(2);
+        let (catalog, state) = setup_state(2);
         let mut ds = DungeonState::default();
 
         // 1. Entry prompts all 3 ordinary dungeons.
@@ -1062,35 +1057,40 @@ mod tests {
         let out = req.resume(&mut ds, &state, &pick("lost_mine:3"), ALICE).unwrap();
         assert_eq!(out.entered.room.label(), "Storeroom");
 
-        // 4. Storeroom has a single exit -> Temple of Dumathoin (6) auto-completes!
+        // A single exit enters the final room but does not complete it.
         let out = match begin_venture(&mut ds, &state, ALICE, VentureMode::Ordinary).unwrap() {
             VentureProgress::Complete(out) => out,
-            other => panic!("expected auto-complete, got {other:?}"),
+            other => panic!("expected automatic entry, got {other:?}"),
         };
         assert_eq!(out.entered.room, DungeonRoomRef::new(DungeonId::LostMine, 6));
-        assert_eq!(
-            out.completed,
-            Some(DungeonCompletionEvent {
-                player: ALICE,
-                dungeon: DungeonId::LostMine,
-                incarnation: 1,
-                total_completed: 1,
-            })
-        );
-        let j = ds.journey(ALICE).unwrap();
-        assert!(j.active.is_none());
-        assert_eq!(j.completed_count(), 1);
-        assert_eq!(j.completed_dungeon_count(DungeonId::LostMine), 1);
+        assert!(out.completed.is_none());
+        assert_eq!(ds.journey(ALICE).unwrap().active, Some(out.entered));
+        assert_eq!(ds.journey(ALICE).unwrap().completed_count(), 0);
+        let before = ds.clone();
+        assert!(commit_room_entry(ds.journey_mut(ALICE), ALICE,
+            DungeonRoomRef::new(DungeonId::Tomb, 1), None).is_err());
+        assert_eq!(ds, before);
 
-        let mut replay = state.clone();
-        replay.set_dungeon_state(serde_json::from_slice(&serde_json::to_vec(&ds).unwrap()).unwrap());
-        let gate = crate::game::artifacts::quantity::PublicCondition::ControllerCompletedDungeon;
-        for (seat, expected) in [(ALICE,true),(BOB,false)] {
-            assert_eq!(crate::game::layers::public_condition_holds(
-                &replay, &_catalog, &gate,
-                crate::game::layers::MatchContext { controller:seat, source:None }, None,
-            ).unwrap(), expected);
-        }
+        let check_completed = |journeys: &DungeonState, alice_completed| {
+            let mut replay = state.clone();
+            replay.set_dungeon_state(
+                serde_json::from_slice(&serde_json::to_vec(journeys).unwrap()).unwrap(),
+            );
+            let gate = crate::game::artifacts::quantity::PublicCondition::ControllerCompletedDungeon;
+            for (seat, expected) in [(ALICE, alice_completed), (BOB, false)] {
+                assert_eq!(
+                    crate::game::layers::public_condition_holds(
+                        &replay,
+                        &catalog,
+                        &gate,
+                        crate::game::layers::MatchContext { controller: seat, source: None },
+                        None,
+                    ).unwrap(),
+                    expected,
+                );
+            }
+        };
+        check_completed(&ds, false);
 
         // 5. Next venture starts incarnation 2.
         let req = match begin_venture(&mut ds, &state, ALICE, VentureMode::Ordinary).unwrap() {
@@ -1099,7 +1099,12 @@ mod tests {
         };
         let out = req.resume(&mut ds, &state, &pick("tomb:0"), ALICE).unwrap();
         assert_eq!(out.entered.incarnation, 2);
+        assert_eq!(out.completed, Some(DungeonCompletionEvent {
+            player: ALICE, dungeon: DungeonId::LostMine, incarnation: 1, total_completed: 1,
+        }));
+        assert_eq!(ds.journey(ALICE).unwrap().completed_dungeon_count(DungeonId::LostMine), 1);
         assert_eq!(out.entered.room, DungeonRoomRef::new(DungeonId::Tomb, 0));
+        check_completed(&ds, true);
     }
 
     #[test]

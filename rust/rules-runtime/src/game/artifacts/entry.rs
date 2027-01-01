@@ -611,6 +611,8 @@ pub enum EntryRule {
     NoncastCreatureEntryExile {
         nontoken_only: bool,
     },
+    /// CR 101.2. A live battlefield restriction limits successful draws to one each turn.
+    DrawLimit { opponents_only: bool },
     DrawReplacement {
         rule: DrawReplacementRule,
     },
@@ -619,6 +621,7 @@ pub enum EntryRule {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum EntryAxis {
     Tapped,
+    Prepared,
     Counters,
     IntrinsicCounters,
     Color,
@@ -674,8 +677,8 @@ impl EntryRule {
             | Self::TappedUnlessRevealFromHand { .. }
             | Self::TappedUnlessControlledLandCount { .. }
             | Self::ExternalEntryTapped { .. }
-            | Self::ControlledLandsEnterUntapped
-            | Self::EntersPrepared => EntryAxis::Tapped,
+            | Self::ControlledLandsEnterUntapped => EntryAxis::Tapped,
+            Self::EntersPrepared => EntryAxis::Prepared,
             Self::PlusOneCounters { .. }
             | Self::Counters { .. }
             | Self::MeasuredCounters { .. }
@@ -709,7 +712,7 @@ impl EntryRule {
             Self::ModifiesEntryCounters { .. }
             | Self::ExternalEntryCounters { .. }
             | Self::GraveyardExileReplacement { .. }
-            | Self::DrawReplacement { .. } => EntryAxis::CounterModifier,
+            | Self::DrawReplacement { .. } | Self::DrawLimit { .. } => EntryAxis::CounterModifier,
         }
     }
 
@@ -758,7 +761,7 @@ impl EntryRule {
             | Self::GraveyardExileReplacement { .. }
             | Self::SelfDeathToLibrary { .. }
             | Self::NoncastCreatureEntryExile { .. }
-            | Self::DrawReplacement { .. } => true,
+            | Self::DrawReplacement { .. } | Self::DrawLimit { .. } => true,
             Self::Tapped
             | Self::PlusOneCounters { .. }
             | Self::TappedUnlessLifePaid { .. }
@@ -846,6 +849,9 @@ impl EntryRule {
     /// before runtime entry execution.
     pub fn validate_for_definition(&self, definition: &CardDefinition) -> Result<(), Error> {
         match self {
+            Self::EntersPrepared if definition.prepared_inset().is_none() => {
+                return Err(invalid_artifact("prepared entry requires its exact printed inset"));
+            }
             Self::KeywordCounterChoice { .. } if !definition.has_type(CardType::Creature) => {
                 return Err(invalid_artifact("keyword counter choice requires a creature"));
             }
@@ -1429,6 +1435,7 @@ impl EntryRule {
             | Self::NoncastCreatureEntryExile { .. }
             | Self::ControlledLandsEnterUntapped
             | Self::EntersPrepared => Ok(()),
+            Self::DrawLimit { .. } => Ok(()),
             Self::DrawReplacement { rule } => rule.validate(),
             Self::ReadAhead { chapters } => {
                 if chapters.is_empty()

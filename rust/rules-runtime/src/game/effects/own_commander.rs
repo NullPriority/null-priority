@@ -526,7 +526,11 @@ mod tests {
             mana_cost: Some(cost(2, 1)), // back MV 3 -> total MV 5 (CR 709.4b)
             aura_enchant: None,
             saga_final_chapter: None,
-            abilities: vec![],
+            abilities: vec![simple_ability(
+                &format!("{CMD_SPLIT_ID}:spell:back"),
+                AbilityKind::Spell,
+                vec![],
+            )],
         });
 
         let beacon_ab = simple_ability(

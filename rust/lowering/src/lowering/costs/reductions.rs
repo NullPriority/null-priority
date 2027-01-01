@@ -30,15 +30,34 @@ fn require_exact_keys(map: &Map<String, Value>, required: &[&str]) -> LoweringRe
 }
 
 fn lower_spell_query(value: &Value, schema_version: u16) -> LoweringResult<ObjectPredicate> {
-    lower_object_predicate(
+    let predicate = lower_object_predicate(
         value,
-        &[],
+        &[Zone::Stack],
         ControllerRelation::Any,
         false,
         schema_version,
         false,
         false,
-    )
+    )?;
+    let closed = ObjectPredicate {
+        types_all: predicate.types_all.clone(),
+        types_any: predicate.types_any.clone(),
+        colors_any: predicate.colors_any.clone(),
+        colors_all: predicate.colors_all.clone(),
+        subtypes_all: predicate.subtypes_all.clone(),
+        ..unrestricted_spell_query()
+    };
+    if predicate != closed {
+        return Err(err("next-spell predicate requires projected spell characteristics"));
+    }
+    Ok(predicate)
+}
+
+fn unrestricted_spell_query() -> ObjectPredicate {
+    ObjectPredicate {
+        zones: vec![Zone::Stack],
+        ..ObjectPredicate::default()
+    }
 }
 
 fn is_instant_or_sorcery_query(pred: &ObjectPredicate) -> bool {
@@ -49,7 +68,7 @@ fn is_instant_or_sorcery_query(pred: &ObjectPredicate) -> bool {
     *pred
         == ObjectPredicate {
             types_any: pred.types_any.clone(),
-            ..ObjectPredicate::default()
+            ..unrestricted_spell_query()
         }
         && types == expected
 }
@@ -63,7 +82,7 @@ fn is_red_or_green_creature_query(pred: &ObjectPredicate) -> bool {
         == ObjectPredicate {
             types_any: vec![CardType::Creature],
             colors_any: pred.colors_any.clone(),
-            ..ObjectPredicate::default()
+            ..unrestricted_spell_query()
         }
         && colors == expected
 }
@@ -76,7 +95,7 @@ fn is_artifact_creature_query(pred: &ObjectPredicate) -> bool {
     *pred
         == ObjectPredicate {
             types_all: pred.types_all.clone(),
-            ..ObjectPredicate::default()
+            ..unrestricted_spell_query()
         }
         && types == expected
 }
@@ -85,7 +104,7 @@ fn is_spacecraft_query(pred: &ObjectPredicate) -> bool {
     *pred
         == ObjectPredicate {
             subtypes_all: vec!["spacecraft".to_string()],
-            ..ObjectPredicate::default()
+            ..unrestricted_spell_query()
         }
 }
 
@@ -138,7 +157,7 @@ fn lower_v1_amount(value: &Value, schema_version: u16) -> LoweringResult<NextSpe
                 .ok_or_else(|| err("quantity requires `query`"))?;
             let query = lower_object_predicate(
                 query_val,
-                &[],
+                &[Zone::Battlefield],
                 ControllerRelation::ContextController,
                 false,
                 schema_version,
@@ -258,7 +277,7 @@ pub(crate) fn lower_grant_next_spell_cost_reduction(
                 ctx.schema_version,
             )?;
             let canonical_ok = if face_down_only {
-                predicate == ObjectPredicate::default()
+                predicate == unrestricted_spell_query()
             } else {
                 is_instant_or_sorcery_query(&predicate)
             };
@@ -317,13 +336,9 @@ pub(crate) fn lower_grant_next_spell_cost_reduction(
                     "grant_next_spell_cost_reduction schema 4 requires red or green creature spell_query",
                 ));
             }
-            vec![NextSpellCostGrant {
-                predicate,
-                amount: NextSpellCostAmount::WithoutManaCost,
-                face_down_only: false,
-                recurring: false,
-                duration: NextSpellCostDuration::UntilEndOfTurn,
-            }]
+            return Err(err(
+                "one-shot mana waiver requires alternate pricing on every otherwise authorized spell origin",
+            ));
         }
         5 => {
             require_exact_keys(
@@ -384,4 +399,41 @@ pub(crate) fn lower_grant_next_spell_cost_reduction(
     };
 
     Ok(Operation::GrantNextSpellCostReduction { grants })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord};
+    use serde_json::json;
+
+    #[test]
+    fn next_spell_binds_implicit_stack_scope_and_recurring_face_down_price() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let lower = |node: &Value| {
+            lower_grant_next_spell_cost_reduction(&ctx, node.as_object().unwrap(), &[], &mut vec![])
+        };
+        let mut node = json!({"op":"grant_next_spell_cost_reduction","schema_version":1,"amount":1,
+            "spell_query":{"zones":[],"types_any":["instant","sorcery"]}});
+        let Operation::GrantNextSpellCostReduction { grants } = lower(&node).unwrap() else {
+            panic!("one caster-bound grant expected");
+        };
+        assert!(matches!(grants.as_slice(), [grant] if !grant.recurring
+            && grant.predicate.zones == [Zone::Stack]
+            && grant.predicate.types_any == [CardType::Instant, CardType::Sorcery]));
+        for zones in [json!(["hand"]), json!(["stack", "battlefield"])] {
+            node["spell_query"]["zones"] = zones;
+            assert!(lower(&node).is_err());
+        }
+        node["spell_query"]["zones"] = json!([]);
+        node["spell_query"]["owner"] = json!("$controller");
+        assert!(lower(&node).is_err());
+        let node = json!({"op":"grant_next_spell_cost_reduction","schema_version":2,"amount":1,
+            "face_down_only":true,"spell_query":{"zones":[]}});
+        assert!(matches!(lower(&node).unwrap(), Operation::GrantNextSpellCostReduction { grants }
+            if matches!(grants.as_slice(), [grant] if grant.recurring && grant.face_down_only
+                && grant.predicate.zones == [Zone::Stack])));
+    }
 }

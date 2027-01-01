@@ -224,6 +224,42 @@ fn effect_moves_a_controlled_creature_to_its_owners_hand_and_invalidates_the_old
 }
 
 #[test]
+fn live_draw_limit_counts_successes_without_attempting_to_draw_from_empty_library() {
+    use crate::game::artifacts::{EntryRule, fixture_ability, fixture_catalog_v6};
+    use crate::game::effects::stateful_tests::{cast, pass_round};
+    for (opponents_only, controller, expected) in [
+        (false, CASTER, 1),
+        (true, OPPONENT, 1),
+        (true, CASTER, 2),
+    ] {
+        let mut spell = fixture_definition(SPELL, CardType::Sorcery, vec![], vec![Operation::Draw { amount: 2 }]);
+        spell.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        let mut source = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+        source.abilities.push(fixture_ability(
+            format!("{CREATURE}:draw-limit"),
+            AbilityKind::Entry { rule: EntryRule::DrawLimit { opponents_only } },
+            vec![], vec![],
+        ));
+        let catalog = Arc::new(fixture_catalog_v6(vec![spell, source]).unwrap());
+        let mut cards = vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, controller, controller, Zone::Battlefield),
+        ];
+        cards.extend((0..expected).map(|_| fixture_card(CREATURE, CASTER, CASTER, Zone::Library)));
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(cards)).unwrap();
+        let spell = game.state.card(game.state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        cast(&mut game, CASTER, spell, None);
+        pass_round(&mut game);
+        let game = Game::restore(catalog, game.snapshot()).unwrap();
+        assert_eq!(game.state.objects_in(CASTER, Zone::Hand).len(), expected);
+        assert!(!game.state.player(CASTER).unwrap().attempted_empty_draw);
+        assert_eq!(events::journal(&game.state).iter().filter(|row| matches!(row.kind,
+            EventKind::CardDrawn { seat: CASTER, .. }
+        )).count(), expected);
+    }
+}
+
+#[test]
 fn targeted_x_draw_uses_the_paid_declaration_and_only_the_announced_player() {
     use crate::game::artifacts::cost::{CostDeclaration, CostSpec, PaidCostReceipt};
     use crate::game::artifacts::fixture_catalog_v6;
@@ -279,6 +315,166 @@ fn targeted_x_draw_uses_the_paid_declaration_and_only_the_announced_player() {
         assert!(state.objects_in(CASTER, Zone::Hand).is_empty());
         assert_eq!(events::journal(&state).iter().filter(|event|
             matches!(event.kind, EventKind::CardDrawn { seat: OPPONENT, .. })).count(), x as usize);
+    }
+}
+
+#[test]
+fn public_graveyard_exile_reads_the_committed_creature_or_noncreature() {
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::instruction_path::EffectCondition;
+
+    let spell = fixture_definition(
+        SPELL, CardType::Instant,
+        vec![TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Graveyard], ..Default::default()
+        }}],
+        vec![Operation::Sequence { body: vec![
+            Operation::Exile { target: 0 },
+            Operation::Conditional {
+                condition: EffectCondition::PriorZoneCardType {
+                    slot: 0, origin: Zone::Graveyard, card_type: CardType::Creature,
+                },
+                then_body: vec![Operation::GainLife { amount: 3 }],
+                else_body: vec![Operation::Draw { amount: 1 }],
+            },
+        ]}],
+    );
+    let mut wrong = spell.clone();
+    wrong.abilities[0].targets[0] = TargetRequirement::Creature;
+    assert!(fixture_catalog_v6(vec![wrong]).is_err());
+    let catalog = fixture_catalog_v6(vec![
+        spell,
+        fixture_definition(CREATURE, CardType::Creature, vec![], vec![]),
+        fixture_definition(MOUNTAIN, CardType::Artifact, vec![], vec![]),
+    ]).unwrap();
+    for (definition, creature) in [(CREATURE, true), (MOUNTAIN, false)] {
+        let mut state = fixture_state(&catalog, vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(definition, OPPONENT, OPPONENT, Zone::Graveyard),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Library),
+        ]);
+        let id = state.objects_in(OPPONENT, Zone::Graveyard)[0];
+        let object = state.card(id).unwrap().reference();
+        let entry = begin_fixture_resolution(&mut state, vec![Target::Object { object }]);
+        let before = state.player(CASTER).unwrap().life;
+        assert!(effects::validate_resolution_targets(&state, &catalog, &entry).unwrap());
+        assert!(matches!(effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)));
+        assert!(state.objects_in(OPPONENT, Zone::Exile).contains(&id));
+        assert_eq!(state.player(CASTER).unwrap().life, before + if creature { 3 } else { 0 });
+        assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), usize::from(!creature));
+    }
+}
+
+#[test]
+fn counterspell_permanent_clause_rejects_an_independently_illegal_permanent() {
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::instruction::CounterTargetDestination;
+
+    for protected in [false, true] {
+        let spell = fixture_definition(
+            SPELL, CardType::Instant,
+            vec![TargetRequirement::StackSpell { exclude_self: true, predicate: None }, TargetRequirement::Creature],
+            vec![
+                Operation::CounterStackTarget { target: 0, destination: CounterTargetDestination::Graveyard },
+                Operation::ReturnToHand { target: 1 },
+            ],
+        );
+        let mut creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+        if protected {
+            creature.keywords.push(Keyword::Hexproof);
+        }
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+        let mut state = fixture_state(&catalog, vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Battlefield),
+        ]);
+        let object = state.battlefield().next().unwrap().reference();
+        let mut entry = begin_fixture_resolution(&mut state, vec![
+            Target::Stack { stack: StackId(7) }, Target::Object { object },
+        ]);
+        entry.instruction = 1;
+        assert!(matches!(
+            (protected, effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap()),
+            (false, EffectProgress::Complete(InstructionOutcome::Applied))
+                | (true, EffectProgress::Complete(InstructionOutcome::Skipped))
+        ));
+        assert_eq!(state.objects_in(OPPONENT, Zone::Hand).contains(&object.id), !protected);
+    }
+}
+
+#[test]
+fn announced_x_damage_and_draw_keep_separate_targets_after_response() {
+    use crate::game::artifacts::cost::{CostDeclaration, CostSpec, PaidCostReceipt};
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+
+    let x = AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+    let mut spell = fixture_definition(
+        SPELL,
+        CardType::Instant,
+        vec![TargetRequirement::AnyTarget, TargetRequirement::Player],
+        vec![
+            Operation::DamageAmount { amount: x.clone(), target: 0 },
+            Operation::DrawForAmount { amount: x, target: 1 },
+        ],
+    );
+    assert!(fixture_catalog_v6(vec![spell.clone()]).is_err());
+    spell.abilities[0].costs = Some(CostSpec { x_units: 1, ..Default::default() });
+    let mut wrong = spell.clone();
+    wrong.abilities[0].targets[1] = TargetRequirement::Creature;
+    assert!(fixture_catalog_v6(vec![wrong]).is_err());
+    let creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+
+    for depart in [false, true] {
+        let mut state = fixture_state(&catalog, vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+            fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Library),
+            fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Library),
+        ]);
+        let announced_source = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let object = state.battlefield().next().unwrap().reference();
+        let mut entry = begin_fixture_resolution(&mut state, vec![
+            Target::Object { object }, Target::Player { seat: OPPONENT },
+        ]);
+        entry.paid_cost = Some(PaidCostReceipt {
+            payer: CASTER,
+            announced_source,
+            ability: format!("{SPELL}{ABILITY_SUFFIX}"),
+            declaration: CostDeclaration { announced_x: Some(2), ..Default::default() },
+            mana_spent: [0, 0, 0, 1, 0, 2],
+            spent_sources: vec![],
+            default_destination: None,
+            intrinsic_counter_prohibition: false,
+            objects: vec![],
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        });
+        if depart {
+            state.move_object(object, Zone::Hand, None).unwrap();
+        }
+        assert!(effects::validate_resolution_targets(&state, &catalog, &entry).unwrap());
+        let life = state.player(OPPONENT).unwrap().life;
+        assert!(matches!(
+            (depart, effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap()),
+            (false, EffectProgress::Complete(InstructionOutcome::Applied))
+                | (true, EffectProgress::Complete(InstructionOutcome::Skipped))
+        ));
+        if !depart {
+            assert_eq!(state.object(object).unwrap().marked_damage, 2);
+        }
+        entry.instruction += 1;
+        assert!(matches!(
+            effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.objects_in(OPPONENT, Zone::Hand).len(), 2);
+        assert_eq!(state.player(OPPONENT).unwrap().life, life);
     }
 }
 
@@ -2017,6 +2213,70 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
 }
 
 #[test]
+fn indestructible_tapped_token_resolves_and_activates_with_restricted_receipt() {
+    use crate::game::artifacts::{ActivationAccess, ManaSpendRestriction, fixture_catalog_v6_with_tokens};
+    use crate::game::events::{commit_mana_production, prepare_mana_production, ManaProductionProposal};
+    use std::collections::BTreeSet;
+
+    let parent = format!("{SPELL}{ABILITY_SUFFIX}");
+    let token_id = format!("token:{parent}:0");
+    let mana_ability = format!("{token_id}:mana:0");
+    let restriction = ManaSpendRestriction::NonartifactSpellProhibited;
+    let bundle = [0,0,0,0,0,1];
+    let definition = TokenDefinition {
+        id:token_id.clone(), parent_card:SPELL.into(), parent_ability:parent,
+        instruction_path:None, definition_sha256:String::new(), name:"Restricted Artifact Token".into(),
+        card_types:vec![CardType::Artifact], legendary:false, subtypes:vec!["vibranium".into()],
+        colors:vec![], power:None, toughness:None, keywords:vec![Keyword::Indestructible],
+        abilities:vec![crate::game::artifacts::fixture_ability(mana_ability.clone(), AbilityKind::Activated {
+            activation:ActivationSpec {
+                access:ActivationAccess::BattlefieldController, timing:ActivationTiming::Priority,
+                cost:ActivationCost {
+                    mana:ManaCost{generic:0,colored:[0;6]},
+                    tap_source:true, untap_source:false, sacrifice_source:false,
+                    exile_source:false, discard_source:false, life_payment:0,
+                    energy_payment:0, loyalty_delta:None, crew_power:None,
+                    selected_cost:None, station:None,
+                },
+                result:ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                spend_restriction:Some(restriction.clone()), requirements:Default::default(),
+            },
+        },vec![],vec![])],
+    };
+    let mut malformed=definition.clone();
+    malformed.keywords.clear();
+    assert!(!malformed.validate_for_pack(6));
+    let spell=fixture_definition(SPELL,CardType::Sorcery,vec![],vec![Operation::CreateToken {
+        token:token_id, count:1, recipient:None, tapped:true, attacking:false, cleanup:None,
+    }]);
+    let catalog=fixture_catalog_v6_with_tokens(vec![spell],vec![definition]).unwrap();
+    let mut state=fixture_state(&catalog,vec![fixture_card(SPELL,CASTER,CASTER,Zone::Hand)]);
+    let entry=begin_fixture_resolution(&mut state,vec![]);
+    assert!(matches!(effects::resolve_next_instruction(&mut state,&catalog,&entry).unwrap(),
+        EffectProgress::Complete(InstructionOutcome::Applied)));
+    let id=state.objects_in(CASTER,Zone::Battlefield)[0];
+    let token=state.card(id).unwrap().reference();
+    assert!(state.object(token).unwrap().tapped);
+    assert!(layers::current_characteristics(&state,&catalog,token).unwrap().unwrap()
+        .has_keyword(Keyword::Indestructible));
+    let proposal=ManaProductionProposal {
+        actor:CASTER, source:token, ability:mana_ability, paid_tap:true,
+        replaced_bundle:bundle, input_spent:None, restriction:Some(restriction.clone()),
+    };
+    assert!(prepare_mana_production(&state,&catalog,&proposal,&BTreeSet::new()).is_err());
+    state.set_tapped(token,false).unwrap();
+    let effect=prepare_mana_production(&state,&catalog,&proposal,&BTreeSet::new()).unwrap();
+    let mut replay=state.clone();
+    let receipt=commit_mana_production(&mut state,&catalog,effect.clone()).unwrap();
+    assert_eq!(commit_mana_production(&mut replay,&catalog,effect).unwrap(),receipt);
+    assert_eq!(receipt.lots[0].restriction,Some(restriction));
+    assert_eq!(receipt.lots[0].provider,token);
+    assert_eq!(receipt.lots[0].bundle,bundle);
+    assert!(state.object(token).unwrap().tapped);
+    assert_eq!(serde_json::to_vec(&state).unwrap(),serde_json::to_vec(&replay).unwrap());
+}
+
+#[test]
 fn allocated_damage_split_and_multikicker_doses_validate_strictly() {
     use crate::game::artifacts::action_targets::{
         DamageShare, DeclaredTargetGroup, TargetCount, TargetGroup, TargetGroupId,
@@ -2184,6 +2444,204 @@ fn optional_mana_payment_anchors_and_maps_answers_cleanly() {
         answer_from_mana(&ResolutionPaymentAnswer::Declined),
         OptionalAnswer::Decline
     );
+}
+
+fn entry_token_producer(id: &str, token: &str) -> CardDefinition {
+    let mut producer = fixture_definition(id, CardType::Creature, vec![], vec![]);
+    producer.abilities.push(crate::game::artifacts::fixture_ability(
+        format!("{id}:trigger:token"),
+        AbilityKind::Triggered { event: crate::game::artifacts::TriggerEvent::SelfEnteredBattlefield },
+        vec![],
+        vec![Operation::CreateToken {
+            token: token.into(), count: 1, recipient: None,
+            tapped: false, attacking: false, cleanup: None,
+        }],
+    ));
+    producer
+}
+
+#[test]
+fn battlefield_counter_sweep_removes_token_counters_before_exile() {
+    use crate::game::artifacts::fixture_catalog_v6_with_tokens;
+    use crate::game::artifacts::instruction::{
+        PublicZoneRelationAxis, PublicZoneSeatScope, PublicZoneSelection,
+    };
+    let battlefield = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        ..ObjectPredicate::default()
+    };
+    let spell = fixture_definition(SPELL, CardType::Sorcery, vec![], vec![Operation::Sequence {
+        body: vec![
+            Operation::RemoveAllCounters { predicate: battlefield.clone(), counter: None },
+            Operation::MovePublicZoneSet { selection: PublicZoneSelection::Filtered {
+                origin: Zone::Battlefield,
+                destination: Zone::Exile,
+                axis: PublicZoneRelationAxis::Controller,
+                scope: PublicZoneSeatScope::Any,
+                exclude_source: false,
+                predicate: ObjectPredicate { token: Some(true), ..battlefield },
+                battlefield_controller: None,
+                battlefield_tapped: false,
+            }},
+        ],
+    }]);
+    let parent_ability = format!("{CREATURE}:trigger:token");
+    let token_id = format!("token:{parent_ability}:0");
+    let producer = entry_token_producer(CREATURE, &token_id);
+    let token_definition = TokenDefinition {
+        instruction_path: None, id: token_id.clone(), parent_card: CREATURE.into(),
+        parent_ability, definition_sha256: String::new(), name: "Drake Token".into(),
+        card_types: vec![CardType::Creature], subtypes: vec!["drake".into()],
+        colors: vec![ManaColor::Blue], power: Some(2), toughness: Some(2),
+        keywords: vec![], abilities: vec![], legendary: false,
+    };
+    let catalog = fixture_catalog_v6_with_tokens(vec![spell, producer], vec![token_definition]).unwrap();
+    let mut state = fixture_state(&catalog, vec![
+        fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+        fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+        fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Graveyard),
+    ]);
+    let token = state.create_token(token_id, OPPONENT).unwrap();
+    let permanent = state.card(state.objects_in(CASTER, Zone::Battlefield)[0]).unwrap().reference();
+    let graveyard = state.card(state.objects_in(OPPONENT, Zone::Graveyard)[0]).unwrap().reference();
+    state.add_counters(token, "fate", 1).unwrap();
+    state.add_counters(permanent, "age", 2).unwrap();
+    let entry = begin_fixture_resolution(&mut state, vec![]);
+    effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+    assert_eq!(state.counter_count(permanent, "age").unwrap(), 0);
+    assert_eq!(state.object(permanent).unwrap().zone, Zone::Battlefield);
+    assert_eq!(state.object(graveyard).unwrap().zone, Zone::Graveyard);
+    let journal = events::journal(&state);
+    let removal = journal.iter().position(|event| matches!(&event.kind,
+        EventKind::CounterRemoved { subject, counter, amount: 1, .. }
+            if *subject == token && counter == "fate"
+    )).unwrap();
+    let exile = journal.iter().position(|event| matches!(event.kind,
+        EventKind::ZoneChanged { from: Some(subject), destination: Zone::Exile, .. }
+            if subject == token
+    )).unwrap();
+    assert!(removal < exile);
+}
+
+#[test]
+fn post_creation_names_include_the_new_token_and_exclude_opponents_and_nontokens() {
+    use crate::game::artifacts::fixture_catalog_v6_with_tokens;
+    use crate::game::artifacts::quantity::{AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction};
+    let make_token = |parent: &str, parent_ability: String, name: &str, power| {
+        TokenDefinition {
+            id: format!("token:{parent_ability}:0"), parent_card: parent.into(), parent_ability,
+            instruction_path: None, definition_sha256: String::new(), name: name.into(),
+            card_types: vec![CardType::Artifact, CardType::Creature], subtypes: vec!["construct".into()],
+            colors: vec![], power: Some(power), toughness: Some(power), keywords: vec![],
+            abilities: vec![], legendary: false,
+        }
+    };
+    let created = make_token(SPELL, format!("{SPELL}{ABILITY_SUFFIX}"), "Gremlin", 0);
+    let prior = make_token(CREATURE, format!("{CREATURE}:trigger:token"), "Servo", 1);
+    let spell = fixture_definition(SPELL, CardType::Sorcery, vec![],
+        vec![Operation::CreateTokenThenCounters {
+            token: created.clone(),
+            amount: AmountExpr::PublicQuery {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: ObjectPredicate { zones: vec![Zone::Battlefield],
+                        controller: crate::game::artifacts::ControllerRelation::ContextController,
+                        types_all: vec![CardType::Artifact], token: Some(true),
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::DistinctPublicNames,
+                },
+                read: ObjectRead::Current,
+            },
+        }],
+    );
+    let producer = entry_token_producer(CREATURE, &prior.id);
+    let physical = fixture_definition(MOUNTAIN, CardType::Artifact, vec![], vec![]);
+    let catalog = fixture_catalog_v6_with_tokens(vec![spell, producer, physical],
+        vec![created.clone(), prior.clone()]).unwrap();
+    for (controlled, expected) in [(false, 1), (true, 2)] {
+        let mut state = fixture_state(&catalog, vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(MOUNTAIN, CASTER, CASTER, Zone::Battlefield),
+        ]);
+        for _ in 0..2 {
+            state.create_token(prior.id.clone(), if controlled { CASTER } else { OPPONENT }).unwrap();
+        }
+        let entry = begin_fixture_resolution(&mut state, vec![]);
+        effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        let token = state.battlefield().find(|card| card.definition == created.id).unwrap().reference();
+        assert_eq!(state.counter_count(token, "+1/+1").unwrap(), expected);
+        let journal = events::journal(&state);
+        let creation = journal.iter().position(|row| matches!(&row.kind,
+            EventKind::TokensCreated { objects, .. } if objects == &[token]
+        )).unwrap();
+        let placement = journal.iter().position(|row| matches!(&row.kind,
+            EventKind::CounterPlaced { subject, amount, .. } if *subject == token && *amount == expected
+        )).unwrap();
+        assert!(creation < placement);
+    }
+}
+
+#[test]
+fn all_colors_token_reads_the_committed_spell_even_after_it_leaves_the_stack() {
+    use crate::game::artifacts::{TriggerEvent, fixture_catalog_v6_with_tokens, library::LibraryInstruction};
+    use crate::game::events::{TriggerContext, TriggerId, TriggerReceiptId};
+    let parent = format!("{CREATURE}:trigger");
+    let token_id = format!("token:{parent}:1");
+    let token = TokenDefinition {
+        id: token_id.clone(), parent_card: CREATURE.into(), parent_ability: parent.clone(),
+        instruction_path: None, definition_sha256: String::new(), name: "Angel Token".into(),
+        card_types: vec![CardType::Creature], subtypes: vec!["angel".into()],
+        colors: vec![ManaColor::White], power: Some(4), toughness: Some(4),
+        keywords: vec![Keyword::Flying, Keyword::Vigilance], abilities: vec![], legendary: false,
+    };
+    let mut observer = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    let mut trigger = observer.abilities[0].clone();
+    trigger.id = parent.clone();
+    trigger.kind = AbilityKind::Triggered { event: TriggerEvent::SpellCast {
+        predicate: ObjectPredicate { zones: vec![Zone::Stack],
+            controller: crate::game::artifacts::ControllerRelation::ContextController,
+            minimum_color_count: Some(2), ..ObjectPredicate::default()
+        },
+    }};
+    trigger.instructions = vec![
+        Operation::Library { instruction: LibraryInstruction::Scry { count: 1 }},
+        Operation::CreateTokenIfCastSpellAllColors { token: token_id.clone() },
+    ];
+    observer.abilities.push(trigger);
+    for expected in [false, true] {
+        let mut spell = fixture_definition(
+            SPELL, CardType::Sorcery, vec![], vec![Operation::GainLife { amount: 1 }],
+        );
+        spell.colors = vec![ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red];
+        if expected { spell.colors.push(ManaColor::Green); }
+        spell.color_identity = spell.colors.clone();
+        let catalog = fixture_catalog_v6_with_tokens(vec![spell, observer.clone()], vec![token.clone()]).unwrap();
+        let mut state = fixture_state(&catalog, vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+        ]);
+        let mut entry = begin_fixture_resolution(&mut state, vec![]);
+        let spell = entry.object.source.unwrap();
+        let facts = layers::current_characteristics(&state, &catalog, spell).unwrap().unwrap();
+        let cause = events::emit(&mut state, EventKind::SpellCast {
+            seat: CASTER, source: spell, origin: Zone::Hand, ability: format!("{SPELL}{ABILITY_SUFFIX}"),
+            targets: vec![], spent: [0; 6], spent_sources: vec![], kicker_paid: false,
+            warped: false, evoked: false, offering: None, announced_x: None, addons: vec![], default_destination: None, facts: Some(facts),
+        }).unwrap();
+        state.move_object(spell, Zone::Graveyard, None).unwrap();
+        let observer = state.card(state.objects_in(CASTER, Zone::Battlefield)[0]).unwrap().reference();
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.source = Some(observer);
+        entry.object.program = ProgramRef { card: CREATURE.into(), ability: Some(parent.clone()) };
+        entry.trigger_context = TriggerContext::Cast { spell, caster: CASTER };
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause, discovery: None });
+        // An empty library finishes the scry without a prompt.
+        effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        entry.instruction = 1;
+        effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        assert_eq!(state.battlefield().any(|card| card.definition == token_id), expected);
+    }
 }
 
 #[test]
@@ -2565,6 +3023,551 @@ fn investigate_sequential_creates_clues_and_publishes_distinct_events() {
     assert_eq!(created_events_after, 4);
 }
 
+#[test]
+fn spell_protection_grant_resolves_with_draw_and_expires_at_cleanup() {
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::protection::ProtectionQuality;
+    use crate::game::effects::stateful_tests::{cast, command, pass_round, rejected, target};
+
+    let protection = Operation::ModifyTarget {
+        target: 0,
+        modifier: Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: vec![ProtectionQuality::Artifact],
+            granted_abilities: Vec::new(),
+        },
+        condition: None,
+    };
+    let mut spell = fixture_definition(
+        SPELL,
+        CardType::Instant,
+        vec![TargetRequirement::Creature],
+        vec![Operation::Sequence {
+            body: vec![protection, Operation::Draw { amount: 1 }],
+        }],
+    );
+    spell.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+    let creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    let catalog = Arc::new(fixture_catalog_v6(vec![spell, creature]).unwrap());
+    let mut game = Game::from_checked_fixture(catalog.clone(), fixture(vec![
+        fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+        fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Battlefield),
+        fixture_card(CREATURE, CASTER, CASTER, Zone::Library),
+    ])).unwrap();
+    let reference = |game: &Game, seat, zone| {
+        game.state.card(game.state.objects_in(seat, zone)[0]).unwrap().reference()
+    };
+    let source = reference(&game, CASTER, Zone::Hand);
+    let subject = reference(&game, OPPONENT, Zone::Battlefield);
+    let invalid = command(
+        &game,
+        CASTER,
+        |action| matches!(action, Action::Cast { source: live, .. } if *live == source),
+        target(Target::Player { seat: OPPONENT }),
+    );
+    assert_eq!(rejected(&mut game, &invalid).code, ErrorCode::InvalidSelection);
+
+    cast(&mut game, CASTER, source, Some(Target::Object { object: subject }));
+    pass_round(&mut game);
+    let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    assert_eq!(game.state.objects_in(CASTER, Zone::Hand).len(), 1);
+    let protection = |game: &Game| {
+        layers::current_characteristics(&game.state, &catalog, subject)
+            .unwrap().unwrap().protection
+    };
+    assert_eq!(protection(&game), [ProtectionQuality::Artifact]);
+    layers::expire_end_of_turn(&mut game.state);
+    assert!(protection(&game).is_empty());
+}
+
+#[test]
+fn named_transform_trigger_resolves_its_secondary_program_through_restore() {
+    use crate::game::artifacts::{CardFaceDefinition, CardLayout, TriggerEvent, fixture_ability, fixture_catalog_v6};
+    use crate::game::effects::stateful_tests::{command, pass_round};
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+    use crate::game::state::FaceState;
+
+    let activate_id = format!("{CREATURE}:transform");
+    let back_activate_id = format!("{CREATURE}:transform:back");
+    let trigger_id = format!("{CREATURE}:trigger:back");
+    let front_trigger_id = format!("{CREATURE}:trigger:front");
+    let mut creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    creature.name = "Day Example // Night Example".into();
+    creature.layout = CardLayout::Transform;
+    let transform = |id| fixture_ability(id,
+        AbilityKind::Activated { activation: ActivationSpec {
+            access: Default::default(),
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: ManaCost { generic: 0, colored: [0; 6] },
+                tap_source: false, untap_source: false, sacrifice_source: false,
+                exile_source: false, discard_source: false, life_payment: 0, energy_payment: 0,
+                loyalty_delta: None, crew_power: None, selected_cost: None, station: None,
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: Default::default(),
+        }}, vec![], vec![Operation::Transform { target: None }]);
+    creature.abilities.push(transform(activate_id.clone()));
+    let sub = |timing| Subscription {
+        source: SourceRoster::Battlefield, timing, cardinality: Cardinality::EachMember,
+        limit: None, intervening: None,
+    };
+    creature.abilities.push(fixture_ability(front_trigger_id.clone(), AbilityKind::Triggered {
+        event: TriggerEvent::Subscriptions(vec![
+            sub(Timing::Zone {
+                transition: ZoneTiming::Enter, subject: SubjectRelation::Source,
+                predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+                token: None, mana_value_at_most: None, equipped: None,
+            }),
+            sub(Timing::SourceTransformedInto { name: "Day Example".into() }),
+        ]),
+    }, vec![], vec![Operation::Draw { amount: 1 }]));
+    creature.secondary_face = Some(CardFaceDefinition {
+        face_id: "Night Example".into(), name: "Night Example".into(),
+        card_types: vec![CardType::Creature], legendary: false, basic: false,
+        snow: false, world: false, subtypes: vec![], power: Some(3), toughness: Some(3),
+        loyalty: None, defense: None, keywords: vec![], colors: vec![ManaColor::Red],
+        mana_cost: None, aura_enchant: None, saga_final_chapter: None,
+        abilities: vec![fixture_ability(trigger_id.clone(),
+            AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::SourceTransformedInto { name: "Night Example".into() },
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            }) }, vec![], vec![Operation::Draw { amount: 1 }]), transform(back_activate_id.clone())],
+    });
+    let mut wrong_title = creature.clone();
+    wrong_title.name = "Day Example // Alternate Back".into();
+    assert!(fixture_catalog_v6(vec![wrong_title]).is_err());
+    let mut wrong = creature.clone();
+    let ability = &mut wrong.secondary_face.as_mut().unwrap().abilities[0];
+    let AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) } = &mut ability.kind
+        else { panic!("test needs the secondary transform trigger") };
+    subscription.timing = Timing::SourceTransformedInto { name: "Day Example".into() };
+    assert!(fixture_catalog_v6(vec![wrong]).is_err());
+
+    let catalog = Arc::new(fixture_catalog_v6(vec![creature]).unwrap());
+    let mut game = Game::from_checked_fixture(catalog.clone(), fixture(vec![
+        fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+        fixture_card(CREATURE, CASTER, CASTER, Zone::Library),
+        fixture_card(CREATURE, CASTER, CASTER, Zone::Library),
+        fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Battlefield),
+    ])).unwrap();
+    let source = game.state.card(game.state.objects_in(CASTER, Zone::Battlefield)[0]).unwrap().reference();
+    let activate = |game: &mut Game, id: &str| {
+        let activate = command(game, CASTER, |action| matches!(action,
+            Action::Activate { source: object, ability } if *object == source && ability == id),
+            Selection { choices: vec![] });
+        game.submit(&activate).unwrap();
+    };
+    activate(&mut game, &activate_id);
+    pass_round(&mut game);
+    let [trigger] = scheduler::stack(&game.state) else { panic!("expected one secondary trigger") };
+    assert_eq!(trigger.object.source, Some(source));
+    assert_eq!(trigger.object.program.ability.as_deref(), Some(trigger_id.as_str()));
+    let cause = trigger.trigger_occurrence.unwrap().cause;
+    assert!(matches!(
+        events::event_at(&game.state, cause).map(|row| &row.kind),
+        Some(EventKind::PermanentTransformed { before, after, .. })
+            if before.reference == source && after.reference == source && after.name == "Night Example"
+    ));
+
+    let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    pass_round(&mut game);
+    pass_round(&mut restored);
+    assert_eq!(game.snapshot(), restored.snapshot());
+    assert_eq!(game.state.objects_in(CASTER, Zone::Hand).len(), 1);
+    assert!(scheduler::stack(&game.state).is_empty());
+
+    activate(&mut game, &back_activate_id);
+    pass_round(&mut game);
+    let [trigger] = scheduler::stack(&game.state) else { panic!("expected one primary trigger") };
+    assert_eq!(trigger.object.source, Some(source));
+    assert_eq!(trigger.object.program.ability.as_deref(), Some(front_trigger_id.as_str()));
+    let cause = trigger.trigger_occurrence.unwrap().cause;
+    assert!(matches!(
+        events::event_at(&game.state, cause).map(|row| &row.kind),
+        Some(EventKind::PermanentTransformed { before, after, from_face: FaceState::Back,
+            to_face: FaceState::Front }) if before.reference == source
+                && after.reference == source && after.name == "Day Example // Night Example"
+    ));
+    let mut restored = Game::restore(catalog, game.snapshot()).unwrap();
+    pass_round(&mut game);
+    pass_round(&mut restored);
+    assert_eq!(game.snapshot(), restored.snapshot());
+    assert_eq!(game.state.objects_in(CASTER, Zone::Hand).len(), 2);
+    assert!(scheduler::stack(&game.state).is_empty());
+}
+
+#[cfg(test)]
+mod ward_continuations {
+    use super::*;
+    use crate::game::artifacts::continuous::{
+        ContinuousModifier, GrantedAbility, QualifiedContinuousModifier, RecipientBinding,
+        WardSacrificeScope,
+    };
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::effects::stateful_tests::{cast, command, pass, pass_round, rejected};
+
+    const BOUNCE: &str = "60000000-0000-0000-0000-000000000041";
+    const LAND: &str = "60000000-0000-0000-0000-000000000042";
+
+    fn ward_game(grants: Vec<GrantedAbility>) -> (Arc<Catalog>, Game, ObjectRef, ObjectRef) {
+        ward_game_with_cards(grants, Vec::new())
+    }
+
+    fn ward_game_with_cards(
+        grants: Vec<GrantedAbility>, extra: Vec<FixtureCard>,
+    ) -> (Arc<Catalog>, Game, ObjectRef, ObjectRef) {
+        let mut warded = fixture_definition(CREATURE, CardType::Creature, Vec::new(), Vec::new());
+        warded.abilities.push(crate::game::artifacts::fixture_ability(
+            format!("{CREATURE}:printed-ward"),
+            AbilityKind::QualifiedContinuous {
+                modifier: QualifiedContinuousModifier {
+                    base: ContinuousModifier {
+                        recipients: RecipientBinding::SourceObject {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                ..Default::default()
+                            },
+                        },
+                        modifier: Modifier {
+                            granted_abilities: Vec::new(),
+                            power: 0, toughness: 0, keywords: Vec::new(),
+                            remove_keywords: Vec::new(), protection: Vec::new(),
+                        },
+                    },
+                    condition: None, quantity: None,
+                    recipient_quantity: None, exclude_recipient_from_quantity: false,
+                    form: None, form_changes: Vec::new(), protection: Vec::new(),
+                    declaration_rules: Vec::new(), hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(), granted_abilities: grants,
+                    all_creature_types: false, control_change: None,
+                    leveler_bands: None, station_symbols: None,
+                },
+            },
+            Vec::new(),
+            Vec::new(),
+        ));
+        let mut incoming = fixture_definition(SPELL, CardType::Instant,
+            vec![TargetRequirement::Creature], vec![Operation::Damage { target: 0, amount: 1 }]);
+        let mut bounce = fixture_definition(BOUNCE, CardType::Instant,
+            vec![TargetRequirement::Creature], vec![Operation::ReturnToHand { target: 0 }]);
+        for definition in [&mut incoming, &mut bounce] {
+            definition.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        }
+        let mut land = fixture_definition(LAND, CardType::Land, Vec::new(), Vec::new());
+        land.name = "Mountain fixture".into();
+        land.basic = true;
+        land.subtypes = vec!["mountain".into()];
+        land.colors.clear();
+        land.mana_cost = None;
+        land.abilities = vec![crate::game::artifacts::fixture_ability(
+            format!("{LAND}:mana"),
+            AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: Default::default(),
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost { generic: 0, colored: [0; 6] },
+                        tap_source: true,
+                        untap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        discard_source: false,
+                        life_payment: 0,
+                        energy_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                        selected_cost: None,
+                        station: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
+                    spend_restriction: None,
+                    requirements: Default::default(),
+                },
+            },
+            Vec::new(),
+            Vec::new(),
+        )];
+        let catalog = Arc::new(fixture_catalog_v6(vec![incoming, warded, bounce, land]).unwrap());
+        let mut cards = vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(BOUNCE, CASTER, CASTER, Zone::Hand),
+            fixture_card(BOUNCE, OPPONENT, OPPONENT, Zone::Hand),
+            fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Battlefield),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+            fixture_card(LAND, CASTER, CASTER, Zone::Battlefield),
+        ];
+        cards.extend(extra);
+        let game = Game::from_checked_fixture(catalog.clone(), fixture(cards)).unwrap();
+        let source = object(&game, CASTER, Zone::Hand, SPELL);
+        let ward = object(&game, OPPONENT, Zone::Battlefield, CREATURE);
+        (catalog, game, source, ward)
+    }
+
+    fn object(game: &Game, seat: SeatId, zone: Zone, definition: &str) -> ObjectRef {
+        game.state.objects_in(seat, zone).iter().find_map(|&id| {
+            let card = game.state.card(id)?;
+            (card.definition == definition).then(|| card.reference())
+        }).unwrap()
+    }
+
+    fn answer(game: &Game, value: &str, payment: Option<(&str, ObjectRef)>) -> Command {
+        let mut selection = Selection {
+            choices: vec![ChoiceInput {
+                slot: "ward_payment".into(),
+                values: vec![ChoiceValue::Option { id: value.into() }],
+            }],
+        };
+        if let Some((slot, object)) = payment {
+            selection.choices.push(ChoiceInput {
+                slot: slot.into(), values: vec![ChoiceValue::CostObject { object }],
+            });
+        }
+        command(game, CASTER, |action| *action == Action::Choose, selection)
+    }
+
+    fn ward_offer(game: &Game) -> crate::game::wire::Offer {
+        let decision = game.observe(Viewer::Seat(CASTER)).unwrap().decision.unwrap();
+        decision.offers.into_iter().find(|offer| {
+            matches!(offer.action, Action::Choose)
+                && offer.choices.iter().any(|slot| slot.id == "ward_payment")
+        }).unwrap()
+    }
+
+    fn offered_answer(game: &Game, value: &str, payment: Option<(&str, ObjectRef)>) -> Command {
+        let command = answer(game, value, payment);
+        let offer = ward_offer(game);
+        for choice in &command.selection.choices {
+            let slot = offer.choices.iter().find(|slot| slot.id == choice.slot).unwrap();
+            assert!(choice.values.iter().all(|value| slot.accepts(value)));
+        }
+        command
+    }
+
+    #[test]
+    fn evidence_ward_revalidates_distinct_own_graveyard_cards_and_total_on_restore() {
+        let mut cards = vec![fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Graveyard)];
+        cards.extend((0..4).map(|_| fixture_card(CREATURE, CASTER, CASTER, Zone::Graveyard)));
+        let (catalog, mut game, source, ward) =
+            ward_game_with_cards(vec![GrantedAbility::WardCollectEvidence { minimum:4 }], cards);
+        cast(&mut game, CASTER, source, Some(Target::Object { object: ward }));
+        pass_round(&mut game);
+        let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let own:Vec<_> = game.state.objects_in(CASTER, Zone::Graveyard).iter()
+            .map(|&id| game.state.card(id).unwrap().reference()).collect();
+        let foreign = object(&game, OPPONENT, Zone::Graveyard, CREATURE);
+        let selection = |game: &Game, evidence: &[ObjectRef]| {
+            let mut payment = answer(game, "pay", None);
+            payment.selection.choices.push(ChoiceInput {
+                slot:"ward_evidence".into(),
+                values:evidence.iter().map(|&object| ChoiceValue::CostObject { object }).collect(),
+            });
+            payment
+        };
+        for invalid in [vec![own[0]], vec![own[0];4], vec![own[0],own[1],own[2],foreign]] {
+            let command = selection(&game, &invalid);
+            assert_eq!(rejected(&mut game, &command).code, ErrorCode::InvalidSelection);
+        }
+        game.submit(&selection(&game, &own)).unwrap();
+        assert!(own.iter().all(|object| game.state.card(object.id).unwrap().zone == Zone::Exile));
+        assert_eq!(game.state.card(foreign.id).unwrap().zone, Zone::Graveyard);
+        assert_eq!(scheduler::stack(&game.state).len(), 1);
+        Game::restore(catalog, game.snapshot()).unwrap();
+    }
+
+    #[test]
+    fn alternative_ward_keeps_discard_and_mana_payments_exclusive() {
+        for pay_mana in [false, true] {
+            let (catalog, mut game, source, ward) = ward_game_with_cards(
+                vec![GrantedAbility::WardDiscardOrGeneric { generic:2 }],
+                vec![fixture_card(LAND, CASTER, CASTER, Zone::Battlefield)],
+            );
+            if pay_mana {
+                let lands:Vec<_> = game.state.objects_in(CASTER, Zone::Battlefield).iter()
+                    .filter_map(|&id| game.state.card(id).filter(|card| card.definition == LAND))
+                    .map(|card| card.reference()).collect();
+                for land in lands {
+                    let command = command(&game, CASTER, |action| {
+                        matches!(action, Action::Activate { source, .. } if *source == land)
+                    }, Selection::default());
+                    game.submit(&command).unwrap();
+                }
+            }
+            cast(&mut game, CASTER, source, Some(Target::Object { object: ward }));
+            pass_round(&mut game);
+            let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let card = object(&game, CASTER, Zone::Hand, BOUNCE);
+            let offer = ward_offer(&game);
+            let discard = offer.choices.iter().find(|slot| slot.id == "ward_discard").unwrap();
+            assert_eq!((discard.min, discard.max), (0, 1));
+            assert!(discard.accepts(&ChoiceValue::CostObject { object: card }));
+            if pay_mana {
+                let mixed = offered_answer(&game, "pay_mana", Some(("ward_discard", card)));
+                let error = rejected(&mut game, &mixed);
+                assert_eq!(error.code, ErrorCode::InvalidSelection);
+                assert_eq!(error.detail, "Ward mana payment cannot also choose a discard");
+            }
+            let missing_discard = offered_answer(&game, "pay_discard", None);
+            let error = rejected(&mut game, &missing_discard);
+            assert_eq!(error.code, ErrorCode::InvalidSelection);
+            assert_eq!(error.detail, "Select distinct cards from hand to discard for Ward");
+
+            let command = if pay_mana {
+                offered_answer(&game, "pay_mana", None)
+            } else {
+                offered_answer(&game, "pay_discard", Some(("ward_discard", card)))
+            };
+            game.submit(&command).unwrap();
+            assert_eq!(scheduler::stack(&game.state).len(), 1);
+            assert_eq!(game.state.card(card.id).unwrap().zone, if pay_mana { Zone::Hand } else { Zone::Graveyard });
+            assert_eq!(game.state.player(CASTER).unwrap().mana, [0; 6]);
+            Game::restore(catalog, game.snapshot()).unwrap();
+        }
+    }
+
+    #[test]
+    fn announced_discard_ward_survives_its_source_and_decline_counters_without_targeting() {
+        let (catalog, mut game, source, ward) = ward_game(vec![GrantedAbility::WardDiscardOne]);
+        cast(&mut game, CASTER, source, Some(Target::Object { object: ward }));
+        let initial = scheduler::stack(&game.state)[0].id;
+        let trigger = scheduler::stack(&game.state)[1].id;
+        assert!(scheduler::stack(&game.state)[1].object.targets.is_empty());
+        assert_eq!(scheduler::stack(&game.state)[1].object.controller, OPPONENT);
+        assert!(game.observe(Viewer::Seat(CASTER)).unwrap().stack.iter().any(|item| {
+            item.id == trigger && item.name.as_deref() == Some("Ward")
+        }));
+        // The nonactive player can respond. Their own spell doesn't trigger their Ward.
+        pass(&mut game);
+        let response = object(&game, OPPONENT, Zone::Hand, BOUNCE);
+        cast(&mut game, OPPONENT, response, Some(Target::Object { object: ward }));
+        assert_eq!(scheduler::stack(&game.state).len(), 3);
+        pass_round(&mut game);
+        assert!(game.state.object(ward).is_err());
+        assert_eq!(scheduler::stack(&game.state).last().unwrap().id, trigger);
+        pass_round(&mut game);
+        assert_eq!(game.decision_owner(), Some(CASTER));
+        assert!(game.observe(Viewer::Seat(OPPONENT)).unwrap().decision.is_none());
+
+        // Restore and submit the same recorded answer independently.
+        let snapshot = game.snapshot();
+        let mut replay = Game::restore(catalog.clone(), snapshot.clone()).unwrap();
+        let original = serde_json::to_string(&snapshot).unwrap();
+        let forged = original.replacen(
+            r#""ward_payment":{"kind":"discard","count":1}"#,
+            r#""ward_payment":{"kind":"discard","count":2}"#, 1,
+        );
+        assert_ne!(original, forged);
+        assert!(Game::restore(catalog.clone(), serde_json::from_str(&forged).unwrap()).is_err());
+
+        let mut forged_result = serde_json::to_value(&snapshot).unwrap();
+        forged_result["state"]["scheduler"]["stack"][1]["previous_effect_result"] =
+            serde_json::json!({
+                "stack": trigger,
+                "actor": OPPONENT,
+                "authored": {"root":0,"children":[]},
+                "result":{"owner_library_shuffle":{"departure":1,"shuffle":2}}
+            });
+        let forged_result = serde_json::from_value(forged_result).unwrap();
+        let error = match Game::restore(catalog.clone(), forged_result) {
+            Ok(_) => panic!("Ward accepted an ordinary instruction result"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code, ErrorCode::InvalidState);
+        assert_eq!(error.detail, "Scheduler-owned stack entry cannot retain an instruction result");
+
+        let card = object(&game, CASTER, Zone::Hand, BOUNCE);
+        let mixed = offered_answer(&game, "decline", Some(("ward_discard", card)));
+        let error = rejected(&mut game, &mixed);
+        assert_eq!(error.code, ErrorCode::InvalidSelection);
+        assert_eq!(error.detail, "Declining Ward cannot submit a payment");
+
+        let answer = offered_answer(&game, "decline", None);
+        game.submit(&answer).unwrap();
+        replay.submit(&answer).unwrap();
+        assert_eq!(game.snapshot(), replay.snapshot());
+        assert!(scheduler::stack(&game.state).is_empty());
+        let journal = events::journal(&game.state);
+        assert!(journal.iter().any(|row| matches!(
+            row.kind, EventKind::Scheduler(SchedulerEvent::StackCountered { stack, by })
+                if (stack, by) == (initial, trigger)
+        )));
+        assert_eq!(journal.iter().filter(|row| matches!(
+            row.kind, EventKind::Scheduler(SchedulerEvent::WardAnswered {
+                ward, against, payer: CASTER, paid: false
+            }) if (ward, against) == (trigger, initial)
+        )).count(), 1);
+        Game::restore(catalog, game.snapshot()).unwrap();
+    }
+
+    #[test]
+    fn ward_private_payment_rejects_foreign_cards_and_wrong_sacrifice_types() {
+        for (grant, slot, eligible_zone, eligible_def, forged) in [
+            (GrantedAbility::WardDiscardOne, "ward_discard", Zone::Hand, BOUNCE, (OPPONENT, Zone::Hand, BOUNCE)),
+            (GrantedAbility::WardSacrifice { scope: WardSacrificeScope::Creature },
+                "ward_sacrifice", Zone::Battlefield, CREATURE, (CASTER, Zone::Battlefield, LAND)),
+        ] {
+            let (catalog, mut game, source, ward) = ward_game(vec![grant]);
+            cast(&mut game, CASTER, source, Some(Target::Object { object: ward }));
+            pass_round(&mut game);
+            let payment = object(&game, CASTER, eligible_zone, eligible_def);
+            let wrong = object(&game, forged.0, forged.1, forged.2);
+            let bad = answer(&game, "pay", Some((slot, wrong)));
+            assert_eq!(rejected(&mut game, &bad).code, ErrorCode::InvalidSelection);
+            let bad = answer(&game, "pay", Some(("unoffered", payment)));
+            assert_eq!(rejected(&mut game, &bad).code, ErrorCode::InvalidSelection);
+            let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let valid = answer(&game, "pay", Some((slot, payment)));
+            game.submit(&valid).unwrap();
+            assert_eq!(game.state.card(payment.id).unwrap().zone, Zone::Graveyard);
+            assert_eq!(scheduler::stack(&game.state).len(), 1);
+            assert!(events::journal(&game.state).iter().any(|row| matches!(
+                row.kind, EventKind::Scheduler(SchedulerEvent::WardAnswered { payer: CASTER, paid: true, .. })
+            )));
+            pass_round(&mut game);
+            assert!(scheduler::stack(&game.state).is_empty());
+            assert!(events::journal(&game.state).iter().any(|row| matches!(
+                row.kind, EventKind::Damage { target: DamageTarget::Object(object), dealt: 1, .. }
+                    if object == ward
+            )));
+            Game::restore(catalog, game.snapshot()).unwrap();
+        }
+    }
+
+    #[test]
+    fn distinct_ward_instances_enter_the_same_trigger_order_decision() {
+        let (catalog, mut game, source, ward) = ward_game(vec![
+            GrantedAbility::WardDiscardOne,
+            GrantedAbility::WardDiscardOne,
+        ]);
+        cast(&mut game, CASTER, source, Some(Target::Object { object: ward }));
+        assert_eq!(game.decision_owner(), Some(OPPONENT));
+        let view = game.observe(Viewer::Seat(OPPONENT)).unwrap();
+        let decision = view.decision.as_ref().unwrap();
+        let order = decision.offers.iter().flat_map(|offer| &offer.choices)
+            .find(|slot| slot.id == "trigger_order").unwrap();
+        assert_eq!(order.options.len(), 2);
+        let mut order_values = order.options.clone();
+        order_values.reverse();
+        let command = command(&game, OPPONENT, |action| *action == Action::Choose,
+            Selection {
+                choices: vec![ChoiceInput { slot: "trigger_order".into(), values: order_values }],
+            });
+        let mut restored = Game::restore(catalog, game.snapshot()).unwrap();
+        restored.submit(&command).unwrap();
+        assert_eq!(scheduler::stack(&restored.state).len(), 3);
+        assert!(scheduler::stack(&restored.state)[1..].iter().all(|entry| {
+            entry.object.source == Some(ward)
+                && entry.object.targets.is_empty()
+                && entry.ward_payment.is_some()
+        }));
+    }
+}
+
 #[cfg(test)]
 mod search_continuations {
     use super::*;
@@ -2575,6 +3578,53 @@ mod search_continuations {
     };
     use crate::game::artifacts::quantity::AmountExpr;
     use crate::game::effects::stateful_tests::{cast, command, pass_round, rejected};
+
+    fn basic_land(id: &str, subtype: &str, color: ManaColor) -> CardDefinition {
+        let mut land = fixture_definition(id, CardType::Land, vec![], vec![]);
+        land.basic = true;
+        land.subtypes = vec![subtype.into()];
+        land.colors.clear();
+        land.color_identity = vec![color];
+        land.mana_cost = None;
+        let mut bundle = [0; 6];
+        bundle[color.index()] = 1;
+        land.abilities[0].id = format!("{id}:static:front:intrinsic-mana-{subtype}");
+        land.abilities[0].kind = AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: Default::default(),
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost { generic: 0, colored: [0; 6] },
+                    tap_source: true,
+                    untap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    discard_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
+                },
+                result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                spend_restriction: None,
+                requirements: Default::default(),
+            },
+        };
+        land
+    }
+
+    fn activate_fetch(game: &mut Game) {
+        let fetch = game.state.battlefield()
+            .find(|card| card.definition == SPELL).unwrap().reference();
+        let activation = command(
+            game, CASTER,
+            |action| matches!(action, Action::Activate { source, .. } if *source == fetch),
+            Selection::default(),
+        );
+        game.submit(&activation).unwrap();
+    }
 
     fn pending(search: LibrarySelection, owner: SeatId, count: usize) -> (Arc<Catalog>, Game) {
         let target = (owner != CASTER).then_some(Target::Player { seat: owner });
@@ -2668,6 +3718,374 @@ mod search_continuations {
         let changed = raw.replace(r#""resolved_max_count":1"#, r#""resolved_max_count":2"#);
         assert_ne!(raw, changed);
         assert!(Game::restore(catalog, serde_json::from_str(&changed).unwrap()).is_err());
+    }
+
+    #[test]
+    fn targeted_top_search_is_mandatory_private_and_shuffles_below_the_choice() {
+        let selection = LibrarySelection::SearchTargetedLibrary {
+            filter: LibraryCardFilter::default(),
+            min_count: 1, max_count: 1, destination: LibrarySearchDestination::LibraryTop,
+            reveal: false, library_player_slot: Some(0), name_target_slot: None,
+            actor_is_library_player: true,
+        };
+        let mut invalid = selection.clone();
+        if let LibrarySelection::SearchTargetedLibrary { actor_is_library_player, .. } = &mut invalid {
+            *actor_is_library_player = false;
+        }
+        assert!(invalid.validate().is_err());
+
+        let (catalog, game) = pending(selection, OPPONENT, 3);
+        let cards = game.state.library_objects(OPPONENT).unwrap();
+        let chosen = *cards.iter().find(|&&card| {
+            card != game.state.scry_candidates(OPPONENT, 1).unwrap()[0]
+        }).unwrap();
+        let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let empty = choose(&restored, OPPONENT, &[]);
+        assert_eq!(rejected(&mut restored, &empty).code, ErrorCode::InvalidSelection);
+        let answer = choose(&restored, OPPONENT, &[chosen]);
+        restored.submit(&answer).unwrap();
+        let result = Game::restore(catalog, restored.snapshot()).unwrap();
+        assert_eq!(result.state.scry_candidates(OPPONENT, 1).unwrap(), [chosen]);
+        assert!(result.state.library_known_to(OPPONENT, chosen));
+        assert!(!result.state.library_known_to(CASTER, chosen));
+        let mut shuffles = Vec::new();
+        for event in events::journal(&result.state) {
+            match &event.kind {
+                EventKind::LibraryShuffled { owner } => shuffles.push(*owner),
+                EventKind::SelectedLibraryRevealed { .. } => panic!("private search revealed a card"),
+                _ => {}
+            }
+        }
+        assert_eq!(shuffles, [OPPONENT]);
+    }
+
+    #[test]
+    fn paid_sacrifice_search_reads_predeparture_value_and_applies_entry_counter() {
+        use crate::game::artifacts::LibrarySearchRule;
+        use crate::game::artifacts::cost::{CostSpec, ObjectCost};
+        const LEGAL: &str = "68100000-0000-0000-0000-000000000001";
+        const WRONG: &str = "68100000-0000-0000-0000-000000000002";
+        let definition = |id, generic| {
+            let mut card = fixture_definition(id, CardType::Creature, vec![], vec![]);
+            card.mana_cost = Some(ManaCost { generic, colored: [0; 6] });
+            card
+        };
+        let paid = definition(CREATURE, 2);
+        let legal = definition(LEGAL, 3);
+        let wrong = definition(WRONG, 4);
+        let mut spell = fixture_definition(
+            SPELL, CardType::Sorcery, vec![],
+            vec![Operation::Library { instruction: LibraryInstruction::Selection {
+                selection: LibrarySearchRule::PaidCreatureNextManaValueWithCounter.selection(),
+            }}],
+        );
+        spell.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        assert!(fixture_catalog_v6(vec![spell.clone()]).is_err());
+        spell.abilities[0].costs = Some(CostSpec {
+            objects: vec![ObjectCost::Sacrifice { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: crate::game::artifacts::ControllerRelation::ContextController,
+                types_any: vec![CardType::Creature],
+                ..Default::default()
+            }}],
+            ..Default::default()
+        });
+        let catalog = Arc::new(fixture_catalog_v6(vec![spell, paid, legal, wrong]).unwrap());
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+            fixture_card(LEGAL, CASTER, CASTER, Zone::Library),
+            fixture_card(WRONG, CASTER, CASTER, Zone::Library),
+        ])).unwrap();
+        let source = game.state.card(game.state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let payment = game.state.card(game.state.objects_in(CASTER, Zone::Battlefield)[0]).unwrap().reference();
+        let cast = command(&game, CASTER, |action| matches!(action, Action::Cast { source:s, .. } if *s == source),
+            Selection { choices: vec![ChoiceInput {
+                slot:"cost_0".into(), values:vec![ChoiceValue::CostObject { object:payment }],
+            }] });
+        game.submit(&cast).unwrap();
+        assert_eq!(game.state.card(payment.id).unwrap().zone, Zone::Graveyard);
+        pass_round(&mut game);
+        let domain = game.state.library_objects(CASTER).unwrap();
+        let library_card = |id| *domain.iter().find(|card| game.state.object(**card).unwrap().definition == id).unwrap();
+        let wrong = library_card(WRONG);
+        let legal = library_card(LEGAL);
+        let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let rejected_choice = choose(&restored, CASTER, &[wrong]);
+        assert_eq!(rejected(&mut restored, &rejected_choice).code, ErrorCode::InvalidSelection);
+        let chosen = choose(&restored, CASTER, &[legal]);
+        restored.submit(&chosen).unwrap();
+        let result = Game::restore(catalog, restored.snapshot()).unwrap();
+        let arrival = result.state.card(legal.id).unwrap();
+        assert_eq!(arrival.zone, Zone::Battlefield);
+        assert_eq!(arrival.counters.get("+1/+1"), Some(&1));
+        assert_eq!(result.state.card(wrong.id).unwrap().zone, Zone::Library);
+    }
+
+    #[test]
+    fn sacrificed_source_fetch_counts_lands_after_the_new_entry_and_shuffle() {
+        use crate::game::artifacts::LibrarySearchRule;
+        const BASIC: &str = "68100000-0000-0000-0000-000000000003";
+        let basic = basic_land(BASIC, "forest", ManaColor::Green);
+        let mut fetch = fixture_definition(SPELL, CardType::Land, vec![],
+            vec![Operation::Library { instruction: LibraryInstruction::Selection {
+                selection: LibrarySearchRule::BasicLandTappedThenUntapIfFour.selection(),
+            }}]);
+        fetch.mana_cost = None;
+        fetch.abilities[0].kind = AbilityKind::Activated { activation: ActivationSpec {
+            access: Default::default(), timing: ActivationTiming::Priority,
+            cost: ActivationCost { mana: ManaCost { generic:0, colored:[0;6] }, tap_source:true,
+                untap_source:false, sacrifice_source:true, exile_source:false, discard_source:false,
+                life_payment:0, loyalty_delta:None, crew_power:None, energy_payment:0,
+                selected_cost:None, station:None },
+            result: ActivationResult::Stack, spend_restriction: None, requirements:Default::default(),
+        }};
+        let catalog = Arc::new(fixture_catalog_v6(vec![fetch, basic]).unwrap());
+        for (controlled, tapped) in [(2, true), (3, false)] {
+            let mut cards = vec![fixture_card(SPELL, CASTER, CASTER, Zone::Battlefield),
+                fixture_card(BASIC, CASTER, CASTER, Zone::Library)];
+            cards.extend((0..controlled).map(|_| fixture_card(BASIC, CASTER, CASTER, Zone::Battlefield)));
+            let mut game = Game::from_checked_fixture(catalog.clone(), fixture(cards)).unwrap();
+            activate_fetch(&mut game);
+            pass_round(&mut game);
+            let found = game.state.library_objects(CASTER).unwrap()[0];
+            let answer = choose(&game, CASTER, &[found]);
+            game.submit(&answer).unwrap();
+            let actual = game.state.card(found.id).unwrap();
+            assert_eq!((actual.zone, actual.tapped), (Zone::Battlefield,tapped));
+            let shuffle = events::journal(&game.state).iter().find(|row|
+                matches!(row.kind, EventKind::LibraryShuffled { owner: CASTER })).unwrap().id;
+            let untap = events::journal(&game.state).iter().find(|row|
+                matches!(&row.kind, EventKind::TapChanged { before, .. } if before.reference == actual.reference()));
+            assert_eq!(untap.is_some(), !tapped);
+            assert!(untap.is_none_or(|row| row.id > shuffle));
+        }
+    }
+
+    #[test]
+    fn private_land_cohort_distinguishes_two_roles_from_one_shared_type() {
+        use crate::game::artifacts::LibrarySearchRule;
+        const FOREST_A: &str = "68100000-0000-0000-0000-000000000011";
+        const FOREST_B: &str = "68100000-0000-0000-0000-000000000012";
+        const PLAINS: &str = "68100000-0000-0000-0000-000000000013";
+        for (rule, accepts_shared) in [
+            (LibrarySearchRule::PairedForestAndPlains, false),
+            (LibrarySearchRule::TwoBasicLandsWithSharedType, true),
+        ] {
+            let mut fetch = fixture_definition(SPELL, CardType::Land, vec![],
+                vec![Operation::Library { instruction: LibraryInstruction::Selection {
+                    selection: rule.selection(),
+                }}]);
+            fetch.mana_cost = None;
+            fetch.abilities[0].kind = AbilityKind::Activated { activation: ActivationSpec {
+                access: Default::default(), timing: ActivationTiming::Priority,
+                cost: ActivationCost { mana: ManaCost { generic:0, colored:[0;6] }, tap_source:true,
+                    untap_source:false, sacrifice_source:true, exile_source:false, discard_source:false,
+                    life_payment:0, loyalty_delta:None, crew_power:None, energy_payment:0,
+                    selected_cost:None, station:None },
+                result: ActivationResult::Stack, spend_restriction: None, requirements:Default::default(),
+            }};
+            let catalog = Arc::new(fixture_catalog_v6(vec![
+                fetch,
+                basic_land(FOREST_A, "forest", ManaColor::Green),
+                basic_land(FOREST_B, "forest", ManaColor::Green),
+                basic_land(PLAINS, "plains", ManaColor::White),
+            ]).unwrap());
+            let mut cards = vec![fixture_card(SPELL, CASTER, CASTER, Zone::Battlefield)];
+            cards.extend([FOREST_A,FOREST_B,PLAINS].map(|name| fixture_card(name, CASTER, CASTER, Zone::Library)));
+            let mut game = Game::from_checked_fixture(catalog.clone(), fixture(cards)).unwrap();
+            activate_fetch(&mut game);
+            pass_round(&mut game);
+            let cards = game.state.library_objects(CASTER).unwrap();
+            let find = |id| *cards.iter().find(|card| game.state.object(**card).unwrap().definition == id).unwrap();
+            let [forest, other, plains] = [FOREST_A, FOREST_B, PLAINS].map(find);
+            let (valid, invalid) = if accepts_shared { (other, plains) } else { (plains, other) };
+            let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let answer = choose(&game, CASTER, &[forest, invalid]);
+            assert_eq!(rejected(&mut game, &answer).code, ErrorCode::InvalidSelection);
+            let answer = choose(&game, CASTER, &[forest, valid]);
+            game.submit(&answer).unwrap();
+            for found in [forest,valid] {
+                let arrival = game.state.card(found.id).unwrap();
+                assert_eq!((arrival.zone, arrival.tapped), (Zone::Battlefield,true));
+            }
+            assert_eq!(game.state.card(invalid.id).unwrap().zone, Zone::Library);
+            Game::restore(catalog, game.snapshot()).unwrap();
+        }
+    }
+
+    #[test]
+    fn six_mana_value_search_rejects_overbound_cohort_after_self_death() {
+        use crate::game::artifacts::{LibrarySearchRule, TriggerEvent};
+        use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        const CHEAP: &str = "68100000-0000-0000-0000-000000000021";
+        const EXPENSIVE: &str = "68100000-0000-0000-0000-000000000022";
+        let mut trigger = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+        let predicate = ObjectPredicate { zones:vec![Zone::Battlefield], types_all:vec![CardType::Creature], ..Default::default() };
+        trigger.abilities.push(crate::game::artifacts::fixture_ability(
+            format!("{CREATURE}:death-search"), AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember,
+                limit: None, intervening: None,
+                timing: Timing::Zone {
+                    transition: ZoneTiming::Dies, subject: SubjectRelation::Source,
+                    predicate, token:None, mana_value_at_most: None, equipped: None,
+                },
+            }) },
+            vec![], vec![Operation::Library { instruction: LibraryInstruction::Selection {
+                selection: LibrarySearchRule::CreatureCohortManaValueAtMostSix.selection(),
+            }}],
+        ));
+        let mut damage = fixture_definition(SPELL, CardType::Instant,
+            vec![TargetRequirement::Creature], vec![Operation::Damage { target:0, amount:2 }]);
+        damage.mana_cost = Some(ManaCost { generic:0, colored:[0;6] });
+        let other = |id,generic| {
+            let mut card = fixture_definition(id, CardType::Creature, vec![], vec![]);
+            card.mana_cost = Some(ManaCost { generic, colored:[0;6] });
+            card
+        };
+        let catalog = Arc::new(fixture_catalog_v6(vec![trigger, damage, other(CHEAP,2), other(EXPENSIVE,4)]).unwrap());
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+            fixture_card(CHEAP, CASTER, CASTER, Zone::Library),
+            fixture_card(EXPENSIVE, CASTER, CASTER, Zone::Library),
+            fixture_card(EXPENSIVE, CASTER, CASTER, Zone::Library),
+        ])).unwrap();
+        let source = game.state.card(game.state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let subject = game.state.card(game.state.objects_in(CASTER, Zone::Battlefield)[0]).unwrap().reference();
+        cast(&mut game, CASTER, source, Some(Target::Object { object:subject }));
+        pass_round(&mut game);
+        assert_eq!(game.state.card(subject.id).unwrap().zone, Zone::Graveyard);
+        pass_round(&mut game);
+        let cards = game.state.library_objects(CASTER).unwrap();
+        let (expensive, cheap): (Vec<_>,Vec<_>) = cards.iter().copied()
+            .partition(|&card| game.state.object(card).unwrap().definition == EXPENSIVE);
+        let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let answer = choose(&game, CASTER, &expensive);
+        assert_eq!(rejected(&mut game, &answer).code, ErrorCode::InvalidSelection);
+        let answer = choose(&game, CASTER, &[expensive[0],cheap[0]]);
+        game.submit(&answer).unwrap();
+        assert_eq!(game.state.objects_in(CASTER, Zone::Battlefield).len(), 2);
+        Game::restore(catalog, game.snapshot()).unwrap();
+    }
+
+    #[test]
+    fn unrestricted_search_discards_from_the_new_hand_before_shuffling() {
+        use crate::game::artifacts::{LibrarySearchRule, RecipientRef};
+        let search = Operation::Library { instruction: LibraryInstruction::Selection {
+            selection: LibrarySearchRule::UnrestrictedFindBeforeRandomDiscard.selection(),
+        }};
+        let mut spell = fixture_definition(SPELL, CardType::Sorcery, vec![], vec![
+            search, Operation::DiscardHands { players: RecipientRef::Controller, random_count: Some(1) },
+            Operation::Library { instruction: LibraryInstruction::Shuffle },
+        ]);
+        spell.mana_cost = Some(ManaCost { generic: 0, colored: [0; 6] });
+        let creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+        let mut reordered = spell.clone();
+        reordered.abilities[0].instructions.swap(1, 2);
+        assert!(fixture_catalog_v6(vec![reordered, creature.clone()]).is_err());
+        let catalog = Arc::new(fixture_catalog_v6(vec![spell, creature]).unwrap());
+        let mut game = Game::from_checked_fixture(catalog.clone(), fixture(vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Library),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Library),
+        ])).unwrap();
+        let spell = game.state.card(game.state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        cast(&mut game, CASTER, spell, None);
+        pass_round(&mut game);
+        let mut game = Game::restore(catalog, game.snapshot()).unwrap();
+        let empty = choose(&game, CASTER, &[]);
+        assert_eq!(rejected(&mut game, &empty).code, ErrorCode::InvalidSelection);
+        let found = game.state.library_objects(CASTER).unwrap()[0];
+        let answer = choose(&game, CASTER, &[found]);
+        game.submit(&answer).unwrap();
+        assert_eq!(game.state.card(found.id).unwrap().zone, Zone::Graveyard);
+        let journal = events::journal(&game.state);
+        let discard = journal.iter().find(|row| matches!(row.kind,
+            EventKind::EffectDiscarded { owner: CASTER, .. })).unwrap();
+        let shuffles: Vec<_> = journal.iter().filter(|row| matches!(row.kind,
+            EventKind::LibraryShuffled { owner: CASTER })).collect();
+        assert_eq!(shuffles.len(), 1);
+        assert!(shuffles[0].id > discard.id);
+    }
+
+    #[test]
+    fn public_search_filters_read_the_live_land_count_and_new_ring_bearer() {
+        use crate::game::artifacts::LibrarySearchRule;
+        const MATCHING: &str = "68100000-0000-0000-0000-000000000031";
+        const EXCLUDED: &str = "68100000-0000-0000-0000-000000000032";
+        for ring in [false,true] {
+            let rule = if ring {
+                LibrarySearchRule::ColorSharedWithLegendaryCreature
+            } else {
+                LibrarySearchRule::ManaValueByControlledLands
+            };
+            let mut body = Vec::new();
+            if ring { body.push(Operation::TemptWithTheRing); }
+            body.push(Operation::Library { instruction: LibraryInstruction::Selection { selection: rule.selection() } });
+            let mut spell = fixture_definition(SPELL, CardType::Sorcery, vec![], body);
+            spell.mana_cost = Some(ManaCost { generic:0, colored:[0;6] });
+            let card = |id, generic, color: ManaColor| {
+                let mut definition = fixture_definition(id, CardType::Creature, vec![], vec![]);
+                let mut colored = [0; 6];
+                colored[color.index()] = 1;
+                definition.mana_cost = Some(ManaCost { generic, colored });
+                definition.colors = vec![color];
+                definition.color_identity = vec![color];
+                definition
+            };
+            let catalog = Arc::new(fixture_catalog_v6(vec![
+                spell,
+                card(CREATURE, 0, ManaColor::Blue),
+                basic_land(MOUNTAIN, "mountain", ManaColor::Red),
+                card(MATCHING, 0, ManaColor::Blue),
+                card(EXCLUDED, 1, ManaColor::Red),
+            ]).unwrap());
+            let activator = if ring { CREATURE } else { MOUNTAIN };
+            let mut game = Game::from_checked_fixture(catalog.clone(), fixture(vec![
+                fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+                fixture_card(activator, CASTER, CASTER, Zone::Battlefield),
+                fixture_card(EXCLUDED, CASTER, CASTER, Zone::Library),
+                fixture_card(MATCHING, CASTER, CASTER, Zone::Library),
+            ])).unwrap();
+            let source = game.state.card(game.state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+            cast(&mut game, CASTER, source, None);
+            pass_round(&mut game);
+            let bearer = if ring {
+                let bearer = game.state.card(game.state.objects_in(CASTER, Zone::Battlefield)[0]).unwrap().reference();
+                assert!(!layers::current_characteristics(&game.state, &catalog, bearer)
+                    .unwrap().unwrap().legendary);
+                let choice = command(&game, CASTER, |action| *action == Action::Choose,
+                    Selection { choices: vec![ChoiceInput {
+                        slot:"ring_bearer".into(), values:vec![ChoiceValue::Target { target:Target::Object { object:bearer } }],
+                    }] });
+                game.submit(&choice).unwrap();
+                assert!(layers::current_characteristics(&game.state, &catalog, bearer)
+                    .unwrap().unwrap().legendary);
+                let copy = layers::copy_values_from_object(&game.state, &catalog, bearer).unwrap().unwrap();
+                assert!(!copy.supertypes.unwrap().iter().any(|name| name.eq_ignore_ascii_case("legendary")));
+                Some(bearer)
+            } else {
+                None
+            };
+
+            let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            let options = game.state.library_objects(CASTER).unwrap();
+            let find = |id| *options.iter().find(|card| game.state.object(**card).unwrap().definition == id).unwrap();
+            let [matching, excluded] = [MATCHING, EXCLUDED].map(find);
+            let bad = choose(&game, CASTER, &[excluded]);
+            assert_eq!(rejected(&mut game, &bad).code, ErrorCode::InvalidSelection);
+            let answer = choose(&game, CASTER, &[matching]);
+            game.submit(&answer).unwrap();
+            assert_eq!(game.state.card(matching.id).unwrap().zone, Zone::Hand);
+            assert_eq!(game.state.card(excluded.id).unwrap().zone, Zone::Library);
+            let mut game = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+            if let Some(bearer) = bearer {
+                game.state.change_control(bearer, OPPONENT).unwrap();
+                assert!(!layers::current_characteristics(&game.state, &catalog, bearer)
+                    .unwrap().unwrap().legendary);
+            }
+        }
     }
 
     #[test]

@@ -55,6 +55,8 @@ pub(super) struct CatalogModifier {
     pub include_controller: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked: Option<LinkedPrevention>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualified_recipients: Option<Vec<ObjectRef>>,
 }
 
 impl CatalogModifier {
@@ -114,8 +116,14 @@ impl CatalogModifier {
                     target_is_self: target_object == Some(self.provider),
                     target_is_snow,
                     target_is_attacking,
+                    target_matches_predicate: false,
                 },
             });
+        }
+        if let Some(recipients) = &self.qualified_recipients {
+            return !target_is_player
+                && target_object.is_some_and(|object| recipients.contains(&object))
+                && self.qualified_sources.contains(&source);
         }
         if self.recipient_exclude_self
             && !target_is_player
@@ -219,6 +227,9 @@ fn is_source_predicate_sealed(predicate: &ObjectPredicate) -> bool {
         && predicate.subtypes_all.is_empty()
         && predicate.subtypes_any.is_empty()
         && predicate.legendary.is_none()
+        && !predicate.is_source
+        && predicate.is_source_attached_object.is_none()
+        && !predicate.exclude_attached_object
         && predicate.token.is_none()
         && predicate.mana_value.is_none()
         && predicate.counter_absence.is_none()
@@ -317,6 +328,28 @@ fn matches_damage_source(
     let Some(object) = source.object else {
         return Ok(false);
     };
+    if predicate.is_source_attached_object.is_some() || predicate.exclude_attached_object {
+        let Some(provider) = context.source else {
+            return Ok(false);
+        };
+        let Some(link) = crate::game::attachments::current_object_attachment(state, provider)
+            .map_err(EventError::Dependency)?
+        else {
+            return Ok(false);
+        };
+        let attached = link.recipient == object;
+        if predicate.is_source_attached_object.is_some_and(|required| required != attached)
+            || (predicate.exclude_attached_object && attached)
+        {
+            return Ok(false);
+        }
+        let mut remaining = predicate.clone();
+        remaining.is_source_attached_object = None;
+        remaining.exclude_attached_object = false;
+        return matches_damage_source(
+            state, catalog, source, colors, &remaining, context, false, false, false,
+        );
+    }
     let Ok(card) = state.object(object) else {
         return Ok(false);
     };
@@ -370,8 +403,9 @@ fn for_each_live_battlefield_ability(
             let definition = catalog
                 .card(&card.definition)
                 .ok_or(EventError::Invalid("damage modifier has no loaded source"))?;
-            for ability in &definition.abilities {
-                if !crate::game::layers::class_level_ability_active(
+            for ability in definition.live_programs(card) {
+                if !crate::game::layers::component_ability_active(
+                    state,
                     card,
                     definition,
                     &ability.id,
@@ -426,6 +460,7 @@ pub(super) fn gather_with_counter_removals(
             let mut source_must_be_self = false;
             let default_predicate = ObjectPredicate::default();
             let mut linked = None;
+            let mut qualified_recipients = None;
             let controlled_creature;
             let (
                 predicate,
@@ -551,6 +586,36 @@ pub(super) fn gather_with_counter_removals(
                             aftermath: None,
                         },
                         format!("{} prevents all of this damage", definition.name),
+                        None,
+                    )
+                }
+                DamageRule::PreventMatchingPermanent {
+                    source, recipient, combat, amount,
+                } => {
+                    rule.validate().map_err(EventError::Dependency)?;
+                    qualified_recipients = Some(crate::game::layers::select_battlefield(
+                        state,
+                        catalog,
+                        recipient,
+                        MatchContext { controller, source: Some(provider) },
+                    ).map_err(EventError::Dependency)?);
+                    (
+                        source,
+                        DamageRecipientPredicate::AnyPermanent,
+                        *combat,
+                        false,
+                        false,
+                        false,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::Prevent {
+                            amount: amount.map_or(
+                                PreventionAmount::All,
+                                |amount| PreventionAmount::Fixed { amount },
+                            ),
+                            aftermath: None,
+                        },
+                        format!("{} prevents damage to matching permanents", definition.name),
                         None,
                     )
                 }
@@ -990,6 +1055,7 @@ pub(super) fn gather_with_counter_removals(
                 recipient_exclude_self,
                 include_controller,
                 linked,
+                qualified_recipients,
             });
             Ok(())
         },
@@ -1489,6 +1555,7 @@ mod tests {
             recipient_exclude_self: false,
             include_controller: false,
             linked: None,
+            qualified_recipients: None,
             combat: Some(true),
             application_group: None,
         };
@@ -1735,6 +1802,164 @@ mod tests {
             "damage": null,
         }))
         .unwrap();
+    }
+
+    #[test]
+    fn combat_doubling_uses_the_exact_live_equipped_source_and_recipient() {
+        use crate::game::events::{
+            DamageProgress, commit_damage_with_catalog, prepare_damage_with_catalog,
+        };
+
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let equipment = "00000000-0000-0000-0000-000000000118";
+        let wearer = "00000000-0000-0000-0000-000000000119";
+        let other = "00000000-0000-0000-0000-000000000120";
+        let replacement = |received: bool| DamageRule::Multiply {
+            factor: 2,
+            source: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                is_source_attached_object: (!received).then_some(true),
+                exclude_attached_object: received,
+                ..ObjectPredicate::default()
+            },
+            recipient: if received {
+                DamageRecipientPredicate::SourceAttachedObjectOfType { card_type: CardType::Creature }
+            } else { DamageRecipientPredicate::Any },
+            combat: Some(true),
+        };
+        let rules = [false, true].into_iter().enumerate().map(|(i, received)| {
+            crate::game::artifacts::fixture_ability(
+                format!("{equipment}:static:{i}"),
+                AbilityKind::DamageRule { rule: replacement(received) },
+                vec![],
+                vec![],
+            )
+        }).collect();
+        let mut equipment_def = test_creature_def(equipment, "Equipment", rules);
+        equipment_def.card_types = vec![CardType::Artifact];
+        equipment_def.subtypes = vec!["Equipment".into()];
+        equipment_def.power = None;
+        equipment_def.toughness = None;
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            equipment_def,
+            test_creature_def(wearer, "Wearer", vec![]),
+            test_creature_def(other, "Other", vec![]),
+        ]).unwrap();
+        let fixture = |id: &str, seat| crate::game::state::FixtureCard {
+            definition: id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = test_state_with_cards(&catalog, vec![
+            fixture(equipment, alice), fixture(wearer, alice), fixture(other, bob),
+        ]);
+        let equipment = find_battlefield_ref(&state, equipment);
+        let wearer = find_battlefield_ref(&state, wearer);
+        let other = find_battlefield_ref(&state, other);
+        state.attach_to_object(equipment, wearer).unwrap();
+        for (source, target, combat, expected) in [
+            (object_source(wearer, alice), wearer, true, 2),
+            (object_source(wearer, alice), other, true, 2),
+            (object_source(other, bob), wearer, true, 2),
+            (object_source(other, bob), other, true, 1),
+            (object_source(other, bob), wearer, false, 1),
+        ] {
+            let proposal = DamageProposal { source, target: DamageTarget::Object(target), amount: 1, combat };
+            let DamageProgress::Complete(draft) =
+                prepare_damage_with_catalog(&state, &catalog, vec![proposal]).unwrap()
+            else {
+                panic!("exact source/recipient roles admit at most one multiplier");
+            };
+            let mut branch = state.clone();
+            commit_damage_with_catalog(&mut branch, &catalog, draft).unwrap();
+            assert_eq!(branch.object(target).unwrap().marked_damage, expected);
+        }
+    }
+
+    #[test]
+    fn filtered_prevention_uses_exact_recipients_and_committed_amounts() {
+        use crate::game::artifacts::{ControllerRelation, object_predicate::CombatStateFilter};
+        use crate::game::combat::AttackAssignment;
+        use crate::game::events::{
+            DamageProgress, commit_damage_with_catalog, prepare_damage_with_catalog,
+        };
+
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let ward = "00000000-0000-0000-0000-000000000114";
+        let soldier = "00000000-0000-0000-0000-000000000115";
+        let other = "00000000-0000-0000-0000-000000000116";
+        let enemy = "00000000-0000-0000-0000-000000000117";
+        let fixture = |id: &str, seat| crate::game::state::FixtureCard {
+            definition: id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        for (limit, protected_marked_damage) in [(None, 0), (Some(1), 1)] {
+            let ability = crate::game::artifacts::fixture_ability(
+                format!("{ward}:static"),
+                AbilityKind::DamageRule { rule: DamageRule::PreventMatchingPermanent {
+                    source: ObjectPredicate::default(),
+                    recipient: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Creature],
+                        subtypes_all: vec!["soldier".into()],
+                        combat_state: Some(CombatStateFilter::Attacking),
+                        exclude_source: true,
+                        ..ObjectPredicate::default()
+                    },
+                    combat: Some(false),
+                    amount: limit,
+                }},
+                vec![],
+                vec![],
+            );
+            let mut ward_def = test_creature_def(ward, "Ward", vec![ability]);
+            ward_def.subtypes = vec!["Soldier".into()];
+            let mut soldier_def = test_creature_def(soldier, "Soldier", vec![]);
+            soldier_def.subtypes = vec!["Soldier".into()];
+            let mut enemy_def = test_creature_def(enemy, "Enemy Soldier", vec![]);
+            enemy_def.subtypes = vec!["Soldier".into()];
+            // These game-event tests inspect committed damage without an SBA pass.
+            let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+                ward_def, soldier_def, test_creature_def(other, "Other", vec![]), enemy_def,
+            ]).unwrap();
+            let mut state = test_state_with_cards(&catalog, vec![
+                fixture(ward, alice), fixture(soldier, alice), fixture(other, alice), fixture(enemy, bob),
+            ]);
+            let ward = find_battlefield_ref(&state, ward);
+            let soldier = find_battlefield_ref(&state, soldier);
+            let other = find_battlefield_ref(&state, other);
+            let enemy = find_battlefield_ref(&state, enemy);
+            let source = object_source(enemy, bob);
+            let attack = |attacker| (AttackAssignment { attacker, defender: bob, permanent: None }, false);
+            for (attacks, target, combat, expected) in [
+                (vec![attack(soldier)], soldier, false, protected_marked_damage),
+                (vec![], soldier, false, 2),
+                (vec![attack(soldier)], soldier, true, 2),
+                (vec![attack(ward)], ward, false, 2),
+                (vec![attack(other)], other, false, 2),
+                (vec![attack(soldier)], enemy, false, 2),
+            ] {
+                set_combat_state(&mut state, alice, None, vec![], attacks, vec![]);
+                let proposal = DamageProposal { source, target: DamageTarget::Object(target), amount: 2, combat };
+                let DamageProgress::Complete(draft) =
+                    prepare_damage_with_catalog(&state, &catalog, vec![proposal]).unwrap()
+                else {
+                    panic!("one prevention rule cannot require ordering");
+                };
+                let mut branch = state.clone();
+                commit_damage_with_catalog(&mut branch, &catalog, draft).unwrap();
+                assert_eq!(branch.object(target).unwrap().marked_damage, expected);
+            }
+        }
     }
 
     #[test]

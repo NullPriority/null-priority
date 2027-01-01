@@ -131,6 +131,18 @@ pub enum LibrarySearchRule {
     ManaArtifactOrBasicLand,
     LandTappedOtherwiseCreatureToHand,
     BasicPlainsTappedIfBehind,
+    PaidArtifactNextManaValue,
+    PaidCreatureNextManaValue { shared_type: bool },
+    PaidCreatureManaValueAtMostTwoMore,
+    PaidCreatureNextManaValueWithCounter,
+    PairedForestAndPlains,
+    TwoBasicLandsWithSharedType,
+    UnrestrictedFindBeforeRandomDiscard,
+    ManaValueByControlledLands,
+    ManaValueByBlackDevotion,
+    ColorSharedWithLegendaryCreature,
+    CreatureCohortManaValueAtMostSix,
+    BasicLandTappedThenUntapIfFour,
     SmallArtifactToBattlefield,
 }
 
@@ -191,14 +203,55 @@ impl LibrarySearchRule {
                 filter.supertypes_all.push("basic".into());
                 (1, Hand)
             }
+            Self::PaidArtifactNextManaValue => {
+                filter.types_all.push(CardType::Artifact);
+                (1, LibrarySearchDestination::Battlefield)
+            }
+            Self::PaidCreatureNextManaValue { .. } | Self::PaidCreatureManaValueAtMostTwoMore
+            | Self::PaidCreatureNextManaValueWithCounter => {
+                filter.types_all.push(CardType::Creature);
+                (1, LibrarySearchDestination::Battlefield)
+            }
+            Self::PairedForestAndPlains => {
+                filter.types_all.push(CardType::Land);
+                filter.subtypes_any = vec!["forest".into(), "plains".into()];
+                (2, BattlefieldTapped)
+            }
+            Self::TwoBasicLandsWithSharedType => {
+                filter.types_all.push(CardType::Land);
+                filter.supertypes_all.push("basic".into());
+                (2, BattlefieldTapped)
+            }
+            Self::UnrestrictedFindBeforeRandomDiscard => (1, Hand),
+            Self::ManaValueByControlledLands | Self::ManaValueByBlackDevotion
+            | Self::ColorSharedWithLegendaryCreature => (1, Hand),
+            Self::CreatureCohortManaValueAtMostSix => {
+                filter.types_all.push(CardType::Creature);
+                (u16::MAX, LibrarySearchDestination::Battlefield)
+            }
+            Self::BasicLandTappedThenUntapIfFour => {
+                filter.types_all.push(CardType::Land);
+                filter.supertypes_all.push("basic".into());
+                (1, BattlefieldTapped)
+            }
             Self::SmallArtifactToBattlefield => {
                 filter.types_all.push(CardType::Artifact);
                 (1, Hand)
             }
         };
         LibrarySelection::SearchLibrary {
-            filter, max_count, destination, reveal: destination == Hand,
+            filter, max_count, destination,
+            reveal: destination == Hand && !matches!(self, Self::UnrestrictedFindBeforeRandomDiscard),
             ordered: false, max_count_expr: None, exile_free_cast_this_turn: false,
+        }
+    }
+
+    pub(crate) fn paid_sacrifice_type(&self) -> Option<CardType> {
+        match self {
+            Self::PaidArtifactNextManaValue => Some(CardType::Artifact),
+            Self::PaidCreatureNextManaValue { .. } | Self::PaidCreatureManaValueAtMostTwoMore
+            | Self::PaidCreatureNextManaValueWithCounter => Some(CardType::Creature),
+            _ => None,
         }
     }
 
@@ -228,6 +281,8 @@ pub struct LibraryCardFilter {
     pub colors_any: Vec<ManaColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colorless: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_color_count: Option<u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -260,6 +315,7 @@ impl LibraryCardFilter {
             && self.supertypes_all.is_empty()
             && self.colors_any.is_empty()
             && self.colorless.is_none()
+            && self.minimum_color_count.is_none()
             && self.names.is_empty()
             && self.mana_value.is_none()
             && !self.mana_value_at_most_announced_x
@@ -276,6 +332,11 @@ impl LibraryCardFilter {
     }
 
     fn validate_depth(&self, depth: usize) -> Result<(), Error> {
+        if self.minimum_color_count.is_some_and(|count| !(1..=5).contains(&count))
+            || self.minimum_color_count.is_some() && self.colorless == Some(true)
+        {
+            return Err(invalid_artifact("private card filter has impossible color bounds"));
+        }
         if self.search_rule.is_some() {
             return Err(invalid_artifact("search rule outside untargeted search"));
         }
@@ -325,6 +386,7 @@ impl LibraryCardFilter {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LibrarySelection {
     /// Preserve an exact looked-at prefix in the chosen top-to-bottom order.
+    OrderTopByPaidX,
     OrderTop {
         count: u16,
     },
@@ -392,6 +454,8 @@ pub enum LibrarySelection {
         rest: LibraryRestDestination,
     },
     TopLandTapped,
+    TopLandTappedOtherwiseHand,
+    RevealTopCreatureToHandOtherwiseMayGraveyard,
     TopLand,
     /// Look at the top `look_count` cards, optionally put a card matching
     /// `predicate` into the graveyard.
@@ -418,8 +482,8 @@ pub enum LibrarySelection {
         exile_free_cast_this_turn: bool,
     },
     /// Search a library (own or targeted player's) with optional minimum count
-    /// and/or target-object name matching, placing chosen cards into
-    /// `destination`, then shuffling the searched library (CR 701.19).
+    /// and/or target-object name matching (CR 701.19). For an unrestricted
+    /// self-search to the top, shuffle the unchosen cards below the selection.
     SearchTargetedLibrary {
         filter: LibraryCardFilter,
         min_count: u16,
@@ -553,13 +617,15 @@ impl LibrarySelection {
             // Counts are the exact initial source cohort. A short library
             // reduces the domain, never the authored operand.
             Self::OrderTop { count } => *count == 3,
+            Self::OrderTopByPaidX => false,
             Self::TopToHand { look } => matches!(*look, 2 | 3),
             Self::TopToHandAndRest { .. }
             | Self::TopFilteredToHandAndRest { .. }
             | Self::TopAllMatchingToHandAndRest { .. }
             | Self::TopOptionalSlotsToHandAndRest { .. }
             | Self::TopToHandAndTop { .. }
-            | Self::TopLandTapped | Self::TopLand
+            | Self::TopLandTapped | Self::TopLandTappedOtherwiseHand | Self::TopLand
+            | Self::RevealTopCreatureToHandOtherwiseMayGraveyard
             | Self::TopOptionalGraveyard { .. }
             | Self::SearchLibrary { .. }
             | Self::SearchTargetedLibrary { .. } => false,
@@ -570,13 +636,15 @@ impl LibrarySelection {
     pub(crate) fn requires_v6(&self) -> bool {
         match self {
             Self::OrderTop { count } => *count != 3,
+            Self::OrderTopByPaidX => true,
             Self::TopToHand { look } => *look != 2,
             Self::TopToHandAndRest { .. }
             | Self::TopFilteredToHandAndRest { .. }
             | Self::TopAllMatchingToHandAndRest { .. }
             | Self::TopOptionalSlotsToHandAndRest { .. }
             | Self::TopToHandAndTop { .. }
-            | Self::TopLandTapped | Self::TopLand
+            | Self::TopLandTapped | Self::TopLandTappedOtherwiseHand | Self::TopLand
+            | Self::RevealTopCreatureToHandOtherwiseMayGraveyard
             | Self::TopOptionalGraveyard { .. }
             | Self::SearchLibrary { .. }
             | Self::SearchTargetedLibrary { .. } => true,
@@ -586,7 +654,8 @@ impl LibrarySelection {
 
     pub(crate) fn selection_bounds(&self, eligible: usize) -> (usize, usize, bool) {
         match self {
-            Self::OrderTop { .. } | Self::TopToHand { look: 3 } => (eligible, eligible, true),
+            Self::OrderTop { .. } | Self::OrderTopByPaidX
+            | Self::TopToHand { look: 3 } => (eligible, eligible, true),
             Self::TopToHand { .. } => {
                 let exact = eligible.min(1);
                 (exact, exact, false)
@@ -615,7 +684,9 @@ impl LibrarySelection {
                 let exact = eligible.min(total);
                 (exact, exact, *take_top > 0 && exact > 1)
             }
-            Self::TopLandTapped | Self::TopLand | Self::TopOptionalGraveyard { .. } => (0, eligible.min(1), false),
+            Self::TopLandTapped | Self::TopLandTappedOtherwiseHand | Self::TopLand
+            | Self::TopOptionalGraveyard { .. } | Self::RevealTopCreatureToHandOtherwiseMayGraveyard =>
+                (0, eligible.min(1), false),
             Self::SearchLand { search } => (0, eligible.min(search.maximum()), search.maximum() > 1),
             Self::SearchLibrary { filter, destination, max_count, ordered, .. } => {
                 let maximum = eligible.min(usize::from(*max_count));
@@ -635,7 +706,9 @@ impl LibrarySelection {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::TopLandTapped | Self::TopLand => Ok(()),
+            Self::TopLandTapped | Self::TopLandTappedOtherwiseHand | Self::TopLand
+            | Self::RevealTopCreatureToHandOtherwiseMayGraveyard => Ok(()),
+            Self::OrderTopByPaidX => Ok(()),
             Self::OrderTop { count } => {
                 validate_positive_u16(*count, "library reorder count must be positive")
                     .map_err(invalid_artifact)
@@ -789,6 +862,13 @@ impl LibrarySelection {
                 if destination.is_split() {
                     return Err(invalid_artifact("targeted library search cannot split destinations"));
                 }
+                if *destination == LibrarySearchDestination::LibraryTop
+                    && (!filter.is_empty() || *min_count != 1 || *max_count != 1
+                        || *library_player_slot != Some(0) || name_target_slot.is_some()
+                        || !actor_is_library_player || *reveal)
+                {
+                    return Err(invalid_artifact("targeted top search requires one private unrestricted choice by the library owner"));
+                }
                 if min_count > max_count {
                     return Err(invalid_artifact(
                         "targeted library search min_count exceeds max_count",
@@ -832,6 +912,7 @@ pub enum HandSelection {
     PutUpToTwoLandsTapped,
     PutCreatureAndLand,
     PutCardBack { count: u16, shuffle: bool },
+    BottomThenDraw { all: bool, event_player: bool, draw_offset: u8 },
     PutCreatureOrSpacecraftWithLandCounters,
     PutCardToLibraryTop {
         count: u16,
@@ -872,7 +953,7 @@ impl HandSelection {
             Self::Discard { count } => matches!(count, 1 | 2),
             Self::PutCreatures { .. } | Self::PutUpToTwoLandsTapped | Self::PutCreatureAndLand => true,
             Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters | Self::PutCard { .. } => true,
-            Self::PutCardBack { .. } => self.validate().is_ok(),
+            Self::PutCardBack { .. } | Self::BottomThenDraw { .. } => self.validate().is_ok(),
             Self::PutCardToLibraryTop { count } => *count > 0,
             Self::DiscardAll => false,
         }
@@ -888,6 +969,7 @@ impl HandSelection {
                 | Self::PutCreatureOrSpacecraftWithLandCounters
                 | Self::DiscardAll
                 | Self::PutCardBack { .. }
+                | Self::BottomThenDraw { .. }
                 | Self::PutCardToLibraryTop { .. }
                 | Self::PutCard { .. }
         )
@@ -908,6 +990,9 @@ impl HandSelection {
             Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters | Self::PutCard { .. } => {
                 (0, eligible.min(1), false)
             }
+            Self::BottomThenDraw { all, .. } => {
+                (if *all { eligible } else { 0 }, eligible, eligible > 1)
+            }
             Self::PutCardBack { count, .. } | Self::PutCardToLibraryTop { count } => {
                 let exact = eligible.min(usize::from(*count));
                 (exact, exact, exact > 1)
@@ -923,6 +1008,13 @@ impl HandSelection {
             Self::Discard { count } => {
                 validate_positive_u16(*count, "hand discard count must be positive")
                     .map_err(invalid_artifact)
+            }
+            Self::BottomThenDraw { all, event_player, draw_offset } => {
+                if matches!((*all, *event_player, *draw_offset), (true, _, 0) | (false, false, 1)) {
+                    Ok(())
+                } else {
+                    Err(invalid_artifact("invalid ordered hand redraw selection or draw offset"))
+                }
             }
             Self::PutCardBack { count, shuffle } => {
                 if *count == 1 || (*count == 2 && !*shuffle) {
@@ -965,6 +1057,7 @@ impl ApnapZone {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApnapAction {
+    FirstLandSacrificeTopSource,
     SacrificeUnlessPay { generic: u16 },
     LibraryTop,
     KeepCreaturesByPower { limit: i32 },
@@ -1222,6 +1315,20 @@ impl ApnapSelection {
                     || self.predicate != (ObjectPredicate {zones:vec![Zone::Battlefield], ..Default::default()})
                 {
                     return Err(invalid_artifact("opponent payment requires exactly one unrestricted sacrifice"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::FirstLandSacrificeTopSource) => {
+                let land = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![super::CardType::Land],
+                    ..Default::default()
+                };
+                if self.players != RecipientRef::AllPlayers || self.zone != ApnapZone::Battlefield
+                    || self.predicate != land || self.count != 1 || self.minimum != Some(0)
+                    || self.hidden || self.count_expr.is_some() || self.alternative_discard.is_some()
+                {
+                    return Err(invalid_artifact("first sacrifice requires one optional land for every player"));
                 }
                 Ok(())
             }
@@ -2003,6 +2110,7 @@ mod tests {
                 supertypes_all: vec!["legendary".to_string()],
                 colors_any: vec![ManaColor::White, ManaColor::Blue],
                 colorless: Some(false),
+                minimum_color_count: None,
                 names: vec!["sol ring".to_string()],
                 mana_value: Some(ManaValueFilter::AtMost(3)),
                 mana_value_at_most_announced_x: true,

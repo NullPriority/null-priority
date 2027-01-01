@@ -7,6 +7,14 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DamageRule {
     PreventLinked { scope: LinkedPrevention },
+    /// Prevent damage to battlefield incarnations selected by a live object query.
+    PreventMatchingPermanent {
+        source: ObjectPredicate,
+        recipient: ObjectPredicate,
+        combat: Option<bool>,
+        /// None prevents all damage. A fixed amount applies once per damage event.
+        amount: Option<u32>,
+    },
     /// Additive damage replacement (e.g. Torbran, Ojer Axonil, City/Solphim-style
     /// flat bonuses across any color, type, controller, recipient, or combat scope).
     AddAmount {
@@ -329,6 +337,7 @@ pub struct LinkedDamageFacts {
     pub target_is_self: bool,
     pub target_is_snow: bool,
     pub target_is_attacking: bool,
+    pub target_matches_predicate: bool,
 }
 
 impl LinkedPrevention {
@@ -439,6 +448,7 @@ impl DamageRule {
             Self::AddAmount { .. } => self.closed_addition().is_none(),
             Self::Multiply { .. }
             | Self::PreventAmount { .. }
+            | Self::PreventMatchingPermanent { .. }
             | Self::PreventLinked { .. }
             | Self::PreventAll { .. }
             | Self::PreventHalfRoundedUp { .. }
@@ -457,6 +467,17 @@ impl DamageRule {
     pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::PreventLinked { .. } => Ok(()),
+            Self::PreventMatchingPermanent { source, recipient, amount, .. } => {
+                validate_damage_source_predicate(source)?;
+                recipient.validate()?;
+                if recipient.zones != [Zone::Battlefield]
+                    || recipient.include_phased_out
+                    || *amount == Some(0)
+                {
+                    return Err(invalid_rule("invalid filtered permanent damage prevention"));
+                }
+                Ok(())
+            }
             Self::AddAmount {
                 source, amount, ..
             } => {
@@ -693,6 +714,7 @@ impl DamageRule {
             Self::AddAmount { .. }
             | Self::Multiply { .. }
             | Self::PreventAmount { .. }
+            | Self::PreventMatchingPermanent { .. }
             | Self::PreventLinked { .. }
             | Self::PreventAll { .. }
             | Self::PreventHalfRoundedUp { .. }
@@ -725,6 +747,7 @@ impl DamageRule {
             Self::AddAmount { source, .. }
             | Self::Multiply { source, .. }
             | Self::PreventAmount { source, .. }
+            | Self::PreventMatchingPermanent { source, .. }
             | Self::PreventAll { source, .. }
             | Self::PreventHalfRoundedUp { source, .. }
             | Self::PreventAndRemoveCounter { source, .. }
@@ -753,7 +776,7 @@ impl DamageRule {
             | Self::PreventIfAtMost { recipient, .. }
             | Self::PreventAllWithAftermath { recipient, .. }
             | Self::ReplaceWithCountersAndMill { recipient, .. } => Some(*recipient),
-            Self::PreventLinked { .. } | Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. } => None,
+            Self::PreventMatchingPermanent { .. } | Self::PreventLinked { .. } | Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. } => None,
         }
     }
 
@@ -770,6 +793,12 @@ impl DamageRule {
             |combat: Option<bool>| combat.is_none_or(|expected| expected == ctx.is_combat);
         match self {
             Self::PreventLinked { scope } => scope.matches(ctx),
+            Self::PreventMatchingPermanent { combat, .. } => {
+                combat_matches(*combat)
+                    && ctx.source_matches_predicate
+                    && !ctx.target_is_player
+                    && ctx.linked.target_matches_predicate
+            }
             Self::AddAmount {
                 recipient, combat, ..
             }
@@ -870,6 +899,9 @@ impl DamageRule {
             Self::PreventAmount {
                 amount: prevented, ..
             } => amount.saturating_sub(*prevented),
+            Self::PreventMatchingPermanent { amount: limit, .. } => {
+                limit.map_or(0, |prevented| amount.saturating_sub(prevented))
+            }
             Self::PreventLinked { .. } | Self::PreventAll { .. } | Self::PreventAllWithAftermath { .. } => 0,
             Self::PreventAllBut { remaining, .. } => amount.min(*remaining),
             Self::PreventIfAtMost { max_amount, .. } => {

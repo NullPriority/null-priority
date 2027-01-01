@@ -69,6 +69,61 @@ pub(crate) fn lower_put_graveyard_targets_in_library(
     Ok(Operation::PutGraveyardTargetsInLibrary { position, scope })
 }
 
+/// Lower the exact player role and its separately optional graveyard-card role.
+pub(crate) fn lower_shuffle_target_player(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    use serde_json::json;
+
+    let ability = ctx.current_ability.ok_or_else(|| err("missing shuffle source"))?;
+    let [_, cards] = groups else {
+        return Err(err("shuffle requires a player and their graveyard"));
+    };
+    let maximum = cards.count.fixed_maximum().filter(|n| (2..=4).contains(n))
+        .ok_or_else(|| err("shuffle requires a bounded optional graveyard group"))?;
+    let schema = json!({
+        "groups":[
+            {"id":"player","categories":["player"],"count":1,"zones":["player"]},
+            {"id":"cards","categories":["card"],"min":0,"max":maximum,
+             "predicate":"target_player_graveyard_cards_v1","same_owner":true,"zones":["graveyard"]}
+        ],
+        "same_player_groups":[["player","cards"]]
+    });
+    let mut expected = json!({
+        "op":"shuffle_target_player_selected_graveyard","schema_version":1,
+        "player":"$target_group.player.0","cards":"$target_group.cards"
+    });
+    if effect.get("card_limit").is_some() {
+        expected["card_limit"] = json!(maximum);
+    }
+    let ordered_body = match ability.effects.as_slice() {
+        [shuffle] => shuffle == effect,
+        [shuffle, draw] => shuffle == effect && draw == &json!({
+            "op":"draw","player":"$controller","count":1,"private":true
+        }),
+        _ => false,
+    };
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.current_mode.is_some()
+        || ctx.current_instruction_index != Some(0) || ctx.instruction_child_depth != 0
+        || (ability.event.as_str(), ability.active_zone.as_str()) != ("resolve", "stack")
+        || !ordered_body || ability.target_schema.as_ref() != Some(&schema)
+        || groups != TargetGroup::player_and_graveyard_cards(maximum)
+        || effect != &expected
+        || !ability.has_capability("library.shuffle.target_player_selected_graveyard_cards")
+        || !ability.has_capability("target.revalidate_resolution")
+    {
+        return Err(err("shuffle requires the exact player and optional owned graveyard cards"));
+    }
+    Ok(Operation::PutGraveyardTargetsInLibrary {
+        position: LibraryPosition::Shuffle,
+        scope: GraveyardTargetScope::AnnouncedPlayer,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +175,45 @@ mod tests {
             },
             maximum_mana_value: None,
         }
+    }
+
+    #[test]
+    fn targeted_shuffle_checks_roles_limit_and_independent_followup() {
+        let (record, mut program) = make_ctx();
+        let ability = &mut program.abilities[0];
+        ability.capability_dependencies = vec![
+            "library.shuffle.target_player_selected_graveyard_cards".into(),
+            "target.revalidate_resolution".into(),
+        ];
+        ability.target_schema = Some(json!({
+            "groups":[
+                {"id":"player","categories":["player"],"count":1,"zones":["player"]},
+                {"id":"cards","categories":["card"],"min":0,"max":4,
+                 "predicate":"target_player_graveyard_cards_v1","same_owner":true,"zones":["graveyard"]}
+            ],
+            "same_player_groups":[["player","cards"]]
+        }));
+        ability.effects = vec![json!({
+            "op":"shuffle_target_player_selected_graveyard","player":"$target_group.player.0",
+            "cards":"$target_group.cards","schema_version":1,"card_limit":4
+        }), json!({"op":"draw","count":1,"player":"$controller","private":true})];
+        let lower = |program: &CardProgram| {
+            let ability = &program.abilities[0];
+            let root = LoweringContext::new(&record, program, 6);
+            let ctx = root.for_ability(ability).unwrap().for_instruction(0);
+            let groups = crate::lowering::targets::lower_target_groups(
+                &ctx, ability.target_schema.as_ref().unwrap(),
+            ).unwrap();
+            lower_shuffle_target_player(&ctx, &ability.effects[0], &[], &groups)
+        };
+        assert_eq!(lower(&program).unwrap(), Operation::PutGraveyardTargetsInLibrary {
+            scope: GraveyardTargetScope::AnnouncedPlayer, position: LibraryPosition::Shuffle,
+        });
+        program.abilities[0].effects[0]["card_limit"] = json!(3);
+        assert!(lower(&program).is_err());
+        program.abilities[0].effects[0]["card_limit"] = json!(4);
+        program.abilities[0].effects[1]["player"] = json!("$target_group.player.0");
+        assert!(lower(&program).is_err());
     }
 
     #[test]

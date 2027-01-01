@@ -144,6 +144,34 @@ impl TriggeredManaOutput {
     }
 }
 
+/// Qualifier on a permanent tapped by the rider's controller for mana.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ControllerTapManaFilter {
+    Creature,
+    LandCreature,
+    PermanentProducingColor { color: ManaColor },
+}
+
+impl ControllerTapManaFilter {
+    fn matches_types(self, types: &[CardType]) -> bool {
+        match self {
+            Self::Creature => types.contains(&CardType::Creature),
+            Self::LandCreature => {
+                types.contains(&CardType::Land) && types.contains(&CardType::Creature)
+            }
+            Self::PermanentProducingColor { .. } => !types.is_empty(),
+        }
+    }
+
+    pub fn matches_output(self, produced: &ManaBundle) -> bool {
+        match self {
+            Self::Creature | Self::LandCreature => produced.iter().any(|&amount| amount > 0),
+            Self::PermanentProducingColor { color } => produced[color.index()] > 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ImmediateManaRider {
@@ -174,6 +202,10 @@ pub enum ImmediateManaRider {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         basic_only: bool,
     },
+    ControllerTapFixedMana {
+        filter: ControllerTapManaFilter,
+        bundle: ManaBundle,
+    },
 }
 
 impl ImmediateManaRider {
@@ -201,7 +233,7 @@ impl ImmediateManaRider {
             Self::AttachedLand { subject, .. } | Self::AttachedChosenColor { subject, .. } => {
                 *subject
             }
-            Self::TriggeredManaChoice { .. } => ManaRiderSubject::Land,
+            Self::TriggeredManaChoice { .. } | Self::ControllerTapFixedMana { .. } => ManaRiderSubject::Land,
         }
     }
 
@@ -209,7 +241,7 @@ impl ImmediateManaRider {
         match self {
             Self::AttachedLand { snow_amount, .. }
             | Self::AttachedChosenColor { snow_amount, .. } => *snow_amount,
-            Self::TriggeredManaChoice { .. } => 0,
+            Self::TriggeredManaChoice { .. } | Self::ControllerTapFixedMana { .. } => 0,
         }
     }
 
@@ -218,6 +250,7 @@ impl ImmediateManaRider {
             Self::AttachedLand { basic_only, .. }
             | Self::AttachedChosenColor { basic_only, .. }
             | Self::TriggeredManaChoice { basic_only, .. } => *basic_only,
+            Self::ControllerTapFixedMana { .. } => false,
         }
     }
 
@@ -232,7 +265,7 @@ impl ImmediateManaRider {
             Self::TriggeredManaChoice {
                 output: TriggeredManaOutput::FixedBundle { bundle },
                 ..
-            } => bundle[ManaColor::Colorless.index()] > 0,
+            } | Self::ControllerTapFixedMana { bundle, .. } => bundle[ManaColor::Colorless.index()] > 0,
             Self::TriggeredManaChoice { .. } => false,
         }
     }
@@ -268,7 +301,7 @@ impl ImmediateManaRider {
                 bundle[color.index()] = *amount;
                 Some(bundle)
             }
-            Self::TriggeredManaChoice { .. } => None,
+            Self::TriggeredManaChoice { .. } | Self::ControllerTapFixedMana { .. } => None,
         }
     }
 
@@ -296,6 +329,7 @@ impl ImmediateManaRider {
         basic: bool,
     ) -> bool {
         match self {
+            Self::ControllerTapFixedMana { filter, .. } => filter.matches_types(types),
             Self::TriggeredManaChoice {
                 subtypes_any,
                 basic_only,
@@ -323,7 +357,8 @@ impl ImmediateManaRider {
                 basic_only,
                 ..
             } => *snow_amount > 0 || *basic_only || subject.requires_v6(),
-            Self::AttachedChosenColor { .. } | Self::TriggeredManaChoice { .. } => true,
+            Self::AttachedChosenColor { .. } | Self::TriggeredManaChoice { .. }
+            | Self::ControllerTapFixedMana { .. } => true,
         }
     }
 
@@ -364,7 +399,7 @@ impl ImmediateManaRider {
             Self::TriggeredManaChoice {
                 output: TriggeredManaOutput::FixedBundle { bundle },
                 ..
-            } => {
+            } | Self::ControllerTapFixedMana { bundle, .. } => {
                 let mut sum = 0u32;
                 for &amount in bundle {
                     sum = sum.checked_add(amount).ok_or_else(|| {
@@ -394,7 +429,7 @@ impl ImmediateManaRider {
     pub fn validate(&self) -> Result<(), Error> {
         let total = self.total_output()?;
         match self {
-            Self::AttachedLand { .. } if total > 0 => Ok(()),
+            Self::AttachedLand { .. } | Self::ControllerTapFixedMana { .. } if total > 0 => Ok(()),
             Self::AttachedChosenColor { amount, .. } if *amount > 0 => Ok(()),
             Self::TriggeredManaChoice {
                 output,

@@ -1138,15 +1138,13 @@ fn resolve_single_stat(
         ))
     })?;
     if let Some(expected_offset) = parse_star_offset(value) {
-        let has_definition = face_abilities.iter().any(|ability| {
-            matches!(
-                &ability.kind,
-                AbilityKind::StatDefinition { definition }
-                    if definition.offset == expected_offset
-                        && definition.characteristic == characteristic
-            )
+        let mut definitions = face_abilities.iter().filter_map(|ability| {
+            let AbilityKind::StatDefinition { definition } = &ability.kind else { return None };
+            (definition.characteristic == characteristic).then_some(definition)
         });
-        if has_definition {
+        if definitions.next().is_some_and(|definition| definition.offset == expected_offset)
+            && definitions.next().is_none()
+        {
             return Ok(None);
         }
         return Err(LoweringError::native(format!(
@@ -2646,9 +2644,17 @@ mod tests {
             target_groups: vec![],
         };
         assert_eq!(
-            resolve_face_stats(&creature, &[stat_def]).unwrap(),
+            resolve_face_stats(&creature, std::slice::from_ref(&stat_def)).unwrap(),
             (None, Some(2))
         );
+        let mut back = creature.clone();
+        back.role = FaceRole::Secondary;
+        back.face_id = "back".into();
+        assert!(resolve_face_stats(&back, &[]).is_err());
+        assert_eq!(resolve_face_stats(&back, std::slice::from_ref(&stat_def)).unwrap(), (None, Some(2)));
+        assert!(resolve_face_stats(&back, &[stat_def.clone(), stat_def.clone()]).is_err());
+        back.power = Some("1+*".into());
+        assert!(resolve_face_stats(&back, &[stat_def]).is_err());
     }
 
     #[test]

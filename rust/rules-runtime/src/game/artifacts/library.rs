@@ -19,6 +19,33 @@ pub enum ImpulseDuration {
     UntilNextEndStep,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CombatImpulse {
+    CastHitPlayerTop { count: u16 },
+    PlayHitPlayerTopWithoutBaseManaCost { count: u16 },
+    CastOwnTopPerDamage,
+}
+
+/// Followups of the public reveal, performed before the APNAP draw.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ParleyReward {
+    NonlandTokens { token: super::CardId, tapped: bool },
+    LandTokensAndNonlandPump { token: super::CardId },
+    NonlandAttackingPump,
+    NonlandSourceCounters,
+}
+
+impl ParleyReward {
+    pub fn token(&self) -> Option<&super::CardId> {
+        match self {
+            Self::NonlandTokens { token, .. } | Self::LandTokensAndNonlandPump { token } => Some(token),
+            _ => None,
+        }
+    }
+}
+
 impl ImpulseDuration {
     pub(super) fn is_default(&self) -> bool {
         matches!(self, Self::UntilEndOfNextTurn)
@@ -36,6 +63,8 @@ pub enum MillPlayer {
     AllActive,
     Opponents,
     EventRecipient,
+    EntrantController,
+    TapSubjectController,
     TargetCurrentController {
         slot: u8,
     },
@@ -51,6 +80,8 @@ impl MillPlayer {
         matches!(
             self,
             Self::EventRecipient
+                | Self::EntrantController
+                | Self::TapSubjectController
                 | Self::TargetCurrentController { .. }
                 | Self::DefendingPlayer
                 | Self::AttackingCreatureController
@@ -67,6 +98,8 @@ impl MillPlayer {
             | Self::AllActive
             | Self::Opponents
             | Self::EventRecipient
+            | Self::EntrantController
+            | Self::TapSubjectController
             | Self::DefendingPlayer
             | Self::AttackingCreatureController
             | Self::TargetGroup { .. } => None,
@@ -247,6 +280,9 @@ pub enum LibraryInstruction {
     Scry {
         count: u16,
     },
+    ScryAmount {
+        amount: AmountExpr,
+    },
     /// Search the resolving controller's own hidden library for up to one
     /// basic land, put the chosen card onto the battlefield tapped, then shuffle.
     SearchBasicLand {
@@ -257,9 +293,12 @@ pub enum LibraryInstruction {
     },
     Shuffle,
     PlayOpponentTopThisTurn,
+    PlayOpponentTopThreeNextOwnTurn,
     /// The defending trigger controller may play the declaring opponent's
     /// top card while exiled, with any color of mana for the cast.
     PlayAttackerTopWhileExiled,
+    /// Exile each opponent's top card openly and let the controller play the exact arrivals.
+    PlayOpponentsTopWhileExiled,
     ShuffleTargetPlayer,
     SearchTargetControllerBasic {
         slot: u8,
@@ -269,6 +308,9 @@ pub enum LibraryInstruction {
     },
     RevealLandOrHand,
     RevealCreatureOrGraveyard,
+    RevealDefendingTopLandToHand,
+    RevealTopToHandLoseManaValue,
+    RevealTopToHandLife { result: RevealedTopLife },
     ExileTopAndPermit {
         count: u16,
         #[serde(default, skip_serializing_if = "is_false")]
@@ -276,7 +318,10 @@ pub enum LibraryInstruction {
         #[serde(default, skip_serializing_if = "ImpulseDuration::is_default")]
         duration: ImpulseDuration,
     },
-    /// Permit play through the end of the controller's next turn.
+    /// Play one publicly exiled controller-library card this turn, with free spell casting.
+    ExileTopForFreePlay,
+    ExileTopForCombatImpulse { mode: CombatImpulse },
+    /// Grant play through the end of the next turn using a bound effect amount.
     ExileAmountAndPermit {
         amount: AmountExpr,
     },
@@ -292,6 +337,7 @@ pub enum LibraryInstruction {
     /// Look at the top `count` cards of your library, put any number into your
     /// graveyard, and put the rest back on top in any order (CR 701.42).
     SurveilControlledArtifacts,
+    SurveilAmount { amount: AmountExpr },
     SurveilAttackedOpponents,
     Surveil {
         count: u16,
@@ -339,6 +385,8 @@ pub enum LibraryInstruction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<u8>,
     },
+    ExploreEntrant,
+    Parley { reward: ParleyReward },
     /// Look at a dynamically computed number of cards from the top of the
     /// controller's library, select cards according to `selection_policy` and
     /// `predicate_groups`, place selected cards into `selected_destination`,
@@ -408,6 +456,15 @@ impl BasicLandDestination {
     }
 }
 
+/// Life result applied after the public revealed card moves from the library.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevealedTopLife {
+    ControllerGain,
+    OpponentsLose,
+    OpponentsLoseControllerGains,
+}
+
 impl LibraryInstruction {
     pub fn is_closed(self) -> bool {
         match self {
@@ -415,9 +472,15 @@ impl LibraryInstruction {
             Self::Mill { count, player } => count != 0 && !player.requires_v6(),
             Self::MillAndFollowup { .. }
             | Self::ExileAmountAndPermit { .. }
+            | Self::ExileTopForFreePlay
+            | Self::ExileTopForCombatImpulse { .. }
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
+            | Self::ExploreEntrant
+            | Self::Parley { .. }
+            | Self::ScryAmount { .. }
             | Self::SurveilControlledArtifacts
+            | Self::SurveilAmount { .. }
             | Self::SurveilAttackedOpponents
             | Self::MillTargetGroupEachGraveyard { .. }
             | Self::VariableSelection { .. }
@@ -425,12 +488,17 @@ impl LibraryInstruction {
             | Self::RevealUntil { .. }
             | Self::ShuffleTargetPlayer
             | Self::PlayAttackerTopWhileExiled
+            | Self::PlayOpponentsTopWhileExiled
             | Self::PlayOpponentTopThisTurn
+            | Self::PlayOpponentTopThreeNextOwnTurn
             | Self::ExileTop { .. } => false,
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::RevealLandOrHand
             | Self::RevealCreatureOrGraveyard
+            | Self::RevealDefendingTopLandToHand
+            | Self::RevealTopToHandLoseManaValue
+            | Self::RevealTopToHandLife { .. }
             | Self::Explore { .. } => true,
             Self::SearchTargetControllerBasic { slot, .. } => slot == 0,
             Self::Selection { selection } => selection.is_closed(),
@@ -451,11 +519,20 @@ impl LibraryInstruction {
             Self::SearchTargetControllerBasic { .. }
             | Self::RevealLandOrHand
             | Self::RevealCreatureOrGraveyard
+            | Self::RevealDefendingTopLandToHand
+            | Self::RevealTopToHandLoseManaValue
+            | Self::RevealTopToHandLife { .. }
             | Self::MillAndFollowup { .. }
             | Self::ExileAmountAndPermit { .. }
+            | Self::ExileTopForFreePlay
+            | Self::ExileTopForCombatImpulse { .. }
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
+            | Self::ExploreEntrant
+            | Self::Parley { .. }
+            | Self::ScryAmount { .. }
             | Self::SurveilControlledArtifacts
+            | Self::SurveilAmount { .. }
             | Self::SurveilAttackedOpponents
             | Self::MillTargetGroupEachGraveyard { .. }
             | Self::VariableSelection { .. }
@@ -463,7 +540,9 @@ impl LibraryInstruction {
             | Self::RevealUntil { .. }
             | Self::ShuffleTargetPlayer
             | Self::PlayAttackerTopWhileExiled
+            | Self::PlayOpponentsTopWhileExiled
             | Self::PlayOpponentTopThisTurn
+            | Self::PlayOpponentTopThreeNextOwnTurn
             | Self::ExileTop { .. } => true,
             Self::Selection { selection } => {
                 matches!(selection, LibrarySelection::TopToHand { look: 3 })
@@ -477,10 +556,55 @@ impl LibraryInstruction {
 
     pub fn validate(self) -> Result<(), Error> {
         match self {
-            Self::RevealThroughLand { .. } => Ok(()),
+            Self::RevealThroughLand { .. } | Self::ExploreEntrant => Ok(()),
+            Self::Parley { reward } => {
+                if reward.token().is_some_and(|token| token.is_empty()) {
+                    return Err(invalid_artifact("reveal reward needs its fixed token definition"));
+                }
+                Ok(())
+            }
             Self::Scry { count } => validate_positive_u16(count, "scry count must be positive")
                 .map_err(invalid_artifact),
+            Self::ScryAmount { amount } => {
+                use super::quantity::{EffectiveStat, ObjectRead, QueryDomain, QueryReduction};
+                let supported = match &amount {
+                    AmountExpr::PublicQuery { quantity, read: ObjectRead::Current } => {
+                        quantity.domain == QueryDomain::Battlefield
+                            && matches!(quantity.reduction,
+                                QueryReduction::Count | QueryReduction::MaximumManaValue)
+                    }
+                    AmountExpr::SourceStat {
+                        characteristic: EffectiveStat::Power,
+                        read: ObjectRead::CurrentOrDeparture,
+                    } => true,
+                    _ => false,
+                };
+                if !supported {
+                    return Err(invalid_artifact("scry requires a public battlefield quantity or its source power"));
+                }
+                amount.validate()
+            }
             Self::SurveilControlledArtifacts | Self::SurveilAttackedOpponents => Ok(()),
+            Self::SurveilAmount { amount } => {
+                use super::quantity::{ObjectRead, QueryDomain, QueryReduction};
+                use super::object_predicate::ControllerRelation;
+                if !matches!(&amount, AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }
+                    if quantity.domain == QueryDomain::Battlefield && quantity.reduction == QueryReduction::Count
+                        && quantity.predicate.zones == [crate::game::state::Zone::Battlefield]
+                        && quantity.predicate.controller == ControllerRelation::ContextController
+                        && quantity.predicate.tapped == Some(true)
+                        && quantity.predicate.subtypes_all.len() == 1
+                        && quantity.predicate == (ObjectPredicate {
+                            zones: quantity.predicate.zones.clone(),
+                            controller: quantity.predicate.controller,
+                            tapped: Some(true), subtypes_all: quantity.predicate.subtypes_all.clone(),
+                            ..Default::default()
+                        }))
+                {
+                    return Err(invalid_artifact("surveil amount requires one tapped controlled subtype count"));
+                }
+                amount.validate()
+            }
             Self::Surveil { count } => {
                 validate_positive_u16(count, "surveil count must be positive")
                     .map_err(invalid_artifact)
@@ -515,9 +639,26 @@ impl LibraryInstruction {
                 }
                 followup.validate()
             }
+            Self::ExileTopForCombatImpulse {
+                mode: CombatImpulse::CastHitPlayerTop { count }
+                    | CombatImpulse::PlayHitPlayerTopWithoutBaseManaCost { count },
+            } => validate_positive_u16(count, "combat impulse window must be positive")
+                .map_err(invalid_artifact),
+            Self::ExileTopForFreePlay | Self::ExileTopForCombatImpulse {
+                mode: CombatImpulse::CastOwnTopPerDamage,
+            } => Ok(()),
             Self::ExileAmountAndPermit { amount } => {
-                if !matches!(amount, AmountExpr::Captured(super::quantity::BoundAmountRef::AnnouncedX)) {
-                    return Err(invalid_artifact("impulse amount requires the announced spell X"));
+                use super::quantity::{BoundAmountRef, ObjectRead, QueryDomain, QueryReduction, TurnMetric};
+                let supported = match &amount {
+                    AmountExpr::Captured(BoundAmountRef::AnnouncedX | BoundAmountRef::SourceEntryX) => true,
+                    AmountExpr::PublicQuery { quantity, read: ObjectRead::Current } =>
+                        quantity.domain == QueryDomain::TurnHistory(TurnMetric::OpponentsAttacked)
+                            && quantity.reduction == QueryReduction::Count
+                            && quantity.predicate == ObjectPredicate::default(),
+                    _ => false,
+                };
+                if !supported {
+                    return Err(invalid_artifact("impulse amount requires a bound X or current attack history"));
                 }
                 amount.validate()
             }
@@ -553,9 +694,32 @@ impl LibraryInstruction {
                 minimum,
                 maximum,
                 predicate_groups,
-                ..
+                selection_policy,
+                selected_destination,
+                entry_tapped,
+                public_reveal,
+                selected_reveal,
+                remainder_destination,
+                remainder_order,
             } => {
                 look_count.validate()?;
+                use super::quantity::BoundAmountRef;
+                let mut operand = &look_count;
+                while let AmountExpr::Adjusted { expr, .. } = operand {
+                    operand = expr;
+                }
+                if matches!(operand, AmountExpr::Captured(BoundAmountRef::CastManaSpentTotal))
+                    && (!matches!(look_count, AmountExpr::Captured(BoundAmountRef::CastManaSpentTotal))
+                        || minimum != 2 || maximum != LibrarySelectionMax::Fixed(2)
+                        || !predicate_groups.is_empty()
+                        || selection_policy != VariableSelectionPolicy::FixedAny
+                        || selected_destination != VariableSelectedDestination::Hand
+                        || entry_tapped || public_reveal || selected_reveal
+                        || remainder_destination != LibraryRestDestination::Bottom
+                        || remainder_order != RemainderOrder::Random)
+                {
+                    return Err(invalid_artifact("invalid cast-mana-count private library selection"));
+                }
                 if let LibrarySelectionMax::Fixed(max) = maximum {
                     validate_positive_u16(
                         max,
@@ -633,9 +797,14 @@ impl LibraryInstruction {
             | Self::SearchTargetControllerBasic { .. }
             | Self::RevealLandOrHand
             | Self::RevealCreatureOrGraveyard
+            | Self::RevealDefendingTopLandToHand
+            | Self::RevealTopToHandLoseManaValue
+            | Self::RevealTopToHandLife { .. }
             | Self::ShuffleTargetPlayer
             | Self::PlayAttackerTopWhileExiled
+            | Self::PlayOpponentsTopWhileExiled
             | Self::PlayOpponentTopThisTurn
+            | Self::PlayOpponentTopThreeNextOwnTurn
             | Self::Explore { .. } => Ok(()),
         }
     }
@@ -648,7 +817,7 @@ impl LibraryInstruction {
             | Self::MillAmountAndFollowup { player, .. }
             | Self::ExileTop { player, .. } => player.target_slot(),
             Self::ShuffleTargetPlayer => Some(0),
-            Self::PlayOpponentTopThisTurn => Some(0),
+            Self::PlayOpponentTopThisTurn | Self::PlayOpponentTopThreeNextOwnTurn => Some(0),
             Self::SearchTargetControllerBasic { slot, .. } => Some(usize::from(slot)),
             Self::Explore { target } => target.map(usize::from),
             Self::Selection {

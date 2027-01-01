@@ -547,6 +547,13 @@ pub(super) fn lower_fixed_query_grant(
         .ok_or_else(|| LoweringError::native("unsupported fixed-query grant modifier"))?;
     let has_fragments = mod_obj.contains_key("add_ability_fragments");
     let has_stats = mod_obj.contains_key("power") || mod_obj.contains_key("toughness");
+    if handler_id == HANDLER_KEYWORD_GRANT
+        && mod_obj.get("add_abilities").and_then(Value::as_array).is_some_and(|keywords|
+            keywords.iter().any(|keyword| keyword.as_str().is_some_and(|keyword|
+                keyword.eq_ignore_ascii_case("bands with other legendary creatures"))))
+    {
+        return super::banding::lower_legendary_banding_grant(ctx, ability, handler, recipient_kind);
+    }
 
     if handler_id == HANDLER_FIXED_QUERY_PROTECTION_GRANT
         || handler_id == HANDLER_FIXED_QUERY_CHAR_PROTECTION_GRANT
