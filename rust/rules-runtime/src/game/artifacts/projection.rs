@@ -546,6 +546,13 @@ pub struct ProjectionSourceSlot {
 /// Public source-slot representation input for [`build_card_source_slots`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProjectionSlotRepresentation {
+    /// One authored cast-X entry rule and its unprinted front spell shell.
+    PrintedXEntry {
+        printed_mana: ManaCost,
+        x_units: u16,
+        wire_sha256: String,
+        spell_wire_sha256: String,
+    },
     Ability {
         keywords: Vec<Keyword>,
         equip: bool,
@@ -558,9 +565,29 @@ pub enum ProjectionSlotRepresentation {
         equip: bool,
     },
     AuraEnchant,
+    /// A printed trigger that executes on the sole token created by the parent.
+    TokenGrantedTrigger {
+        parent: String,
+        token: String,
+        amount: i32,
+        wire_sha256: String,
+    },
+    SpellGrantedTrigger {
+        parent: String,
+        wire_sha256: String,
+    },
     CastCost {
         ability: String,
         price: ManaCost,
+    },
+    DerivedStat {
+        power_sha256: Option<String>,
+        toughness_sha256: Option<String>,
+    },
+    TappedColorEntry {
+        tapped_sha256: String,
+        color_sha256: String,
+        excluded: Option<super::ManaColor>,
     },
     CyclingCatalog {
         ability: String,
@@ -589,6 +616,22 @@ pub struct PackAssemblySummary {
 /// Check whether `face_id` is admitted as a source-slot face under `schema_version`.
 pub fn is_admitted_slot_face(face_id: &str, schema_version: u16) -> bool {
     source_slots::is_admitted_face(face_id, schema_version)
+}
+
+/// Read the same primary identity used when verifying source-slot receipts.
+pub fn primary_slot_face(
+    card: &CardDefinition,
+    schema_version: u16,
+) -> Result<&str, super::ArtifactError> {
+    source_slots::primary_slot_face(card, schema_version)
+}
+
+/// Return the only primary spell key eligible for synthesized spell coverage.
+pub fn implicit_spell_id(
+    card: &CardDefinition,
+    schema_version: u16,
+) -> Result<String, super::ArtifactError> {
+    source_slots::implicit_spell_id(card, schema_version)
 }
 
 /// Check whether an ability definition is a Cycling hand activation.
@@ -622,6 +665,11 @@ pub fn build_card_source_slots(
             face_id: slot.face_id,
             source_line: slot.source_line,
             representation: match slot.representation {
+                ProjectionSlotRepresentation::PrintedXEntry {
+                    printed_mana, x_units, wire_sha256, spell_wire_sha256,
+                } => source_slots::SlotRepresentation::PrintedXEntry {
+                    printed_mana, x_units, wire_sha256, spell_wire_sha256,
+                },
                 ProjectionSlotRepresentation::Ability {
                     keywords,
                     equip,
@@ -641,9 +689,19 @@ pub fn build_card_source_slots(
                 ProjectionSlotRepresentation::AuraEnchant => {
                     source_slots::SlotRepresentation::AuraEnchant
                 }
+                ProjectionSlotRepresentation::TokenGrantedTrigger { parent, token, amount, wire_sha256 } => {
+                    source_slots::SlotRepresentation::TokenGrantedTrigger { parent, token, amount, wire_sha256 }
+                }
+                ProjectionSlotRepresentation::SpellGrantedTrigger { parent, wire_sha256 } => {
+                    source_slots::SlotRepresentation::SpellGrantedTrigger { parent, wire_sha256 }
+                }
                 ProjectionSlotRepresentation::CastCost { ability, price } => {
                     source_slots::SlotRepresentation::CastCost { ability, price }
                 }
+                ProjectionSlotRepresentation::DerivedStat { power_sha256, toughness_sha256 } =>
+                    source_slots::SlotRepresentation::DerivedStat { power_sha256, toughness_sha256 },
+                ProjectionSlotRepresentation::TappedColorEntry { tapped_sha256, color_sha256, excluded } =>
+                    source_slots::SlotRepresentation::TappedColorEntry { tapped_sha256, color_sha256, excluded },
                 ProjectionSlotRepresentation::CyclingCatalog { ability } => {
                     source_slots::SlotRepresentation::CyclingCatalog { ability }
                 }

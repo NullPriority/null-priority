@@ -345,6 +345,26 @@ pub fn lower_card_record(
         let is_resolve = ability.event == "resolve";
         for effect in &ability.effects {
             if is_resolve {
+                // The executable grant embeds a local id. Verify the full
+                // semantic key and face before that provenance is stripped.
+                if let Some(fragments) = effect.get("ability_fragments").and_then(Value::as_array) {
+                    for fragment in fragments.iter().filter(|fragment| {
+                        fragment.get("kind").and_then(Value::as_str) == Some("granted_triggered")
+                    }) {
+                        let value = &fragment["value"];
+                        let bound = program.abilities.iter().filter(|sibling| {
+                            sibling.resolved_face_id() == ab_face
+                                && Some(sibling.ability_id.as_str()) == value["ability_id"].as_str()
+                                && Some(sibling.key.as_str()) == value["semantic_key"].as_str()
+                                && sibling.key == format!("{}:{}", record.oracle_id, sibling.ability_id)
+                                && Some(sibling.event.as_str()) == value["event"].as_str()
+                        }).count();
+                        if bound != 1 {
+                            return blocked(CardStatus::BlockedNative,
+                                "spell grant lacks its unique same-face semantic source".into(), findings);
+                        }
+                    }
+                }
                 collect_spell_granted_fragment_ids(
                     &mut spell_granted_triggered_ids,
                     &mut spell_granted_activated_fragment_ids,

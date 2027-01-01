@@ -1,5 +1,8 @@
 #![cfg(feature = "native-game")]
 
+#[path = "game_scheduler/death_receipts.rs"]
+mod death_receipts;
+
 use _np_rules_native::game::combat::{AttackRecipient, CombatEvent, declaration_slot_id};
 use _np_rules_native::game::events::{
     DamageModifierEffect, DamageScope, DamageTarget, EventKind, NewDamageModifier,
