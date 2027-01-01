@@ -43044,6 +43044,8 @@
         "rust/game-api/src/record_state.rs",
         "rust/game-api/tests/native_record.rs",
         "rust/rules-runtime/Cargo.toml",
+        "rust/mana/**",
+        "rust/game-types/**",
         "rust/rules-runtime/src/game/**",
         "rust/rules-runtime/src/bin/np_native.rs",
         "rust/rules-runtime/src/python_game.rs",

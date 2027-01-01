@@ -1,4 +1,17 @@
 include Cargo.toml Cargo.lock rust-toolchain.toml clippy.toml
-include rust/rules-runtime/Cargo.toml rust/python/Cargo.toml rust/lowering/Cargo.toml rust/game-api/Cargo.toml rust/browser-runtime/Cargo.toml rust/game-api/bench-pyo3/Cargo.toml rust/game-api/python-host/Cargo.toml xtask/Cargo.toml
+include rust/game-types/Cargo.toml rust/mana/Cargo.toml rust/rules-runtime/Cargo.toml rust/python/Cargo.toml rust/lowering/Cargo.toml rust/ai/Cargo.toml rust/sim/Cargo.toml rust/game-api/Cargo.toml rust/browser-runtime/Cargo.toml rust/game-api/bench-pyo3/Cargo.toml rust/game-api/python-host/Cargo.toml xtask/Cargo.toml
+recursive-include rust/game-types/src *.rs
+recursive-include rust/game-types/tests *.rs
+recursive-include rust/mana/src *.rs
 recursive-include rust/rules-runtime/src *.rs
 recursive-include rust/python/src *.rs
+recursive-include rust/lowering/src *.rs *.json *.jsonl
+recursive-include rust/ai/src *.rs
+recursive-include rust/sim/src *.rs
+recursive-include rust/game-api/src *.rs
+recursive-include rust/game-api/examples *.rs
+recursive-include rust/browser-runtime/src *.rs
+recursive-include rust/game-api/bench-pyo3/src *.rs
+recursive-include rust/game-api/python-host/src *.rs
+recursive-include xtask/src *.rs
+include xtask/architecture.json

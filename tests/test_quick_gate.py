@@ -426,6 +426,9 @@ class QuickGatePlanTests(unittest.TestCase):
         base_rust = [
             ("rust-command-schema", (python, "rust/rules-runtime/generate_command_schema.py", "--check")),
             ("rust-format", ("cargo", "fmt", "--all", "--", "--check")),
+            ("rust-architecture", ("cargo", "run", "--locked", "-p", "xtask", "--", "arch")),
+            ("rust-mana", ("cargo", "test", "--locked", "-p", "np-mana")),
+            ("rust-game-types", ("cargo", "test", "--locked", "-p", "np-game-types")),
             ("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
             ("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", "rust/python/Cargo.toml")),
         ]
@@ -471,6 +474,10 @@ class QuickGatePlanTests(unittest.TestCase):
             "rust/rules-runtime/src/game/effects/goad.rs": base_rust + native_game_steps,
             "rust/rules-runtime/tests/artifact_admission.rs": base_rust + native_game_steps,
             "rust/rules-runtime/tests/layers_and_combat.rs": base_rust + native_game_steps,
+            "rust/mana/src/mana_solver.rs": base_rust + native_game_steps + [
+                ("rust-game-api-mana", ("cargo", "test", "--locked", "-p",
+                 "null-priority-game-api", "--features", "native-game", "--test", "step_mana")),
+            ],
         }
         for path, expected in expected_by_path.items():
             with self.subTest(path=path):
@@ -487,6 +494,73 @@ class QuickGatePlanTests(unittest.TestCase):
                     if "rust/python/Cargo.toml" in command and "--features" in command:
                         features = command[command.index("--features") + 1].split(",")
                         self.assertNotIn("python", features)
+
+    def test_independent_rust_consumers_receive_their_own_checks(self):
+        cases = {
+            "rust/ai/src/lib.rs": "rust-ai",
+            "rust/sim/src/bench.rs": "rust-sim",
+            "rust/browser-runtime/src/lib.rs": "rust-browser",
+            "rust/game-api/src/http.rs": "rust-game-api",
+            "rust/game-api/examples/priority_handoff_benchmark.rs": "rust-game-api",
+            "rust/game-api/python-host/src/lib.rs": "rust-python-host",
+            "rust/game-api/bench-pyo3/src/lib.rs": "rust-pyo3-benchmark",
+            "xtask/architecture.json": "rust-tooling",
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                steps = build_plan((path,))["steps"]
+                names = [step.name for step in steps]
+                self.assertIn("rust-architecture", names)
+                self.assertIn(expected, names)
+                self.assertEqual(len(names), len(set(names)))
+
+    def test_python_simulator_review_edit_does_not_compile_rust(self):
+        steps = build_plan(("rust/sim/review/test_losses.py",))["steps"]
+        self.assertFalse(any(step.command[0] == "cargo" for step in steps))
+
+    def test_workspace_manifest_checks_outward_consumers(self):
+        for path in ("Cargo.toml", "rust/game-types/src/identity.rs"):
+            with self.subTest(path=path):
+                names = {step.name for step in build_plan((path,))["steps"]}
+                self.assertTrue({"rust-architecture", "rust-game-types", "rust-ai",
+                                 "rust-sim", "rust-browser", "rust-game-api",
+                                 "rust-python-host", "rust-pyo3-benchmark",
+                                 "rust-tooling", "rust-lowering-lib"}.issubset(names))
+
+    def test_native_record_is_not_scheduled_twice_with_game_api_suite(self):
+        names = [step.name for step in build_plan(("rust/game-api/src/native_record.rs",))["steps"]]
+        self.assertIn("rust-game-api", names)
+        self.assertNotIn("rust-native-record", names)
+
+    def test_native_build_receipt_consumers_select_cache_regressions(self):
+        for path in (
+            "rust/migration/build_native.py",
+            "rust/migration/test_build_native.py",
+            ".agents/skills/native-migration/scripts/prepare_game_profiles.py",
+            "scripts/ci_native.py",
+        ):
+            with self.subTest(path=path):
+                names = [step.name for step in build_plan((path,))["steps"]]
+                self.assertIn("rust-build-tooling", names)
+
+    def test_native_worker_stack_default_preserves_explicit_override(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        import os
+        from unittest.mock import patch
+        from scripts import quick_gate
+
+        for supplied, expected in (({}, "16777216"), ({"RUST_MIN_STACK": "33554432"}, "33554432")):
+            with self.subTest(supplied=supplied), tempfile.TemporaryDirectory() as raw:
+                command = ("cargo", "test", "-p", "np-rules-native", "--lib")
+                plan = {"database": str(Path(raw) / "test.db"), "test_modules": (),
+                        "steps": (quick_gate.QuickStep("rust-native-game", command),)}
+                with (patch.dict(os.environ, supplied, clear=True),
+                      patch.object(quick_gate.subprocess, "run",
+                                   return_value=subprocess.CompletedProcess(command, 0)) as run,
+                      redirect_stdout(StringIO())):
+                    self.assertEqual(0, quick_gate._run(plan))
+                self.assertEqual(expected, run.call_args.kwargs["env"]["RUST_MIN_STACK"])
 
 
 if __name__ == "__main__":

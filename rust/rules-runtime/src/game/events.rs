@@ -278,9 +278,7 @@ impl From<StateError> for EventError {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct EventId(pub u64);
+pub use np_game_types::identity::EventId;
 
 /// A public attachment reference captured by the authorized activation owner.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -289,10 +287,8 @@ pub struct ActivationAttachmentSnapshot {
     pub equipped: Option<ObjectRef>,
 }
 
-impl EventId {
-    fn is_zero(&self) -> bool {
-        self.0 == 0
-    }
+fn event_id_is_zero(event: &EventId) -> bool {
+    event.0 == 0
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -898,7 +894,7 @@ pub struct EventState {
     journal: Vec<Event>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     event_time: Option<event_time_index::EventTimeIndex>,
-    #[serde(default, skip_serializing_if = "EventId::is_zero")]
+    #[serde(default, skip_serializing_if = "event_id_is_zero")]
     prefix_through: EventId,
     #[serde(default, skip_serializing_if = "DepartureHistory::is_empty")]
     departures: DepartureHistory,
@@ -979,7 +975,7 @@ impl EventState {
     /// Imported stock rows remain with the historical codec. Only real
     /// retained rows can supply a typed fact through event_at().
     pub fn install_verified_prefix(&mut self, through: EventId) -> Result<(), EventError> {
-        if !self.journal.is_empty() || !self.prefix_through.is_zero() {
+        if !self.journal.is_empty() || !event_id_is_zero(&self.prefix_through) {
             return Err(EventError::Invalid(
                 "event prefix must be restored before native publication",
             ));
@@ -1044,7 +1040,7 @@ impl EventState {
             }
             if let EventKind::SpellCast { offering: Some(proof), origin, .. } = &event.kind
                 && (*origin != Zone::Hand || self.event_time.is_none()
-                    || proof.departure.is_zero() || proof.departure >= event.id)
+                    || event_id_is_zero(&proof.departure) || proof.departure >= event.id)
             {
                 return Err(EventError::Invalid("Offering requires a committed hand cast and earlier sacrifice"));
             }
@@ -1266,7 +1262,7 @@ impl EventState {
 
 /// Opt in only a newly authorized V6 lineage, before any raw native emit.
 pub(crate) fn enable_event_time(state: &mut State) -> Result<(), EventError> {
-    if !state.events.journal.is_empty() || !state.events.prefix_through.is_zero()
+    if !state.events.journal.is_empty() || !event_id_is_zero(&state.events.prefix_through)
         || state.events.event_time.is_some() {
         return Err(EventError::Invalid("event time starts before a new native journal"));
     }

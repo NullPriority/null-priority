@@ -107,7 +107,7 @@ impl State {
         }
         let last = ObjectLki::from(card);
         let index = card.index_seat();
-        if card.zone.is_indexed() && !self.objects_in(index, card.zone).contains(&reference.id) {
+        if super::zone_is_indexed(card.zone) && !self.objects_in(index, card.zone).contains(&reference.id) {
             return Err(StateError::InvalidSnapshot(
                 "ceasing token has no current membership",
             ));

@@ -2,6 +2,8 @@
   "schema_version": 1,
   "description": "Null Priority Rust workspace final tier graph and dependency boundary policy",
   "tiers": {
+    "np-game-types": 0,
+    "np-mana": 0,
     "np-rules-native": 0,
     "xtask": 0,
     "np-ai": 1,
@@ -14,7 +16,9 @@
     "null-priority-pyo3-poc": 2
   },
   "allowed_edges": {
-    "np-rules-native": [],
+    "np-game-types": [],
+    "np-mana": [],
+    "np-rules-native": ["np-game-types", "np-mana"],
     "xtask": [],
     "np-ai": ["np-rules-native"],
     "np-sim": ["np-ai", "np-rules-native"],

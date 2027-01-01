@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::{expect_value, read_json_file, set_once, write_json_report};
 
 const HELP: &str = "\
-Usage: xtask arch [--metadata-file PATH] [--arch-file PATH] [--manifest-path PATH] [--output PATH]";
+Usage: xtask arch [--metadata-file PATH] [--arch-file PATH] [--manifest-path PATH] [--output PATH] [--offline]";
 
 #[derive(Debug)]
 struct ArchOptions {
@@ -18,6 +18,7 @@ struct ArchOptions {
     arch_file: Option<PathBuf>,
     manifest_path: Option<PathBuf>,
     output: Option<PathBuf>,
+    offline: bool,
 }
 
 #[derive(Debug)]
@@ -76,7 +77,7 @@ pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<i32, String> {
 
     let metadata = match &options.metadata_file {
         Some(path) => read_json_file(path)?,
-        None => run_cargo_metadata(options.manifest_path.as_deref())?,
+        None => run_cargo_metadata(options.manifest_path.as_deref(), options.offline)?,
     };
 
     let arch_path = resolve_arch_path(&options, &metadata);
@@ -94,6 +95,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<ArchOptio
     let mut arch_file = None;
     let mut manifest_path = None;
     let mut output = None;
+    let mut offline = false;
 
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -110,6 +112,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<ArchOptio
             "--output" => {
                 set_once(&mut output, &flag, expect_value(&mut args, &flag)?)?;
             }
+            "--offline" if !offline => offline = true,
+            "--offline" => return Err("--offline may be supplied only once".to_owned()),
             other => return Err(format!("unknown argument '{other}' for arch\n{HELP}")),
         }
     }
@@ -119,6 +123,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<ArchOptio
         arch_file: arch_file.map(PathBuf::from),
         manifest_path: manifest_path.map(PathBuf::from),
         output: output.map(PathBuf::from),
+        offline,
     }))
 }
 
@@ -135,21 +140,28 @@ fn resolve_arch_path(options: &ArchOptions, metadata: &Value) -> PathBuf {
     PathBuf::from("xtask/architecture.json")
 }
 
-fn run_cargo_metadata(manifest_path: Option<&Path>) -> Result<Value, String> {
+fn cargo_metadata_command(manifest_path: Option<&Path>, offline: bool) -> Command {
     let mut cmd = Command::new("cargo");
     cmd.args([
         "metadata",
         "--format-version",
         "1",
-        "--offline",
         "--locked",
         "--all-features",
     ]);
+    // Cold workspaces may not have optional dependencies cached. By default,
+    // inherit Cargo's network configuration while still checking the full graph.
+    if offline {
+        cmd.arg("--offline");
+    }
     if let Some(path) = manifest_path {
         cmd.arg("--manifest-path").arg(path);
     }
+    cmd
+}
 
-    let output = cmd
+fn run_cargo_metadata(manifest_path: Option<&Path>, offline: bool) -> Result<Value, String> {
+    let output = cargo_metadata_command(manifest_path, offline)
         .output()
         .map_err(|err| format!("failed to execute cargo metadata: {err}"))?;
     if !output.status.success() {
@@ -747,6 +759,64 @@ fn detect_cycle_nodes(graph: &BTreeMap<String, BTreeSet<String>>) -> Vec<String>
 mod tests {
     use super::*;
     use crate::unique_temp_dir;
+
+    #[test]
+    fn offline_metadata_is_an_explicit_option() {
+        let defaults = parse_args(std::iter::empty())
+            .expect("parse defaults")
+            .expect("options");
+        assert!(!defaults.offline);
+        let offline = parse_args(["--offline".to_owned()].into_iter())
+            .expect("parse offline option")
+            .expect("options");
+        assert!(offline.offline);
+        assert!(parse_args(["--offline", "--offline"].map(str::to_owned).into_iter()).is_err());
+    }
+
+    #[test]
+    fn metadata_command_keeps_locked_full_graph_in_both_network_modes() {
+        for offline in [false, true] {
+            let command = cargo_metadata_command(None, offline);
+            let arguments: Vec<_> = command.get_args().collect();
+            for required in [
+                "metadata",
+                "--format-version",
+                "1",
+                "--locked",
+                "--all-features",
+            ] {
+                assert!(arguments.iter().any(|argument| *argument == required));
+            }
+            assert!(!arguments.iter().any(|argument| *argument == "--no-deps"));
+            assert_eq!(
+                arguments.iter().any(|argument| *argument == "--offline"),
+                offline
+            );
+        }
+    }
+
+    #[test]
+    fn manifest_path_remains_one_metadata_argument() {
+        let manifest = Path::new("workspace with spaces/Cargo.toml");
+        let options = parse_args(
+            [
+                "--manifest-path",
+                "workspace with spaces/Cargo.toml",
+                "--offline",
+            ]
+            .map(str::to_owned)
+            .into_iter(),
+        )
+        .expect("parse manifest and offline option")
+        .expect("options");
+        let command = cargo_metadata_command(options.manifest_path.as_deref(), options.offline);
+        let arguments: Vec<_> = command.get_args().collect();
+        let index = arguments
+            .iter()
+            .position(|argument| *argument == "--manifest-path")
+            .expect("manifest path flag");
+        assert_eq!(arguments[index + 1], manifest.as_os_str());
+    }
 
     fn sample_policy() -> ArchPolicy {
         let value = json!({

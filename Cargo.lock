@@ -243,6 +243,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-game-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-lowering"
 version = "0.1.0"
 dependencies = [
@@ -251,6 +259,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "np-mana"
+version = "0.1.0"
 
 [[package]]
 name = "np-python"
@@ -267,6 +279,8 @@ dependencies = [
 name = "np-rules-native"
 version = "0.1.0"
 dependencies = [
+ "np-game-types",
+ "np-mana",
  "ring",
  "serde",
  "serde_json",

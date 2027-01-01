@@ -607,43 +607,7 @@ pub(super) fn validate_boundary_skip_entry(
     Ok(())
 }
 
-/// Turn or step boundaries that can be skipped by replacement effects (e.g.
-/// Fatespinner, Skip your draw step, Stasis/Chronatog, Stonehorn Dignitary).
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SkippableBoundary {
-    UntapStep,
-    UpkeepStep,
-    DrawStep,
-    CombatPhase,
-    NextTurn,
-}
-
-impl SkippableBoundary {
-    pub fn matches_step(self, step: super::Step) -> bool {
-        use super::Step;
-        match self {
-            Self::UntapStep => step == Step::Untap,
-            Self::UpkeepStep => step == Step::Upkeep,
-            Self::DrawStep => step == Step::Draw,
-            Self::CombatPhase => step.is_combat(),
-            Self::NextTurn => false,
-        }
-    }
-
-    /// Returns the step entered directly when this boundary is skipped, or
-    /// `None` for whole-turn skips handled at the turn boundary.
-    pub fn skip_target_step(self) -> Option<super::Step> {
-        use super::Step;
-        match self {
-            Self::UntapStep => Some(Step::Upkeep),
-            Self::UpkeepStep => Some(Step::Draw),
-            Self::DrawStep => Some(Step::PrecombatMain),
-            Self::CombatPhase => Some(Step::PostcombatMain),
-            Self::NextTurn => None,
-        }
-    }
-}
+pub use np_game_types::turn::SkippableBoundary;
 
 /// Distinguishes `turn_boundary_skip` and `turn_start_skip` replacement
 /// continuations for explicit `replacement.order` routing.

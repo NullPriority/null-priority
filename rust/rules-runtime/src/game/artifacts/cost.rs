@@ -17,35 +17,7 @@ use crate::game::state::{
 };
 use crate::game::wire::{Error, ErrorCode};
 
-/// Stable zero-based position in the normalized price, independent of targets.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(transparent)]
-pub struct CostSlotId(pub u16);
-
-/// Stable normalized mode ordinal, never inferred from a selected target or price.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(transparent)]
-pub struct ModeId(pub u16);
-
-impl CostSlotId {
-    /// Reserved for a printed cost paid with the ability's own source.
-    pub const SOURCE: Self = Self(u16::MAX);
-    /// Reserved for CR 702.78 Conspire tap payments (distinct from `SOURCE`).
-    pub const CONSPIRE_TAP: Self = Self(u16::MAX - 1);
-    /// Reserved for CR 702.166 Bargain optional sacrifice payments.
-    pub const BARGAIN_SACRIFICE: Self = Self(u16::MAX - 2);
-    /// Reserved for CR 702.49 Ninjutsu unblocked-attacker return payments.
-    pub const NINJUTSU_RETURN: Self = Self(u16::MAX - 3);
-    /// Reserved for CR 702.153 Casualty optional creature sacrifice payments.
-    pub const CASUALTY_SACRIFICE: Self = Self(u16::MAX - 4);
-    /// Reserved for CR 602.2b / 701.9c random-discard activation cost payments.
-    pub const RANDOM_DISCARD: Self = Self(u16::MAX - 5);
-    /// Reserved for CR 702.47 Splice nonmana cost payments (tap / zone-change).
-    pub const SPLICE_COST: Self = Self(u16::MAX - 6);
-    /// Distinct from the source tap and all selected spell prices.
-    pub const WATERBEND: Self = Self(u16::MAX - 7);
-    pub const DISCARD_HAND: Self = Self(u16::MAX - 8);
-}
+pub use np_game_types::identity::{CostSlotId, ModeId};
 
 /// Additional object operands only. The owning spell/activation still supplies
 /// its base mana cost, timing, and source access.

@@ -11,10 +11,12 @@ crate-type = ["rlib"]
 
 [features]
 default = ["native-game"]
-native-game = ["dep:ring", "dep:serde", "dep:serde_json"]
+native-game = ["dep:np-game-types", "dep:ring", "dep:serde", "dep:serde_json"]
 native-profile = ["native-game"]
 
 [dependencies]
+np-game-types = { workspace = true, optional = true }
+np-mana.workspace = true
 ring = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

@@ -1,11 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
-
 use super::super::artifacts::{
     AbilityId, AbilityKind, CardDefinition, CommanderPairingKind, CommanderPermission,
 };
 use super::{
+    zone_is_indexed, zone_is_public,
     AttachmentTarget, Card, Catalog, CommanderDesignationId, FixtureCard, GameResult, ObjectId,
     ObjectKind, ObjectRef, PhysicalCardId, SeatId, State, StateError, Zone,
 };
@@ -17,38 +16,7 @@ enum ZoneMoveAuthority<'a> {
     ResolvingExileCast,
 }
 
-/// Relative insertion position when moving a card into a library.
-/// Library vectors are ordered bottom = index `0`, top = index `len`.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LibraryPosition {
-    #[default]
-    Top,
-    Bottom,
-    /// 1-based ordinal from the top; values `>= 2` map to `len.saturating_sub(n - 1)`.
-    FromTop(usize),
-    /// Insert into the library, then shuffle the owner's library.
-    Shuffle,
-}
-
-impl LibraryPosition {
-    pub fn validate(self) -> Result<(), &'static str> {
-        match self {
-            Self::Top | Self::Bottom | Self::Shuffle => Ok(()),
-            Self::FromTop(n) if n >= 2 => Ok(()),
-            Self::FromTop(_) => Err("library ordinal position must be >= 2"),
-        }
-    }
-
-    /// Exact parity with Python `ZoneTransitionModel.library_index`.
-    pub fn insertion_index(self, library_len: usize) -> usize {
-        match self {
-            Self::Top | Self::Shuffle => library_len,
-            Self::Bottom => 0,
-            Self::FromTop(n) => library_len.saturating_sub(n.saturating_sub(1)),
-        }
-    }
-}
+pub use np_game_types::object::LibraryPosition;
 
 // Backwards-compatible packed `(turn, count)` encoding inside `Card.activation_uses: BTreeMap<AbilityId, u64>`.
 // Single-use entries (`count == 1`) store bare `turn` (byte-for-byte identical to legacy snapshots).
@@ -666,7 +634,7 @@ impl State {
     }
 
     fn index_insert(&mut self, card: &Card) {
-        if card.zone.is_indexed() {
+        if zone_is_indexed(card.zone) {
             self.players[usize::from(card.index_seat().0)]
                 .zones
                 .entry(card.zone)
@@ -682,7 +650,7 @@ impl State {
     }
 
     fn visibility(&self, zone: Zone, owner: SeatId) -> (BTreeSet<SeatId>, BTreeSet<SeatId>) {
-        if zone.is_public() {
+        if zone_is_public(zone) {
             let known: BTreeSet<_> = self.players.iter().map(|player| player.id).collect();
             return (known.clone(), known);
         }
@@ -881,7 +849,7 @@ impl State {
                 "moving a commander to hand or library requires its owner's zone replacement decision",
             ));
         }
-        if origin.is_indexed() && !self.objects_in(source_seat, origin).contains(&reference.id) {
+        if zone_is_indexed(origin) && !self.objects_in(source_seat, origin).contains(&reference.id) {
             return Err(StateError::InvalidSnapshot(
                 "zone departure has no current membership",
             ));
@@ -1068,7 +1036,7 @@ impl State {
             }
         }
         let result = card.reference();
-        if destination.is_indexed() {
+        if zone_is_indexed(destination) {
             let zone = self.players[usize::from(card.index_seat().0)]
                 .zones
                 .entry(destination)
@@ -1832,7 +1800,7 @@ impl State {
                 ));
             }
             for (zone, members) in &player.zones {
-                if !zone.is_indexed() {
+                if !zone_is_indexed(*zone) {
                     return Err(StateError::InvalidSnapshot("invalid indexed zone"));
                 }
                 for id in members {
@@ -1940,7 +1908,7 @@ impl State {
                 || *id != card.id
                 || id.0 == 0
                 || id.0 > self.next_object
-                || card.zone.is_indexed() != indexed.contains(id)
+                || zone_is_indexed(card.zone) != indexed.contains(id)
             {
                 return Err(StateError::InvalidSnapshot(
                     "invalid object identity or membership",

@@ -76,119 +76,18 @@ use super::{
 const COMMANDER_DECK_SIZE: usize = 100;
 const VERIFIED_STOCK_OPENING_SNAPSHOT_VERSION: u32 = 3;
 
-macro_rules! identity {
-    ($name:ident, $inner:ty) => {
-        #[derive(
-            Clone,
-            Copy,
-            Debug,
-            Default,
-            Deserialize,
-            Eq,
-            Hash,
-            Ord,
-            PartialEq,
-            PartialOrd,
-            Serialize,
-        )]
-        #[serde(transparent)]
-        pub struct $name(pub $inner);
-    };
+pub use np_game_types::identity::{CommanderDesignationId, ObjectId, ObjectRef, PhysicalCardId, SeatId, StackId};
+pub use np_game_types::object::{AttachmentEffect, AttachmentTarget, ObjectKind, Zone};
+
+fn zone_is_indexed(zone: Zone) -> bool {
+    !matches!(zone, Zone::Stack | Zone::Outside)
 }
 
-identity!(SeatId, u16);
-identity!(ObjectId, u64);
-identity!(PhysicalCardId, u64);
-identity!(StackId, u64);
-identity!(CommanderDesignationId, PhysicalCardId);
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ObjectRef {
-    pub id: ObjectId,
-    pub incarnation: u32,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Zone {
-    Library,
-    Hand,
-    Battlefield,
-    Graveyard,
-    Exile,
-    Command,
-    Stack,
-    Outside,
-}
-
-impl Zone {
-    fn is_indexed(self) -> bool {
-        !matches!(self, Self::Stack | Self::Outside)
-    }
-
-    pub(crate) fn is_public(self) -> bool {
-        matches!(
-            self,
-            Self::Battlefield | Self::Graveyard | Self::Exile | Self::Command | Self::Stack
-        )
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ObjectKind {
-    Card,
-    Token,
-    /// CR 704.5e / 707.10 / 707.12: a non-token copy of a spell or card
-    /// (no physical card, distinct from both `Card` and `Token`).
-    Copy,
-}
-
-impl ObjectKind {
-    pub const fn is_card(self) -> bool {
-        matches!(self, Self::Card)
-    }
-
-    pub const fn is_token(self) -> bool {
-        matches!(self, Self::Token)
-    }
-
-    pub const fn is_copy(self) -> bool {
-        matches!(self, Self::Copy)
-    }
-
-    /// True for non-physical objects (`Token` or `Copy`) that have no `PhysicalCardId`.
-    pub const fn is_synthetic(self) -> bool {
-        matches!(self, Self::Token | Self::Copy)
-    }
-
-    pub const fn has_physical_card(self) -> bool {
-        matches!(self, Self::Card)
-    }
-
-    /// CR 704.5d / 704.5e: returns `true` when this object kind must cease to exist
-    /// in `zone` during state-based actions.
-    pub const fn ceases_in_zone(self, zone: Zone) -> bool {
-        match self {
-            Self::Card => false,
-            Self::Token => !matches!(zone, Zone::Battlefield | Zone::Outside),
-            Self::Copy => !matches!(zone, Zone::Stack | Zone::Battlefield | Zone::Outside),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum AttachmentTarget {
-    Object(ObjectRef),
-    Player(SeatId),
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AttachmentEffect {
-    RemoveCreatureType,
+pub(crate) fn zone_is_public(zone: Zone) -> bool {
+    matches!(
+        zone,
+        Zone::Battlefield | Zone::Graveyard | Zone::Exile | Zone::Command | Zone::Stack
+    )
 }
 
 /// The controller's own begun-turn count at this occurrence's acquisition.

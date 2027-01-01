@@ -7,41 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{Catalog, ObjectKind, ObjectRef, SeatId, State, StateError, Zone};
 use crate::game::events::{self, EventId, EventKind, ZoneArrival};
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExileLinkLifetime {
-    ReturnOnSourceDeparture,
-    LinkedSourceEffect,
-    Champion { pair: ChampionPairKey },
-    Encoded { choice: EventId },
-}
-
-/// The printed card identity and source line of one pair of champion abilities.
-/// Zone occurrence identity remains in the containing exile link.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChampionPairKey {
-    oracle: [u8; 16],
-    line: u32,
-}
-
-impl ChampionPairKey {
-    pub fn new(oracle_id: &str, line: u32) -> Option<Self> {
-        let parts: Vec<_> = oracle_id.split('-').collect();
-        if line == 0
-            || parts.iter().map(|part| part.len()).ne([8, 4, 4, 4, 12])
-            || !parts.iter().all(|part| part.bytes().all(|e| e.is_ascii_hexdigit()))
-        {
-            return None;
-        }
-        let uuid = u128::from_str_radix(&parts.concat(), 16).ok()?;
-        Some(Self { oracle: uuid.to_be_bytes(), line })
-    }
-
-    pub fn line(self) -> u32 {
-        self.line
-    }
-}
+pub use np_game_types::object::{ChampionPairKey, ExileLinkLifetime};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
