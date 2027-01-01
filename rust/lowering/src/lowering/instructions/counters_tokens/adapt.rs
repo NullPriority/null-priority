@@ -72,7 +72,11 @@ pub(crate) fn lower_adapt(
                             derivatives,
                         );
                     }
-                    "renown" => "renowned permanent designation + `Operation::Renown { amount }`",
+                    "renown" => {
+                        return crate::lowering::triggers::combat::renown::lower_renown_operation(
+                            ctx, map, targets,
+                        );
+                    }
                     "vanishing_upkeep" | "vanishing_sacrifice" | "fading" => {
                         return crate::lowering::instructions::counters_tokens::placement_s01_remaining::lower_fixed_self_counter_remaining(
                             ctx, map, targets,
@@ -166,10 +170,30 @@ mod tests {
             }
         );
 
+        let monstrosity = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": 2
+        });
+        assert_eq!(
+            lower_adapt(&ctx, as_map(&monstrosity), &[], &mut derivs).unwrap(),
+            Operation::Monstrosity { amount: 2 }
+        );
+
+        let renown = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "renown",
+            "amount": 2
+        });
+        assert_eq!(
+            lower_adapt(&ctx, as_map(&renown), &[], &mut derivs).unwrap(),
+            Operation::Renown { amount: 2 }
+        );
+
         // Other actions under fixed_self_counter_keyword_action fail closed.
         for action in [
-            "monstrosity",
-            "renown",
             "vanishing_upkeep",
             "vanishing_sacrifice",
             "fading",

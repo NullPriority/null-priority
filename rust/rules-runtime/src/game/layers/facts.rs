@@ -325,6 +325,36 @@ pub(crate) fn active_source_abilities<'a>(
         }))
 }
 
+/// CR 305.7: returns `(printed_owner, active_printed_programs)` for intrinsic mana
+/// synthesis. When a CR 305.7 basic land type override introduced the only Layer 6
+/// ability-loss timestamp (no later `RemoveAllAbilities`), returns an empty slice of
+/// printed programs so fresh intrinsic mana abilities are synthesized for the new
+/// basic land subtypes.
+pub(crate) fn active_source_abilities_for_intrinsic_mana<'a>(
+    read: &CharacteristicRead<'a>,
+    source: ObjectRef,
+) -> Result<Option<(&'a CardDefinition, &'a [AbilityDefinition])>, Error> {
+    let Some(card) = battlefield_card(read.state, source)? else {
+        return Ok(None);
+    };
+    let early = early_facts(read.state, read.catalog, card)?;
+    let Some(owner) = early.printed else {
+        return Ok(None);
+    };
+    if !crate::game::artifacts::land_type_override::intrinsic_mana_survives_ability_loss(
+        early.ability_loss_at,
+        early.basic_land_type_override_at,
+    ) {
+        return Ok(None);
+    }
+    let programs: &[AbilityDefinition] = if early.ability_loss_at.is_none() {
+        &owner.abilities
+    } else {
+        &[]
+    };
+    Ok(Some((owner, programs)))
+}
+
 pub(crate) fn activation_available(
     state: &State,
     catalog: &Catalog,

@@ -204,6 +204,7 @@ pub enum QueryDomain {
     TurnHistory(TurnMetric),
     SourceCounter { counter: CounterKind },
     SourceTotalCounters,
+    SourceStat { characteristic: EffectiveStat },
     ControllerExperienceCounters,
     ControllerSpeed,
     OpponentCount,
@@ -225,6 +226,7 @@ impl QueryDomain {
             Self::TurnHistory(_)
             | Self::SourceCounter { .. }
             | Self::SourceTotalCounters
+            | Self::SourceStat { .. }
             | Self::ControllerExperienceCounters
             | Self::ControllerSpeed
             | Self::OpponentCount
@@ -251,6 +253,7 @@ pub enum QueryReduction {
     DistinctTypes,
     DistinctSubtypes,
     DistinctColors,
+    Distinct(EffectiveStat),
     MaximumManaValue,
     SumManaValue,
 }
@@ -341,6 +344,7 @@ impl QueryQuantity {
             &self.domain,
             QueryDomain::SourceCounter { .. }
                 | QueryDomain::SourceTotalCounters
+                | QueryDomain::SourceStat { .. }
                 | QueryDomain::ControllerExperienceCounters
         ) {
             return if self.reduction == QueryReduction::Count
@@ -430,6 +434,7 @@ impl QueryQuantity {
                     QueryReduction::Maximum(_)
                         | QueryReduction::Minimum(_)
                         | QueryReduction::Sum(_)
+                        | QueryReduction::Distinct(_)
                 ) && !is_creature_predicate(&self.predicate)
                 {
                     return Err(unsupported("stat reduction requires a creature collection"));
@@ -474,6 +479,7 @@ impl QueryQuantity {
                     QueryReduction::Maximum(_)
                         | QueryReduction::Minimum(_)
                         | QueryReduction::Sum(_)
+                        | QueryReduction::Distinct(_)
                 ) && !is_creature_predicate(&self.predicate)
                 {
                     return Err(unsupported("stat reduction requires a creature collection"));
@@ -483,6 +489,7 @@ impl QueryQuantity {
             QueryDomain::TurnHistory(_)
             | QueryDomain::SourceCounter { .. }
             | QueryDomain::SourceTotalCounters
+            | QueryDomain::SourceStat { .. }
             | QueryDomain::ControllerExperienceCounters
             | QueryDomain::ControllerSpeed
             | QueryDomain::OpponentCount
@@ -508,6 +515,7 @@ impl QueryQuantity {
                     | QueryReduction::DistinctTypes
                     | QueryReduction::DistinctSubtypes
                     | QueryReduction::DistinctColors
+                    | QueryReduction::Distinct(_)
                     | QueryReduction::MaximumManaValue
                     | QueryReduction::SumManaValue
             )
@@ -516,11 +524,13 @@ impl QueryQuantity {
 
     pub fn needs_completed_stats(&self) -> bool {
         self.predicate.needs_completed_facts()
+            || matches!(self.domain, QueryDomain::SourceStat { .. })
             || matches!(
                 self.reduction,
                 QueryReduction::Maximum(_)
                     | QueryReduction::Minimum(_)
                     | QueryReduction::Sum(_)
+                    | QueryReduction::Distinct(_)
             )
     }
 
@@ -1010,6 +1020,14 @@ pub enum PublicCondition {
     UniquePlayerMaximum {
         metric: PlayerMaximumMetric,
     },
+    IsNight,
+    TargetMatches {
+        slot: u8,
+        predicate: ObjectPredicate,
+    },
+    TargetEnteredThisTurn {
+        slot: u8,
+    },
 }
 
 impl PublicCondition {
@@ -1048,7 +1066,10 @@ impl PublicCondition {
             | Self::SourceAttackedThisTurn
             | Self::PermanentColorIsMostCommon { .. }
             | Self::ControllerMoreLifeThanOpponent
-            | Self::UniquePlayerMaximum { .. } => true,
+            | Self::UniquePlayerMaximum { .. }
+            | Self::IsNight
+            | Self::TargetMatches { .. }
+            | Self::TargetEnteredThisTurn { .. } => true,
         }
     }
 
@@ -1089,7 +1110,10 @@ impl PublicCondition {
             | Self::SourceAttackedThisTurn
             | Self::PermanentColorIsMostCommon { .. }
             | Self::ControllerMoreLifeThanOpponent
-            | Self::UniquePlayerMaximum { .. } => false,
+            | Self::UniquePlayerMaximum { .. }
+            | Self::IsNight
+            | Self::TargetMatches { .. }
+            | Self::TargetEnteredThisTurn { .. } => false,
         }
     }
 
@@ -1131,7 +1155,10 @@ impl PublicCondition {
             | Self::SourceAttackedThisTurn
             | Self::PermanentColorIsMostCommon { .. }
             | Self::ControllerMoreLifeThanOpponent
-            | Self::UniquePlayerMaximum { .. } => false,
+            | Self::UniquePlayerMaximum { .. }
+            | Self::IsNight
+            | Self::TargetMatches { .. }
+            | Self::TargetEnteredThisTurn { .. } => false,
         }
     }
 
@@ -1212,6 +1239,14 @@ impl PublicCondition {
                     "unique player maximum subtype must be a normalized lowercase name",
                 ));
             }
+            Self::TargetMatches { predicate, .. } => {
+                predicate.validate()?;
+                if predicate.zones.as_slice() != [Zone::Battlefield] {
+                    return Err(unsupported(
+                        "target condition predicate requires battlefield zone",
+                    ));
+                }
+            }
             Self::All { conditions } | Self::Any { conditions } => {
                 if conditions.is_empty() {
                     return Err(unsupported("compound public condition cannot be empty"));
@@ -1254,7 +1289,9 @@ impl PublicCondition {
             | Self::SourceAttackedThisTurn
             | Self::PermanentColorIsMostCommon { .. }
             | Self::ControllerMoreLifeThanOpponent
-            | Self::UniquePlayerMaximum { .. } => {}
+            | Self::UniquePlayerMaximum { .. }
+            | Self::IsNight
+            | Self::TargetEnteredThisTurn { .. } => {}
         }
         Ok(())
     }

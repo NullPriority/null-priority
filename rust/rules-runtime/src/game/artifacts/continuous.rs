@@ -99,6 +99,7 @@ fn exact_battlefield_creature_predicate() -> ObjectPredicate {
 pub enum RecipientBinding {
     Battlefield { predicate: ObjectPredicate },
     BattlefieldOfChosenColor { predicate: ObjectPredicate },
+    BattlefieldOfChosenCreatureType { predicate: ObjectPredicate },
     AttachedObject { predicate: ObjectPredicate },
     SourceObject { predicate: ObjectPredicate },
     /// Characteristic-defining ability applying to the source object in all zones (e.g. Changeling).
@@ -150,6 +151,10 @@ pub enum AttachedFormChange {
     AddBasicLandTypes {
         basic_types: Vec<BasicLandType>,
     },
+    /// CR 305.7: replace all existing land subtypes with `basic_types` and strip rules text.
+    SetBasicLandTypes {
+        basic_types: Vec<BasicLandType>,
+    },
     /// Remove the Creature card type (e.g. Theros God devotion condition).
     RemoveCreature,
     /// Replace creature subtypes while preserving non-creature subtypes (CR 205.1a).
@@ -181,7 +186,10 @@ impl AttachedFormChange {
     }
 
     pub fn adds_basic_land_types(&self) -> bool {
-        matches!(self, Self::AddBasicLandTypes { .. })
+        matches!(
+            self,
+            Self::AddBasicLandTypes { .. } | Self::SetBasicLandTypes { .. }
+        )
     }
 
     /// True for Layer 4/5/6 edits that `layers/forms.rs` evaluates accurately on
@@ -196,6 +204,7 @@ impl AttachedFormChange {
                 | Self::RemoveAllAbilities
                 | Self::RemoveKeywords { .. }
                 | Self::AddBasicLandTypes { .. }
+                | Self::SetBasicLandTypes { .. }
                 | Self::AddSupertype { .. }
         )
     }
@@ -215,6 +224,7 @@ impl AttachedFormChange {
                 | Self::RemoveAllAbilities
                 | Self::RemoveKeywords { .. }
                 | Self::AddBasicLandTypes { .. }
+                | Self::SetBasicLandTypes { .. }
                 | Self::SetCreatureSubtypes { .. }
                 | Self::RemoveCreatureSubtypes { .. }
                 | Self::AddSupertype { .. }
@@ -267,6 +277,9 @@ impl AttachedFormChange {
                     basic_types,
                     "duplicate attached basic land type addition",
                 )
+            }
+            Self::SetBasicLandTypes { basic_types } => {
+                super::land_type_override::validate_basic_land_type_set(basic_types)
             }
             Self::SetCreatureSubtypes { subtypes } => {
                 if subtypes.is_empty() {
@@ -730,6 +743,7 @@ impl RecipientBinding {
         match self {
             Self::Battlefield { predicate }
             | Self::BattlefieldOfChosenColor { predicate }
+            | Self::BattlefieldOfChosenCreatureType { predicate }
             | Self::AttachedObject { predicate }
             | Self::SourceObject { predicate }
             | Self::SourceAllZones { predicate }
@@ -744,8 +758,12 @@ impl RecipientBinding {
     }
 
     pub fn requires_v6(&self) -> bool {
-        matches!(self, Self::SoulbondPair { .. } | Self::SourceAllZones { .. })
-            || self.requires_relationship_index()
+        matches!(
+            self,
+            Self::BattlefieldOfChosenCreatureType { .. }
+                | Self::SoulbondPair { .. }
+                | Self::SourceAllZones { .. }
+        ) || self.requires_relationship_index()
     }
 
     /// True when recipient membership depends on a live relationship index
@@ -796,6 +814,7 @@ impl RecipientBinding {
             }
             Self::Battlefield { .. }
             | Self::BattlefieldOfChosenColor { .. }
+            | Self::BattlefieldOfChosenCreatureType { .. }
             | Self::AttachedObject { .. }
             | Self::SourceObject { .. }
             | Self::SoulbondPair { .. }
@@ -2177,6 +2196,9 @@ mod tests {
             // Non-Battlefield bindings with completed-fact predicates stay rejected.
             for binding in [
                 RecipientBinding::BattlefieldOfChosenColor {
+                    predicate: predicate.clone(),
+                },
+                RecipientBinding::BattlefieldOfChosenCreatureType {
                     predicate: predicate.clone(),
                 },
                 RecipientBinding::AttachedObject {

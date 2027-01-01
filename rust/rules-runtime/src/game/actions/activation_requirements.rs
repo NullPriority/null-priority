@@ -5,7 +5,9 @@ use crate::game::artifacts::activation_requirements::{
     SourceCounterCost,
 };
 use crate::game::artifacts::cost::CostSlotId;
-use crate::game::artifacts::{AbilityId, CardType, Catalog, CounterKind};
+use crate::game::artifacts::{
+    AbilityId, AbilityKind, AttachedActivationScope, CardType, Catalog, CounterKind,
+};
 use crate::game::attachments::current_object_attachment;
 use crate::game::effects::static_permissions::{
     StaticPermissionSource, can_activate_equip_at_instant,
@@ -13,7 +15,9 @@ use crate::game::effects::static_permissions::{
 use crate::game::events::{
     PaidCounterRemoval, commit_counters, counter_name, prepare_counter_payment,
 };
-use crate::game::layers::{CharacteristicRead, MatchContext, public_condition_holds};
+use crate::game::layers::{
+    CharacteristicRead, MatchContext, active_source_abilities, public_condition_holds,
+};
 use crate::game::scheduler::{Step, turn};
 use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
@@ -386,6 +390,60 @@ pub(super) fn activation_ban_blocks(
         }),
     };
     Ok(subject_matches)
+}
+
+/// Returns `true` if any live battlefield permanent with an active
+/// `AbilityKind::AttachedActivationRule` is attached to `source` and blocks an
+/// activation with the given mana/loyalty classification.
+pub(super) fn attached_activation_rule_blocks(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    is_mana_ability: bool,
+    is_loyalty_ability: bool,
+) -> Result<bool, Error> {
+    let source_card = state.object(source)?;
+    let read = CharacteristicRead::new(state, catalog);
+    let candidate = ActivationBanCandidate {
+        actor: source_card.controller,
+        active_player: state.active_player(),
+        source,
+        source_controller: source_card.controller,
+        source_name: None,
+        is_mana_ability,
+        is_loyalty_ability,
+        is_cycling_ability: false,
+    };
+    for permanent in state.battlefield() {
+        let ban_source_ref = permanent.reference();
+        let Some(abilities) = active_source_abilities(&read, ban_source_ref)? else {
+            continue;
+        };
+        for ability in abilities.programs {
+            let AbilityKind::AttachedActivationRule { scope } = &ability.kind else {
+                continue;
+            };
+            let ban_scope = match scope {
+                AttachedActivationScope::All => ActivationBanScope::All,
+                AttachedActivationScope::Nonmana => ActivationBanScope::Nonmana,
+                AttachedActivationScope::NonmanaNonloyalty => {
+                    ActivationBanScope::NonmanaNonloyalty
+                }
+                AttachedActivationScope::Loyalty => ActivationBanScope::Loyalty,
+            };
+            let rule = ActivationBanRule {
+                scope: ban_scope,
+                controller_relation: ActivationBanControllerRelation::Any,
+                subject_relation: ActivationBanSubjectRelation::EnchantedObject,
+                predicate_types_any: Vec::new(),
+                player_restriction: None,
+            };
+            if activation_ban_blocks(state, catalog, permanent, None, &rule, &candidate)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -826,7 +884,7 @@ mod tests {
                 saga_final_chapter: None,
             }
         };
-        let catalog = crate::game::artifacts::fixture_catalog(vec![
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
             make_def(artifact_id, "Fixture Artifact", vec![CardType::Artifact]),
             make_def(creature_id, "Fixture Creature", vec![CardType::Creature]),
             make_def(ban_id, "Fixture Ban", vec![CardType::Enchantment]),
@@ -917,5 +975,220 @@ mod tests {
             )
             .expect("different chosen name allowed")
         );
+    }
+
+    #[test]
+    fn attached_activation_rule_blocks_enforces_scopes_and_attachment_state() {
+        use crate::game::state::AttachmentTarget;
+
+        let make_aura_def = |id: &str, name: &str, scope: AttachedActivationScope| {
+            crate::game::artifacts::CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.into(),
+                name: name.into(),
+                card_types: vec![CardType::Enchantment],
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes: vec!["Aura".into()],
+                power: None,
+                toughness: None,
+                keywords: Vec::new(),
+                color_identity: Vec::new(),
+                colors: Vec::new(),
+                mana_cost: Some(crate::game::artifacts::ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                }),
+                aura_enchant: None,
+                abilities: vec![
+                    crate::game::artifacts::fixture_ability(
+                        &format!("{id}:fixture:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    crate::game::artifacts::fixture_ability(
+                        &format!("{id}:static:rule"),
+                        AbilityKind::AttachedActivationRule { scope },
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
+                source: crate::game::artifacts::fixture_card_provenance(),
+                saga_final_chapter: None,
+            }
+        };
+        let make_perm_def = |id: &str, name: &str, card_types: Vec<CardType>| {
+            let is_creature = card_types.contains(&CardType::Creature);
+            crate::game::artifacts::CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.into(),
+                name: name.into(),
+                card_types,
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes: Vec::new(),
+                power: is_creature.then_some(1),
+                toughness: is_creature.then_some(1),
+                keywords: Vec::new(),
+                color_identity: Vec::new(),
+                colors: Vec::new(),
+                mana_cost: Some(crate::game::artifacts::ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                }),
+                aura_enchant: None,
+                abilities: vec![crate::game::artifacts::fixture_ability(
+                    &format!("{id}:fixture:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                )],
+                source: crate::game::artifacts::fixture_card_provenance(),
+                saga_final_chapter: None,
+            }
+        };
+
+        let target_id = "00000000-0000-0000-0000-000000000101";
+        let other_id = "00000000-0000-0000-0000-000000000102";
+        let all_aura_id = "00000000-0000-0000-0000-000000000103";
+        let nonmana_aura_id = "00000000-0000-0000-0000-000000000104";
+        let loyalty_aura_id = "00000000-0000-0000-0000-000000000105";
+        let nonmana_nonloyalty_aura_id = "00000000-0000-0000-0000-000000000106";
+
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            make_perm_def(target_id, "Fixture Target", vec![CardType::Creature]),
+            make_perm_def(other_id, "Fixture Other", vec![CardType::Creature]),
+            make_aura_def(all_aura_id, "All Ban Aura", AttachedActivationScope::All),
+            make_aura_def(
+                nonmana_aura_id,
+                "Nonmana Ban Aura",
+                AttachedActivationScope::Nonmana,
+            ),
+            make_aura_def(
+                loyalty_aura_id,
+                "Loyalty Ban Aura",
+                AttachedActivationScope::Loyalty,
+            ),
+            make_aura_def(
+                nonmana_nonloyalty_aura_id,
+                "Nonmana Nonloyalty Ban Aura",
+                AttachedActivationScope::NonmanaNonloyalty,
+            ),
+        ])
+        .expect("fixture catalog");
+
+        let cases = [
+            (all_aura_id, true, true, true),
+            (nonmana_aura_id, false, true, true),
+            (loyalty_aura_id, false, false, true),
+            (nonmana_nonloyalty_aura_id, false, true, false),
+        ];
+
+        for (aura_def, blocks_mana, blocks_nonmana, blocks_loyalty) in cases {
+            let mut state = State::empty(
+                "attached-activation-rule-scope".into(),
+                1,
+                SeatId(0),
+                GameConfig::default(),
+                [("p0".into(), 20), ("p1".into(), 20)],
+            )
+            .expect("empty state");
+            let target = state
+                .insert_card(
+                    FixtureCard {
+                        definition: target_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    ObjectKind::Card,
+                )
+                .expect("insert target");
+            let other = state
+                .insert_card(
+                    FixtureCard {
+                        definition: other_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    ObjectKind::Card,
+                )
+                .expect("insert other");
+            let aura = state
+                .insert_card(
+                    FixtureCard {
+                        definition: aura_def.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    ObjectKind::Card,
+                )
+                .expect("insert aura");
+            state.object_mut(aura).expect("aura mut").attached_to =
+                Some(AttachmentTarget::Object(target));
+            state
+                .object_mut(target)
+                .expect("target mut")
+                .attachments
+                .insert(aura);
+
+            assert_eq!(
+                attached_activation_rule_blocks(&state, &catalog, target, true, false)
+                    .expect("mana check"),
+                blocks_mana
+            );
+            assert_eq!(
+                attached_activation_rule_blocks(&state, &catalog, target, false, false)
+                    .expect("nonmana check"),
+                blocks_nonmana
+            );
+            assert_eq!(
+                attached_activation_rule_blocks(&state, &catalog, target, false, true)
+                    .expect("loyalty check"),
+                blocks_loyalty
+            );
+
+            // Unattached permanent is never blocked.
+            assert!(
+                !attached_activation_rule_blocks(&state, &catalog, other, false, false)
+                    .expect("other permanent unaffected")
+            );
+            assert!(
+                !attached_activation_rule_blocks(&state, &catalog, other, true, false)
+                    .expect("other mana unaffected")
+            );
+
+            // Phased-out Aura does not enforce its rule.
+            state.object_mut(aura).expect("aura mut").phased_out = true;
+            assert!(
+                !attached_activation_rule_blocks(&state, &catalog, target, false, false)
+                    .expect("phased-out aura does not block")
+            );
+            state.object_mut(aura).expect("aura mut").phased_out = false;
+
+            // Face-down Aura does not enforce its rule.
+            state.object_mut(aura).expect("aura mut").face_down = true;
+            assert!(
+                !attached_activation_rule_blocks(&state, &catalog, target, false, false)
+                    .expect("face-down aura does not block")
+            );
+        }
     }
 }

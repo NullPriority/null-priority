@@ -530,6 +530,18 @@ pub(crate) fn quote_payment(
     {
         let offer = authorize_offer(catalog, state, pending, request.offer_id)?;
         validate_reply(&offer, &request.prefix, ReplyCompleteness::Prefix)?;
+        if !trigger.reflexive_body.is_empty() {
+            let (_, r_targets, r_groups) =
+                crate::game::effects::reflexive_trigger_parts(&trigger.reflexive_body);
+            return actions::quote_reflexive_trigger_targets(
+                state,
+                catalog,
+                trigger,
+                r_targets,
+                r_groups,
+                &request.prefix,
+            );
+        }
         let ability = placement::trigger_ability(catalog, trigger)?;
         return actions::quote_trigger_targets(state, catalog, trigger, ability, &request.prefix);
     }

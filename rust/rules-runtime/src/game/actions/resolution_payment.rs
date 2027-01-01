@@ -8,7 +8,9 @@ use super::payment::{
 };
 use super::resources::{SpendContext, SpendScope};
 use super::targets::WardCost;
-use super::{bound_ability_body, bound_group, bound_mode_parts, choice_values, live_player};
+use super::{
+    bound_ability_body, bound_group, bound_mode_parts_for_entry, choice_values, live_player,
+};
 use crate::game::artifacts::action_targets::TargetGroupId;
 use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::{Catalog, ManaColor, ManaCost, Operation, RecipientRef};
@@ -367,7 +369,7 @@ fn authenticated_optional_mana_payer(
     let bodies = if selected_modes.len() <= 1 && top.triggered_modes.is_empty() {
         vec![bound_ability_body(ability, top.paid_cost.as_ref())?]
     } else {
-        bound_mode_parts(ability, selected_modes)?
+        bound_mode_parts_for_entry(ability, top)?
     };
     let mut cursor = top.instruction;
     let mut root = None;

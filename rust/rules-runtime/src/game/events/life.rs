@@ -70,11 +70,21 @@ pub fn apply_life_gain(
     if amount == 0 {
         return Ok(());
     }
-    let delta =
-        i32::try_from(amount).map_err(|_| EventError::Invalid("life gain amount overflow"))?;
     require_live_seat(state, seat, "life gain recipient has departed")?;
-    state.add_life(seat, delta)?;
-    publish_gain(state, catalog, seat, amount, source, None)
+    let resolved = super::life_replacement::resolve_life_gain(state, catalog, seat, amount)?;
+    if resolved.gain > 0 {
+        let delta = i32::try_from(resolved.gain)
+            .map_err(|_| EventError::Invalid("life gain amount overflow"))?;
+        state.add_life(seat, delta)?;
+        return publish_gain(state, catalog, seat, resolved.gain, source, None);
+    }
+    if resolved.loss > 0 {
+        let delta = i32::try_from(-i64::from(resolved.loss))
+            .map_err(|_| EventError::Invalid("life loss amount overflow"))?;
+        state.add_life(seat, delta)?;
+        publish_loss_inner(state, catalog, seat, resolved.loss, source, None)?;
+    }
+    Ok(())
 }
 
 pub(super) fn publish_gain(
@@ -169,7 +179,26 @@ pub fn lose_life(
     if amount == 0 {
         return Ok(None);
     }
-    let delta = i32::try_from(-i64::from(amount))
+    let resolved = super::life_replacement::resolve_life_loss(state, catalog, seat, amount, false)?;
+    if resolved.gain > 0 {
+        let delta = i32::try_from(resolved.gain)
+            .map_err(|_| EventError::Invalid("life gain amount overflow"))?;
+        let mut changes = BTreeMap::new();
+        stage_life_delta(
+            state,
+            &mut changes,
+            seat,
+            i64::from(delta),
+            "life gain recipient has departed",
+        )?;
+        commit_life_deltas(state, changes, "life gain amount overflow")?;
+        publish_gain(state, catalog, seat, resolved.gain, source, cause)?;
+        return Ok(None);
+    }
+    if resolved.loss == 0 {
+        return Ok(None);
+    }
+    let delta = i32::try_from(-i64::from(resolved.loss))
         .map_err(|_| EventError::Invalid("life loss amount overflow"))?;
     let mut changes = BTreeMap::new();
     stage_life_delta(
@@ -180,7 +209,7 @@ pub fn lose_life(
         "life loss recipient has departed",
     )?;
     commit_life_deltas(state, changes, "life loss amount overflow")?;
-    publish_loss_inner(state, catalog, seat, amount, source, cause)
+    publish_loss_inner(state, catalog, seat, resolved.loss, source, cause)
 }
 
 /// Stage and commit a batch of simultaneous life losses atomically. Life totals

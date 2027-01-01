@@ -245,6 +245,7 @@ pub(super) fn validate_version(
             | Operation::ModifySourceDynamic { .. }
             | Operation::ModifyBoundAttackerDynamic { .. }
             | Operation::ModifyBoundEntryObject { .. }
+            | Operation::OfferGraftCounterMovement
             | Operation::ModifySourceCharacteristics { .. }
             | Operation::ModifySelectionCharacteristics { .. }
             | Operation::ModifyTargetCharacteristics { .. }

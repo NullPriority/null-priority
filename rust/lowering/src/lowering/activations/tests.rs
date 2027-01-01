@@ -5610,3 +5610,57 @@ fn lower_fixed_modes_supports_uniform_multiple_of_one_color_and_rejects_mixed_am
     ]);
     assert!(lower_fixed_modes(&mixed_modes).is_err());
 }
+
+#[test]
+fn lower_fixed_modes_supports_complete_combinations_and_rejects_incomplete_sets() {
+    use _np_rules_native::game::artifacts::mana_combination::expand_combination_bundles;
+
+    let modes_json = |bundles: &[[u32; 6]]| -> Value {
+        Value::Array(
+            bundles
+                .iter()
+                .map(|b| {
+                    json!({
+                        "bundle": {
+                            "W": b[0], "U": b[1], "B": b[2], "R": b[3], "G": b[4], "C": b[5]
+                        }
+                    })
+                })
+                .collect(),
+        )
+    };
+
+    let five = ManaColor::ALL[..5].to_vec();
+    let cases = vec![
+        (2, five.clone(), true),
+        (2, five.clone(), false),
+        (
+            2,
+            vec![ManaColor::Blue, ManaColor::Black, ManaColor::Red],
+            false,
+        ),
+        (3, vec![ManaColor::Red, ManaColor::Green], false),
+        (3, five.clone(), false),
+        (4, five.clone(), false),
+        (5, five.clone(), false),
+    ];
+
+    for (amount, colors, distinct_colors) in cases {
+        let bundles = expand_combination_bundles(amount, &colors, distinct_colors)
+            .expect("combination should expand");
+        let output =
+            lower_fixed_modes(&modes_json(&bundles)).expect("complete combination should lower");
+        assert_eq!(
+            output,
+            ManaOutput::Combination {
+                amount,
+                domain: ManaColorDomain::FixedColors(colors),
+                distinct_colors,
+            }
+        );
+    }
+
+    let mut incomplete = expand_combination_bundles(2, &five, true).expect("pairs");
+    incomplete.pop();
+    assert!(lower_fixed_modes(&modes_json(&incomplete)).is_err());
+}

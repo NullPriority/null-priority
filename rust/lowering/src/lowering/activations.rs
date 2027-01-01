@@ -5,10 +5,12 @@
 //! `_np_rules_native::game::artifacts::*` with zero mirror structs.
 
 mod catalog;
+mod channel;
 mod equipment;
 mod granted;
 mod keywords;
 pub mod mana;
+mod mana_potential;
 mod pricing;
 mod requirements;
 pub(crate) mod selected_costs;
@@ -31,7 +33,8 @@ use self::catalog::{ActivationFlags, CATALOG, CREW, FIXED_COUNTER_KEYWORD, FIXED
 use self::equipment::{canonical_equip, equip_planeswalker_target_schema, equip_target_schema, granted_equip_activation, is_verified_equip_builtin_key, reconfigure_activation, reconfigure_target_schema, reconfigure_unattach_condition, verified_restricted_equip_target_schema};
 use self::granted::{is_catalogless_granted_battlefield_activation, lower_catalogless_granted_with_choices, lower_compact_granted_choices};
 use self::keywords::{crew_activation, level_up_activation, try_non_battlefield_access};
-use self::mana::{SELECTED_COST_V3, lower_mana_result, parse_mana_spend_restriction, public_quantity_mana, source_chosen_color};
+use self::mana::{SELECTED_COST_V3, STORAGE_SPLIT, is_storage_split_mana_entry, lower_mana_result, lower_storage_split_mana, parse_mana_spend_restriction, public_quantity_mana, source_chosen_color};
+use self::mana_potential::{LAND_PLAY_OUTPUT, LAND_POTENTIAL, lower_land_play_mana, lower_land_potential_mana};
 use self::pricing::{compact_cost_schema_matches, is_verified_gain_life_builtin_key, price_options};
 use self::requirements::{activation_limit_value, checked_boast_descriptor, checked_life_payment, checked_power_up_descriptor, lower_activation_conditions, lower_legendary_creature_reduction, lower_local_mana_adjustment, loyalty_activation, push_activation_limit, source_counter_cost};
 use self::selected_costs::{basic_land_subtype_pair, is_fixed_basic_land_search, is_mana_tap_or_sacrifice_supplemental, selected_object_payment};
@@ -413,7 +416,7 @@ pub fn lower_activation(
             }
         }
 
-        if let Some(raw_counter) = raw.get("source_counter_removal_cost") {
+        if !is_storage_split_mana_entry(raw) && let Some(raw_counter) = raw.get("source_counter_removal_cost") {
             if let Some(counter) = source_counter_cost(ctx, ability, raw_counter)? {
                 requirements.source_counter = Some(counter);
                 expected.insert("source_counter_removal_cost".into(), raw_counter.clone());
@@ -537,6 +540,18 @@ pub fn lower_activation(
             let output =
                 if ctx.schema_version >= 6 && handler_id(authorities[0]) == Some(PUBLIC_QUANTITY) {
                     public_quantity_mana(ctx, ability, authorities[0], raw, &meta, mana)?
+                } else if ctx.schema_version >= 6
+                    && handler_id(authorities[0]) == Some(STORAGE_SPLIT)
+                {
+                    lower_storage_split_mana(ctx, ability, authorities[0], raw, &meta, mana)?
+                } else if ctx.schema_version >= 6
+                    && handler_id(authorities[0]) == Some(LAND_POTENTIAL)
+                {
+                    lower_land_potential_mana(ctx, ability, authorities[0], raw, &meta, mana)?
+                } else if ctx.schema_version >= 6
+                    && handler_id(authorities[0]) == Some(LAND_PLAY_OUTPUT)
+                {
+                    lower_land_play_mana(ctx, ability, authorities[0], raw, &meta, mana)?
                 } else {
                     source_chosen_color(ability, authorities[0], raw, &meta, mana)?
                 };
@@ -545,6 +560,11 @@ pub fn lower_activation(
                 "dynamic_mana_output".into(),
                 raw["dynamic_mana_output"].clone(),
             );
+            if handler_id(authorities[0]) == Some(STORAGE_SPLIT)
+                && let Some(raw_counter) = raw.get("source_counter_removal_cost")
+            {
+                expected.insert("source_counter_removal_cost".into(), raw_counter.clone());
+            }
         }
 
         if flags.mana_ability

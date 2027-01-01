@@ -772,6 +772,7 @@ fn v6_widened_targets_and_sources_preserve_v5_strictness() {
                 ..ObjectPredicate::default()
             },
             count: 1,
+            count_expr: None,
             minimum: None,
             hidden: false,
             action: ApnapAction::Discard,
@@ -798,6 +799,7 @@ fn v6_widened_targets_and_sources_preserve_v5_strictness() {
                 ..ObjectPredicate::default()
             },
             count: 1,
+            count_expr: None,
             minimum: None,
             hidden: false,
             action: ApnapAction::Discard,
@@ -812,6 +814,7 @@ fn v6_widened_targets_and_sources_preserve_v5_strictness() {
                 ..ObjectPredicate::default()
             },
             count: 1,
+            count_expr: None,
             minimum: None,
             hidden: false,
             action: ApnapAction::Discard,

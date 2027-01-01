@@ -123,6 +123,22 @@ fn source_controller_attack_bans(
                                 state, catalog, card, creature, predicate, context,
                             )
                     }
+                    crate::game::artifacts::continuous::RecipientBinding::BattlefieldOfChosenCreatureType {
+                        predicate,
+                    } => {
+                        state
+                            .chosen_creature_type(source.reference())
+                            .is_some_and(|chosen| {
+                                creature.all_creature_types
+                                    || creature
+                                        .subtypes
+                                        .iter()
+                                        .any(|actual| actual.eq_ignore_ascii_case(chosen))
+                            })
+                            && crate::game::layers::predicates::matches_with_state(
+                                state, catalog, card, creature, predicate, context,
+                            )
+                    }
                     _ => false,
                 };
                 if !matches_recipient {
@@ -153,6 +169,166 @@ fn source_controller_attack_bans(
     Ok(controllers)
 }
 
+/// Collect source controllers for live unphased battlefield sources that grant
+/// a matching `DeclarationRestriction` to `card` (respecting `modifier.condition`).
+fn source_attack_rule_controllers(
+    read: &CharacteristicRead<'_>,
+    card: &Card,
+    creature: &crate::game::layers::CharacteristicFacts,
+    mut matches_rule: impl FnMut(&DeclarationRestriction) -> bool,
+) -> Result<Vec<(SeatId, DeclarationRestriction)>, CombatError> {
+    if !creature.declaration_rules.iter().any(&mut matches_rule) {
+        return Ok(Vec::new());
+    }
+    let state = read.state();
+    let catalog = read.catalog();
+    let attacker = card.reference();
+    let mut out = Vec::new();
+    for source in state.battlefield().filter(|source| !source.phased_out) {
+        let Some(active) =
+            crate::game::layers::active_source_abilities(read, source.reference())?
+        else {
+            continue;
+        };
+        let context = crate::game::layers::MatchContext {
+            controller: source.controller,
+            source: Some(source.reference()),
+        };
+        for ability in active.programs {
+            let modifiers: &[crate::game::artifacts::continuous::QualifiedContinuousModifier] =
+                match &ability.kind {
+                    crate::game::artifacts::AbilityKind::QualifiedContinuous { modifier } => {
+                        std::slice::from_ref(modifier)
+                    }
+                    crate::game::artifacts::AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                        modifiers.as_slice()
+                    }
+                    _ => continue,
+                };
+            for modifier in modifiers {
+                let Some(rule) = modifier
+                    .declaration_rules
+                    .iter()
+                    .find(|rule| matches_rule(rule))
+                else {
+                    continue;
+                };
+                let matches_recipient = match &modifier.base.recipients {
+                    crate::game::artifacts::continuous::RecipientBinding::Battlefield {
+                        predicate,
+                    } => crate::game::layers::predicates::matches_with_state(
+                        state, catalog, card, creature, predicate, context,
+                    ),
+                    crate::game::artifacts::continuous::RecipientBinding::SourceObject {
+                        predicate,
+                    } => {
+                        source.reference() == attacker
+                            && crate::game::layers::predicates::matches_with_state(
+                                state, catalog, card, creature, predicate, context,
+                            )
+                    }
+                    _ => false,
+                };
+                if !matches_recipient {
+                    continue;
+                }
+                if let Some(condition) = &modifier.condition
+                    && !crate::game::layers::public_condition_holds(
+                        state,
+                        catalog,
+                        condition,
+                        context,
+                        Some(attacker),
+                    )?
+                {
+                    continue;
+                }
+                let entry = (source.controller, rule.clone());
+                if !out.contains(&entry) {
+                    out.push(entry);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn player_cast_spell_this_turn(
+    state: &State,
+    catalog: &Catalog,
+    player: SeatId,
+) -> Result<bool, CombatError> {
+    let qty = crate::game::artifacts::quantity::QueryQuantity {
+        domain: crate::game::artifacts::quantity::QueryDomain::TurnHistory(
+            crate::game::artifacts::quantity::TurnMetric::SpellsCast {
+                scope: crate::game::artifacts::quantity::ZoneScope::Controller,
+            },
+        ),
+        predicate: crate::game::artifacts::ObjectPredicate::default(),
+        reduction: crate::game::artifacts::quantity::QueryReduction::Count,
+    };
+    let count = crate::game::layers::read_quantity_wide(
+        state,
+        catalog,
+        &qty,
+        crate::game::layers::MatchContext {
+            controller: player,
+            source: None,
+        },
+        crate::game::layers::ReadStage::Complete,
+    )?;
+    Ok(count.is_some_and(|n| n > 0))
+}
+
+fn matching_companion_rules_hold(
+    read: &CharacteristicRead<'_>,
+    actor: SeatId,
+    chosen_attackers: &BTreeSet<ObjectRef>,
+) -> Result<bool, CombatError> {
+    let state = read.state();
+    let catalog = read.catalog();
+    for &attacker in chosen_attackers {
+        let Some(facts) = read.current(attacker)? else {
+            continue;
+        };
+        for rule in &facts.declaration_rules {
+            let DeclarationRestriction::RequiresMatchingCompanionAttacker { predicate, minimum } =
+                rule
+            else {
+                continue;
+            };
+            let context = crate::game::layers::MatchContext {
+                controller: actor,
+                source: Some(attacker),
+            };
+            let mut matched = 0usize;
+            for &other in chosen_attackers {
+                if other == attacker {
+                    continue;
+                }
+                let other_card = state.object(other)?;
+                let Some(other_facts) = read.current(other)? else {
+                    continue;
+                };
+                if crate::game::layers::predicates::matches_with_state(
+                    state,
+                    catalog,
+                    other_card,
+                    &other_facts,
+                    predicate,
+                    context,
+                ) {
+                    matched += 1;
+                }
+            }
+            if matched < usize::from(*minimum) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// Shared attacker legality gate for one untapped creature controlled by `actor`.
 fn evaluate_attacker_candidate(
     read: &CharacteristicRead<'_>,
@@ -178,15 +354,56 @@ fn evaluate_attacker_candidate(
     {
         return Ok(None);
     }
+    let hand_size_bans = source_attack_rule_controllers(read, card, &creature, |rule| {
+        matches!(
+            rule,
+            DeclarationRestriction::CantAttackIfPowerGreaterThanSourceControllerHandSize
+        )
+    })?;
+    let attacker_power = creature.power.unwrap_or(0);
+    for (controller, _) in &hand_size_bans {
+        let hand_len = i32::try_from(state.objects_in(*controller, crate::game::state::Zone::Hand).len()).unwrap_or(i32::MAX);
+        if attacker_power > hand_len {
+            return Ok(None);
+        }
+    }
+    let cast_spell_bans = source_attack_rule_controllers(read, card, &creature, |rule| {
+        matches!(
+            rule,
+            DeclarationRestriction::SourceOpponentsCantAttackIfCastSpellThisTurn
+        )
+    })?;
+    if cast_spell_bans
+        .iter()
+        .any(|(controller, _)| *controller != actor)
+        && player_cast_spell_this_turn(state, read.catalog(), actor)?
+    {
+        return Ok(None);
+    }
     let banned_controllers = source_controller_attack_bans(read, card, &creature)?;
+    let player_only_banned_controllers: Vec<SeatId> =
+        source_attack_rule_controllers(read, card, &creature, |rule| {
+            matches!(
+                rule,
+                DeclarationRestriction::CantAttackSourceControllerPlayerOnly
+            )
+        })?
+        .into_iter()
+        .map(|(controller, _)| controller)
+        .collect();
     let has_defender_unless = creature.declaration_rules.iter().any(|rule| {
         matches!(
             rule,
             DeclarationRestriction::CantAttackUnlessDefendingPlayerControls { .. }
+                | DeclarationRestriction::CantAttackUnlessDefendingPlayerPoisoned
+                | DeclarationRestriction::CantAttackUnlessDefendingPlayerIsMonarch
         )
     });
     let filtered_aims: Vec<AttackRecipient>;
-    let aims: &[AttackRecipient] = if banned_controllers.is_empty() && !has_defender_unless {
+    let aims: &[AttackRecipient] = if banned_controllers.is_empty()
+        && player_only_banned_controllers.is_empty()
+        && !has_defender_unless
+    {
         aims
     } else {
         let mut allowed_by_defender = BTreeMap::<SeatId, bool>::new();
@@ -195,6 +412,12 @@ fn evaluate_attacker_candidate(
             if banned_controllers
                 .iter()
                 .any(|&controller| forbids_attacking_source_controller(&creature, controller, aim))
+            {
+                continue;
+            }
+            if player_only_banned_controllers
+                .iter()
+                .any(|&controller| super::declaration_rules::forbids_attacking_source_controller_player_only(&creature, controller, aim))
             {
                 continue;
             }
@@ -220,11 +443,18 @@ fn evaluate_attacker_candidate(
         }
         &filtered_aims
     };
-    let duties = required_attack_duties_with_rules(
+    let mut duties = required_attack_duties_with_rules(
         card,
         required_attackers.contains(&attacker),
         &creature.declaration_rules,
     );
+    if let Some(required_defender) =
+        state.forced_attack_player(attacker, crate::game::scheduler::turn(state).number)
+    {
+        duties.push(super::attack_obligations::AttackDuty::AttacksPlayerIfAble(
+            required_defender,
+        ));
+    }
     let (aims, required) = if taxes.is_empty() {
         let objective = attack_objective(attacker, aims, duties);
         best_independent_attack_aims(attacker, aims, &objective)
@@ -386,19 +616,47 @@ pub(super) fn attack_problem_with_costs(
                 source: option.attacker,
             });
         }
+        if let Ok(card) = state.object(option.attacker)
+            && let Some(facts) = read.current(option.attacker)?
+        {
+            for (controller, rule) in
+                source_attack_rule_controllers(&read, card, &facts, |rule| {
+                    matches!(
+                        rule,
+                        DeclarationRestriction::MaxAttackersAgainstSourceController { .. }
+                    )
+                })?
+            {
+                if let DeclarationRestriction::MaxAttackersAgainstSourceController { maximum } = rule
+                {
+                    restrictions.push(Restriction::Maximum {
+                        opponent: AttackRecipient::Player(controller),
+                        maximum,
+                    });
+                }
+            }
+        }
     }
     let mut requirements = Vec::new();
     for option in options {
         if !costed.is_empty() {
             let card = state.object(option.attacker)?;
             let rules = read.current(option.attacker)?;
-            let duties = required_attack_duties_with_rules(
+            let mut duties = required_attack_duties_with_rules(
                 card,
                 state.combat.required_attackers.contains(&option.attacker),
                 rules
                     .as_ref()
                     .map_or(&[], |facts| facts.declaration_rules.as_slice()),
             );
+            if let Some(required_defender) = state.forced_attack_player(
+                option.attacker,
+                crate::game::scheduler::turn(state).number,
+            ) {
+                duties.push(super::attack_obligations::AttackDuty::AttacksPlayerIfAble(
+                    required_defender,
+                ));
+            }
             if !duties.is_empty() {
                 requirements.extend(attack_objective(option.attacker, &option.aims, duties));
             }
@@ -590,7 +848,22 @@ pub(super) fn commit_attackers(
             break;
         }
     }
-    if has_requires_another || !costed.is_empty() {
+    let has_max_per_player = options.iter().any(|option| {
+        read.current(option.attacker).ok().flatten().is_some_and(|facts| {
+            facts.declaration_rules.iter().any(|rule| {
+                matches!(
+                    rule,
+                    DeclarationRestriction::MaxAttackersAgainstSourceController { .. }
+                )
+            })
+        })
+    });
+    if !matching_companion_rules_hold(&read, actor, &declared)? {
+        return Err(invalid_selection(
+            "Declared attackers do not satisfy a matching companion requirement",
+        ));
+    }
+    if has_requires_another || has_max_per_player || !costed.is_empty() {
         let chosen: BTreeSet<_> = assignments
             .iter()
             .map(|row| Edge {

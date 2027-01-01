@@ -184,6 +184,8 @@ pub struct DiesObserverFilter {
     pub controller: DiesControllerRelation,
     pub owner: DiesOwnerRelation,
     pub non_token_only: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types_any: Vec<CardType>,
     pub subtypes_any: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords_any: Vec<String>,
@@ -227,6 +229,7 @@ impl DiesObserverFilter {
             || self.controller != DiesControllerRelation::Any
             || self.owner != DiesOwnerRelation::Any
             || self.non_token_only
+            || !self.types_any.is_empty()
             || !self.subtypes_any.is_empty()
             || !self.keywords_any.is_empty()
             || !self.excluded_keywords_any.is_empty()
@@ -275,6 +278,7 @@ impl Default for DiesObserverFilter {
             controller: DiesControllerRelation::Any,
             owner: DiesOwnerRelation::Any,
             non_token_only: false,
+            types_any: Vec::new(),
             subtypes_any: Vec::new(),
             keywords_any: Vec::new(),
             excluded_keywords_any: Vec::new(),
@@ -459,6 +463,13 @@ pub fn matches_dies_observer(
         .effective()
         .map_or(receipt.before.controller, |facts| facts.controller);
     if !filter.controller.matches(observer, subject_controller) {
+        return false;
+    }
+    if !filter.types_any.is_empty()
+        && !receipt
+            .effective()
+            .is_some_and(|facts| filter.types_any.iter().any(|ty| facts.has_type(*ty)))
+    {
         return false;
     }
     if !filter.subtypes_any.is_empty()
@@ -1448,5 +1459,51 @@ mod tests {
             serde_json::from_value(serde_json::to_value(&k2).expect("serialize"))
                 .expect("deserialize");
         assert_eq!(round_trip, k2);
+    }
+
+    #[test]
+    fn attached_permanent_graveyard_matches_types_any_without_require_creature() {
+        let source = obj(1, 1);
+        let dead_land = obj(2, 1);
+        let dead_artifact = obj(3, 1);
+        let obs = observer(source, 0, 0);
+
+        let land_receipt = make_receipt(
+            dead_land,
+            "battlefield",
+            "graveyard",
+            0,
+            0,
+            Some(10),
+            &["land"],
+            &[],
+            None,
+            Some(vec![source]),
+        );
+        let artifact_receipt = make_receipt(
+            dead_artifact,
+            "battlefield",
+            "graveyard",
+            0,
+            0,
+            Some(11),
+            &["artifact"],
+            &[],
+            None,
+            Some(vec![source]),
+        );
+
+        let land_filter = DiesObserverFilter {
+            subject: DiesSubjectFilter::AttachedToSource,
+            require_creature: false,
+            types_any: vec![CardType::Land],
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(land_filter.validate(), Ok(()));
+        assert!(matches_dies_observer(&land_receipt, obs, &land_filter, None));
+        assert!(!matches_dies_observer(&artifact_receipt, obs, &land_filter, None));
+
+        let encoded = serde_json::to_value(&DiesObserverFilter::default()).expect("serialize");
+        assert!(encoded.get("types_any").is_none());
     }
 }

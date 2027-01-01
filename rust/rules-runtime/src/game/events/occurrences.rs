@@ -1,9 +1,12 @@
 use super::history::{event_kind_at, next_event_id, reserve_event_ids};
 use super::subscriptions::{
-    AttackSubject, BlockSubject, ObservationWindow, Observer, SelfCombatDamageRecipient,
+    AttackSubject, BlockSubject, ObservationWindow, Observer, PlayerAttackedAttacker,
+    PlayerAttackedDefender, SelfCombatDamageRecipient,
     SubscriptionContext, UsageLimit, ZoneMember, match_actual_step_in_state, match_zone_batch,
-    matches_attachment_changed, matches_counter_placed, matches_counter_removed, matches_cycled,
-    matches_discard, matches_draw, matches_spell_cast_facts, normalize_shipped_entry,
+    matches_attachment_changed, matches_card_cycled, matches_counter_placed,
+    matches_counter_removed, matches_cycled,
+    matches_discard, matches_draw, matches_land_played, matches_self_exploited, matches_spell_cast_facts,
+    normalize_shipped_entry,
 };
 use super::{
     DamageSource, DamageTarget, Event, EventError, EventId, EventKind, Trigger, TriggerId,
@@ -85,6 +88,10 @@ pub enum TriggerContext {
         event: EventId,
         attachment: ObjectRef,
     },
+    Mutated {
+        event: EventId,
+        permanent: ObjectRef,
+    },
     Tap {
         event: EventId,
     },
@@ -116,6 +123,11 @@ enum Occurrence<'a> {
     Cast(&'a CharacteristicFacts),
     Entry(&'a CharacteristicFacts),
     Attack(&'a DeclaredAttack, u32, usize),
+    Unblocked {
+        declaration: EventId,
+        attack: &'a DeclaredAttack,
+        member: u32,
+    },
     Damage {
         recipient: SeatId,
         combat: bool,
@@ -148,6 +160,7 @@ enum Occurrence<'a> {
         target_is_player: bool,
         had_previous: bool,
     },
+    Mutated(&'a CharacteristicFacts),
 }
 
 fn matches_attack_predicate(
@@ -182,6 +195,16 @@ impl Occurrence<'_> {
                 attacker: attack.facts.reference,
                 recipient: attack.recipient,
             },
+            Self::Unblocked {
+                declaration,
+                attack,
+                member,
+            } => TriggerContext::Attack {
+                declaration,
+                member,
+                attacker: attack.facts.reference,
+                recipient: attack.recipient,
+            },
             Self::Damage { .. } => TriggerContext::Damage { event },
             Self::Life { .. } => TriggerContext::Life { event },
             Self::CounterPlaced { subject, .. } => TriggerContext::CounterPlaced {
@@ -195,6 +218,10 @@ impl Occurrence<'_> {
             Self::AttachmentChanged { attachment, .. } => TriggerContext::AttachmentChanged {
                 event,
                 attachment: attachment.reference,
+            },
+            Self::Mutated(facts) => TriggerContext::Mutated {
+                event,
+                permanent: facts.reference,
             },
         }
     }
@@ -392,8 +419,8 @@ impl Occurrence<'_> {
             // Discard triggers are published/validated via `publish_card_discarded_legacy`
             // and `validate_card_discarded_legacy`, not through `Occurrence`.
             (_, TriggerEvent::SelfCardDiscarded) => false,
-            // Mutate and Class level triggers are not matched through `Occurrence`.
-            (_, TriggerEvent::SelfMutated) => false,
+            (Self::Mutated(facts), TriggerEvent::SelfMutated) => facts.reference == source,
+            // Class level triggers are not matched through `Occurrence`.
             (_, TriggerEvent::SelfClassLevelChanged { level: _ }) => false,
             // Delayed boundaries are published/validated via `TriggerContext::Delayed`
             // and `valid_delayed_binding`, not through `Occurrence`.
@@ -497,6 +524,12 @@ impl Occurrence<'_> {
             (
                 Self::Attack(attack, _, _),
                 Timing::Attack {
+                    subject: AttackSubject::Source,
+                },
+            ) => attack.facts.reference == source,
+            (
+                Self::Unblocked { attack, .. },
+                Timing::Unblocked {
                     subject: AttackSubject::Source,
                 },
             ) => attack.facts.reference == source,
@@ -619,7 +652,8 @@ impl Occurrence<'_> {
                         | AttackSubject::SourceAttackingMostLife
                         | AttackSubject::SourceAttackingOpponentWithMostLife
                         | AttackSubject::SourceWithStrongerCoAttacker
-                        | AttackSubject::SourceWithMinTotalPower { .. },
+                        | AttackSubject::SourceWithMinTotalPower { .. }
+                        | AttackSubject::PlayerAttacked { .. },
                 },
             ) => false,
             (
@@ -771,6 +805,9 @@ impl Occurrence<'_> {
                 | Timing::LeaveGraveyard { .. }
                 | Timing::SpellCastOrCopy { .. }
                 | Timing::Cycled
+                | Timing::CardCycled { .. }
+                | Timing::SelfExploited
+                | Timing::LandPlayed { .. }
                 | Timing::RoomFullyUnlocked { .. }
                 | Timing::BecameTarget { .. }
                 | Timing::CommittedCrime { .. },
@@ -796,6 +833,72 @@ fn matches_attack_subject_in_state(
     controller: SeatId,
     subject: &AttackSubject,
 ) -> Result<bool, EventError> {
+    if let AttackSubject::PlayerAttacked {
+        attacker: attacker_filter,
+        defender: defender_filter,
+        min_attackers,
+        per_player,
+    } = subject
+    {
+        let Some(decl) = event_kind(state, declaration).and_then(attack_declaration) else {
+            return Ok(false);
+        };
+        let Some(row) = decl.members.get(member as usize) else {
+            return Err(EventError::Invalid("attack member index out of bounds"));
+        };
+        let matches_member = |candidate: &DeclaredAttack| -> bool {
+            let AttackRecipient::Player(defending_player) = candidate.recipient else {
+                return false;
+            };
+            let attacker_ok = match attacker_filter {
+                PlayerAttackedAttacker::Any => true,
+                PlayerAttackedAttacker::Controller => candidate.facts.controller == controller,
+                PlayerAttackedAttacker::Opponent => candidate.facts.controller != controller,
+            };
+            if !attacker_ok {
+                return false;
+            }
+            let defender_ok = match defender_filter {
+                PlayerAttackedDefender::AnyPlayer => true,
+                PlayerAttackedDefender::Controller => defending_player == controller,
+                PlayerAttackedDefender::Opponent => defending_player != controller,
+                PlayerAttackedDefender::AttachedPlayer => matches!(
+                    state.object(source).ok().and_then(|card| card.attached_to),
+                    Some(AttachmentTarget::Player(attached)) if attached == defending_player
+                ),
+            };
+            if !defender_ok {
+                return false;
+            }
+            let attacking_count = decl
+                .members
+                .iter()
+                .filter(|other| {
+                    other.recipient == AttackRecipient::Player(defending_player)
+                        && other.facts.controller == candidate.facts.controller
+                })
+                .count();
+            attacking_count >= *min_attackers as usize
+        };
+        if !matches_member(row) {
+            return Ok(false);
+        }
+        let AttackRecipient::Player(defending_player) = row.recipient else {
+            return Ok(false);
+        };
+        // CR 508.2 / CR 508.3b: fire once per (attacking player, defending player)
+        // pair when `per_player` is true, or once per declaration otherwise.
+        let prior_duplicate = decl.members[..member as usize].iter().any(|prior| {
+            if *per_player {
+                prior.recipient == AttackRecipient::Player(defending_player)
+                    && prior.facts.controller == row.facts.controller
+                    && matches_member(prior)
+            } else {
+                matches_member(prior)
+            }
+        });
+        return Ok(!prior_duplicate);
+    }
     if matches!(
         subject,
         AttackSubject::AttachedCreature | AttackSubject::AttachedAttackingAlone
@@ -905,7 +1008,8 @@ fn state_attack_subscription<'e>(
                 | AttackSubject::SourceAttackingMostLife
                 | AttackSubject::SourceAttackingOpponentWithMostLife
                 | AttackSubject::SourceWithStrongerCoAttacker
-                | AttackSubject::SourceWithMinTotalPower { .. }),
+                | AttackSubject::SourceWithMinTotalPower { .. }
+                | AttackSubject::PlayerAttacked { .. }),
         } = &subscription.timing
             && matches_attack_subject_in_state(
                 state,
@@ -1411,6 +1515,12 @@ fn matches_block_subject_row(
             .blocker_facts
             .as_ref()
             .is_some_and(|facts| facts.controller == observer_controller),
+        BlockSubject::ControlledWithKeyword { keyword } => row
+            .blocker_facts
+            .as_ref()
+            .is_some_and(|facts| {
+                facts.controller == observer_controller && facts.has_keyword(keyword)
+            }),
         BlockSubject::AttachedCreature => {
             let equipment_match = row.equipment.iter().any(|link| {
                 link.equipment == observer
@@ -1423,6 +1533,32 @@ fn matches_block_subject_row(
                     Some(AttachmentTarget::Object(target))
                         if target == row.blocker || target == row.attacker
                 )
+        }
+    }
+}
+
+/// Match a `Timing::BecomesBlocked` subscription strictly against the blocked
+/// attacker in a `DeclaredBlockPair` (CR 509.1h).
+fn matches_becomes_blocked_subject_row(
+    subject: super::BecomesBlockedSubject,
+    observer: ObjectRef,
+    observer_controller: SeatId,
+    attached_to: Option<AttachmentTarget>,
+    row: &DeclaredBlockPair,
+) -> bool {
+    match subject {
+        super::BecomesBlockedSubject::Source => row.attacker == observer,
+        super::BecomesBlockedSubject::Controlled => row
+            .attacker_facts
+            .as_ref()
+            .is_some_and(|facts| facts.controller == observer_controller),
+        super::BecomesBlockedSubject::AttachedCreature => {
+            let equipment_match = row.equipment.iter().any(|link| {
+                link.equipment == observer
+                    && link.controller == observer_controller
+                    && link.wearer == row.attacker
+            });
+            equipment_match || matches!(attached_to, Some(AttachmentTarget::Object(target)) if target == row.attacker)
         }
     }
 }
@@ -3793,6 +3929,37 @@ fn bound_timing_subscription(
                 })
         }));
     }
+    if let super::Timing::BecomesBlocked { subject } = subscription.timing {
+        if catalog.schema_version() < 6 {
+            return Ok(false);
+        }
+        let TriggerContext::BlockPair { event: bound, pair } = trigger.context else {
+            return Ok(false);
+        };
+        if bound != event {
+            return Ok(false);
+        }
+        let Some(EventKind::Combat(CombatEvent::BlockingPairs { pairs, .. })) =
+            event_kind(state, event)
+        else {
+            return Ok(false);
+        };
+        let index = pair as usize;
+        let attached_to = state.object(source).ok().and_then(|card| card.attached_to);
+        return Ok(pairs.get(index).is_some_and(|row| {
+            matches_becomes_blocked_subject_row(subject, source, trigger.controller, attached_to, row)
+                && pairs[..index].iter().all(|prior| {
+                    !(prior.attacker == row.attacker
+                        && matches_becomes_blocked_subject_row(
+                            subject,
+                            source,
+                            trigger.controller,
+                            attached_to,
+                            prior,
+                        ))
+                })
+        }));
+    }
     if let super::Timing::BlockPair { attacker } = &subscription.timing {
         if catalog.schema_version() < 6 {
             return Ok(false);
@@ -3818,6 +3985,37 @@ fn bound_timing_subscription(
                 )
         }));
     }
+    if let super::Timing::BlockCounterpartPair { counterpart } = &subscription.timing {
+        if catalog.schema_version() < 6 {
+            return Ok(false);
+        }
+        let TriggerContext::BlockPair { event: bound, pair } = trigger.context else {
+            return Ok(false);
+        };
+        if bound != event {
+            return Ok(false);
+        }
+        let Some(EventKind::Combat(CombatEvent::BlockingPairs { pairs, .. })) =
+            event_kind(state, event)
+        else {
+            return Ok(false);
+        };
+        return Ok(pairs.get(pair as usize).is_some_and(|row| {
+            let counterpart_facts = if row.blocker == source {
+                row.attacker_facts.as_ref()
+            } else if row.attacker == source {
+                row.blocker_facts.as_ref()
+            } else {
+                return false;
+            };
+            matches_block_pair_attacker(
+                counterpart.as_ref(),
+                counterpart_facts,
+                trigger.controller,
+                source,
+            )
+        }));
+    }
     if let super::Timing::Attack {
         subject:
             subject @ (AttackSubject::AttachedCreature
@@ -3825,7 +4023,8 @@ fn bound_timing_subscription(
             | AttackSubject::SourceAttackingMostLife
             | AttackSubject::SourceAttackingOpponentWithMostLife
             | AttackSubject::SourceWithStrongerCoAttacker
-            | AttackSubject::SourceWithMinTotalPower { .. }),
+            | AttackSubject::SourceWithMinTotalPower { .. }
+            | AttackSubject::PlayerAttacked { .. }),
     } = &subscription.timing
     {
         if catalog.schema_version() < 6 {
@@ -3863,6 +4062,9 @@ fn bound_timing_subscription(
         super::Timing::TurnedFaceUp { .. }
             | super::Timing::SpellCastOrCopy { .. }
             | super::Timing::Cycled
+            | super::Timing::CardCycled { .. }
+            | super::Timing::SelfExploited
+            | super::Timing::LandPlayed { .. }
             | super::Timing::RoomFullyUnlocked { .. }
             | super::Timing::BecameTarget { .. }
             | super::Timing::CommittedCrime { .. }
@@ -4421,6 +4623,26 @@ pub fn publish_action_event(
         publish_cycled_subscribers(state, catalog, cycle_event, seat, source, discard_event)?;
         return Ok(cycle_event);
     }
+    if let EventKind::Exploited {
+        source,
+        sacrificed,
+        controller,
+        zone_event,
+    } = &kind
+    {
+        let (source, sacrificed, controller, zone_event) =
+            (*source, *sacrificed, *controller, *zone_event);
+        let Some(facts) =
+            validate_exploit_sacrifice(state, catalog, source, sacrificed, controller, zone_event)?
+        else {
+            return Err(EventError::Invalid(
+                "exploit receipt source was not live on the battlefield",
+            ));
+        };
+        let exploit_event = emit_caused(state, zone_event, kind)?;
+        publish_exploited_subscribers(state, catalog, exploit_event, source, facts)?;
+        return Ok(exploit_event);
+    }
     let cast = if let EventKind::SpellCast {
         source,
         seat,
@@ -4453,6 +4675,19 @@ pub fn publish_action_event(
         crate::game::effects::spell_names::record_cast(state, catalog, event)
             .map_err(EventError::Dependency)?;
         discover(state, catalog, event, Occurrence::Cast(facts))?;
+    }
+    if let Some((seat, land)) = match event_kind_at(state, event) {
+        Some(EventKind::LandPlayed { seat, land }) => Some((*seat, *land)),
+        _ => None,
+    } {
+        let (origin, entry_legendary) = land_played_origin_and_legendary(state, land, Some(event));
+        let legendary = match entry_legendary {
+            Some(flag) => flag,
+            None => current_characteristics(state, catalog, land)
+                .map_err(facts_error)?
+                .is_some_and(|facts| facts.legendary),
+        };
+        publish_land_played_subscribers(state, catalog, event, seat, land, origin, legendary)?;
     }
     Ok(event)
 }
@@ -4755,12 +4990,41 @@ pub(super) fn capture_zone_before(
             }
         )
     });
+    let has_exploit_observer = has_battlefield
+        && state.live_seats().into_iter().any(|seat| {
+            [Zone::Battlefield, Zone::Graveyard, Zone::Exile, Zone::Command]
+                .into_iter()
+                .any(|zone| {
+                    state
+                        .objects_in(seat, zone)
+                        .iter()
+                        .any(|&obj_id| {
+                            let Some(card) = state.card(obj_id) else {
+                                return false;
+                            };
+                            catalog.card(&card.definition).is_some_and(|def| {
+                                def.abilities.iter().any(|ab| {
+                                    matches!(
+                                        ab.kind,
+                                        AbilityKind::Triggered {
+                                            event: TriggerEvent::Subscription(super::Subscription {
+                                                timing: super::Timing::SelfExploited,
+                                                ..
+                                            }),
+                                        }
+                                    )
+                                })
+                            })
+                        })
+                })
+        });
     let mut facts = std::collections::BTreeMap::new();
     let mut equipped = std::collections::BTreeMap::new();
     for departure in prior {
         let needs_facts = match departure.origin {
             Zone::Battlefield => {
                 has_battlefield_observers
+                    || has_exploit_observer
                     || (super::has_event_time(state)
                         && super::entry_observers::needs_departure_names(
                             state,
@@ -5378,22 +5642,16 @@ fn publish_cycled_subscribers(
         return Ok(());
     }
     let discarded = *discarded;
-    let pending = {
-        let Ok(card) = state.object(discarded) else {
-            return Ok(());
-        };
-        if card.zone != Zone::Graveyard
-            || card.face_down
-            || card.phased_out
-            || card.owner != seat
-            || !state.player(card.owner)?.in_game
-            || state.synthetic_token_form(card.reference()).is_some()
-        {
-            return Ok(());
-        }
-        let Some(definition) = catalog.card(&card.definition) else {
-            return Ok(());
-        };
+    let mut pending = Vec::new();
+    if let Ok(card) = state.object(discarded)
+        && card.zone == Zone::Graveyard
+        && !card.face_down
+        && !card.phased_out
+        && card.owner == seat
+        && state.player(card.owner)?.in_game
+        && state.synthetic_token_form(card.reference()).is_none()
+        && let Some(definition) = catalog.card(&card.definition)
+    {
         let observer = Observer {
             source: discarded,
             owner: card.owner,
@@ -5416,13 +5674,9 @@ fn publish_cycled_subscribers(
             }
             matched.push(ability);
         }
-        if matched.is_empty() {
-            return Ok(());
-        }
-        let source_damage = damage_source_for_object(state, catalog, discarded)?;
-        matched
-            .into_iter()
-            .map(|ability| {
+        if !matched.is_empty() {
+            let source_damage = damage_source_for_object(state, catalog, discarded)?;
+            pending.extend(matched.into_iter().map(|ability| {
                 (
                     TriggerSpec {
                         source: Some(discarded),
@@ -5436,9 +5690,75 @@ fn publish_cycled_subscribers(
                     source_damage,
                     false,
                 )
-            })
-            .collect::<Vec<_>>()
-    };
+            }));
+        }
+    }
+    {
+        let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+        for live_seat in state.live_seats() {
+            for &id in state.objects_in(live_seat, Zone::Battlefield) {
+                let card = state
+                    .card(id)
+                    .ok_or(EventError::Invalid("timing roster has a stale member"))?;
+                let Some((definition, programs)) =
+                    observer_programs(state, &read, catalog, card, Zone::Battlefield)?
+                else {
+                    continue;
+                };
+                let observer = Observer {
+                    source: card.reference(),
+                    owner: card.owner,
+                    controller: card.controller,
+                    zone: Zone::Battlefield,
+                };
+                for ability in programs {
+                    let AbilityKind::Triggered {
+                        event: trigger_event,
+                    } = &ability.kind
+                    else {
+                        continue;
+                    };
+                    for subscription in trigger_event.subscriptions() {
+                        if !matches_card_cycled(subscription, observer, seat, hand_source) {
+                            continue;
+                        }
+                        if matches!(
+                            subscription.timing,
+                            super::Timing::CardCycled { exclude_self: true, .. }
+                        ) && observer.source == discarded
+                        {
+                            continue;
+                        }
+                        if !condition_holds(
+                            state,
+                            catalog,
+                            subscription,
+                            observer.controller,
+                            Some(observer.source),
+                        )? {
+                            continue;
+                        }
+                        let source_damage =
+                            damage_source_for_object(state, catalog, observer.source)?;
+                        pending.push((
+                            TriggerSpec {
+                                source: Some(observer.source),
+                                controller: observer.controller,
+                                card: definition.id.clone(),
+                                ability: ability.id.clone(),
+                            },
+                            TriggerContext::None,
+                            source_damage,
+                            false,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if pending.is_empty() {
+        return Ok(());
+    }
     enqueue_discoveries_with_multipliers(state, catalog, cycle_event, pending)
 }
 
@@ -5449,7 +5769,12 @@ fn bound_cycled_subscription(
     subscription: &super::Subscription,
     source: ObjectRef,
 ) -> Result<bool, EventError> {
-    if catalog.schema_version() < 6 || !matches!(subscription.timing, super::Timing::Cycled) {
+    if catalog.schema_version() < 6
+        || !matches!(
+            subscription.timing,
+            super::Timing::Cycled | super::Timing::CardCycled { .. }
+        )
+    {
         return Ok(false);
     }
     let Some(EventKind::Cycled {
@@ -5492,19 +5817,425 @@ fn bound_cycled_subscription(
     else {
         return Ok(false);
     };
-    if *from != *hand_source || *discarded != source {
+    if *from != *hand_source {
         return Ok(false);
     }
-    Ok(matches_cycled(
+    match subscription.timing {
+        super::Timing::Cycled => {
+            if *discarded != source {
+                return Ok(false);
+            }
+            Ok(matches_cycled(
+                subscription,
+                Observer {
+                    source,
+                    owner: trigger.controller,
+                    controller: trigger.controller,
+                    zone: Zone::Graveyard,
+                },
+                *seat,
+                *discarded,
+            ))
+        }
+        super::Timing::CardCycled { exclude_self, .. } => {
+            if exclude_self && source == *discarded {
+                return Ok(false);
+            }
+            Ok(matches_card_cycled(
+                subscription,
+                Observer {
+                    source,
+                    owner: trigger.controller,
+                    controller: trigger.controller,
+                    zone: Zone::Battlefield,
+                },
+                *seat,
+                *hand_source,
+            ))
+        }
+        _ => Ok(false),
+    }
+}
+
+struct ExploitSourceFacts {
+    definition: crate::game::artifacts::CardId,
+    owner: SeatId,
+    controller: SeatId,
+    source_damage: Option<DamageSource>,
+}
+
+fn validate_exploit_sacrifice(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    sacrificed: ObjectRef,
+    controller: SeatId,
+    zone_event: EventId,
+) -> Result<Option<ExploitSourceFacts>, EventError> {
+    let Some(EventKind::ZoneChanged {
+        from: Some(from),
+        origin: Zone::Battlefield,
+        destination,
+        details: Some(details),
+        ..
+    }) = event_kind_at(state, zone_event)
+    else {
+        return Err(EventError::Invalid(
+            "exploit receipt does not cite a committed battlefield departure",
+        ));
+    };
+    if *from != sacrificed || *destination == Zone::Battlefield {
+        return Err(EventError::Invalid(
+            "exploit receipt does not match the sacrificed creature departure",
+        ));
+    }
+    let Some(before) = details.before.as_ref() else {
+        return Err(EventError::Invalid(
+            "exploit receipt is missing pre-departure creature facts",
+        ));
+    };
+    if before.reference != sacrificed
+        || before.zone != Zone::Battlefield
+        || before.controller != controller
+        || !before.has_type(CardType::Creature)
+    {
+        return Err(EventError::Invalid(
+            "exploit receipt does not cite a sacrificed creature controlled by the actor",
+        ));
+    }
+    if !state.player(controller)?.in_game {
+        return Ok(None);
+    }
+    if source == sacrificed {
+        // CR 702.110b/c: sacrificing the exploiting creature itself still
+        // triggers its own "When this creature exploits a creature" ability.
+        let Some(card) = state.card(sacrificed.id) else {
+            return Ok(None);
+        };
+        let owner = details
+            .participants
+            .map(|p| p.owner)
+            .unwrap_or(card.owner);
+        let source_damage = Some(DamageSource::from_facts_for_catalog(
+            before,
+            details.commander.map(|c| c.designation),
+            catalog,
+        ));
+        return Ok(Some(ExploitSourceFacts {
+            definition: card.definition.clone(),
+            owner,
+            controller: before.controller,
+            source_damage,
+        }));
+    }
+    let Ok(card) = state.object(source) else {
+        return Ok(None);
+    };
+    if card.zone != Zone::Battlefield
+        || card.phased_out
+        || card.face_down
+        || card.controller != controller
+    {
+        return Ok(None);
+    }
+    let source_damage = damage_source_for_object(state, catalog, source)?;
+    Ok(Some(ExploitSourceFacts {
+        definition: card.definition.clone(),
+        owner: card.owner,
+        controller: card.controller,
+        source_damage,
+    }))
+}
+
+/// Emit `EventKind::Exploited` and enqueue matching `Timing::SelfExploited`
+/// triggers for a committed exploit sacrifice (CR 702.110b/c).
+///
+/// Returns `Ok(None)` without emitting when schema version is below 6 or when
+/// the exploiting source had already left the battlefield (or phased out /
+/// turned face down) before resolution.
+pub fn publish_exploited(
+    state: &mut State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    sacrificed: ObjectRef,
+    controller: SeatId,
+    zone_event: EventId,
+) -> Result<Option<EventId>, EventError> {
+    if catalog.schema_version() < 6 {
+        return Ok(None);
+    }
+    let Some(facts) =
+        validate_exploit_sacrifice(state, catalog, source, sacrificed, controller, zone_event)?
+    else {
+        return Ok(None);
+    };
+    let exploit_event = emit_caused(
+        state,
+        zone_event,
+        EventKind::Exploited {
+            source,
+            sacrificed,
+            controller,
+            zone_event,
+        },
+    )?;
+    publish_exploited_subscribers(state, catalog, exploit_event, source, facts)?;
+    Ok(Some(exploit_event))
+}
+
+fn publish_exploited_subscribers(
+    state: &mut State,
+    catalog: &Catalog,
+    exploit_event: EventId,
+    source: ObjectRef,
+    facts: ExploitSourceFacts,
+) -> Result<(), EventError> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let Some(definition) = catalog.card(&facts.definition) else {
+        return Ok(());
+    };
+    let observer = Observer {
+        source,
+        owner: facts.owner,
+        controller: facts.controller,
+        zone: Zone::Battlefield,
+    };
+    let mut matched = Vec::new();
+    for ability in &definition.abilities {
+        let AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(subscription),
+        } = &ability.kind
+        else {
+            continue;
+        };
+        if !matches_self_exploited(subscription, observer, facts.controller, source) {
+            continue;
+        }
+        if !condition_holds(state, catalog, subscription, observer.controller, Some(source))? {
+            continue;
+        }
+        matched.push(ability);
+    }
+    if matched.is_empty() {
+        return Ok(());
+    }
+    let pending = matched
+        .into_iter()
+        .map(|ability| {
+            (
+                TriggerSpec {
+                    source: Some(source),
+                    controller: observer.controller,
+                    card: definition.id.clone(),
+                    ability: ability.id.clone(),
+                },
+                TriggerContext::None,
+                facts.source_damage,
+                false,
+            )
+        })
+        .collect::<Vec<_>>();
+    enqueue_discoveries_with_multipliers(state, catalog, exploit_event, pending)
+}
+
+fn bound_self_exploited_subscription(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    subscription: &super::Subscription,
+    source: ObjectRef,
+) -> Result<bool, EventError> {
+    if catalog.schema_version() < 6 || !matches!(subscription.timing, super::Timing::SelfExploited)
+    {
+        return Ok(false);
+    }
+    let Some(EventKind::Exploited {
+        source: ev_source,
+        sacrificed,
+        controller,
+        zone_event,
+    }) = event_kind_at(state, trigger.cause)
+    else {
+        return Ok(false);
+    };
+    if *ev_source != source || *controller != trigger.controller {
+        return Ok(false);
+    }
+    let Some(EventKind::ZoneChanged {
+        from: Some(from),
+        origin: Zone::Battlefield,
+        destination,
+        details: Some(details),
+        ..
+    }) = event_kind_at(state, *zone_event)
+    else {
+        return Ok(false);
+    };
+    if *from != *sacrificed || *destination == Zone::Battlefield {
+        return Ok(false);
+    }
+    let Some(before) = details.before.as_ref() else {
+        return Ok(false);
+    };
+    if before.reference != *sacrificed
+        || before.zone != Zone::Battlefield
+        || before.controller != *controller
+        || !before.has_type(CardType::Creature)
+    {
+        return Ok(false);
+    }
+    let owner = details
+        .participants
+        .map(|p| p.owner)
+        .or_else(|| state.card(source.id).map(|card| card.owner))
+        .unwrap_or(*controller);
+    Ok(matches_self_exploited(
         subscription,
         Observer {
             source,
-            owner: trigger.controller,
+            owner,
             controller: trigger.controller,
-            zone: Zone::Graveyard,
+            zone: Zone::Battlefield,
+        },
+        *controller,
+        *ev_source,
+    ))
+}
+
+fn land_played_origin_and_legendary(
+    state: &State,
+    land: ObjectRef,
+    before_event: Option<EventId>,
+) -> (Zone, Option<bool>) {
+    for row in super::journal(state).iter().rev() {
+        if before_event.is_some_and(|limit| row.id.0 >= limit.0) {
+            continue;
+        }
+        if let EventKind::ZoneChanged {
+            origin,
+            destination: Zone::Battlefield,
+            to: Some(to),
+            entry,
+            ..
+        } = &row.kind
+            && *to == land
+        {
+            return (*origin, entry.as_ref().map(|facts| facts.legendary));
+        }
+    }
+    (Zone::Hand, None)
+}
+
+fn publish_land_played_subscribers(
+    state: &mut State,
+    catalog: &Catalog,
+    land_event: EventId,
+    actor: SeatId,
+    land: ObjectRef,
+    origin: Zone,
+    legendary: bool,
+) -> Result<(), EventError> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let mut pending = Vec::new();
+    {
+        let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+        for card in state.battlefield() {
+            if !state.player(card.controller)?.in_game {
+                continue;
+            }
+            let Some((definition, programs)) = active_programs(&read, catalog, card)? else {
+                continue;
+            };
+            let observer = Observer {
+                source: card.reference(),
+                owner: card.owner,
+                controller: card.controller,
+                zone: Zone::Battlefield,
+            };
+            for ability in programs {
+                let AbilityKind::Triggered { event } = &ability.kind else {
+                    continue;
+                };
+                for subscription in event.subscriptions() {
+                    if !matches_land_played(subscription, observer, actor, land, origin, legendary)
+                    {
+                        continue;
+                    }
+                    if !condition_holds(
+                        state,
+                        catalog,
+                        subscription,
+                        observer.controller,
+                        Some(observer.source),
+                    )? {
+                        continue;
+                    }
+                    let source_damage =
+                        damage_source_for_object(state, catalog, observer.source)?;
+                    pending.push((
+                        TriggerSpec {
+                            source: Some(observer.source),
+                            controller: observer.controller,
+                            card: definition.id.clone(),
+                            ability: ability.id.clone(),
+                        },
+                        TriggerContext::None,
+                        source_damage,
+                        false,
+                    ));
+                }
+            }
+        }
+    }
+    if pending.is_empty() {
+        return Ok(());
+    }
+    enqueue_discoveries_with_multipliers(state, catalog, land_event, pending)
+}
+
+fn bound_land_played_subscription(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    subscription: &super::Subscription,
+    source: ObjectRef,
+) -> Result<bool, EventError> {
+    if catalog.schema_version() < 6
+        || !matches!(subscription.timing, super::Timing::LandPlayed { .. })
+    {
+        return Ok(false);
+    }
+    let Some(EventKind::LandPlayed { seat, land }) = event_kind_at(state, trigger.cause) else {
+        return Ok(false);
+    };
+    let (origin, entry_legendary) =
+        land_played_origin_and_legendary(state, *land, Some(trigger.cause));
+    let legendary = match entry_legendary {
+        Some(flag) => flag,
+        None => current_characteristics(state, catalog, *land)
+            .map_err(facts_error)?
+            .is_some_and(|facts| facts.legendary),
+    };
+    let owner = state
+        .card(source.id)
+        .map(|card| card.owner)
+        .unwrap_or(trigger.controller);
+    Ok(matches_land_played(
+        subscription,
+        Observer {
+            source,
+            owner,
+            controller: trigger.controller,
+            zone: Zone::Battlefield,
         },
         *seat,
-        *discarded,
+        *land,
+        origin,
+        legendary,
     ))
 }
 
@@ -5969,6 +6700,45 @@ pub fn publish_blocking_pairs(
     Ok(event)
 }
 
+/// CR 509.1h: Discover unblocked-attacker triggers caused by `event` (`AttackersUnblocked`).
+/// Distinct from `AttackersDeclared` triggers: `cause` is the `AttackersUnblocked` event ID,
+/// so CR 508.3a attack-trigger multipliers do not double these triggers.
+pub fn discover_unblocked_attackers(
+    state: &mut State,
+    catalog: &Catalog,
+    event: EventId,
+    declaration: EventId,
+    attackers: &[ObjectRef],
+) -> Result<(), EventError> {
+    let decl = match event_kind(state, declaration) {
+        Some(EventKind::Combat(CombatEvent::AttackersDeclared {
+            declaration: Some(decl),
+            ..
+        })) => decl.clone(),
+        _ => return Ok(()),
+    };
+    for &attacker in attackers {
+        if let Some((index, member)) = decl
+            .members
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.facts.reference == attacker)
+        {
+            discover(
+                state,
+                catalog,
+                event,
+                Occurrence::Unblocked {
+                    declaration,
+                    attack: member,
+                    member: index as u32,
+                },
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Dispatch `Timing::Block` (deduped per `(ObjectRef, AbilityId)` so Bushido/Rampage
 /// fire at most once per combat per creature) and `Timing::BlockPair` (per `(attacker, blocker)`
 /// edge) in a committed `BlockingPairs` event (CR 509.3b).
@@ -5991,6 +6761,7 @@ fn publish_block_subject_observers(
             ));
         };
         let mut seen = std::collections::BTreeSet::<(ObjectRef, AbilityId)>::new();
+        let mut seen_becomes_blocked = std::collections::BTreeSet::<(ObjectRef, AbilityId, ObjectRef)>::new();
         let read = crate::game::layers::CharacteristicRead::new(state, catalog);
         if !is_v6 {
             for (index, row) in pairs.iter().enumerate() {
@@ -6065,7 +6836,10 @@ fn publish_block_subject_observers(
                             AbilityKind::Triggered { event: trigger_event }
                                 if trigger_event.subscriptions().iter().any(|sub| matches!(
                                     sub.timing,
-                                    super::Timing::Block { .. } | super::Timing::BlockPair { .. }
+                                    super::Timing::Block { .. }
+                                        | super::Timing::BlockPair { .. }
+                                        | super::Timing::BlockCounterpartPair { .. }
+                                        | super::Timing::BecomesBlocked { .. }
                                 ))
                         )
                     });
@@ -6134,6 +6908,46 @@ fn publish_block_subject_observers(
                                         sub.limit,
                                     ));
                                 }
+                                super::Timing::BecomesBlocked { subject } => {
+                                    if !matches_becomes_blocked_subject_row(
+                                        *subject,
+                                        observer.source,
+                                        observer.controller,
+                                        attached_to,
+                                        row,
+                                    ) {
+                                        continue;
+                                    }
+                                    if !condition_holds(
+                                        state,
+                                        catalog,
+                                        sub,
+                                        observer.controller,
+                                        Some(observer.source),
+                                    )? {
+                                        continue;
+                                    }
+                                    // CR 509.1h: fire at most once per blocked attacker per combat.
+                                    if !seen_becomes_blocked.insert((
+                                        observer.source,
+                                        ability.id.clone(),
+                                        row.attacker,
+                                    )) {
+                                        continue;
+                                    }
+                                    pending.push((
+                                        TriggerSpec {
+                                            source: Some(observer.source),
+                                            controller: observer.controller,
+                                            card: definition.id.clone(),
+                                            ability: ability.id.clone(),
+                                        },
+                                        TriggerContext::BlockPair { event, pair },
+                                        damage_source_for_object(state, catalog, observer.source)?,
+                                        observer,
+                                        sub.limit,
+                                    ));
+                                }
                                 super::Timing::BlockPair { attacker } => {
                                     if row.blocker != observer.source
                                         || !matches_block_pair_attacker(
@@ -6143,6 +6957,44 @@ fn publish_block_subject_observers(
                                             observer.source,
                                         )
                                     {
+                                        continue;
+                                    }
+                                    if !condition_holds(
+                                        state,
+                                        catalog,
+                                        sub,
+                                        observer.controller,
+                                        Some(observer.source),
+                                    )? {
+                                        continue;
+                                    }
+                                    pending.push((
+                                        TriggerSpec {
+                                            source: Some(observer.source),
+                                            controller: observer.controller,
+                                            card: definition.id.clone(),
+                                            ability: ability.id.clone(),
+                                        },
+                                        TriggerContext::BlockPair { event, pair },
+                                        damage_source_for_object(state, catalog, observer.source)?,
+                                        observer,
+                                        sub.limit,
+                                    ));
+                                }
+                                super::Timing::BlockCounterpartPair { counterpart } => {
+                                    let counterpart_facts = if row.blocker == observer.source {
+                                        row.attacker_facts.as_ref()
+                                    } else if row.attacker == observer.source {
+                                        row.blocker_facts.as_ref()
+                                    } else {
+                                        continue;
+                                    };
+                                    if !matches_block_pair_attacker(
+                                        counterpart.as_ref(),
+                                        counterpart_facts,
+                                        observer.controller,
+                                        observer.source,
+                                    ) {
                                         continue;
                                     }
                                     if !condition_holds(
@@ -6612,6 +7464,33 @@ pub(crate) fn discover_attachment_changed(
     )
 }
 
+/// CR 702.140: Discover `TriggerEvent::SelfMutated` observers for a committed
+/// `EventKind::Mutated` event on `permanent`.
+pub fn discover_mutated(
+    state: &mut State,
+    catalog: &Catalog,
+    event: EventId,
+    permanent: ObjectRef,
+) -> Result<(), EventError> {
+    if !matches!(
+        event_kind(state, event),
+        Some(EventKind::Mutated {
+            permanent: actual, ..
+        }) if *actual == permanent
+    ) {
+        return Err(EventError::Invalid(
+            "mutate trigger lacks actual committed Mutated event",
+        ));
+    }
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let Some(facts) = current_or_departed_facts(state, catalog, permanent)? else {
+        return Ok(());
+    };
+    discover(state, catalog, event, Occurrence::Mutated(&facts))
+}
+
 fn event_kind(state: &State, event: EventId) -> Option<&EventKind> {
     event_kind_at(state, event)
 }
@@ -6719,7 +7598,8 @@ pub fn validate_trigger_receipt(
     } else if trigger.context.is_none() {
         if trigger.discovery.is_none() {
             (event == &TriggerEvent::SelfEnteredBattlefield
-                || event.subscriptions().iter().any(|sub| matches!(sub.timing, super::Timing::StateCondition { .. })))
+                || event.subscriptions().iter().any(|sub| matches!(sub.timing, super::Timing::StateCondition { .. }))
+                || !trigger.reflexive_body.is_empty())
                 && event_kind(state, cause).is_some()
         } else if !trigger.discovery.is_some_and(|id| {
             matches!(
@@ -6735,6 +7615,20 @@ pub fn validate_trigger_receipt(
             let mut bound = false;
             for subscription in event.subscriptions() {
                 bound |= bound_cycled_subscription(state, catalog, trigger, subscription, source)?;
+                bound |= bound_self_exploited_subscription(
+                    state,
+                    catalog,
+                    trigger,
+                    subscription,
+                    source,
+                )?;
+                bound |= bound_land_played_subscription(
+                    state,
+                    catalog,
+                    trigger,
+                    subscription,
+                    source,
+                )?;
             }
             bound
         } else {
@@ -6756,6 +7650,9 @@ pub fn validate_trigger_receipt(
             }
             TriggerContext::AttachmentChanged { .. } => {
                 validate_attachment_changed_legacy(state, catalog, trigger, event)?
+            }
+            TriggerContext::Mutated { .. } => {
+                validate_mutated_legacy(state, catalog, trigger, event)?
             }
             TriggerContext::Discard { .. } => {
                 validate_card_discarded_legacy(state, catalog, trigger, event)?
@@ -7316,6 +8213,42 @@ fn validate_attachment_changed_legacy(
         had_previous,
     }
     .matches_legacy(event, source, trigger.controller))
+}
+
+fn validate_mutated_legacy(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    event: &TriggerEvent,
+) -> Result<bool, EventError> {
+    let Some(source) = trigger.source else {
+        return Ok(false);
+    };
+    let TriggerContext::Mutated {
+        event: bound,
+        permanent,
+    } = trigger.context
+    else {
+        return Ok(false);
+    };
+    if bound != trigger.cause || catalog.schema_version() < 6 || permanent != source {
+        return Ok(false);
+    }
+    if !matches!(event, TriggerEvent::SelfMutated) {
+        return Ok(false);
+    }
+    if !matches!(
+        event_kind_at(state, bound),
+        Some(EventKind::Mutated {
+            permanent: actual, ..
+        }) if *actual == permanent
+    ) {
+        return Ok(false);
+    }
+    let Some(facts) = current_or_departed_facts(state, catalog, permanent)? else {
+        return Ok(false);
+    };
+    Ok(Occurrence::Mutated(&facts).matches_legacy(event, source, trigger.controller))
 }
 
 fn validate_card_discarded_legacy(
@@ -11005,6 +11938,237 @@ mod tests {
         );
         assert!(
             !matches_spell_cast_in_state(&state, &read, second_multi_evt, &timing, observer, A)
+                .unwrap()
+        );
+    }
+    #[test]
+    fn self_mutated_trigger_discovery_validation_and_roundtrip() {
+        use crate::game::artifacts::{fixture_catalog, fixture_catalog_v6};
+
+        const A: SeatId = SeatId(0);
+        const MUTANT: &str = "66000000-0000-0000-0000-000000000001";
+        const OTHER: &str = "66000000-0000-0000-0000-000000000002";
+
+        // TriggerContext::Mutated serde round-trip.
+        let ctx = TriggerContext::Mutated {
+            event: EventId(7),
+            permanent: obj(1, 1),
+        };
+        let encoded = serde_json::to_value(ctx).expect("serialize TriggerContext::Mutated");
+        assert_eq!(encoded["kind"], "mutated");
+        let decoded: TriggerContext =
+            serde_json::from_value(encoded).expect("deserialize TriggerContext::Mutated");
+        assert_eq!(decoded, ctx);
+
+        // Occurrence matching: self matches, other and Entry do not.
+        let mutant_facts = facts(1, A, Zone::Battlefield, vec![CardType::Creature]);
+        let occ = Occurrence::Mutated(&mutant_facts);
+        assert!(occ.matches_legacy(&TriggerEvent::SelfMutated, obj(1, 1), A));
+        assert!(!occ.matches_legacy(&TriggerEvent::SelfMutated, obj(2, 1), A));
+        assert!(!Occurrence::Entry(&mutant_facts).matches_legacy(
+            &TriggerEvent::SelfMutated,
+            obj(1, 1),
+            A
+        ));
+        assert_eq!(
+            occ.context(EventId(9)),
+            TriggerContext::Mutated {
+                event: EventId(9),
+                permanent: obj(1, 1),
+            }
+        );
+
+        let mut mutant_card = w8_base_card(
+            MUTANT,
+            "Vulpikeet Fixture",
+            vec![CardType::Creature],
+            vec!["Fox", "Bird"],
+            vec![crate::game::artifacts::ManaColor::White],
+            false,
+            Some(2),
+        );
+        mutant_card.abilities.push(AbilityDefinition {
+            id: format!("{MUTANT}:mutate_trigger"),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::SelfMutated,
+            },
+            targets: Vec::new(),
+            instructions: vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let other_card = w8_base_card(
+            OTHER,
+            "Other Creature",
+            vec![CardType::Creature],
+            vec!["Beast"],
+            vec![crate::game::artifacts::ManaColor::Green],
+            false,
+            Some(2),
+        );
+        let catalog = fixture_catalog_v6(vec![mutant_card, other_card.clone()]).unwrap();
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (MUTANT, A, Zone::Battlefield),
+                (OTHER, A, Zone::Battlefield),
+            ],
+        );
+        let mutant_ref = state
+            .cards()
+            .find(|card| card.definition == MUTANT)
+            .unwrap()
+            .reference();
+        let other_ref = state
+            .cards()
+            .find(|card| card.definition == OTHER)
+            .unwrap()
+            .reference();
+
+        let mutate_evt = emit(
+            &mut state,
+            EventKind::Mutated {
+                permanent: mutant_ref,
+                merged_card: OTHER.to_string(),
+            },
+        )
+        .unwrap();
+
+        // Wrong permanent rejected before discovery.
+        assert!(discover_mutated(&mut state, &catalog, mutate_evt, other_ref).is_err());
+
+        // Valid discovery creates one validated SelfMutated trigger.
+        discover_mutated(&mut state, &catalog, mutate_evt, mutant_ref).unwrap();
+        assert_eq!(state.events.triggers.waiting().count(), 1);
+        validate_waiting_trigger_receipts(&state, &catalog).unwrap();
+        let trigger = state.events.triggers.waiting().next().unwrap().clone();
+        assert_eq!(trigger.source, Some(mutant_ref));
+        assert_eq!(
+            trigger.context,
+            TriggerContext::Mutated {
+                event: mutate_evt,
+                permanent: mutant_ref,
+            }
+        );
+
+        // Forged receipt targeting another object fails validation.
+        let mut forged = trigger.clone();
+        forged.source = Some(other_ref);
+        assert!(validate_trigger_receipt(&state, &catalog, &forged).is_err());
+
+        let mut forged_ctx = trigger;
+        forged_ctx.context = TriggerContext::Mutated {
+            event: mutate_evt,
+            permanent: other_ref,
+        };
+        assert!(validate_trigger_receipt(&state, &catalog, &forged_ctx).is_err());
+
+        // Schema < 6 never discovers SelfMutated triggers.
+        let v3_catalog = fixture_catalog(vec![other_card]).unwrap();
+        let mut v3_state = w8_state(&v3_catalog, vec![(OTHER, A, Zone::Battlefield)]);
+        let v3_ref = v3_state
+            .cards()
+            .find(|card| card.definition == OTHER)
+            .unwrap()
+            .reference();
+        let v3_evt = emit(
+            &mut v3_state,
+            EventKind::Mutated {
+                permanent: v3_ref,
+                merged_card: OTHER.to_string(),
+            },
+        )
+        .unwrap();
+        discover_mutated(&mut v3_state, &v3_catalog, v3_evt, v3_ref).unwrap();
+        assert_eq!(v3_state.events.triggers.waiting().count(), 0);
+    }
+
+    #[test]
+    fn self_exploited_receipt_validates_after_source_leaves_battlefield() {
+        let controller = SeatId(0);
+        let exploiter_id = "00000000-0000-0000-0000-000000000099";
+        let mut exploiter = w8_base_card(
+            exploiter_id,
+            "Exploiter",
+            vec![CardType::Creature],
+            vec![],
+            vec![],
+            false,
+            Some(2),
+        );
+        exploiter.abilities.push(AbilityDefinition {
+            id: format!("{exploiter_id}:on_exploit"),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub(Timing::SelfExploited)),
+            },
+            targets: vec![],
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![exploiter]).unwrap();
+        let mut state = w8_state(&catalog, vec![(exploiter_id, controller, Zone::Battlefield)]);
+        let self_ref = state
+            .card(state.objects_in(controller, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let leave =
+            super::super::ZoneProposal::for_object(&state, self_ref, Zone::Graveyard, None)
+                .unwrap();
+        let arrival = super::super::move_zone(&mut state, &catalog, leave).unwrap();
+        let exploit_event =
+            publish_exploited(&mut state, &catalog, self_ref, self_ref, controller, arrival.event)
+                .unwrap()
+                .expect("self-sacrifice must emit EventKind::Exploited");
+        let trigger = super::super::journal(&state)
+            .iter()
+            .find_map(|event| match &event.kind {
+                EventKind::TriggerDiscovered { occurrence }
+                    if event.cause == Some(exploit_event) =>
+                {
+                    Some(occurrence.clone())
+                }
+                _ => None,
+            })
+            .expect("self-exploited trigger discovered");
+        let receipt_sub = sub(Timing::SelfExploited);
+        assert!(
+            bound_self_exploited_subscription(&state, &catalog, &trigger, &receipt_sub, self_ref)
+                .unwrap()
+        );
+        // Never binds to a different source or to Timing::Sacrificed.
+        assert!(
+            !bound_self_exploited_subscription(
+                &state,
+                &catalog,
+                &trigger,
+                &receipt_sub,
+                obj(999, 1)
+            )
+            .unwrap()
+        );
+        let sac_sub = sub(Timing::Sacrificed {
+            subject: super::super::SubjectRelation::Any,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            previous_controller: crate::game::artifacts::trigger::PlayerRelation::Controller,
+            token: None,
+            during_own_turn: false,
+        });
+        assert!(
+            !bound_self_exploited_subscription(&state, &catalog, &trigger, &sac_sub, self_ref)
                 .unwrap()
         );
     }

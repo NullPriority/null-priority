@@ -1,8 +1,4 @@
-//! Strict spec parsing and fail-closed lowering for `encore_tokens` (CR 702.141a).
-//!
-//! Extracted verbatim from `w8_s01_remaining.rs`.
-
-#![allow(dead_code)]
+//! Strict spec parsing and schema-v6 lowering for `encore_tokens` (CR 702.141a).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -111,9 +107,7 @@ pub(crate) fn lower_encore_tokens(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let _spec = parse_encore_tokens_spec(ctx, map, targets)?;
-    Err(LoweringError::native(
-        "encore_tokens requires an Operation::EncoreTokens variant (per-opponent token copy, haste, mandatory attack, end-of-turn sacrifice)",
-    ))
+    Ok(Operation::EncoreTokens)
 }
 
 #[cfg(test)]
@@ -122,13 +116,12 @@ mod tests {
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
     use serde_json::json;
 
-    fn make_ctx(schema_version: u64) -> (CardRecord, CardProgram) {
+    fn make_ctx() -> (CardRecord, CardProgram) {
         let rec = CardRecord::default();
         let prog = CardProgram {
             abilities: vec![AbilityIR::default()],
             ..CardProgram::default()
         };
-        let _ = schema_version;
         (rec, prog)
     }
 
@@ -137,8 +130,8 @@ mod tests {
     }
 
     #[test]
-    fn encore_tokens_spec_roundtrip_and_strict_validation() {
-        let (rec, prog) = make_ctx(6);
+    fn encore_tokens_lowers_valid_v6_spec_and_rejects_invalid_shapes() {
+        let (rec, prog) = make_ctx();
         let ctx = LoweringContext::new(&rec, &prog, 6);
         let payload = json!({
             "op": "encore_tokens",
@@ -155,9 +148,11 @@ mod tests {
         );
 
         let mut derivs = Vec::new();
-        assert!(lower_encore_tokens(&ctx, as_map(&payload), &[], &mut derivs).is_err());
+        let op = lower_encore_tokens(&ctx, as_map(&payload), &[], &mut derivs).unwrap();
+        assert_eq!(op, Operation::EncoreTokens);
+        assert!(derivs.is_empty());
 
-        // Rejects extra key, wrong schema version, and unexpected target.
+        // Rejects extra key, missing key, wrong op, mismatched binding, target, and schema v5.
         let mut extra = payload.clone();
         extra
             .as_object_mut()
@@ -165,11 +160,31 @@ mod tests {
             .insert("extra".into(), json!(1));
         assert!(parse_encore_tokens_spec(&ctx, as_map(&extra), &[]).is_err());
         assert!(serde_json::from_value::<EncoreTokensSpec>(extra).is_err());
+
+        let mut missing = payload.clone();
+        missing.as_object_mut().unwrap().remove("source_zone");
+        assert!(lower_encore_tokens(&ctx, as_map(&missing), &[], &mut derivs).is_err());
+
+        let mut wrong_op = payload.clone();
+        wrong_op
+            .as_object_mut()
+            .unwrap()
+            .insert("op".into(), json!("create_token"));
+        assert!(lower_encore_tokens(&ctx, as_map(&wrong_op), &[], &mut derivs).is_err());
+
+        let mut bad_binding = payload.clone();
+        bad_binding
+            .as_object_mut()
+            .unwrap()
+            .insert("copy_snapshot".into(), json!("$source"));
+        assert!(lower_encore_tokens(&ctx, as_map(&bad_binding), &[], &mut derivs).is_err());
+
         assert!(
-            parse_encore_tokens_spec(&ctx, as_map(&payload), &[TargetRequirement::Player]).is_err()
+            lower_encore_tokens(&ctx, as_map(&payload), &[TargetRequirement::Player], &mut derivs)
+                .is_err()
         );
 
         let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
-        assert!(parse_encore_tokens_spec(&ctx_v5, as_map(&payload), &[]).is_err());
+        assert!(lower_encore_tokens(&ctx_v5, as_map(&payload), &[], &mut derivs).is_err());
     }
 }

@@ -4,21 +4,23 @@ pub(crate) mod conditions;
 pub(crate) mod conditions_mana_conditions;
 pub(crate) mod non_tap;
 pub mod non_tap_mana_tap_free;
+pub(crate) mod scalar;
 
 use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str, exact_u32, is_version_one};
 use crate::lowering::costs::checked_mana_vector;
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
-use crate::lowering::quantities::lower_public_query;
+use crate::lowering::quantities::{lower_counter_kind, lower_public_query};
 use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
 use _np_rules_native::game::artifacts::activation::{ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction};
+use _np_rules_native::game::artifacts::mana_combination::infer_combination_output;
 use _np_rules_native::game::artifacts::cost::ObjectCost;
 use _np_rules_native::game::artifacts::selected_cost::{SelectedOperation, SourceRelation};
 use _np_rules_native::game::artifacts::{
     AbilityKind, ActivationAbilityScope, ActivationCostModifier, ActivationSubjectRelation,
-    ActivationTargetCondition, ActivationTargetRelation, CardType, ControllerRelation, ManaColor,
-    ManaCost,
+    ActivationTargetCondition, ActivationTargetRelation, CardType, ControllerRelation,
+    CounterKind, ManaColor, ManaCost,
 };
 use _np_rules_native::game::state::Zone;
 
@@ -26,6 +28,205 @@ use super::catalog::{CHOSEN_COLOR, CHOSEN_COLOR_CAPABILITY, COLOR_KEYS, CONTROLL
 use super::selected_costs::{expected_compact_choice, lower_single_selected_choice};
 
 pub(super) const SELECTED_COST_V3: &str = "ability.activated.mana.selected-cost.v3";
+pub(super) const STORAGE_SPLIT: &str = "ability.activated.mana.storage-split.v1";
+pub(super) const STORAGE_SPLIT_CAPABILITY: &str = "mana.activated.storage_split";
+pub(super) const ANNOUNCED_NAMED_COUNTER_CAPABILITY: &str =
+    "activation.source_counter_removal.announced_named";
+pub(super) const CHARGE_COUNTER_BONUS_CAPABILITY: &str = "mana.activated.charge_counter_bonus";
+
+/// Parse a `storage_split:<colors>` descriptor tag into a sorted `ManaColorDomain::FixedColors`.
+///
+/// Accepts strictly non-empty, duplicate-free subsets of `WUBRG` (no colorless `C`).
+pub(super) fn parse_storage_split_domain(raw: &str) -> LoweringResult<ManaColorDomain> {
+    let symbols = raw.strip_prefix("storage_split:").ok_or_else(|| {
+        LoweringError::native(format!(
+            "storage split output `{raw}` must start with `storage_split:`"
+        ))
+    })?;
+    if symbols.is_empty() || !symbols.is_ascii() {
+        return Err(LoweringError::native(format!(
+            "storage split output `{raw}` has an empty or non-ASCII color list"
+        )));
+    }
+    let mut seen = [false; 5];
+    for ch in symbols.bytes() {
+        let idx = match ch {
+            b'W' => 0,
+            b'U' => 1,
+            b'B' => 2,
+            b'R' => 3,
+            b'G' => 4,
+            _ => {
+                return Err(LoweringError::native(format!(
+                    "storage split output `{raw}` contains unsupported color symbol `{}`",
+                    ch as char
+                )));
+            }
+        };
+        if seen[idx] {
+            return Err(LoweringError::native(format!(
+                "storage split output `{raw}` contains duplicate color symbol `{}`",
+                ch as char
+            )));
+        }
+        seen[idx] = true;
+    }
+    let colors: Vec<ManaColor> = ManaColor::ALL[..5]
+        .iter()
+        .copied()
+        .enumerate()
+        .filter_map(|(idx, color)| seen[idx].then_some(color))
+        .collect();
+    let domain = ManaColorDomain::FixedColors(colors);
+    domain.validate().map_err(LoweringError::native)?;
+    Ok(domain)
+}
+
+/// Returns true when `raw` is a `storage_split:` activated mana catalog entry with a
+/// schema-v3 announced named counter removal cost.
+pub(super) fn is_storage_split_mana_entry(raw: &Map<String, Value>) -> bool {
+    raw.get("dynamic_mana_output")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.starts_with("storage_split:"))
+        && raw
+            .get("source_counter_removal_cost")
+            .and_then(Value::as_object)
+            .is_some_and(|cost| {
+                cost.len() == 3
+                    && cost.get("schema_version").and_then(Value::as_u64) == Some(3)
+                    && cost.get("amount").and_then(Value::as_u64) == Some(0)
+                    && cost.contains_key("counter_name")
+            })
+}
+
+/// Lower `ability.activated.mana.storage-split.v1` into `ManaOutput::StorageSplit`.
+///
+/// Covers:
+/// - Two-color and five-color storage lands (`base_amount: 0`, removes `X` storage counters,
+///   adds `X` mana in any combination of the domain colors).
+/// - Single-color mana batteries (`base_amount: 1`, requires `mana.activated.charge_counter_bonus`,
+///   removes any number of charge counters, adds `1 + X` mana of the single color).
+pub(super) fn lower_storage_split_mana(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<ManaOutput> {
+    if ctx.schema_version < 6
+        || !ability.has_capability(STORAGE_SPLIT_CAPABILITY)
+        || !ability.has_capability(ANNOUNCED_NAMED_COUNTER_CAPABILITY)
+    {
+        return Err(LoweringError::native(
+            "storage split mana requires schema-v6 storage_split and announced_named capabilities",
+        ));
+    }
+    if handler_id(descriptor) != Some(STORAGE_SPLIT)
+        || descriptor.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || descriptor.get("event").and_then(Value::as_str) != Some("activate")
+    {
+        return Err(LoweringError::native(
+            "storage split mana requires ability.activated.mana.storage-split.v1 schema v1",
+        ));
+    }
+    let spec = descriptor
+        .get("ability")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("storage split mana descriptor missing ability object")
+        })?;
+    let raw_output = raw
+        .get("dynamic_mana_output")
+        .and_then(Value::as_str)
+        .ok_or_else(|| LoweringError::native("storage split mana missing dynamic_mana_output"))?;
+    let domain = parse_storage_split_domain(raw_output)?;
+
+    let counter_cost = raw
+        .get("source_counter_removal_cost")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("storage split mana missing source_counter_removal_cost")
+        })?;
+    if counter_cost.len() != 3
+        || counter_cost.get("schema_version").and_then(Value::as_u64) != Some(3)
+        || counter_cost.get("amount").and_then(Value::as_u64) != Some(0)
+    {
+        return Err(LoweringError::native(
+            "storage split mana requires schema-v3 announced counter removal cost with amount 0",
+        ));
+    }
+    let counter_name = exact_str(
+        counter_cost.get("counter_name").unwrap_or(&Value::Null),
+        "source counter_name",
+    )?;
+    let counter = lower_counter_kind(counter_name, ctx.schema_version)?;
+    if !matches!(counter, CounterKind::Storage | CounterKind::Charge) {
+        return Err(LoweringError::native(format!(
+            "storage split mana supports only storage or charge counters, got {counter_name:?}"
+        )));
+    }
+
+    let spec_mana = spec
+        .get("mana")
+        .ok_or_else(|| LoweringError::native("storage split mana descriptor missing mana"))?;
+    let spec_mana_cost = checked_mana_vector(spec_mana, true, "storage split mana")?;
+    let empty_array = json!([]);
+    if spec.get("ability_id").and_then(Value::as_str) != Some(meta.ability_id.as_str())
+        || spec.get("line_index").and_then(Value::as_u64) != Some(u64::from(meta.line_index))
+        || spec.get("oracle_line").and_then(Value::as_str) != Some(meta.oracle_line.as_str())
+        || spec.get("cost_text").and_then(Value::as_str) != Some(meta.cost_text.as_str())
+        || spec.get("effect_text").and_then(Value::as_str) != Some(meta.effect_text.as_str())
+        || spec.get("dynamic_mana_output") != raw.get("dynamic_mana_output")
+        || spec.get("source_counter_removal_cost") != raw.get("source_counter_removal_cost")
+        || spec_mana_cost != mana
+        || spec.get("tap_source") != raw.get("tap_source")
+        || spec.get("sacrifice_source") != raw.get("sacrifice_source")
+        || spec.get("life_payment") != raw.get("life_payment")
+        || spec.get("mana_spend_restriction").unwrap_or(&Value::Null)
+            != raw.get("mana_spend_restriction").unwrap_or(&Value::Null)
+        || raw.get("fixed_mana_outputs").unwrap_or(&empty_array) != &empty_array
+        || raw.get("color_set_mana_output").unwrap_or(&Value::Null) != &Value::Null
+    {
+        return Err(LoweringError::native(
+            "storage split mana descriptor and activation catalog disagree",
+        ));
+    }
+
+    if let Some(restriction) = raw.get("mana_spend_restriction").filter(|v| !v.is_null()) {
+        parse_mana_spend_restriction(
+            ctx.schema_version,
+            restriction,
+            true,
+            ability.has_capability(RESTRICTED_MANA_CAPABILITY),
+        )?;
+    }
+
+    let color_count = match &domain {
+        ManaColorDomain::FixedColors(colors) => colors.len(),
+        _ => 0,
+    };
+    let base_amount = if color_count == 1 {
+        if !ability.has_capability(CHARGE_COUNTER_BONUS_CAPABILITY)
+            || counter != CounterKind::Charge
+        {
+            return Err(LoweringError::native(
+                "single-color storage split requires charge_counter_bonus capability and charge counters",
+            ));
+        }
+        1
+    } else {
+        0
+    };
+
+    let output = ManaOutput::StorageSplit {
+        domain,
+        counter,
+        base_amount,
+    };
+    output.validate().map_err(LoweringError::native)?;
+    Ok(output)
+}
 
 const SELECTED_COST_V3_REQUIRED_KEYS: &[&str] = &[
     "ability_id",
@@ -223,36 +424,40 @@ pub(super) fn lower_fixed_modes(modes: &Value) -> LoweringResult<ManaOutput> {
         }
         Some(amount)
     };
-    let Some(first_amount) = single_slot_amount(&bundles[0]) else {
-        return Err(LoweringError::native(
-            "alternative multi-unit bundles require a different funding closure",
-        ));
-    };
-    if bundles
-        .iter()
-        .any(|bundle| single_slot_amount(bundle) != Some(first_amount))
-    {
-        return Err(LoweringError::native(
-            "alternative multi-unit bundles require a different funding closure",
-        ));
+    if let Some(first_amount) = single_slot_amount(&bundles[0]) {
+        if bundles
+            .iter()
+            .all(|bundle| single_slot_amount(bundle) == Some(first_amount))
+        {
+            let colors: Vec<ManaColor> = ManaColor::ALL
+                .into_iter()
+                .filter(|color| bundles.iter().any(|bundle| bundle[color.index()] > 0))
+                .collect();
+            if colors.len() != bundles.len() {
+                return Err(LoweringError::native(
+                    "alternative multi-unit bundles require a different funding closure",
+                ));
+            }
+            return if first_amount == 1 {
+                Ok(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+            } else {
+                Ok(ManaOutput::MultipleOfOneColor {
+                    amount: first_amount,
+                    domain: ManaColorDomain::FixedColors(colors),
+                })
+            };
+        }
     }
-    let colors: Vec<ManaColor> = ManaColor::ALL
-        .into_iter()
-        .filter(|color| bundles.iter().any(|bundle| bundle[color.index()] > 0))
-        .collect();
-    if colors.len() != bundles.len() {
-        return Err(LoweringError::native(
-            "alternative multi-unit bundles require a different funding closure",
-        ));
+    if let Some((amount, domain, distinct_colors)) = infer_combination_output(&bundles) {
+        return Ok(ManaOutput::Combination {
+            amount,
+            domain,
+            distinct_colors,
+        });
     }
-    if first_amount == 1 {
-        Ok(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
-    } else {
-        Ok(ManaOutput::MultipleOfOneColor {
-            amount: first_amount,
-            domain: ManaColorDomain::FixedColors(colors),
-        })
-    }
+    Err(LoweringError::native(
+        "alternative multi-unit bundles require a different funding closure",
+    ))
 }
 
 fn mana_self_damage_result(
@@ -391,6 +596,12 @@ pub(super) fn lower_mana_result(
                 ) || matches!(
                     &output,
                     ManaOutput::MultipleOfOneColor {
+                        domain: ManaColorDomain::FixedColors(colors),
+                        ..
+                    } if colors.as_slice() == &ManaColor::ALL[..5]
+                ) || matches!(
+                    &output,
+                    ManaOutput::Combination {
                         domain: ManaColorDomain::FixedColors(colors),
                         ..
                     } if colors.as_slice() == &ManaColor::ALL[..5]
@@ -772,6 +983,9 @@ pub(super) fn public_quantity_mana(
             })?;
             let quantity = lower_public_query(query_value, ctx.schema_version)?;
             ManaOutput::Quantity { quantity }
+        }
+        Some("scalar_effect_amount") => {
+            scalar::lower_scalar_mana_output(ctx, ability, output, amount, costs)?
         }
         _ if amount.contains_key("query") => {
             let quantity = lower_public_query(
@@ -1666,7 +1880,10 @@ mod selected_cost_v3_tests {
                 ],
             }
         });
-        assert!(parse_selected_cost_mana_v3(6, &ability, &combo, &meta).is_err());
+        assert!(matches!(
+            parse_selected_cost_mana_v3(6, &ability, &combo, &meta).unwrap().output,
+            ManaOutput::Combination { amount: 3, .. }
+        ));
 
         let mut empty_choices = combo;
         empty_choices["ability"]["choices"] = json!([]);
@@ -2624,5 +2841,181 @@ mod selected_cost_v3_tests {
             ])
         );
         assert!(subtype_union.validate().is_ok());
+    }
+
+    #[test]
+    fn parse_storage_split_domain_accepts_pairs_wubrg_and_single_colors_and_rejects_bad_inputs() {
+        assert_eq!(
+            parse_storage_split_domain("storage_split:GW").expect("GW"),
+            ManaColorDomain::FixedColors(vec![ManaColor::White, ManaColor::Green])
+        );
+        assert_eq!(
+            parse_storage_split_domain("storage_split:UB").expect("UB"),
+            ManaColorDomain::FixedColors(vec![ManaColor::Blue, ManaColor::Black])
+        );
+        assert_eq!(
+            parse_storage_split_domain("storage_split:WU").expect("WU"),
+            ManaColorDomain::FixedColors(vec![ManaColor::White, ManaColor::Blue])
+        );
+        assert_eq!(
+            parse_storage_split_domain("storage_split:BR").expect("BR"),
+            ManaColorDomain::FixedColors(vec![ManaColor::Black, ManaColor::Red])
+        );
+        assert_eq!(
+            parse_storage_split_domain("storage_split:RG").expect("RG"),
+            ManaColorDomain::FixedColors(vec![ManaColor::Red, ManaColor::Green])
+        );
+        assert_eq!(
+            parse_storage_split_domain("storage_split:WUBRG").expect("WUBRG"),
+            ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec())
+        );
+        assert_eq!(
+            parse_storage_split_domain("storage_split:U").expect("U"),
+            ManaColorDomain::FixedColors(vec![ManaColor::Blue])
+        );
+
+        assert!(parse_storage_split_domain("storage_split:").is_err());
+        assert!(parse_storage_split_domain("storage_split:C").is_err());
+        assert!(parse_storage_split_domain("storage_split:GG").is_err());
+        assert!(parse_storage_split_domain("storage_split:WX").is_err());
+        assert!(parse_storage_split_domain("other:GW").is_err());
+    }
+
+    #[test]
+    fn lower_storage_split_mana_handles_storage_lands_crucible_batteries_and_rejects_invalid() {
+        let record = crate::lowering::input::CardRecord::default();
+        let program = crate::lowering::input::CardProgram::default();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let make_ability = |caps: &[&str]| AbilityIR {
+            key: "k:ab3".into(),
+            event: "activate".into(),
+            capability_dependencies: caps.iter().map(|s| (*s).to_string()).collect(),
+            ..Default::default()
+        };
+
+        let make_entry = |output: &str,
+                          counter_name: &str,
+                          amount: u32,
+                          mana_generic: u16,
+                          tap_source: bool,
+                          restriction: Value| {
+            let meta = SourceMeta {
+                ability_id: "ab3".into(),
+                line_index: 2,
+                oracle_line: "oracle".into(),
+                cost_text: "cost".into(),
+                effect_text: "effect".into(),
+            };
+            let mana = ManaCost {
+                generic: mana_generic,
+                colored: [0; 6],
+            };
+            let mut raw = Map::new();
+            raw.insert("ability_id".into(), json!("ab3"));
+            raw.insert("line_index".into(), json!(2));
+            raw.insert("oracle_line".into(), json!("oracle"));
+            raw.insert("cost_text".into(), json!("cost"));
+            raw.insert("effect_text".into(), json!("effect"));
+            raw.insert("dynamic_mana_output".into(), json!(output));
+            raw.insert(
+                "source_counter_removal_cost".into(),
+                json!({"amount": amount, "counter_name": counter_name, "schema_version": 3}),
+            );
+            raw.insert(
+                "mana".into(),
+                json!({"B": 0, "C": 0, "G": 0, "GENERIC": mana_generic, "R": 0, "U": 0, "W": 0}),
+            );
+            raw.insert("tap_source".into(), json!(tap_source));
+            raw.insert("sacrifice_source".into(), json!(false));
+            raw.insert("life_payment".into(), json!(0));
+            raw.insert("mana_spend_restriction".into(), restriction.clone());
+            raw.insert("fixed_mana_outputs".into(), json!([]));
+            raw.insert("color_set_mana_output".into(), Value::Null);
+            let desc = json!({
+                "handler_id": STORAGE_SPLIT,
+                "schema_version": 1,
+                "event": "activate",
+                "ability": Value::Object(raw.clone()),
+            });
+            (meta, mana, raw, desc)
+        };
+
+        // Positive: two-color storage land (Saltcrusted Steppe shape).
+        let (meta, mana, raw, desc) = make_entry("storage_split:GW", "storage", 0, 1, false, Value::Null);
+        let ab_storage = make_ability(&[STORAGE_SPLIT_CAPABILITY, ANNOUNCED_NAMED_COUNTER_CAPABILITY]);
+        let out = lower_storage_split_mana(&ctx_v6, &ab_storage, &desc, &raw, &meta, mana)
+            .expect("storage land should lower");
+        assert_eq!(
+            out,
+            ManaOutput::StorageSplit {
+                domain: ManaColorDomain::FixedColors(vec![ManaColor::White, ManaColor::Green]),
+                counter: CounterKind::Storage,
+                base_amount: 0,
+            }
+        );
+
+        // Positive: restricted five-color storage land (Crucible of the Spirit Dragon shape).
+        let (meta, mana, raw, desc) = make_entry(
+            "storage_split:WUBRG",
+            "storage",
+            0,
+            0,
+            true,
+            json!("mana-restriction-v1|ability.subtypes_any=dragon|spell.subtypes_any=dragon"),
+        );
+        let ab_crucible = make_ability(&[
+            STORAGE_SPLIT_CAPABILITY,
+            ANNOUNCED_NAMED_COUNTER_CAPABILITY,
+            RESTRICTED_MANA_CAPABILITY,
+        ]);
+        let out = lower_storage_split_mana(&ctx_v6, &ab_crucible, &desc, &raw, &meta, mana)
+            .expect("restricted 5c storage land should lower");
+        assert_eq!(
+            out,
+            ManaOutput::StorageSplit {
+                domain: ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+                counter: CounterKind::Storage,
+                base_amount: 0,
+            }
+        );
+
+        // Positive: single-color mana battery (Blue Mana Battery shape, base_amount = 1).
+        let (meta, mana, raw, desc) = make_entry("storage_split:U", "charge", 0, 0, true, Value::Null);
+        let ab_battery = make_ability(&[
+            STORAGE_SPLIT_CAPABILITY,
+            ANNOUNCED_NAMED_COUNTER_CAPABILITY,
+            CHARGE_COUNTER_BONUS_CAPABILITY,
+        ]);
+        let out = lower_storage_split_mana(&ctx_v6, &ab_battery, &desc, &raw, &meta, mana)
+            .expect("mana battery should lower");
+        assert_eq!(
+            out,
+            ManaOutput::StorageSplit {
+                domain: ManaColorDomain::FixedColors(vec![ManaColor::Blue]),
+                counter: CounterKind::Charge,
+                base_amount: 1,
+            }
+        );
+
+        // Negative: pre-v6 schema fails closed.
+        assert!(lower_storage_split_mana(&ctx_v5, &ab_storage, &desc, &raw, &meta, mana).is_err());
+
+        // Negative: single-color without charge_counter_bonus fails closed.
+        assert!(lower_storage_split_mana(&ctx_v6, &ab_storage, &desc, &raw, &meta, mana).is_err());
+
+        // Negative: missing capability fails closed.
+        let ab_missing = make_ability(&[STORAGE_SPLIT_CAPABILITY]);
+        assert!(lower_storage_split_mana(&ctx_v6, &ab_missing, &desc, &raw, &meta, mana).is_err());
+
+        // Negative: non-zero amount in schema-v3 announced counter cost fails closed.
+        let (meta, mana, raw, desc) = make_entry("storage_split:GW", "storage", 1, 1, false, Value::Null);
+        assert!(lower_storage_split_mana(&ctx_v6, &ab_storage, &desc, &raw, &meta, mana).is_err());
+
+        // Negative: descriptor/catalog mismatch fails closed.
+        let (meta, mana, mut bad_raw, desc) = make_entry("storage_split:GW", "storage", 0, 1, false, Value::Null);
+        bad_raw.insert("tap_source".into(), json!(true));
+        assert!(lower_storage_split_mana(&ctx_v6, &ab_storage, &desc, &bad_raw, &meta, mana).is_err());
     }
 }

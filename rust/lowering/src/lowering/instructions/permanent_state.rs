@@ -412,11 +412,17 @@ pub(super) fn lower_attach_source(
         return Ok(op);
     }
     require_exact_keys(map, &["op", "source", "target", "attachment_kind"])?;
+    let has_attach_cap = ctx.has_capability("attachment.action.fixed_source")
+        || (ctx.schema_version >= 6
+            && ctx.has_capability("attachment.reconfigure.fixed_mana")
+            && ctx
+                .current_ability
+                .is_some_and(|ab| ab.event == "activate" && ab.active_zone == "battlefield"));
     if targets.len() != 1
         || str_field(map, "source") != Some("$source.zone_object")
         || str_field(map, "target") != Some("$target.0")
         || str_field(map, "attachment_kind") != Some("equipment")
-        || !ctx.has_capability("attachment.action.fixed_source")
+        || !has_attach_cap
     {
         return Err(err(
             "attach requires fixed `$source.zone_object` equipment and `$target.0`",
@@ -707,6 +713,86 @@ mod tests {
                 lower_attach_source(&ctx, &map, &one_target, &mut derivs).is_err(),
                 "expected fail-closed rejection for {map:?}"
             );
+        }
+    }
+
+    #[test]
+    fn lower_attach_source_routes_reconfigure_attach_and_fails_closed() {
+        let (record, program) = make_record_and_program();
+        let make_reconf_ab = |event: &str, active_zone: &str| -> AbilityIR {
+            serde_json::from_value(json!({
+                "ability_id": "ability:ab3-reconfigure-attach",
+                "key": "test:ab3-reconfigure-attach",
+                "event": event,
+                "active_zone": active_zone,
+                "coverage": [],
+                "capability_dependencies": ["attachment.reconfigure.fixed_mana"],
+                "effects": []
+            }))
+            .expect("AbilityIR with attachment.reconfigure.fixed_mana")
+        };
+        let ab_ok = make_reconf_ab("activate", "battlefield");
+        let ab_resolve = make_reconf_ab("resolve", "battlefield");
+        let ab_hand = make_reconf_ab("activate", "hand");
+        let ab_no_cap = make_ability("activate", "battlefield");
+        let mut derivs = Vec::new();
+        let one_target = [TargetRequirement::Creature];
+        let attach = parse_obj(json!({
+            "op": "attach",
+            "source": "$source.zone_object",
+            "target": "$target.0",
+            "attachment_kind": "equipment"
+        }));
+
+        let mut ctx_v6 = LoweringContext::new(&record, &program, 6);
+        ctx_v6.current_ability = Some(&ab_ok);
+        assert_eq!(
+            lower_attach_source(&ctx_v6, &attach, &one_target, &mut derivs).unwrap(),
+            Operation::AttachSource { target: 0 }
+        );
+
+        let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
+        ctx_v5.current_ability = Some(&ab_ok);
+        assert!(lower_attach_source(&ctx_v5, &attach, &one_target, &mut derivs).is_err());
+
+        let mut ctx_resolve = LoweringContext::new(&record, &program, 6);
+        ctx_resolve.current_ability = Some(&ab_resolve);
+        assert!(lower_attach_source(&ctx_resolve, &attach, &one_target, &mut derivs).is_err());
+
+        let mut ctx_hand = LoweringContext::new(&record, &program, 6);
+        ctx_hand.current_ability = Some(&ab_hand);
+        assert!(lower_attach_source(&ctx_hand, &attach, &one_target, &mut derivs).is_err());
+
+        let mut ctx_no_cap = LoweringContext::new(&record, &program, 6);
+        ctx_no_cap.current_ability = Some(&ab_no_cap);
+        assert!(lower_attach_source(&ctx_no_cap, &attach, &one_target, &mut derivs).is_err());
+
+        assert!(lower_attach_source(&ctx_v6, &attach, &[], &mut derivs).is_err());
+        assert!(
+            lower_attach_source(
+                &ctx_v6,
+                &attach,
+                &[TargetRequirement::Creature, TargetRequirement::Creature],
+                &mut derivs
+            )
+            .is_err()
+        );
+        for bad in [
+            json!({
+                "op": "attach",
+                "source": "$source.zone_object",
+                "target": "$target.0",
+                "attachment_kind": "aura"
+            }),
+            json!({
+                "op": "attach",
+                "source": "$target.0",
+                "target": "$target.0",
+                "attachment_kind": "equipment"
+            }),
+        ] {
+            let map = parse_obj(bad);
+            assert!(lower_attach_source(&ctx_v6, &map, &one_target, &mut derivs).is_err());
         }
     }
 

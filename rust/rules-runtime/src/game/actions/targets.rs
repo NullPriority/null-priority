@@ -591,6 +591,19 @@ fn target_is_legal_in(
             if blocked_by_battlefield_abilities(state, frame, context, card, &facts)? {
                 return Ok(false);
             }
+            if matches!(card.zone, Zone::Battlefield | Zone::Graveyard) {
+                let source_facts = resolve_source_facts(state, frame, context)?;
+                if crate::game::artifacts::target_prohibition::blocked_by_target_prohibitions(
+                    state,
+                    frame,
+                    context,
+                    card,
+                    &facts,
+                    source_facts.as_ref(),
+                )? {
+                    return Ok(false);
+                }
+            }
             if let TargetRequirement::OwnGraveyard {
                 maximum_mana_value: Some(maximum),
                 ..
@@ -1281,6 +1294,7 @@ fn event_context_player(
         | EventKind::TriggeredManaProduced { seat, .. }
         | EventKind::LandPlayed { seat, .. }
         | EventKind::Cycled { seat, .. }
+        | EventKind::Exploited { controller: seat, .. }
         | EventKind::CardDrawn { seat, .. }
         | EventKind::LifeChanged { seat, .. }
         | EventKind::LifeGained { seat, .. }
@@ -1349,6 +1363,29 @@ impl DynamicSeatBindings {
             TriggerContext::Attack { recipient, .. } => Some(recipient.defending_player()),
             TriggerContext::CombatHits { recipient, .. } => Some(recipient),
             TriggerContext::Damage { event } => event_defending_player(state, event),
+            TriggerContext::BlockPair { event, pair } => {
+                use crate::game::combat::CombatEvent;
+                use crate::game::events::{EventKind, event_at};
+                match event_at(state, event).map(|ev| &ev.kind) {
+                    Some(EventKind::Combat(CombatEvent::BlockingPairs { declaration, pairs })) => {
+                        pairs.get(pair as usize).and_then(|row| {
+                            let attacker = row.attacker;
+                            match event_at(state, *declaration).map(|ev| &ev.kind) {
+                                Some(EventKind::Combat(CombatEvent::AttackersDeclared {
+                                    declaration: Some(decl),
+                                    ..
+                                })) => decl
+                                    .members
+                                    .iter()
+                                    .find(|member| member.facts.reference == attacker)
+                                    .map(|member| member.recipient.defending_player()),
+                                _ => None,
+                            }
+                        })
+                    }
+                    _ => None,
+                }
+            }
             _ => None,
         };
         let context_player = match trigger {
@@ -1394,6 +1431,18 @@ impl DynamicSeatBindings {
                         .map(|card| card.controller)
                         .or_else(|| {
                             crate::game::events::departure(state, attachment)
+                                .map(|receipt| receipt.before.controller)
+                        })
+                })
+            }
+            TriggerContext::Mutated { event, permanent } => {
+                event_context_player(state, event).or_else(|| {
+                    state
+                        .object(permanent)
+                        .ok()
+                        .map(|card| card.controller)
+                        .or_else(|| {
+                            crate::game::events::departure(state, permanent)
                                 .map(|receipt| receipt.before.controller)
                         })
                 })

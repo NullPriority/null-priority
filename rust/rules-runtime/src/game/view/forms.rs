@@ -592,6 +592,10 @@ fn mode_label(mode: &ManaModeId) -> String {
         ManaModeId::Fixed => "Produce the available mana".into(),
         ManaModeId::Zero => "Produce no mana".into(),
         ManaModeId::Color(color) => format!("Produce {color:?} mana"),
+        ManaModeId::Bundle(bundle) => format!(
+            "Produce {} mana",
+            crate::game::artifacts::mana_combination::format_mana_bundle(*bundle)
+        ),
     }
 }
 

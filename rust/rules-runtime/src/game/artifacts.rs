@@ -19,8 +19,10 @@ pub mod emblem;
 pub mod entry;
 pub mod instruction;
 pub mod instruction_path;
+pub mod land_type_override;
 mod legacy;
 pub(crate) mod library;
+pub mod mana_combination;
 pub mod mana_rider;
 pub mod object_predicate;
 pub(crate) mod private_selection;
@@ -33,6 +35,7 @@ pub mod recipient;
 mod registration;
 pub mod selected_cost;
 pub(crate) mod source_slots;
+pub mod target_prohibition;
 pub(crate) mod target_plan;
 pub mod token;
 pub mod trigger;
@@ -112,12 +115,17 @@ pub use private_selection::{
     LibrarySelection,
 };
 pub use program::{
-    AbilityDefinition, AbilityKind, CounterProhibitionRule, HandSizeScope, LegendRuleExemption,
+    AbilityDefinition, AbilityKind, AttachedActivationScope, CounterProhibitionRule,
+    HandSizeScope, LegendRuleExemption,
     ModeDefinition, TokenCreationReplacementRule, TokenReplacementController,
     TokenReplacementEffect, TokenReplacementFilter, TokenReplacementQuantity,
     TokenReplacementSpec, ToughnessAssignmentRule, ToughnessAssignmentScope,
     TriggerMultiplierFaction, TriggerMultiplierPredicate, TriggerMultiplierPredicateV2,
     TriggerMultiplierRuleV2, TriggerProhibitionKind, TriggerProhibitionRule,
+};
+pub use target_prohibition::{
+    TargetProhibitionAffected, TargetProhibitionControllerRelation, TargetProhibitionRestriction,
+    TargetProhibitionRule, TargetProhibitionSourceKind,
 };
 pub use quantity::{
     AmountArithmetic, ColorSet, DefinedStat, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH,

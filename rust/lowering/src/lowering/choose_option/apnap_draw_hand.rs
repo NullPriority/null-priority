@@ -201,6 +201,7 @@ pub(crate) fn lower_choose_cards_apnap_target_info(
         zone,
         predicate,
         count,
+        count_expr: None,
         minimum: None,
         hidden,
         action,
@@ -340,6 +341,7 @@ mod tests {
                         ..ObjectPredicate::default()
                     },
                     count: 1,
+                    count_expr: None,
                     minimum: None,
                     hidden: true,
                     action: ApnapAction::Discard,
@@ -376,6 +378,7 @@ mod tests {
                         ..ObjectPredicate::default()
                     },
                     count: 1,
+                    count_expr: None,
                     minimum: None,
                     hidden: true,
                     action: ApnapAction::Discard,
@@ -436,6 +439,7 @@ mod tests {
                         ..ObjectPredicate::default()
                     },
                     count: 1,
+                    count_expr: None,
                     minimum: None,
                     hidden: true,
                     action: ApnapAction::Discard,

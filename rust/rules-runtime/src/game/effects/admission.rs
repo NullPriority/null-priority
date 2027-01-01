@@ -172,20 +172,26 @@ pub(crate) fn admit_ability_body(
                     | Operation::DeathReturnWithCounter { .. }
                     | Operation::Amass { .. }
                     | Operation::Populate
+                    | Operation::Monstrosity { .. }
+                    | Operation::Renown { .. }
                     | Operation::CopyStackItem { .. }
                     | Operation::PhaseOutPermanent { .. }
                     | Operation::Goad { .. }
                     | Operation::Detain { .. }
                     | Operation::Suspect { .. }
                     | Operation::ManifestTop
+                    | Operation::KinshipReveal { .. }
                     | Operation::Connive { .. }
                     | Operation::OfferModularCounterTransfer { .. }
+                    | Operation::OfferGraftCounterMovement
                     | Operation::ChooseMyriadTokenDestinations
+                    | Operation::EncoreTokens
                     | Operation::Extort
                     | Operation::RecycleGraveyardsIntoLibraries { .. }
                     | Operation::PrepareSource
                     | Operation::GainClassLevel { .. }
                     | Operation::ChooseCreatureType { .. }
+                    | Operation::ChooseBasicLandType { .. }
                     | Operation::AddCountersToTargets { .. }
                     | Operation::CounterContextStack { .. }
                     | Operation::SuspectSourceAttachment
@@ -211,6 +217,7 @@ pub(crate) fn admit_ability_body(
                     | Operation::GrantSetDeclarationRestriction { .. }
                     | Operation::DestroyAllWithFollowup { .. }
                     | Operation::AttachTargetToEntry { .. }
+                    | Operation::ReflexiveTrigger { .. }
             ) {
                 operation.validate()?;
             }
@@ -438,6 +445,34 @@ pub(crate) fn admit_ability_body(
                 } = operation
             {
                 condition.validate()?;
+                fn check_target_slots(
+                    cond: &crate::game::artifacts::quantity::PublicCondition,
+                    target_count: usize,
+                ) -> Result<(), Error> {
+                    use crate::game::artifacts::quantity::PublicCondition;
+                    match cond {
+                        PublicCondition::TargetMatches { slot, .. }
+                        | PublicCondition::TargetEnteredThisTurn { slot } => {
+                            if usize::from(*slot) >= target_count {
+                                return Err(invalid_artifact(
+                                    "target-slot public condition exceeds ability target count",
+                                ));
+                            }
+                        }
+                        PublicCondition::All { conditions }
+                        | PublicCondition::Any { conditions } => {
+                            for child in conditions {
+                                check_target_slots(child, target_count)?;
+                            }
+                        }
+                        _ => {}
+                    }
+                    Ok(())
+                }
+                let crate::game::artifacts::instruction_path::EffectCondition::PublicCondition(inner) = condition else {
+                    unreachable!()
+                };
+                check_target_slots(inner, targets.len())?;
                 if !is_resolving_kind(&ability.kind)
                     || (then_body.is_empty() && else_body.is_empty())
                     || then_body

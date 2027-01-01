@@ -241,6 +241,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "reveal_controller_library_top_for_placement",
         lower_reveal_land_or_hand,
     ),
+    (
+        "look_top_shared_type_reveal",
+        library_hand::kinship::lower_look_top_shared_type_reveal,
+    ),
     ("choose_cards_apnap", lower_choose_cards_apnap),
     ("put_card_from_hand", lower_put_card_from_hand),
     ("discard_all", lower_discard_all),
@@ -643,7 +647,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     (
         "choose_target_basic_land_type",
-        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
+        crate::lowering::instructions::modifiers_keywords::type_grants::lower_choose_target_basic_land_type,
     ),
     (
         "choose_permanents_to_keep_by_type",
@@ -695,8 +699,16 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::instructions::counters_tokens::transfer_s01_keywords::lower_offer_modular_counter_transfer,
     ),
     (
+        "offer_graft_counter_movement",
+        crate::lowering::instructions::counters_tokens::sets::lower_offer_graft_counter_movement,
+    ),
+    (
         "choose_myriad_token_destinations",
         crate::lowering::tokens::myriad_s01_keywords::lower_choose_myriad_token_destinations,
+    ),
+    (
+        "encore_tokens",
+        crate::lowering::tokens::encore::lower_encore_tokens,
     ),
     (
         "choose_fixed_attacking_token_destinations",
@@ -711,6 +723,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "recycle_graveyards_into_libraries",
         crate::lowering::instructions::library_hand::recycle_gy_exact_ops::lower_recycle_graveyards_into_libraries,
     ),
+    ("ninjutsu_entry", lower_ninjutsu_entry),
 ];
 
 /// Lower a single source-bound effect JSON node into one canonical `Operation`.
@@ -803,6 +816,15 @@ pub fn lower_instruction_with_groups(
                     derivatives,
                 );
             }
+            "apply_if_public_condition" => {
+                return control_stack_turns::lower_conditional_with_groups(
+                    ctx,
+                    map,
+                    targets,
+                    target_groups,
+                    derivatives,
+                );
+            }
             _ => {}
         }
     }
@@ -872,6 +894,29 @@ fn lower_require_blocking_this_combat(
     op.validate()
         .map_err(|e| err(format!("require_blocking_this_combat invalid: {e}")))?;
     Ok(op)
+}
+
+fn lower_ninjutsu_entry(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("ninjutsu_entry requires artifact schema version 6"));
+    }
+    if !targets.is_empty() {
+        return Err(err("ninjutsu_entry must not declare targets"));
+    }
+    if map.len() != 2
+        || map.get("op").and_then(Value::as_str) != Some("ninjutsu_entry")
+        || map.get("attack_target").and_then(Value::as_str) != Some("$context.fixed_combat_return")
+    {
+        return Err(err(
+            "ninjutsu_entry requires closed {op, attack_target: \"$context.fixed_combat_return\"}",
+        ));
+    }
+    Ok(Operation::NinjutsuEntry)
 }
 
 #[cfg(test)]

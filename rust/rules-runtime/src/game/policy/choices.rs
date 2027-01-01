@@ -291,6 +291,19 @@ pub(super) fn mana_output(view: &Observation, seat: SeatId, slot: &ChoiceSlot) -
                 mode: ManaModeId::Color(color),
             } => Some(((1, u32::MAX - player.mana[color.index()]), value)),
             ChoiceValue::ManaOutput {
+                mode: ManaModeId::Bundle(bundle),
+            } => {
+                let total = bundle.iter().copied().fold(0u32, u32::saturating_add);
+                let max_existing = bundle
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, amount)| **amount > 0)
+                    .map(|(idx, _)| player.mana[idx])
+                    .max()
+                    .unwrap_or(0);
+                Some(((total, u32::MAX - max_existing), value))
+            }
+            ChoiceValue::ManaOutput {
                 mode: ManaModeId::Fixed,
             } => Some(((1, 0), value)),
             ChoiceValue::ManaOutput {

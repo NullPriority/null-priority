@@ -1,6 +1,6 @@
 //! Typed values crossing the authoritative game boundary.
 
-use super::artifacts::{AbilityId, ArtifactError, ManaColor};
+use super::artifacts::{AbilityId, ArtifactError, ManaBundle, ManaColor};
 use super::events::{Event, EventError};
 use super::state::{ObjectRef, SeatId, StackId, StateError};
 use serde::{Deserialize, Serialize};
@@ -53,17 +53,44 @@ pub struct ChoiceInput {
     pub values: Vec<ChoiceValue>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(
-    deny_unknown_fields,
-    rename_all = "snake_case",
-    tag = "kind",
-    content = "color"
-)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ManaModeId {
     Fixed,
     Color(ManaColor),
+    Bundle(ManaBundle),
     Zero,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
+enum ManaModeIdWire {
+    Fixed,
+    Color { color: ManaColor },
+    Bundle { bundle: ManaBundle },
+    Zero,
+}
+
+impl Serialize for ManaModeId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let wire = match *self {
+            Self::Fixed => ManaModeIdWire::Fixed,
+            Self::Color(color) => ManaModeIdWire::Color { color },
+            Self::Bundle(bundle) => ManaModeIdWire::Bundle { bundle },
+            Self::Zero => ManaModeIdWire::Zero,
+        };
+        wire.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ManaModeId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match ManaModeIdWire::deserialize(deserializer)? {
+            ManaModeIdWire::Fixed => Self::Fixed,
+            ManaModeIdWire::Color { color } => Self::Color(color),
+            ManaModeIdWire::Bundle { bundle } => Self::Bundle(bundle),
+            ManaModeIdWire::Zero => Self::Zero,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

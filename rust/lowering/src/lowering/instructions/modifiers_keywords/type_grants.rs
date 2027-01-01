@@ -5,9 +5,10 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
-use _np_rules_native::game::artifacts::{Keyword, ManaColor, TokenDefinition};
+use _np_rules_native::game::artifacts::entry::BasicLandType;
+use _np_rules_native::game::artifacts::instruction::{BasicLandTypeTargetSet, Operation};
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor, TokenDefinition};
 use _np_rules_native::game::state::Zone;
 
 use crate::lowering::context::{
@@ -823,6 +824,151 @@ pub(crate) fn lower_set_base_pt_w9(
     )))
 }
 
+fn target_slot_is_battlefield_land(
+    targets: &[TargetRequirement],
+    require_controller: bool,
+) -> bool {
+    let Some(TargetRequirement::Object { predicate }) = targets.first() else {
+        return false;
+    };
+    let battlefield = predicate.zones == [Zone::Battlefield];
+    let land = predicate.types_all.contains(&CardType::Land)
+        || predicate.types_any == [CardType::Land];
+    let controller_ok = if require_controller {
+        predicate.controller == ControllerRelation::ContextController
+    } else {
+        true
+    };
+    battlefield && land && controller_ok
+}
+
+/// Lower `choose_target_basic_land_type` (schema versions 1..=4) into
+/// `Operation::ChooseBasicLandType` (CR 305.7).
+pub(crate) fn lower_choose_target_basic_land_type(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "choose_target_basic_land_type requires schema version 6+",
+        ));
+    }
+    let version = exact_i32(
+        req_field(map, "schema_version")?,
+        "choose_target_basic_land_type.schema_version",
+    )?;
+    if req_str(map, "player")? != "$controller" {
+        return Err(err(
+            "choose_target_basic_land_type requires player == \"$controller\"",
+        ));
+    }
+    match version {
+        1 => {
+            require_exact_keys(
+                map,
+                &["card", "op", "player", "schema_version"],
+            )?;
+            if req_str(map, "card")? != "$target.0" {
+                return Err(err(
+                    "choose_target_basic_land_type v1 requires card == \"$target.0\"",
+                ));
+            }
+            if !target_slot_is_battlefield_land(targets, false) {
+                return Err(err(
+                    "choose_target_basic_land_type v1 requires a battlefield land target at slot 0",
+                ));
+            }
+            Ok(Operation::ChooseBasicLandType {
+                choices: Vec::new(),
+                targets: BasicLandTypeTargetSet::Target0,
+            })
+        }
+        2 => {
+            require_exact_keys(
+                map,
+                &["card", "controller", "op", "player", "schema_version"],
+            )?;
+            if req_str(map, "card")? != "$target.0" {
+                return Err(err(
+                    "choose_target_basic_land_type v2 requires card == \"$target.0\"",
+                ));
+            }
+            if req_str(map, "controller")? != "$controller" {
+                return Err(err(
+                    "choose_target_basic_land_type v2 requires controller == \"$controller\"",
+                ));
+            }
+            if !target_slot_is_battlefield_land(targets, true) {
+                return Err(err(
+                    "choose_target_basic_land_type v2 requires a controlled battlefield land target at slot 0",
+                ));
+            }
+            Ok(Operation::ChooseBasicLandType {
+                choices: Vec::new(),
+                targets: BasicLandTypeTargetSet::Target0,
+            })
+        }
+        3 => {
+            require_exact_keys(
+                map,
+                &["card", "choices", "op", "player", "schema_version"],
+            )?;
+            if req_str(map, "card")? != "$target.0" {
+                return Err(err(
+                    "choose_target_basic_land_type v3 requires card == \"$target.0\"",
+                ));
+            }
+            if !target_slot_is_battlefield_land(targets, false) {
+                return Err(err(
+                    "choose_target_basic_land_type v3 requires a battlefield land target at slot 0",
+                ));
+            }
+            let raw_choices = req_array(map, "choices")?;
+            if raw_choices.is_empty() {
+                return Err(err(
+                    "choose_target_basic_land_type v3 choices must be non-empty",
+                ));
+            }
+            let mut choices = Vec::with_capacity(raw_choices.len());
+            for item in raw_choices {
+                let raw = item.as_str().ok_or_else(|| {
+                    err("choose_target_basic_land_type v3 choices entries must be strings")
+                })?;
+                let parsed = BasicLandType::parse(&raw.to_ascii_lowercase()).ok_or_else(|| {
+                    err(format!(
+                        "unsupported basic land type choice `{raw}` in choose_target_basic_land_type v3"
+                    ))
+                })?;
+                if choices.contains(&parsed) {
+                    return Err(err(format!(
+                        "duplicate basic land type choice `{raw}` in choose_target_basic_land_type v3"
+                    )));
+                }
+                choices.push(parsed);
+            }
+            Ok(Operation::ChooseBasicLandType {
+                choices,
+                targets: BasicLandTypeTargetSet::Target0,
+            })
+        }
+        4 => {
+            require_exact_keys(
+                map,
+                &["op", "player", "schema_version"],
+            )?;
+            Ok(Operation::ChooseBasicLandType {
+                choices: Vec::new(),
+                targets: BasicLandTypeTargetSet::ControlledLands,
+            })
+        }
+        other => Err(err(format!(
+            "unsupported choose_target_basic_land_type schema_version {other}"
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1099,6 +1245,214 @@ mod tests {
                 bad_frag,
                 &[TargetRequirement::Creature],
                 lower_source_or_target_stats_w9,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_choose_target_basic_land_type_v1_through_v4_and_rejects_invalid() {
+        use _np_rules_native::game::artifacts::entry::BasicLandType;
+        use _np_rules_native::game::artifacts::instruction::BasicLandTypeTargetSet;
+        use _np_rules_native::game::artifacts::object_predicate::{
+            ControllerRelation, ObjectPredicate,
+        };
+        use _np_rules_native::game::artifacts::CardType;
+
+        let ab = AbilityIR {
+            key: "test:land_type".to_string(),
+            ability_id: "test:land_type".to_string(),
+            event: "activate".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            ..Default::default()
+        };
+        let land_target = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Land],
+                ..Default::default()
+            },
+        };
+        let own_land_target = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_any: vec![CardType::Land],
+                ..Default::default()
+            },
+        };
+
+        // v1: target land (Dream Thrush, Tideshaper Mystic, etc.)
+        let v1 = run(
+            6,
+            &ab,
+            json!({
+                "op": "choose_target_basic_land_type",
+                "card": "$target.0",
+                "player": "$controller",
+                "schema_version": 1
+            }),
+            &[land_target.clone()],
+            lower_choose_target_basic_land_type,
+        )
+        .unwrap();
+        assert_eq!(
+            v1,
+            Operation::ChooseBasicLandType {
+                choices: vec![],
+                targets: BasicLandTypeTargetSet::Target0,
+            }
+        );
+
+        // v2: target land you control (Pixie Illusionist, Grixis Illusionist, Unstable Frontier)
+        let v2 = run(
+            6,
+            &ab,
+            json!({
+                "op": "choose_target_basic_land_type",
+                "card": "$target.0",
+                "controller": "$controller",
+                "player": "$controller",
+                "schema_version": 2
+            }),
+            &[own_land_target],
+            lower_choose_target_basic_land_type,
+        )
+        .unwrap();
+        assert_eq!(
+            v2,
+            Operation::ChooseBasicLandType {
+                choices: vec![],
+                targets: BasicLandTypeTargetSet::Target0,
+            }
+        );
+
+        // v3: limited choices (Tundra Kavu)
+        let v3 = run(
+            6,
+            &ab,
+            json!({
+                "op": "choose_target_basic_land_type",
+                "card": "$target.0",
+                "choices": ["Plains", "Island"],
+                "player": "$controller",
+                "schema_version": 3
+            }),
+            &[land_target.clone()],
+            lower_choose_target_basic_land_type,
+        )
+        .unwrap();
+        assert_eq!(
+            v3,
+            Operation::ChooseBasicLandType {
+                choices: vec![BasicLandType::Plains, BasicLandType::Island],
+                targets: BasicLandTypeTargetSet::Target0,
+            }
+        );
+
+        // v4: each land you control (Elsewhere Flask, Terraformer)
+        let v4 = run(
+            6,
+            &ab,
+            json!({
+                "op": "choose_target_basic_land_type",
+                "player": "$controller",
+                "schema_version": 4
+            }),
+            &[],
+            lower_choose_target_basic_land_type,
+        )
+        .unwrap();
+        assert_eq!(
+            v4,
+            Operation::ChooseBasicLandType {
+                choices: vec![],
+                targets: BasicLandTypeTargetSet::ControlledLands,
+            }
+        );
+
+        // Negative: pre-v6 fails closed.
+        assert!(
+            run(
+                5,
+                &ab,
+                json!({
+                    "op": "choose_target_basic_land_type",
+                    "card": "$target.0",
+                    "player": "$controller",
+                    "schema_version": 1
+                }),
+                &[land_target.clone()],
+                lower_choose_target_basic_land_type,
+            )
+            .is_err()
+        );
+
+        // Negative: v2 rejects non-controlled land target.
+        assert!(
+            run(
+                6,
+                &ab,
+                json!({
+                    "op": "choose_target_basic_land_type",
+                    "card": "$target.0",
+                    "controller": "$controller",
+                    "player": "$controller",
+                    "schema_version": 2
+                }),
+                &[land_target.clone()],
+                lower_choose_target_basic_land_type,
+            )
+            .is_err()
+        );
+
+        // Negative: v3 rejects duplicate or non-basic land choices.
+        assert!(
+            run(
+                6,
+                &ab,
+                json!({
+                    "op": "choose_target_basic_land_type",
+                    "card": "$target.0",
+                    "choices": ["Island", "Island"],
+                    "player": "$controller",
+                    "schema_version": 3
+                }),
+                &[land_target.clone()],
+                lower_choose_target_basic_land_type,
+            )
+            .is_err()
+        );
+        assert!(
+            run(
+                6,
+                &ab,
+                json!({
+                    "op": "choose_target_basic_land_type",
+                    "card": "$target.0",
+                    "choices": ["Desert"],
+                    "player": "$controller",
+                    "schema_version": 3
+                }),
+                &[land_target],
+                lower_choose_target_basic_land_type,
+            )
+            .is_err()
+        );
+
+        // Negative: unknown schema version fails closed.
+        assert!(
+            run(
+                6,
+                &ab,
+                json!({
+                    "op": "choose_target_basic_land_type",
+                    "player": "$controller",
+                    "schema_version": 99
+                }),
+                &[],
+                lower_choose_target_basic_land_type,
             )
             .is_err()
         );

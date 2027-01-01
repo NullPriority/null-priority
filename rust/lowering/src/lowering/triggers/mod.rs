@@ -18,6 +18,7 @@ mod tap_mana;
 pub(crate) mod entry_and_zone;
 pub(crate) mod combat;
 mod events;
+mod land_played;
 pub(crate) mod steps_and_draw;
 pub(crate) mod reflexive;
 pub(crate) mod targeting;
@@ -88,32 +89,16 @@ pub fn lower_trigger(
             ability.event
         )));
     }
-    if ability.event == "card.cycled.self"
-        && schema_version >= 6
-        && ability.active_zone == "hand"
-        && ability.event_condition.is_none()
-        && ability.trigger_limit.is_none()
-    {
-        let sub = _np_rules_native::game::events::Subscription {
-            source: _np_rules_native::game::events::SourceRoster::Graveyard,
-            timing: _np_rules_native::game::events::Timing::Cycled,
-            cardinality: _np_rules_native::game::events::Cardinality::EachMember,
-            limit: None,
-            intervening: None,
-        };
-        let event = TriggerEvent::Subscription(sub);
-        if event.is_closed() {
-            return Ok(Some(AbilityKind::Triggered { event }));
-        }
-    }
     if matches!(ability.event.as_str(), "card.cycled" | "card.cycled.self") {
-        return Err(LoweringError::native(format!(
-            "{} trigger requires a dedicated cycling trigger event (separate from Timing::Discard to avoid double-triggering)",
-            ability.event
-        )));
+        if let Some(kind) = cycling::lower_cycling_trigger(schema_version, ability)? {
+            return Ok(Some(kind));
+        }
     }
     if ability.event == "card.discarded.self" {
         return lower_self_card_discarded(schema_version, ability).map(Some);
+    }
+    if ability.event == "permanent.mutated.self" {
+        return entry_and_zone::mutate::lower_self_mutated(ctx, ability);
     }
     if ability.event == "card.discarded.batch" {
         return Err(LoweringError::native(
@@ -128,6 +113,11 @@ pub fn lower_trigger(
         "player.committed_crime" | "crime.committed"
     ) {
         return targeting::lower_committed_crime_hook(schema_version, ability);
+    }
+    if ability.event == "damage.dealt.self"
+        && let Some(kind) = combat::renown::lower_renown_trigger(schema_version, ability)?
+    {
+        return Ok(Some(kind));
     }
     if ability.event == "object.enter_graveyard" {
         return entry_and_zone::arrivals::lower_enter_graveyard_hook(schema_version, ability);
@@ -329,6 +319,17 @@ pub fn lower_trigger(
         if event.is_closed() {
             return Ok(Some(AbilityKind::Triggered { event }));
         }
+    }
+
+    // Wave 6C: battlefield permanent.graveyard attached-permanent observer
+    // (Zendikon cycle, Tezzeret's Touch, Viridian Harvest).
+    if schema_version >= 6
+        && ability.event == "permanent.graveyard"
+        && !ability.has_coverage(COVERAGE_BATCH)
+        && !ability.has_coverage(COVERAGE_INTERVENING)
+        && let Some(event) = entry_and_zone::permanent_graveyard_attached::lower_attached_permanent_graveyard_observer(ability)?
+    {
+        return Ok(Some(AbilityKind::Triggered { event }));
     }
 
     // Wave 8 Batch 2C/3 lossless fallbacks (schema v6+):

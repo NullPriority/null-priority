@@ -8,6 +8,7 @@ pub(crate) mod type_grants_modifiers_pump;
 
 pub(crate) mod stat_changes;
 pub(crate) mod type_grants;
+mod selection_targets;
 
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
@@ -242,7 +243,7 @@ fn reject_granted_ability_fragments_fail_closed(
     )))
 }
 
-fn parse_target_group_slot_ref(
+pub(super) fn parse_target_group_slot_ref(
     raw: &str,
     ability: &crate::lowering::input::AbilityIR,
     targets: &[TargetRequirement],
@@ -538,7 +539,7 @@ fn lower_target_or_source_modifier_base(
     })
 }
 
-fn optional_modifier_keywords(
+pub(super) fn optional_modifier_keywords(
     map: &Map<String, Value>,
     schema_version: u16,
 ) -> LoweringResult<Vec<Keyword>> {
@@ -998,6 +999,9 @@ pub(super) fn lower_selection_modifier(
                         targets,
                         derivatives,
                     )
+                })
+                .or_else(|_| {
+                    selection_targets::lower_target_bound_selection_modifier(ctx, map, targets)
                 })
                 .map_err(|_| existing_err)
         }

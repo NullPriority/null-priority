@@ -4,6 +4,7 @@
 
 pub(crate) mod attack_payments;
 pub(crate) mod blocker_choice;
+pub(crate) mod declaration_restrictions_global;
 
 use std::collections::BTreeSet;
 
@@ -27,7 +28,9 @@ use _np_rules_native::game::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope,
 };
-use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor};
+use _np_rules_native::game::artifacts::{
+    AbilityKind, CardType, Keyword, ManaColor, Operation, TargetRequirement,
+};
 use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
 use _np_rules_native::game::combat::restrictions::{AttackTaxScope, BlockerRestriction};
 use _np_rules_native::game::layers::Modifier;
@@ -449,7 +452,16 @@ fn is_supported_static_shell(
             | TEMPLATE_PUBLIC_STATE_ATTACK_UNLESS
             | TEMPLATE_PUBLIC_STATE_ATTACK_IF
             | TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS
-            | TEMPLATE_CAST_CREATURE_ATTACK_UNLESS,
+            | TEMPLATE_CAST_CREATURE_ATTACK_UNLESS
+            | declaration_restrictions_global::TEMPLATE_GLOBAL_SOURCE_CONTROLLER_ATTACK
+            | declaration_restrictions_global::TEMPLATE_GLOBAL_MONARCH_SOURCE_CONTROLLER_ATTACK
+            | declaration_restrictions_global::TEMPLATE_SOURCE_CONTROLLER_ATTACK_MAXIMUM
+            | declaration_restrictions_global::TEMPLATE_GLOBAL_SOURCE_CONTROLLER_HAND_SIZE_ATTACK
+            | declaration_restrictions_global::TEMPLATE_SOURCE_OPPONENTS_CAST_SPELL_THIS_TURN_ATTACK
+            | declaration_restrictions_global::TEMPLATE_OPPONENT_DAMAGED_THIS_TURN_ATTACK_UNLESS
+            | declaration_restrictions_global::TEMPLATE_DEFENDING_PLAYER_POISONED_ATTACK_UNLESS
+            | declaration_restrictions_global::TEMPLATE_DEFENDING_PLAYER_MONARCH_ATTACK_UNLESS
+            | declaration_restrictions_global::TEMPLATE_MATCHING_COMPANION_MINIMUM,
         ) => expected_attack,
         Some(
             TEMPLATE_CONTROLLER_PARTICIPATION
@@ -3864,6 +3876,41 @@ fn lower_declaration_restriction_fragment(
         Some(TEMPLATE_CONTROLLED_CREATURE_DIED_ATTACK_BLOCK_UNLESS) => {
             lower_controlled_creature_died_attack_block_unless(ctx, val)
         }
+        Some(declaration_restrictions_global::TEMPLATE_GLOBAL_SOURCE_CONTROLLER_ATTACK) => {
+            declaration_restrictions_global::lower_global_source_controller_attack(ctx, val)
+        }
+        Some(declaration_restrictions_global::TEMPLATE_GLOBAL_MONARCH_SOURCE_CONTROLLER_ATTACK) => {
+            declaration_restrictions_global::lower_global_monarch_source_controller_attack(ctx, val)
+        }
+        Some(declaration_restrictions_global::TEMPLATE_SOURCE_CONTROLLER_ATTACK_MAXIMUM) => {
+            declaration_restrictions_global::lower_source_controller_attack_maximum(ctx, val)
+        }
+        Some(
+            declaration_restrictions_global::TEMPLATE_GLOBAL_SOURCE_CONTROLLER_HAND_SIZE_ATTACK,
+        ) => declaration_restrictions_global::lower_global_source_controller_hand_size_attack(
+            ctx, val,
+        ),
+        Some(
+            declaration_restrictions_global::TEMPLATE_SOURCE_OPPONENTS_CAST_SPELL_THIS_TURN_ATTACK,
+        ) => {
+            declaration_restrictions_global::lower_source_opponents_cast_spell_this_turn_attack(
+                ctx, val,
+            )
+        }
+        Some(declaration_restrictions_global::TEMPLATE_OPPONENT_DAMAGED_THIS_TURN_ATTACK_UNLESS) => {
+            declaration_restrictions_global::lower_opponent_damaged_this_turn_attack_unless(
+                ctx, val,
+            )
+        }
+        Some(declaration_restrictions_global::TEMPLATE_DEFENDING_PLAYER_POISONED_ATTACK_UNLESS) => {
+            declaration_restrictions_global::lower_defending_player_poisoned_attack_unless(ctx, val)
+        }
+        Some(declaration_restrictions_global::TEMPLATE_DEFENDING_PLAYER_MONARCH_ATTACK_UNLESS) => {
+            declaration_restrictions_global::lower_defending_player_monarch_attack_unless(ctx, val)
+        }
+        Some(declaration_restrictions_global::TEMPLATE_MATCHING_COMPANION_MINIMUM) => {
+            declaration_restrictions_global::lower_matching_companion_minimum(ctx, val)
+        }
         Some(other) => {
             if val.get("mode").and_then(Value::as_str) == Some("maximum_total_selections") {
                 return lower_block_cap(ctx, val, other, "maximum_total_selections");
@@ -4507,6 +4554,147 @@ pub fn lower_declaration_restriction(
     let restriction: DeclarationRestriction = serde_json::from_value(raw.clone())
         .map_err(|err| LoweringError::native(format!("invalid declaration restriction: {err}")))?;
     validate_restriction(restriction, schema_version)
+}
+
+/// Lower an `apply_source_characteristics_until_end_of_turn` node carrying
+/// `permission: "ignore_defender"` into canonical EOT operations:
+/// optional `ModifySource` / `ModifyTarget` (when P/T or keywords are non-empty)
+/// followed by `GrantSelfDeclarationRestriction` / `GrantDeclarationRestriction`
+/// with [`DeclarationRestriction::CanAttackWithDefender`].
+///
+/// Returns `Ok(None)` when the node is not an `ignore_defender` characteristic
+/// override so callers fall through to normal single-instruction lowering.
+pub(crate) fn try_lower_ignore_defender_permission(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Option<Vec<Operation>>> {
+    let Some(map) = effect.as_object() else {
+        return Ok(None);
+    };
+    if map.get("op").and_then(Value::as_str) != Some("apply_source_characteristics_until_end_of_turn")
+    {
+        return Ok(None);
+    }
+    if map.get("permission").and_then(Value::as_str) != Some("ignore_defender") {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "temporary ignore_defender permission requires schema-v6",
+        ));
+    }
+    const ALLOWED_KEYS: &[&str] = &[
+        "op",
+        "schema_version",
+        "card",
+        "power",
+        "toughness",
+        "keywords",
+        "permission",
+    ];
+    for key in map.keys() {
+        if !ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(LoweringError::native(format!(
+                "unsupported ignore_defender source modifier field `{key}`"
+            )));
+        }
+    }
+    let node_version = exact_u64(
+        map.get("schema_version")
+            .ok_or_else(|| LoweringError::native("ignore_defender node lacks `schema_version`"))?,
+        "schema_version",
+    )?;
+    if !matches!(node_version, 3 | 13) {
+        return Err(LoweringError::native(format!(
+            "unsupported ignore_defender schema_version {node_version}"
+        )));
+    }
+    let card = exact_str(
+        map.get("card")
+            .ok_or_else(|| LoweringError::native("ignore_defender node lacks `card`"))?,
+        "card",
+    )?;
+    let power = exact_i32(
+        map.get("power")
+            .ok_or_else(|| LoweringError::native("ignore_defender node lacks `power`"))?,
+        "power",
+    )?;
+    let toughness = exact_i32(
+        map.get("toughness")
+            .ok_or_else(|| LoweringError::native("ignore_defender node lacks `toughness`"))?,
+        "toughness",
+    )?;
+    let raw_keywords = map
+        .get("keywords")
+        .and_then(Value::as_array)
+        .ok_or_else(|| LoweringError::native("ignore_defender node lacks array `keywords`"))?;
+    let mut keywords = Vec::with_capacity(raw_keywords.len());
+    for kw in raw_keywords {
+        let name = exact_str(kw, "keywords[]")?;
+        keywords.push(
+            keyword_from_name(name)
+                .ok_or_else(|| LoweringError::native(format!("unknown ignore_defender keyword `{name}`")))?,
+        );
+    }
+    let has_modifier = power != 0 || toughness != 0 || !keywords.is_empty();
+    let modifier = has_modifier.then_some(Modifier {
+        granted_abilities: Vec::new(),
+        power,
+        toughness,
+        keywords,
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
+    });
+    if let Some(m) = &modifier
+        && !m.is_valid()
+    {
+        return Err(LoweringError::native(
+            "invalid ignore_defender characteristic modifier",
+        ));
+    }
+    let restriction = validate_restriction(
+        DeclarationRestriction::CanAttackWithDefender,
+        ctx.schema_version,
+    )?;
+    match card {
+        "$source.zone_object" => {
+            if !targets.is_empty() {
+                return Err(LoweringError::native(
+                    "self ignore_defender permission cannot accept targets",
+                ));
+            }
+            let mut ops = Vec::with_capacity(if modifier.is_some() { 2 } else { 1 });
+            if let Some(modifier) = modifier {
+                ops.push(Operation::ModifySource { modifier });
+            }
+            ops.push(Operation::GrantSelfDeclarationRestriction { restriction });
+            Ok(Some(ops))
+        }
+        "$target.0" => {
+            if targets.len() != 1 {
+                return Err(LoweringError::native(
+                    "targeted ignore_defender permission requires exactly one target",
+                ));
+            }
+            let mut ops = Vec::with_capacity(if modifier.is_some() { 2 } else { 1 });
+            if let Some(modifier) = modifier {
+                ops.push(Operation::ModifyTarget {
+                    target: 0,
+                    modifier,
+                    condition: None,
+                });
+            }
+            ops.push(Operation::GrantDeclarationRestriction {
+                target: 0,
+                restriction,
+            });
+            Ok(Some(ops))
+        }
+        other => Err(LoweringError::native(format!(
+            "unsupported ignore_defender target binding `{other}`"
+        ))),
+    }
 }
 
 #[cfg(test)]
@@ -6968,5 +7156,169 @@ mod tests {
 
         // Fact mismatch must fail closed.
         assert!(lower_combat_restriction(&ctx_v6, &make_ability("cast_noncreature_spell")).is_err());
+    }
+
+    #[test]
+    fn lowers_ignore_defender_permission_self_target_and_combined_stats() {
+        let (record, program) = make_record();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        let self_pure = json!({
+            "card": "$source.zone_object",
+            "keywords": [],
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "permission": "ignore_defender",
+            "power": 0,
+            "schema_version": 3,
+            "toughness": 0
+        });
+        assert_eq!(
+            try_lower_ignore_defender_permission(&ctx_v6, &self_pure, &[])
+                .unwrap()
+                .unwrap(),
+            vec![Operation::GrantSelfDeclarationRestriction {
+                restriction: DeclarationRestriction::CanAttackWithDefender,
+            }]
+        );
+        // Requires schema v6.
+        assert!(try_lower_ignore_defender_permission(&ctx_v5, &self_pure, &[]).is_err());
+        // Self permission must not carry targets.
+        assert!(
+            try_lower_ignore_defender_permission(
+                &ctx_v6,
+                &self_pure,
+                &[TargetRequirement::Creature]
+            )
+            .is_err()
+        );
+
+        let target_pure = json!({
+            "card": "$target.0",
+            "keywords": [],
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "permission": "ignore_defender",
+            "power": 0,
+            "schema_version": 3,
+            "toughness": 0
+        });
+        let defender_creature = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                keywords_all: vec![Keyword::Defender],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert_eq!(
+            try_lower_ignore_defender_permission(&ctx_v6, &target_pure, &[defender_creature])
+                .unwrap()
+                .unwrap(),
+            vec![Operation::GrantDeclarationRestriction {
+                target: 0,
+                restriction: DeclarationRestriction::CanAttackWithDefender,
+            }]
+        );
+        // Target permission without a target fails closed.
+        assert!(try_lower_ignore_defender_permission(&ctx_v6, &target_pure, &[]).is_err());
+
+        // Mobile Fort / Walking Wall shape: +3/-1 + ignore_defender.
+        let self_pump = json!({
+            "card": "$source.zone_object",
+            "keywords": [],
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "permission": "ignore_defender",
+            "power": 3,
+            "schema_version": 3,
+            "toughness": -1
+        });
+        assert_eq!(
+            try_lower_ignore_defender_permission(&ctx_v6, &self_pump, &[])
+                .unwrap()
+                .unwrap(),
+            vec![
+                Operation::ModifySource {
+                    modifier: Modifier {
+                        granted_abilities: Vec::new(),
+                        power: 3,
+                        toughness: -1,
+                        keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
+                    },
+                },
+                Operation::GrantSelfDeclarationRestriction {
+                    restriction: DeclarationRestriction::CanAttackWithDefender,
+                },
+            ]
+        );
+
+        // Roving Keep shape: +2/+0, Trample, ignore_defender (schema_version 13).
+        let self_pump_kw = json!({
+            "card": "$source.zone_object",
+            "keywords": ["Trample"],
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "permission": "ignore_defender",
+            "power": 2,
+            "schema_version": 13,
+            "toughness": 0
+        });
+        assert_eq!(
+            try_lower_ignore_defender_permission(&ctx_v6, &self_pump_kw, &[])
+                .unwrap()
+                .unwrap(),
+            vec![
+                Operation::ModifySource {
+                    modifier: Modifier {
+                        granted_abilities: Vec::new(),
+                        power: 2,
+                        toughness: 0,
+                        keywords: vec![Keyword::Trample],
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
+                    },
+                },
+                Operation::GrantSelfDeclarationRestriction {
+                    restriction: DeclarationRestriction::CanAttackWithDefender,
+                },
+            ]
+        );
+
+        // Non-ignore_defender permission (e.g. Bill the Pony `use_toughness`) returns Ok(None).
+        let use_toughness = json!({
+            "card": "$target.0",
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "permission": "use_toughness",
+            "schema_version": 5
+        });
+        assert_eq!(
+            try_lower_ignore_defender_permission(&ctx_v6, &use_toughness, &[]).unwrap(),
+            None
+        );
+
+        // Unknown extra field fails closed.
+        let extra_field = json!({
+            "card": "$source.zone_object",
+            "keywords": [],
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "permission": "ignore_defender",
+            "power": 0,
+            "schema_version": 3,
+            "toughness": 0,
+            "factor": 2
+        });
+        assert!(try_lower_ignore_defender_permission(&ctx_v6, &extra_field, &[]).is_err());
+
+        // Unexpected node schema_version fails closed.
+        let bad_version = json!({
+            "card": "$source.zone_object",
+            "keywords": [],
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "permission": "ignore_defender",
+            "power": 0,
+            "schema_version": 9,
+            "toughness": 0
+        });
+        assert!(try_lower_ignore_defender_permission(&ctx_v6, &bad_version, &[]).is_err());
     }
 }

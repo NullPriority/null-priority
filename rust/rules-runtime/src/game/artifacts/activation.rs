@@ -7,7 +7,7 @@ use super::cost::CostSpec;
 use super::object_predicate::SeatRelation;
 use super::quantity::QueryQuantity;
 use super::selected_cost::SelectedCost;
-use super::{CardType, ManaColor, ManaCost, ObjectPredicate};
+use super::{CardType, CounterKind, ManaColor, ManaCost, ObjectPredicate};
 use crate::game::state::Zone;
 
 pub type ManaBundle = [u32; 6];
@@ -291,6 +291,12 @@ pub enum ManaOutput {
         amount: u32,
         domain: ManaColorDomain,
     },
+    Combination {
+        amount: u32,
+        domain: ManaColorDomain,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        distinct_colors: bool,
+    },
     ChosenColor,
     Quantity {
         quantity: QueryQuantity,
@@ -316,6 +322,66 @@ pub enum ManaOutput {
         #[serde(default = "default_one")]
         per_opponent: u32,
     },
+    StorageSplit {
+        domain: ManaColorDomain,
+        counter: CounterKind,
+        #[serde(default)]
+        base_amount: u32,
+    },
+    LandPotential {
+        scope: LandManaPotentialScope,
+    },
+    LandPlayThisTurn {
+        normal: ManaColor,
+        played: ManaColor,
+    },
+    Scalar {
+        amount: ScalarManaAmount,
+        domain: ManaColorDomain,
+        #[serde(default = "default_one")]
+        per_unit: u32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandManaPotentialScope {
+    OpponentColors,
+    ControlledColors,
+    ControlledBasicColors,
+    ControlledTypes,
+    ControlledTypesPayLife,
+    ControlledTypesWithPlusOneCounter,
+}
+
+impl LandManaPotentialScope {
+    pub const fn includes_colorless(self) -> bool {
+        matches!(
+            self,
+            Self::ControlledTypes
+                | Self::ControlledTypesPayLife
+                | Self::ControlledTypesWithPlusOneCounter
+        )
+    }
+
+    pub const fn requires_source_counter(self) -> bool {
+        matches!(self, Self::ControlledTypesWithPlusOneCounter)
+    }
+}
+
+/// Source of the dynamic integer quantity for `ManaOutput::Scalar`.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(
+    rename_all = "snake_case",
+    tag = "kind",
+    content = "value",
+    deny_unknown_fields
+)]
+pub enum ScalarManaAmount {
+    Quantity {
+        quantity: QueryQuantity,
+    },
+    PaidSacrificeManaValue,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -771,6 +837,17 @@ impl ActivationSpec {
         {
             return Err("discard_source requires a HandOwner stack activation");
         }
+        if self.requirements.forecast
+            && (version < 6
+                || self.access != ActivationAccess::HandOwner
+                || self.result != ActivationResult::Stack
+                || self.cost.discard_source
+                || self.cost.exile_source)
+        {
+            return Err(
+                "forecast requires a schema-v6 HandOwner stack activation without discard or exile",
+            );
+        }
         if version < 6
             && (self.timing.requires_v6()
                 || self.access == ActivationAccess::HandOrCommandOwner
@@ -779,7 +856,10 @@ impl ActivationSpec {
                 || matches!(
                     &self.result,
                     ActivationResult::Mana(output)
-                        if matches!(output, ManaOutput::OneEachFromDomain { .. })
+                        if matches!(
+                            output,
+                            ManaOutput::OneEachFromDomain { .. } | ManaOutput::Combination { .. }
+                        )
                             || output
                                 .bound_color_domain()
                                 .is_some_and(|domain| domain.requires_v6())
@@ -877,6 +957,10 @@ impl ActivationSpec {
                 | ActivationResult::Mana(ManaOutput::MultipleOfOneColor {
                     domain: ManaColorDomain::FixedColors(colors),
                     ..
+                })
+                | ActivationResult::Mana(ManaOutput::Combination {
+                    domain: ManaColorDomain::FixedColors(colors),
+                    ..
                 }) => colors.as_slice() == &ManaColor::ALL[..5],
                 _ => false,
             }
@@ -890,11 +974,16 @@ impl ManaOutput {
             Self::OneFrom(domain) => domain.requires_v6(),
             Self::OneEachFromDomain { .. }
             | Self::MultipleOfOneColor { .. }
+            | Self::Combination { .. }
             | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
             | Self::PublicBoard { .. }
-            | Self::OpponentsAttackedThisTurn { .. } => true,
+            | Self::OpponentsAttackedThisTurn { .. }
+            | Self::StorageSplit { .. }
+            | Self::LandPotential { .. }
+            | Self::LandPlayThisTurn { .. }
+            | Self::Scalar { .. } => true,
         }
     }
 
@@ -908,15 +997,28 @@ impl ManaOutput {
 
     pub fn quantity(&self) -> Option<&QueryQuantity> {
         match self {
-            Self::Quantity { quantity } | Self::PublicBoard { quantity, .. } => Some(quantity),
+            Self::Quantity { quantity }
+            | Self::PublicBoard { quantity, .. }
+            | Self::Scalar {
+                amount: ScalarManaAmount::Quantity { quantity },
+                ..
+            } => Some(quantity),
             Self::FixedBundle(_)
             | Self::OneFrom(_)
             | Self::OneEachFromDomain { .. }
             | Self::MultipleOfOneColor { .. }
+            | Self::Combination { .. }
             | Self::ChosenColor
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
-            | Self::OpponentsAttackedThisTurn { .. } => None,
+            | Self::OpponentsAttackedThisTurn { .. }
+            | Self::StorageSplit { .. }
+            | Self::LandPotential { .. }
+            | Self::LandPlayThisTurn { .. }
+            | Self::Scalar {
+                amount: ScalarManaAmount::PaidSacrificeManaValue,
+                ..
+            } => None,
         }
     }
 
@@ -924,7 +1026,10 @@ impl ManaOutput {
         match self {
             Self::OneFrom(domain)
             | Self::OneEachFromDomain { domain }
-            | Self::MultipleOfOneColor { domain, .. } => Some(domain.clone()),
+            | Self::MultipleOfOneColor { domain, .. }
+            | Self::Combination { domain, .. }
+            | Self::StorageSplit { domain, .. }
+            | Self::Scalar { domain, .. } => Some(domain.clone()),
             Self::PublicBoard { color, .. } | Self::OpponentsAttackedThisTurn { color, .. } => {
                 Some(ManaColorDomain::FixedColors(vec![*color]))
             }
@@ -932,22 +1037,28 @@ impl ManaOutput {
             | Self::ChosenColor
             | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
-            | Self::ControlledCreatureThreshold { .. } => None,
+            | Self::ControlledCreatureThreshold { .. }
+            | Self::LandPotential { .. }
+            | Self::LandPlayThisTurn { .. } => None,
         }
     }
 
     pub const fn per_unit(&self) -> Option<u32> {
         match self {
-            Self::PublicBoard { per_unit, .. } => Some(*per_unit),
+            Self::PublicBoard { per_unit, .. } | Self::Scalar { per_unit, .. } => Some(*per_unit),
             Self::OpponentsAttackedThisTurn { per_opponent, .. } => Some(*per_opponent),
             Self::FixedBundle(_)
             | Self::OneFrom(_)
             | Self::OneEachFromDomain { .. }
             | Self::MultipleOfOneColor { .. }
+            | Self::Combination { .. }
             | Self::ChosenColor
             | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
-            | Self::ControlledCreatureThreshold { .. } => None,
+            | Self::ControlledCreatureThreshold { .. }
+            | Self::StorageSplit { .. }
+            | Self::LandPotential { .. }
+            | Self::LandPlayThisTurn { .. } => None,
         }
     }
 
@@ -1043,6 +1154,11 @@ impl ManaOutput {
                 }
                 Ok(())
             }
+            Self::Combination {
+                amount,
+                domain,
+                distinct_colors,
+            } => super::mana_combination::validate_combination(*amount, domain, *distinct_colors),
             Self::ChosenColor => Ok(()),
             Self::Quantity { quantity } => quantity
                 .validate()
@@ -1104,6 +1220,46 @@ impl ManaOutput {
                 }
                 Ok(())
             }
+            Self::StorageSplit {
+                domain,
+                counter,
+                base_amount,
+            } => {
+                if !matches!(counter, CounterKind::Storage | CounterKind::Charge) {
+                    return Err("storage split mana requires storage or charge counters");
+                }
+                let ManaColorDomain::FixedColors(colors) = domain else {
+                    return Err("storage split mana requires a fixed color domain");
+                };
+                domain.validate()?;
+                if *base_amount == 0 && colors.len() < 2 {
+                    return Err("storage split mana with base_amount 0 requires at least two colors");
+                }
+                Ok(())
+            }
+            Self::LandPotential { .. } => Ok(()),
+            Self::LandPlayThisTurn { normal, played } => {
+                if normal == played {
+                    return Err("land-play-this-turn mana requires two distinct colors");
+                }
+                Ok(())
+            }
+            Self::Scalar {
+                amount,
+                domain,
+                per_unit,
+            } => {
+                if *per_unit == 0 {
+                    return Err("scalar mana multiplier must be positive");
+                }
+                domain.validate()?;
+                if let ScalarManaAmount::Quantity { quantity } = amount {
+                    quantity
+                        .validate()
+                        .map_err(|_| "invalid scalar mana quantity")?;
+                }
+                Ok(())
+            }
             _ => Err("invalid fixed mana output or color domain"),
         }
     }
@@ -1113,12 +1269,17 @@ impl ManaOutput {
             Self::FixedBundle(bundle) => checked_mana_bundle_sum(*bundle) == Ok(1),
             Self::OneFrom(_) | Self::ChosenColor => true,
             Self::MultipleOfOneColor { .. }
+            | Self::Combination { .. }
             | Self::OneEachFromDomain { .. }
             | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
             | Self::PublicBoard { .. }
-            | Self::OpponentsAttackedThisTurn { .. } => false,
+            | Self::OpponentsAttackedThisTurn { .. }
+            | Self::StorageSplit { .. }
+            | Self::LandPotential { .. }
+            | Self::LandPlayThisTurn { .. }
+            | Self::Scalar { .. } => false,
         }
     }
 }

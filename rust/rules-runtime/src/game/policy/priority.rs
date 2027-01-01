@@ -395,7 +395,7 @@ pub(super) fn activation_score(
                     matches!(
                         value,
                         ChoiceValue::ManaOutput {
-                            mode: ManaModeId::Color(_)
+                            mode: ManaModeId::Color(_) | ManaModeId::Bundle(_)
                         }
                     )
                 });

@@ -302,6 +302,9 @@ pub enum GraveyardExileScope {
     InstantOrSorceryCard,
     OpponentControlledCreature,
     SourceDies,
+    /// Applies to the object itself from any non-graveyard zone on its active face
+    /// (e.g., Disturb back faces under CR 614.6 / CR 712.8 / CR 702.146a).
+    SelfFromAnywhere,
 }
 
 /// Draw replacement rule mirroring `events::DrawReplacementSpec` for schema-v6 artifacts
@@ -2279,6 +2282,7 @@ mod tests {
             GraveyardExileScope::InstantOrSorceryCard,
             GraveyardExileScope::OpponentControlledCreature,
             GraveyardExileScope::SourceDies,
+            GraveyardExileScope::SelfFromAnywhere,
         ] {
             let rule = EntryRule::GraveyardExileReplacement { scope };
             assert!(rule.validate().is_ok());

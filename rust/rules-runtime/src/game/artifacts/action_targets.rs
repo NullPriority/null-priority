@@ -787,7 +787,9 @@ impl CastCostModifier {
                 }
                 // A spell being cast is not on the battlefield yet, so source
                 // counters are only readable for ambient battlefield modifiers.
-                QueryDomain::SourceCounter { .. } | QueryDomain::SourceTotalCounters => {
+                QueryDomain::SourceCounter { .. }
+                | QueryDomain::SourceTotalCounters
+                | QueryDomain::SourceStat { .. } => {
                     !self.applies_to_self
                 }
                 // These turn-history metrics read journal events emitted live
@@ -832,6 +834,7 @@ impl CastCostModifier {
                         | QueryReduction::SumManaValue
                         | QueryReduction::DistinctTypes
                         | QueryReduction::DistinctColors
+                        | QueryReduction::Distinct(_)
                 )
             {
                 return Err("cast cost modifier quantity requires an admitted stable domain");

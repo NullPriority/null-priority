@@ -20,6 +20,7 @@ use crate::game::artifacts::continuous::{
 };
 use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::quantity::QuantityModifier;
+use crate::game::artifacts::entry::BasicLandType;
 use crate::game::artifacts::{
     AbilityKind, CardDefinition, CardType, Catalog, ContinuousModifier, ControllerRelation,
     CounterKind, Keyword, ManaColor,
@@ -799,6 +800,8 @@ pub struct TimedModifier {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) replaced_creature_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) replaced_basic_land_type: Option<BasicLandType>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_power: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_toughness: Option<i32>,
@@ -838,6 +841,7 @@ impl TimedModifier {
             added_card_types: Vec::new(),
             added_subtypes: Vec::new(),
             replaced_creature_type: None,
+            replaced_basic_land_type: None,
             base_power: None,
             base_toughness: None,
             set_colors: None,
@@ -1477,7 +1481,8 @@ fn binding_matches(
 ) -> Result<bool, Error> {
     Ok(match binding {
         RecipientBinding::Battlefield { .. }
-        | RecipientBinding::BattlefieldOfChosenColor { .. } => true,
+        | RecipientBinding::BattlefieldOfChosenColor { .. }
+        | RecipientBinding::BattlefieldOfChosenCreatureType { .. } => true,
         RecipientBinding::AttachedObject { .. } => {
             current_object_attachment(state, source.reference())?
                 .is_some_and(|link| link.recipient == recipient.reference())
@@ -2154,6 +2159,7 @@ pub(super) fn current_values(
                 effect.recipients,
                 RecipientBinding::Battlefield { .. }
                     | RecipientBinding::BattlefieldOfChosenColor { .. }
+                    | RecipientBinding::BattlefieldOfChosenCreatureType { .. }
             ),
         };
         if !matches_binding {
@@ -2200,6 +2206,22 @@ pub(super) fn current_values(
                 )
             })?;
             if !earlier.has_color(color) {
+                continue;
+            }
+        }
+        if matches!(
+            effect.recipients,
+            RecipientBinding::BattlefieldOfChosenCreatureType { .. }
+        ) {
+            let creature_type = state
+                .chosen_creature_type(source.reference())
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidState,
+                        "live chosen-creature-type modifier requires its entry designation",
+                    )
+                })?;
+            if !earlier.has_subtype(creature_type) {
                 continue;
             }
         }
@@ -2391,6 +2413,7 @@ pub(crate) fn add_zone_object_keywords(
         added_card_types: Vec::new(),
         added_subtypes: Vec::new(),
         replaced_creature_type: None,
+        replaced_basic_land_type: None,
         base_power: None,
         base_toughness: None,
         set_colors: None,
@@ -2819,6 +2842,7 @@ pub fn set_source_characteristics_until_end_of_turn(
         added_card_types: card_types.unwrap_or_default(),
         added_subtypes: subtypes.unwrap_or_default(),
         replaced_creature_type: None,
+        replaced_basic_land_type: None,
         base_power,
         base_toughness,
         set_colors: colors,
@@ -2909,6 +2933,7 @@ pub fn add_until_end_of_turn_set(
             added_card_types: Vec::new(),
             added_subtypes: Vec::new(),
             replaced_creature_type: None,
+            replaced_basic_land_type: None,
             base_power: None,
             base_toughness: None,
             set_colors: None,
@@ -2920,6 +2945,35 @@ pub fn add_until_end_of_turn_set(
             copy_timestamp: None,
         }));
     Ok(())
+}
+
+/// Install a Layer 4 basic-land-type replacement (CR 305.7) on live battlefield
+/// recipients until end of turn.
+pub fn set_basic_land_type_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    recipients: &[ObjectRef],
+    basic_land_type: BasicLandType,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported timed basic land type replacement",
+        ));
+    }
+    validate_temporary_recipients(state, recipients)?;
+    if recipients.is_empty() {
+        return Ok(false);
+    }
+    let applied_turn = state.turn_sequence();
+    state
+        .continuous_effects
+        .extend(recipients.iter().map(|&target| TimedModifier {
+            duration: Duration::UntilEndOfTurn,
+            replaced_basic_land_type: Some(basic_land_type),
+            ..TimedModifier::empty_at(target, applied_turn)
+        }));
+    Ok(true)
 }
 
 /// Install a Layer 4 creature-subtype replacement (CR 205.1a / 205.3m) on live
@@ -3161,6 +3215,18 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                             && effect.retain_types))
                     && (effect.modifier.is_empty() || effect.modifier.is_valid())
                     && valid_added_card_types(&effect.added_card_types)
+            }
+            None if effect.replaced_basic_land_type.is_some() => {
+                catalog.schema_version() >= 6
+                    && effect.duration == Duration::UntilEndOfTurn
+                    && effect.added_card_types.is_empty()
+                    && effect.added_subtypes.is_empty()
+                    && effect.replaced_creature_type.is_none()
+                    && effect.keyword_loss.is_empty()
+                    && effect.base_power.is_none()
+                    && effect.base_toughness.is_none()
+                    && effect.copy_values.is_none()
+                    && effect.modifier.is_empty()
             }
             None if effect.replaced_creature_type.is_some() => {
                 catalog.schema_version() >= 6

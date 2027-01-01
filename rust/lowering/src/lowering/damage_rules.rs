@@ -9,7 +9,8 @@ use super::context::{
 };
 use super::input::AbilityIR;
 use _np_rules_native::game::artifacts::damage_rules::{
-    DamageRecipientPredicate, DamageRule, PreventionProhibition, PreventionProhibitionScope,
+    DamagePreventionAftermath, DamageRecipientPredicate, DamageRule, PreventionProhibition,
+    PreventionProhibitionScope,
 };
 use _np_rules_native::game::artifacts::object_predicate::{
     ControllerRelation, CounterMinimumFilter, ObjectPredicate, ObjectStatePredicate,
@@ -30,6 +31,19 @@ const HANDLER_PREVENT_UNTAPPED_V3: &str = "prevention.damage.fixed.untapped.v3";
 const HANDLER_PREVENT_EQUIPPED_V4: &str = "prevention.damage.fixed.equipped.v4";
 const HANDLER_PREVENT_SELF_COUNTER_V1: &str = "prevention.damage.fixed-self-counter.v1";
 const HANDLER_REDIRECT_TO_SOURCE_V1: &str = "replacement.damage.redirect_to_source.v1";
+const HANDLER_REDIRECT_TO_SOURCE_HYPHEN_V1: &str = "replacement.damage.redirect-to-source.v1";
+const HANDLER_REDIRECT_TO_ENCHANTED_V1: &str = "replacement.damage.redirect-to-enchanted-creature.v1";
+const HANDLER_REDIRECT_TO_EQUIPPED_V1: &str = "replacement.damage.redirect-to-equipped-creature.v1";
+const HANDLER_PREVENT_FIXED_REMAINDER_V1: &str = "prevention.damage.fixed_remainder.v1";
+const HANDLER_PREVENT_SELF_THRESHOLD_V4: &str = "prevention.damage.fixed.self_threshold.v4";
+const HANDLER_QUANTITY_CHOSEN_PLAYER_V3: &str = "replacement.damage.quantity.chosen-player.v3";
+const HANDLER_PREVENT_NONCOMBAT_LIFE_GAIN_V1: &str = "prevention.damage.noncombat_life_gain.v1";
+const HANDLER_PREVENT_CONTROLLER_TWICE_MILL_V1: &str = "prevention.damage.controller-twice-mill.v1";
+const HANDLER_PREVENT_OPPONENTS_MILL_V1: &str = "prevention.damage.source-controller-opponents-mill.v1";
+const HANDLER_PREVENT_OTHER_CREATURE_COUNTERS_V1: &str =
+    "prevention.damage.other_controlled_creature_counters.v1";
+const HANDLER_REPLACE_SELF_COMBAT_COUNTERS_MILL_V1: &str =
+    "replacement.damage.self-combat-counters-mill.v1";
 const HANDLER_PREVENT_ALL_V1: &str = "prevention.damage.all.v1";
 const HANDLER_PROHIBITION: &str = "damage.prevention.prohibition.v1";
 
@@ -198,7 +212,9 @@ fn parse_damage_recipient(
     let types = parse_sorted_card_types(types_val, "target_types_all")?;
 
     let recipient = match (target_rel, kind_names.as_slice(), types.as_slice()) {
-        (ControllerRelation::Any, [], []) => DamageRecipientPredicate::Any,
+        (ControllerRelation::Any, [], [])
+        | (ControllerRelation::Any, ["player", "permanent"], [])
+        | (ControllerRelation::Any, ["permanent", "player"], []) => DamageRecipientPredicate::Any,
         (ControllerRelation::Any, ["player"], []) => DamageRecipientPredicate::AnyPlayer,
         (ControllerRelation::Any, ["permanent"], []) => DamageRecipientPredicate::AnyPermanent,
         (ControllerRelation::Any, ["permanent"], [card_type]) => {
@@ -210,7 +226,9 @@ fn parse_damage_recipient(
         (ControllerRelation::Opponent, ["permanent"], []) => {
             DamageRecipientPredicate::OpponentPermanent
         }
-        (ControllerRelation::Opponent, [], []) => {
+        (ControllerRelation::Opponent, [], [])
+        | (ControllerRelation::Opponent, ["player", "permanent"], [])
+        | (ControllerRelation::Opponent, ["permanent", "player"], []) => {
             DamageRecipientPredicate::OpponentOrOpponentPermanent
         }
         (ControllerRelation::ContextController, ["player"], []) => {
@@ -224,7 +242,9 @@ fn parse_damage_recipient(
                 card_type: *card_type,
             }
         }
-        (ControllerRelation::ContextController, [], []) => {
+        (ControllerRelation::ContextController, [], [])
+        | (ControllerRelation::ContextController, ["player", "permanent"], [])
+        | (ControllerRelation::ContextController, ["permanent", "player"], []) => {
             DamageRecipientPredicate::ControllerOrControllerPermanent
         }
         _ => {
@@ -1104,13 +1124,14 @@ fn lower_prevent_self_counter_rule(
 fn lower_redirect_to_source_rule(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
+    handler_id: &str,
 ) -> LoweringResult<Option<AbilityKind>> {
     if map.len() != 5
         || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
         || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
     {
         return Err(LoweringError::native(format!(
-            "malformed {HANDLER_REDIRECT_TO_SOURCE_V1} descriptor"
+            "malformed {handler_id} descriptor"
         )));
     }
     let condition = map
@@ -1125,17 +1146,69 @@ fn lower_redirect_to_source_rule(
         .ok_or_else(|| {
             LoweringError::native("redirect_to_source modification must be an object")
         })?;
-    let is_v2_condition = condition.len() == 9;
-    let (source, recipient, combat) =
-        parse_damage_source_and_recipient(condition, is_v2_condition)?;
-    let redirector_untapped = match modification.get("redirector_untapped") {
-        None | Some(Value::Null) => false,
-        Some(val) => exact_bool(val, "modification.redirector_untapped")?,
+
+    for key in modification.keys() {
+        if !matches!(
+            key.as_str(),
+            "destination" | "redirector_untapped" | "source_unblocked"
+        ) {
+            return Err(LoweringError::native(format!(
+                "unsupported {handler_id} modification field {key:?}"
+            )));
+        }
+    }
+    if let Some(dest) = modification.get("destination") {
+        if exact_str(dest, "modification.destination")? != "source" {
+            return Err(LoweringError::native(format!(
+                "{handler_id} requires modification.destination == \"source\""
+            )));
+        }
+    }
+
+    let mut trimmed_condition = condition.clone();
+    let cond_redirector_untapped = match trimmed_condition.remove("redirector_untapped") {
+        None | Some(Value::Null) => None,
+        Some(val) => Some(exact_bool(&val, "condition.redirector_untapped")?),
     };
-    let source_unblocked = match modification.get("source_unblocked") {
+    let mut cond_source_unblocked = false;
+    if let Some(types_val) = trimmed_condition.get("source_types_all").cloned() {
+        if let Some(arr) = types_val.as_array() {
+            let mut filtered = Vec::with_capacity(arr.len());
+            for item in arr {
+                if item.as_str() == Some("unblocked") {
+                    cond_source_unblocked = true;
+                } else {
+                    filtered.push(item.clone());
+                }
+            }
+            if cond_source_unblocked {
+                trimmed_condition.insert("source_types_all".to_string(), Value::Array(filtered));
+            }
+        }
+    }
+
+    let is_v2_condition = trimmed_condition.len() == 9;
+    let (source, recipient, combat) =
+        parse_damage_source_and_recipient(&trimmed_condition, is_v2_condition)?;
+    let mod_redirector_untapped = match modification.get("redirector_untapped") {
+        None | Some(Value::Null) => None,
+        Some(val) => Some(exact_bool(val, "modification.redirector_untapped")?),
+    };
+    if let (Some(c), Some(m)) = (cond_redirector_untapped, mod_redirector_untapped) {
+        if c != m {
+            return Err(LoweringError::native(
+                "conflicting redirector_untapped between condition and modification",
+            ));
+        }
+    }
+    let redirector_untapped = cond_redirector_untapped
+        .or(mod_redirector_untapped)
+        .unwrap_or(false);
+    let mod_source_unblocked = match modification.get("source_unblocked") {
         None | Some(Value::Null) => false,
         Some(val) => exact_bool(val, "modification.source_unblocked")?,
     };
+    let source_unblocked = cond_source_unblocked || mod_source_unblocked;
     finish_rule(
         ctx,
         DamageRule::RedirectToSource {
@@ -1144,6 +1217,404 @@ fn lower_redirect_to_source_rule(
             combat,
             redirector_untapped,
             source_unblocked,
+        },
+    )
+}
+
+fn lower_redirect_to_attached_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    handler_id: &str,
+    expected_destination: &str,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 5
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {handler_id} descriptor"
+        )));
+    }
+    let condition = map
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("redirect-to-attached condition must be an object"))?;
+    let modification = map
+        .get("modification")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("redirect-to-attached modification must be an object")
+        })?;
+    if modification.len() != 1
+        || modification.get("destination").and_then(Value::as_str) != Some(expected_destination)
+    {
+        return Err(LoweringError::native(format!(
+            "{handler_id} requires modification.destination == {expected_destination:?}"
+        )));
+    }
+    let is_v2_condition = condition.len() == 9;
+    let (source, recipient, combat) =
+        parse_damage_source_and_recipient(condition, is_v2_condition)?;
+    finish_rule(
+        ctx,
+        DamageRule::RedirectToAttached {
+            source,
+            recipient,
+            combat,
+            required_type: CardType::Creature,
+        },
+    )
+}
+
+fn lower_fixed_remainder_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 5
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_PREVENT_FIXED_REMAINDER_V1} descriptor"
+        )));
+    }
+    let condition = map
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("fixed_remainder condition must be an object"))?;
+    let modification = map
+        .get("modification")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("fixed_remainder modification must be an object"))?;
+    if condition.len() != 2 || modification.len() != 1 {
+        return Err(LoweringError::native(
+            "fixed_remainder condition/modification fields are closed",
+        ));
+    }
+    let remaining_i32 = exact_i32(
+        modification.get("damage_remaining").unwrap_or(&Value::Null),
+        "modification.damage_remaining",
+    )?;
+    if remaining_i32 <= 0 {
+        return Err(LoweringError::native(
+            "fixed_remainder damage_remaining must be positive",
+        ));
+    }
+    let subtype = exact_str(
+        condition.get("subtype").unwrap_or(&Value::Null),
+        "condition.subtype",
+    )?
+    .trim()
+    .to_ascii_lowercase();
+    if subtype.is_empty() {
+        return Err(LoweringError::native(
+            "fixed_remainder condition.subtype must be non-empty",
+        ));
+    }
+    let (recipient_exclude_self, include_controller) = match exact_str(
+        condition.get("kind").unwrap_or(&Value::Null),
+        "condition.kind",
+    )? {
+        "other_controlled_subtype" => (true, false),
+        "controller_or_controlled_subtype" => (false, true),
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported fixed_remainder condition.kind {other:?}"
+            )));
+        }
+    };
+    finish_rule(
+        ctx,
+        DamageRule::PreventAllBut {
+            remaining: remaining_i32 as u32,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::ControllerPermanent,
+            combat: None,
+            recipient_subtype: Some(subtype),
+            recipient_exclude_self,
+            include_controller,
+        },
+    )
+}
+
+fn lower_self_threshold_prevention_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 5
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || map.get("schema_version").and_then(Value::as_u64) != Some(4)
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_PREVENT_SELF_THRESHOLD_V4} descriptor"
+        )));
+    }
+    let condition = map
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("self_threshold condition must be an object"))?;
+    let modification = map
+        .get("modification")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("self_threshold modification must be an object"))?;
+    if modification.len() != 1 {
+        return Err(LoweringError::native(
+            "self_threshold modification fields are closed",
+        ));
+    }
+    let amount_i32 = exact_i32(
+        modification.get("amount").unwrap_or(&Value::Null),
+        "modification.amount",
+    )?;
+    if amount_i32 <= 0 {
+        return Err(LoweringError::native(
+            "self_threshold modification.amount must be positive",
+        ));
+    }
+    let is_v2_condition = condition.len() == 9;
+    let (source, raw_recipient, combat) =
+        parse_damage_source_and_recipient(condition, is_v2_condition)?;
+    if !matches!(
+        raw_recipient,
+        DamageRecipientPredicate::AnyPermanent | DamageRecipientPredicate::SelfSource
+    ) {
+        return Err(LoweringError::native(format!(
+            "unsupported self_threshold recipient {raw_recipient:?}"
+        )));
+    }
+    finish_rule(
+        ctx,
+        DamageRule::PreventIfAtMost {
+            max_amount: amount_i32 as u32,
+            source,
+            recipient: DamageRecipientPredicate::SelfSource,
+            combat,
+        },
+    )
+}
+
+fn lower_chosen_player_quantity_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 5
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || map.get("schema_version").and_then(Value::as_u64) != Some(3)
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_QUANTITY_CHOSEN_PLAYER_V3} descriptor"
+        )));
+    }
+    let condition = map
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("chosen-player condition must be an object"))?;
+    if condition.len() != 1
+        || condition.get("recipient_scope").and_then(Value::as_str)
+            != Some("chosen_player_or_controlled_permanent")
+    {
+        return Err(LoweringError::native(
+            "chosen-player damage rule requires recipient_scope == \"chosen_player_or_controlled_permanent\"",
+        ));
+    }
+    let modification = map
+        .get("modification")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("chosen-player modification must be an object"))?;
+    if modification.len() != 2 {
+        return Err(LoweringError::native(
+            "chosen-player modification fields are closed",
+        ));
+    }
+    let multiplier = exact_i32(
+        modification.get("multiplier").unwrap_or(&Value::Null),
+        "modification.multiplier",
+    )?;
+    let additional = exact_i32(
+        modification.get("additional").unwrap_or(&Value::Null),
+        "modification.additional",
+    )?;
+    let rule = if multiplier >= 2 && additional == 0 {
+        DamageRule::Multiply {
+            factor: multiplier as u32,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::ChosenPlayerOrControlledPermanent,
+            combat: None,
+        }
+    } else if multiplier == 1 && additional > 0 {
+        DamageRule::AddAmount {
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::ChosenPlayerOrControlledPermanent,
+            combat: None,
+            amount: additional as u32,
+        }
+    } else {
+        return Err(LoweringError::native(format!(
+            "unsupported chosen-player modification (multiplier={multiplier}, additional={additional})"
+        )));
+    };
+    finish_rule(ctx, rule)
+}
+
+fn lower_noncombat_life_gain_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 5
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_PREVENT_NONCOMBAT_LIFE_GAIN_V1} descriptor"
+        )));
+    }
+    let condition = map
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("noncombat_life_gain condition must be an object"))?;
+    let modification = map
+        .get("modification")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("noncombat_life_gain modification must be an object")
+        })?;
+    if condition.len() != 2 || modification.len() != 2 {
+        return Err(LoweringError::native(
+            "noncombat_life_gain condition/modification fields are closed",
+        ));
+    }
+    let combat = match exact_str(
+        condition.get("damage_kind").unwrap_or(&Value::Null),
+        "condition.damage_kind",
+    )? {
+        "noncombat" => Some(false),
+        "combat" => Some(true),
+        "all" | "any" => None,
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported noncombat_life_gain damage_kind {other:?}"
+            )));
+        }
+    };
+    let recipient = match exact_str(
+        condition.get("recipient").unwrap_or(&Value::Null),
+        "condition.recipient",
+    )? {
+        "controller" => DamageRecipientPredicate::Controller,
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported noncombat_life_gain recipient {other:?}"
+            )));
+        }
+    };
+    if modification.get("amount").and_then(Value::as_str) != Some("all")
+        || modification.get("life_gain").and_then(Value::as_str) != Some("prevented_amount")
+    {
+        return Err(LoweringError::native(
+            "noncombat_life_gain requires amount == \"all\" and life_gain == \"prevented_amount\"",
+        ));
+    }
+    finish_rule(
+        ctx,
+        DamageRule::PreventAllWithAftermath {
+            source: ObjectPredicate::default(),
+            recipient,
+            combat,
+            recipient_exclude_self: false,
+            source_controller_turn_only: false,
+            application_group: None,
+            aftermath: DamagePreventionAftermath::GainLifeToController,
+        },
+    )
+}
+
+fn lower_prevent_all_mill_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    handler_id: &str,
+    aftermath: DamagePreventionAftermath,
+) -> LoweringResult<Option<AbilityKind>> {
+    let Some(AbilityKind::DamageRule {
+        rule:
+            DamageRule::PreventAll {
+                source,
+                recipient,
+                combat,
+                source_controller_turn_only,
+                application_group,
+            },
+    }) = lower_prevent_all_rule(ctx, map)?
+    else {
+        return Err(LoweringError::native(format!(
+            "malformed {handler_id} descriptor"
+        )));
+    };
+    finish_rule(
+        ctx,
+        DamageRule::PreventAllWithAftermath {
+            source,
+            recipient,
+            combat,
+            recipient_exclude_self: false,
+            source_controller_turn_only,
+            application_group,
+            aftermath,
+        },
+    )
+}
+
+fn lower_other_controlled_creature_counters_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 3
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_PREVENT_OTHER_CREATURE_COUNTERS_V1} descriptor"
+        )));
+    }
+    finish_rule(
+        ctx,
+        DamageRule::PreventAllWithAftermath {
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::ControllerPermanentOfType {
+                card_type: CardType::Creature,
+            },
+            combat: None,
+            recipient_exclude_self: true,
+            source_controller_turn_only: false,
+            application_group: None,
+            aftermath: DamagePreventionAftermath::PutCountersOnRecipient {
+                counter_name: "+1/+1".to_string(),
+                per_damage: 1,
+            },
+        },
+    )
+}
+
+fn lower_self_combat_counters_mill_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Option<AbilityKind>> {
+    if map.len() != 3
+        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+        || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_REPLACE_SELF_COMBAT_COUNTERS_MILL_V1} descriptor"
+        )));
+    }
+    finish_rule(
+        ctx,
+        DamageRule::ReplaceWithCountersAndMill {
+            source_is_self: true,
+            recipient: DamageRecipientPredicate::AnyPlayer,
+            combat: Some(true),
+            counter_name: "+1/+1".to_string(),
+            counter_per_damage: 1,
+            mill_factor: 1,
         },
     )
 }
@@ -1176,7 +1647,47 @@ pub fn lower_damage_rule(
                 | HANDLER_PREVENT_EQUIPPED_V4),
             ) => lower_fixed_prevention_rule(ctx, map, handler_id),
             Some(HANDLER_PREVENT_SELF_COUNTER_V1) => lower_prevent_self_counter_rule(ctx, map),
-            Some(HANDLER_REDIRECT_TO_SOURCE_V1) => lower_redirect_to_source_rule(ctx, map),
+            Some(handler_id @ (HANDLER_REDIRECT_TO_SOURCE_V1 | HANDLER_REDIRECT_TO_SOURCE_HYPHEN_V1)) => {
+                lower_redirect_to_source_rule(ctx, map, handler_id)
+            }
+            Some(HANDLER_REDIRECT_TO_ENCHANTED_V1) => lower_redirect_to_attached_rule(
+                ctx,
+                map,
+                HANDLER_REDIRECT_TO_ENCHANTED_V1,
+                "enchanted_creature",
+            ),
+            Some(HANDLER_REDIRECT_TO_EQUIPPED_V1) => lower_redirect_to_attached_rule(
+                ctx,
+                map,
+                HANDLER_REDIRECT_TO_EQUIPPED_V1,
+                "equipped_creature",
+            ),
+            Some(HANDLER_PREVENT_FIXED_REMAINDER_V1) => lower_fixed_remainder_rule(ctx, map),
+            Some(HANDLER_PREVENT_SELF_THRESHOLD_V4) => {
+                lower_self_threshold_prevention_rule(ctx, map)
+            }
+            Some(HANDLER_QUANTITY_CHOSEN_PLAYER_V3) => lower_chosen_player_quantity_rule(ctx, map),
+            Some(HANDLER_PREVENT_NONCOMBAT_LIFE_GAIN_V1) => {
+                lower_noncombat_life_gain_rule(ctx, map)
+            }
+            Some(HANDLER_PREVENT_CONTROLLER_TWICE_MILL_V1) => lower_prevent_all_mill_rule(
+                ctx,
+                map,
+                HANDLER_PREVENT_CONTROLLER_TWICE_MILL_V1,
+                DamagePreventionAftermath::MillRecipient { factor: 2 },
+            ),
+            Some(HANDLER_PREVENT_OPPONENTS_MILL_V1) => lower_prevent_all_mill_rule(
+                ctx,
+                map,
+                HANDLER_PREVENT_OPPONENTS_MILL_V1,
+                DamagePreventionAftermath::MillOpponents { factor: 1 },
+            ),
+            Some(HANDLER_PREVENT_OTHER_CREATURE_COUNTERS_V1) => {
+                lower_other_controlled_creature_counters_rule(ctx, map)
+            }
+            Some(HANDLER_REPLACE_SELF_COMBAT_COUNTERS_MILL_V1) => {
+                lower_self_combat_counters_mill_rule(ctx, map)
+            }
             Some(HANDLER_PREVENT_ALL_V1) => lower_prevent_all_rule(ctx, map),
             Some("prevention.damage.half_rounded_up.v1") => {
                 let cond = map.get("condition").and_then(Value::as_object);
@@ -2031,13 +2542,6 @@ mod tests {
         ));
         for handler in [
             json!({
-                "handler_id": "prevention.damage.fixed_remainder.v1",
-                "schema_version": 1,
-                "event": "damage",
-                "condition": { "kind": "other_controlled_subtype", "subtype": "dinosaur" },
-                "modification": { "damage_remaining": 1 },
-            }),
-            json!({
                 "handler_id": "replacement.damage.attached_creature_combat_double.v1",
                 "schema_version": 1,
                 "event": "damage",
@@ -2471,5 +2975,461 @@ mod tests {
             }
             other => panic!("unexpected ability kind: {other:?}"),
         }
+    }
+
+    #[test]
+    fn lowers_wave6_damage_rule_envelopes_and_rejects_malformed() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        // Empyrial Archangel / Protector of the Crown / Palisade Giant
+        let palisade = damage_ability(
+            json!({
+                "handler_id": HANDLER_REDIRECT_TO_SOURCE_HYPHEN_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "combat": null,
+                    "source_controller_relation": "any",
+                    "source_types_all": [],
+                    "target_controller_relation": "source_controller",
+                    "target_kinds": ["player", "permanent"],
+                    "target_types_all": [],
+                },
+                "modification": { "destination": "source" },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx_v5, &palisade).is_err());
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &palisade).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::RedirectToSource {
+                    recipient: DamageRecipientPredicate::ControllerOrControllerPermanent,
+                    redirector_untapped: false,
+                    source_unblocked: false,
+                    ..
+                }
+            }
+        ));
+
+        // Martyrs of Korlis / Veteran Bodyguard
+        let veteran = damage_ability(
+            json!({
+                "handler_id": HANDLER_REDIRECT_TO_SOURCE_HYPHEN_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "combat": null,
+                    "redirector_untapped": true,
+                    "source_controller_relation": "any",
+                    "source_types_all": ["creature", "unblocked"],
+                    "target_controller_relation": "source_controller",
+                    "target_kinds": ["player"],
+                    "target_types_all": [],
+                },
+                "modification": { "destination": "source" },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        match lower_damage_rule(&ctx_v6, &veteran).unwrap().unwrap() {
+            AbilityKind::DamageRule {
+                rule:
+                    DamageRule::RedirectToSource {
+                        source,
+                        recipient,
+                        redirector_untapped,
+                        source_unblocked,
+                        ..
+                    },
+            } => {
+                assert_eq!(source.types_all, vec![CardType::Creature]);
+                assert!(source.subtypes_any.is_empty());
+                assert_eq!(recipient, DamageRecipientPredicate::Controller);
+                assert!(redirector_untapped);
+                assert!(source_unblocked);
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Pariah / Pariah's Shield
+        for (handler_id, dest) in [
+            (HANDLER_REDIRECT_TO_ENCHANTED_V1, "enchanted_creature"),
+            (HANDLER_REDIRECT_TO_EQUIPPED_V1, "equipped_creature"),
+        ] {
+            let ab = damage_ability(
+                json!({
+                    "handler_id": handler_id,
+                    "schema_version": 1,
+                    "event": "damage",
+                    "condition": {
+                        "combat": null,
+                        "source_controller_relation": "any",
+                        "source_types_all": [],
+                        "target_controller_relation": "source_controller",
+                        "target_kinds": ["player"],
+                        "target_types_all": [],
+                    },
+                    "modification": { "destination": dest },
+                }),
+                EVENT_DAMAGE,
+                &[],
+            );
+            assert!(matches!(
+                lower_damage_rule(&ctx_v6, &ab).unwrap().unwrap(),
+                AbilityKind::DamageRule {
+                    rule: DamageRule::RedirectToAttached {
+                        recipient: DamageRecipientPredicate::Controller,
+                        required_type: CardType::Creature,
+                        ..
+                    }
+                }
+            ));
+        }
+
+        // Temple Altisaur / Hyperion
+        let altisaur = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_FIXED_REMAINDER_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": { "kind": "other_controlled_subtype", "subtype": "dinosaur" },
+                "modification": { "damage_remaining": 1 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &altisaur).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::PreventAllBut {
+                    remaining: 1,
+                    recipient_subtype: Some(ref st),
+                    recipient_exclude_self: true,
+                    include_controller: false,
+                    ..
+                }
+            } if st == "dinosaur"
+        ));
+        let hyperion = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_FIXED_REMAINDER_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": { "kind": "controller_or_controlled_subtype", "subtype": "hero" },
+                "modification": { "damage_remaining": 1 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &hyperion).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::PreventAllBut {
+                    remaining: 1,
+                    recipient_subtype: Some(ref st),
+                    recipient_exclude_self: false,
+                    include_controller: true,
+                    ..
+                }
+            } if st == "hero"
+        ));
+
+        // Callous Giant
+        let callous = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_SELF_THRESHOLD_V4,
+                "schema_version": 4,
+                "event": "damage",
+                "condition": {
+                    "combat": null,
+                    "source_controller_relation": "any",
+                    "source_types_all": [],
+                    "target_controller_relation": "any",
+                    "target_kinds": ["permanent"],
+                    "target_types_all": [],
+                },
+                "modification": { "amount": 3 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &callous).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::PreventIfAtMost {
+                    max_amount: 3,
+                    recipient: DamageRecipientPredicate::SelfSource,
+                    ..
+                }
+            }
+        ));
+
+        // Sawhorn Nemesis
+        let sawhorn = damage_ability(
+            json!({
+                "handler_id": HANDLER_QUANTITY_CHOSEN_PLAYER_V3,
+                "schema_version": 3,
+                "event": "damage",
+                "condition": { "recipient_scope": "chosen_player_or_controlled_permanent" },
+                "modification": { "additional": 0, "multiplier": 2 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &sawhorn).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::Multiply {
+                    factor: 2,
+                    recipient: DamageRecipientPredicate::ChosenPlayerOrControlledPermanent,
+                    combat: None,
+                    ..
+                }
+            }
+        ));
+
+        // Purity
+        let purity = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_NONCOMBAT_LIFE_GAIN_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": { "damage_kind": "noncombat", "recipient": "controller" },
+                "modification": { "amount": "all", "life_gain": "prevented_amount" },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &purity).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::PreventAllWithAftermath {
+                    recipient: DamageRecipientPredicate::Controller,
+                    combat: Some(false),
+                    aftermath: DamagePreventionAftermath::GainLifeToController,
+                    ..
+                }
+            }
+        ));
+
+        // Angel of Suffering & The Mindskinner
+        let angel = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_CONTROLLER_TWICE_MILL_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "scopes": [{
+                        "damage_kind": "any",
+                        "source_controller_turn_only": false,
+                        "scope": {
+                            "excluded_source_ref": null,
+                            "excluded_target_ref": null,
+                            "source_characteristics_all": [],
+                            "source_characteristics_any": [],
+                            "source_characteristics_none": [],
+                            "source_colors_any": [],
+                            "source_colors_none": [],
+                            "source_controller_relation": "any",
+                            "source_ref": null,
+                            "target_characteristics_all": [],
+                            "target_characteristics_any": [],
+                            "target_characteristics_none": [],
+                            "target_controller_relation": "source_controller",
+                            "target_kinds": ["player"],
+                            "target_ref": null,
+                        }
+                    }]
+                },
+                "modification": { "amount": "all" },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &angel).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::PreventAllWithAftermath {
+                    recipient: DamageRecipientPredicate::Controller,
+                    aftermath: DamagePreventionAftermath::MillRecipient { factor: 2 },
+                    ..
+                }
+            }
+        ));
+
+        let mindskinner = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_OPPONENTS_MILL_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "scopes": [{
+                        "damage_kind": "any",
+                        "source_controller_turn_only": false,
+                        "scope": {
+                            "excluded_source_ref": null,
+                            "excluded_target_ref": null,
+                            "source_characteristics_all": [],
+                            "source_characteristics_any": [],
+                            "source_characteristics_none": [],
+                            "source_colors_any": [],
+                            "source_colors_none": [],
+                            "source_controller_relation": "source_controller",
+                            "source_ref": null,
+                            "target_characteristics_all": [],
+                            "target_characteristics_any": [],
+                            "target_characteristics_none": [],
+                            "target_controller_relation": "opponent",
+                            "target_kinds": ["player"],
+                            "target_ref": null,
+                        }
+                    }]
+                },
+                "modification": { "amount": "all" },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &mindskinner).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::PreventAllWithAftermath {
+                    source,
+                    recipient: DamageRecipientPredicate::Opponent,
+                    aftermath: DamagePreventionAftermath::MillOpponents { factor: 1 },
+                    ..
+                }
+            } if source.controller == ControllerRelation::ContextController
+        ));
+
+        // Vigor & Szadek
+        let vigor = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_OTHER_CREATURE_COUNTERS_V1,
+                "schema_version": 1,
+                "event": "damage",
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &vigor).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::PreventAllWithAftermath {
+                    recipient: DamageRecipientPredicate::ControllerPermanentOfType {
+                        card_type: CardType::Creature
+                    },
+                    recipient_exclude_self: true,
+                    aftermath: DamagePreventionAftermath::PutCountersOnRecipient {
+                        ref counter_name,
+                        per_damage: 1,
+                    },
+                    ..
+                }
+            } if counter_name == "+1/+1"
+        ));
+
+        let szadek = damage_ability(
+            json!({
+                "handler_id": HANDLER_REPLACE_SELF_COMBAT_COUNTERS_MILL_V1,
+                "schema_version": 1,
+                "event": "damage",
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(matches!(
+            lower_damage_rule(&ctx_v6, &szadek).unwrap().unwrap(),
+            AbilityKind::DamageRule {
+                rule: DamageRule::ReplaceWithCountersAndMill {
+                    source_is_self: true,
+                    recipient: DamageRecipientPredicate::AnyPlayer,
+                    combat: Some(true),
+                    ref counter_name,
+                    counter_per_damage: 1,
+                    mill_factor: 1,
+                }
+            } if counter_name == "+1/+1"
+        ));
+
+        // Negative: held-out Phyrexian Vindicator stays Ok(None) (fail-closed)
+        let vindicator = damage_ability(
+            json!({
+                "handler_id": "prevention.damage.static-self-triggered-reflection.v1",
+                "schema_version": 1,
+                "event": "damage",
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx_v6, &vindicator).unwrap().is_none());
+
+        // Negative: malformed / bad descriptors fail with Err
+        let bad_remainder = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_FIXED_REMAINDER_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": { "kind": "unknown", "subtype": "dinosaur" },
+                "modification": { "damage_remaining": 1 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx_v6, &bad_remainder).is_err());
+        let bad_redirect_dest = damage_ability(
+            json!({
+                "handler_id": HANDLER_REDIRECT_TO_ENCHANTED_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "condition": {
+                    "combat": null,
+                    "source_controller_relation": "any",
+                    "source_types_all": [],
+                    "target_controller_relation": "source_controller",
+                    "target_kinds": ["player"],
+                    "target_types_all": [],
+                },
+                "modification": { "destination": "source" },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx_v6, &bad_redirect_dest).is_err());
+        let bad_threshold = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_SELF_THRESHOLD_V4,
+                "schema_version": 4,
+                "event": "damage",
+                "condition": {
+                    "combat": null,
+                    "source_controller_relation": "any",
+                    "source_types_all": [],
+                    "target_controller_relation": "any",
+                    "target_kinds": ["player"],
+                    "target_types_all": [],
+                },
+                "modification": { "amount": 3 },
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx_v6, &bad_threshold).is_err());
+        let bad_szadek = damage_ability(
+            json!({
+                "handler_id": HANDLER_REPLACE_SELF_COMBAT_COUNTERS_MILL_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "extra": true,
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx_v6, &bad_szadek).is_err());
     }
 }

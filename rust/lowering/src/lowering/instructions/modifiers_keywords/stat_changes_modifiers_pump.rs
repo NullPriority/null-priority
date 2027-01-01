@@ -2025,7 +2025,7 @@ pub(crate) fn lower_source_or_target_modifier_w7(
                     Ok(_np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(exact_i32(v, field)?))
                 }
                 Some(v) => {
-                    crate::lowering::quantities::lower_amount_with_bindings(v, None, None, ctx.schema_version)
+                    crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount(ctx, v)
                 }
                 None => Err(err(format!("missing required field `{field}`"))),
             }

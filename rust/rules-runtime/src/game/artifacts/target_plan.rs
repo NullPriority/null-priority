@@ -22,8 +22,29 @@ fn is_creature_power_damage_pair(instructions: &[Operation]) -> bool {
     )
 }
 
+fn is_v6_creature_power_damage_prelude_op(operation: &Operation) -> bool {
+    match operation {
+        Operation::ModifyTarget { target: 0, .. }
+        | Operation::ModifyTargetDynamic { target: 0, .. }
+        | Operation::ModifySelection { .. }
+        | Operation::AddCounters { target: 0, .. }
+        | Operation::Proliferate => true,
+        Operation::Conditional {
+            then_body,
+            else_body,
+            ..
+        } => {
+            !then_body.is_empty()
+                && then_body.iter().all(is_v6_creature_power_damage_prelude_op)
+                && else_body.iter().all(is_v6_creature_power_damage_prelude_op)
+        }
+        _ => false,
+    }
+}
+
 /// Returns `true` when `version >= 6` and `instructions` consists of one or more
-/// slot-0 prelude ops (`ModifyTarget`, `ModifyTargetDynamic`, `AddCounters`, or `Proliferate`)
+/// slot-0 prelude ops (`ModifyTarget`, `ModifyTargetDynamic`, `AddCounters`, `Proliferate`,
+/// or `Conditional` wrapping those prelude ops)
 /// followed by a single `CreaturePowerDamage { source: 0, recipient: 1, .. }`.
 pub(crate) fn is_v6_prelude_creature_power_damage_pair(
     instructions: &[Operation],
@@ -44,16 +65,7 @@ pub(crate) fn is_v6_prelude_creature_power_damage_pair(
                 ..
             }
         )
-        && preludes.iter().all(|operation| {
-            matches!(
-                operation,
-                Operation::ModifyTarget { target: 0, .. }
-                    | Operation::ModifyTargetDynamic { target: 0, .. }
-                    | Operation::ModifySelection { .. }
-                    | Operation::AddCounters { target: 0, .. }
-                    | Operation::Proliferate
-            )
-        })
+        && preludes.iter().all(is_v6_creature_power_damage_prelude_op)
 }
 
 fn is_simple_tap_control_op(operation: &Operation) -> bool {
@@ -95,6 +107,7 @@ fn distinct_clause_target_limit(ops: &[Operation]) -> Option<usize> {
     for op in ops {
         let slot = match op {
             Operation::ModifyTarget { .. }
+            | Operation::ModifyTargetBoundSelection { .. }
             | Operation::Destroy { .. }
             | Operation::Damage { .. }
             | Operation::CounterStackTarget { .. } => op.target_slot()?,

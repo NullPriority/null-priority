@@ -4,11 +4,12 @@ use super::{
     EventError, EventKind, ModifierId, NewDamageModifier, PreventionAftermath, PreventionAmount,
 };
 use crate::game::artifacts::damage_rules::{
-    DamageRecipientPredicate, PreventionProhibition, PreventionProhibitionScope,
+    DamagePreventionAftermath, DamageRecipientPredicate, PreventionProhibition,
+    PreventionProhibitionScope,
 };
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityId, AbilityKind, CardDefinition, CardType, Catalog, DamageRule,
-    ManaColor, ObjectPredicate,
+    AbilityDefinition, AbilityId, AbilityKind, CardDefinition, CardType, Catalog, CounterKind,
+    DamageRule, ManaColor, ObjectPredicate,
 };
 use crate::game::combat::CombatEvent;
 use crate::game::layers::{MatchContext, current_characteristics, matches_source_facts};
@@ -43,6 +44,14 @@ pub(super) struct CatalogModifier {
     pub application_group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attached_object: Option<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_player: Option<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_subtype: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recipient_exclude_self: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_controller: bool,
 }
 
 impl CatalogModifier {
@@ -55,10 +64,48 @@ impl CatalogModifier {
         target_is_player: bool,
         target_types: &[CardType],
     ) -> bool {
+        self.matches_with_subtypes(
+            source,
+            combat,
+            target_object,
+            target_controller,
+            target_is_player,
+            target_types,
+            &[],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn matches_with_subtypes(
+        &self,
+        source: DamageSource,
+        combat: bool,
+        target_object: Option<ObjectRef>,
+        target_controller: SeatId,
+        target_is_player: bool,
+        target_types: &[CardType],
+        target_subtypes: &[String],
+    ) -> bool {
         if self.combat.is_some_and(|required| required != combat) {
             return false;
         }
-        if !self.recipient.matches_recipient_with_refs(
+        if self.recipient_exclude_self
+            && !target_is_player
+            && target_object == Some(self.provider)
+        {
+            return false;
+        }
+        let recipient_ok = if self.recipient
+            == DamageRecipientPredicate::ChosenPlayerOrControlledPermanent
+        {
+            self.chosen_player
+                .is_some_and(|seat| target_controller == seat)
+        } else if self.include_controller
+            && target_is_player
+            && target_controller == self.controller
+        {
+            true
+        } else if !self.recipient.matches_recipient_with_refs(
             self.controller,
             Some(self.provider),
             self.attached_object,
@@ -67,6 +114,16 @@ impl CatalogModifier {
             target_is_player,
             target_types,
         ) {
+            false
+        } else if let Some(required_subtype) = self.recipient_subtype.as_deref() {
+            !target_is_player
+                && target_subtypes
+                    .iter()
+                    .any(|st| st.eq_ignore_ascii_case(required_subtype))
+        } else {
+            true
+        };
+        if !recipient_ok {
             return false;
         }
         self.qualified_sources.contains(&source)
@@ -328,6 +385,11 @@ pub(super) fn gather_with_counter_removals(
             let AbilityKind::DamageRule { rule } = &ability.kind else {
                 return Ok(());
             };
+            let mut recipient_subtype: Option<String> = None;
+            let mut recipient_exclude_self = false;
+            let mut include_controller = false;
+            let mut source_must_be_self = false;
+            let default_predicate = ObjectPredicate::default();
             let (
                 predicate,
                 recipient,
@@ -563,6 +625,233 @@ pub(super) fn gather_with_counter_removals(
                         None,
                     )
                 }
+                DamageRule::RedirectToAttached {
+                    source,
+                    recipient,
+                    combat,
+                    required_type,
+                } => {
+                    rule.validate().map_err(|_| {
+                        EventError::Unsupported("unrepresented redirect-to-attached damage rule")
+                    })?;
+                    let Some(host) = state.object(provider).ok().and_then(|c| match c.attached_to {
+                        Some(crate::game::state::AttachmentTarget::Object(o)) => Some(o),
+                        _ => None,
+                    }) else {
+                        return Ok(());
+                    };
+                    let Ok(host_card) = state.object(host) else {
+                        return Ok(());
+                    };
+                    if host_card.zone != Zone::Battlefield || host_card.phased_out {
+                        return Ok(());
+                    }
+                    let matches_type = if catalog.schema_version() >= 4 {
+                        current_characteristics(state, catalog, host)
+                            .map_err(EventError::Dependency)?
+                            .is_some_and(|facts| facts.has_type(*required_type))
+                    } else {
+                        catalog
+                            .card(&host_card.definition)
+                            .is_some_and(|def| def.has_type(*required_type))
+                    };
+                    if !matches_type {
+                        return Ok(());
+                    }
+                    (
+                        source,
+                        *recipient,
+                        *combat,
+                        false,
+                        false,
+                        false,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::Redirect {
+                            target: DamageTarget::Object(host),
+                        },
+                        format!(
+                            "{} redirects this damage to attached object",
+                            definition.name
+                        ),
+                        None,
+                    )
+                }
+                DamageRule::PreventAllBut {
+                    remaining,
+                    source,
+                    recipient,
+                    combat,
+                    recipient_subtype: req_subtype,
+                    recipient_exclude_self: exclude_self,
+                    include_controller: incl_ctrl,
+                } => {
+                    rule.validate().map_err(|_| {
+                        EventError::Unsupported("unrepresented prevent-all-but damage rule")
+                    })?;
+                    recipient_subtype = req_subtype.clone();
+                    recipient_exclude_self = *exclude_self;
+                    include_controller = *incl_ctrl;
+                    (
+                        source,
+                        *recipient,
+                        *combat,
+                        false,
+                        false,
+                        false,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::Prevent {
+                            amount: PreventionAmount::AllBut {
+                                remaining: *remaining,
+                            },
+                            aftermath: None,
+                        },
+                        format!(
+                            "{} prevents all but {remaining} of this damage",
+                            definition.name
+                        ),
+                        None,
+                    )
+                }
+                DamageRule::PreventIfAtMost {
+                    max_amount,
+                    source,
+                    recipient,
+                    combat,
+                } => {
+                    rule.validate().map_err(|_| {
+                        EventError::Unsupported("unrepresented threshold prevention damage rule")
+                    })?;
+                    (
+                        source,
+                        *recipient,
+                        *combat,
+                        false,
+                        false,
+                        false,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::Prevent {
+                            amount: PreventionAmount::AllIfAtMost {
+                                max_amount: *max_amount,
+                            },
+                            aftermath: None,
+                        },
+                        format!(
+                            "{} prevents this damage if {max_amount} or less",
+                            definition.name
+                        ),
+                        None,
+                    )
+                }
+                DamageRule::PreventAllWithAftermath {
+                    source,
+                    recipient,
+                    combat,
+                    recipient_exclude_self: exclude_self,
+                    source_controller_turn_only,
+                    application_group,
+                    aftermath,
+                } => {
+                    rule.validate().map_err(|_| {
+                        EventError::Unsupported("unrepresented prevent-all aftermath damage rule")
+                    })?;
+                    recipient_exclude_self = *exclude_self;
+                    let runtime_aftermath = match aftermath {
+                        DamagePreventionAftermath::GainLifeToController => {
+                            PreventionAftermath::GainLife { seat: controller }
+                        }
+                        DamagePreventionAftermath::MillRecipient { factor } => {
+                            PreventionAftermath::MillRecipient { factor: *factor }
+                        }
+                        DamagePreventionAftermath::MillOpponents { factor } => {
+                            PreventionAftermath::MillOpponents {
+                                controller,
+                                factor: *factor,
+                            }
+                        }
+                        DamagePreventionAftermath::PutCountersOnRecipient {
+                            counter_name,
+                            per_damage,
+                        } => {
+                            let counter = CounterKind::for_name(counter_name).ok_or(
+                                EventError::Unsupported(
+                                    "unrepresented prevention aftermath counter",
+                                ),
+                            )?;
+                            PreventionAftermath::PutCountersOnRecipient {
+                                counter,
+                                per_damage: *per_damage,
+                            }
+                        }
+                    };
+                    (
+                        source,
+                        *recipient,
+                        *combat,
+                        false,
+                        *source_controller_turn_only,
+                        false,
+                        application_group.clone(),
+                        DamageScope::Any,
+                        DamageModifierEffect::Prevent {
+                            amount: PreventionAmount::All,
+                            aftermath: Some(runtime_aftermath),
+                        },
+                        format!("{} prevents all of this damage", definition.name),
+                        None,
+                    )
+                }
+                DamageRule::ReplaceWithCountersAndMill {
+                    source_is_self,
+                    recipient,
+                    combat,
+                    counter_name,
+                    counter_per_damage,
+                    mill_factor,
+                } => {
+                    rule.validate().map_err(|_| {
+                        EventError::Unsupported(
+                            "unrepresented counters-and-mill damage replacement rule",
+                        )
+                    })?;
+                    let counter = CounterKind::for_name(counter_name).ok_or(
+                        EventError::Unsupported("unrepresented replacement counter"),
+                    )?;
+                    source_must_be_self = *source_is_self;
+                    (
+                        &default_predicate,
+                        *recipient,
+                        *combat,
+                        false,
+                        false,
+                        false,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::ReplaceWithCountersAndMill {
+                            source_object: provider,
+                            counter,
+                            counter_per_damage: *counter_per_damage,
+                            mill_factor: *mill_factor,
+                        },
+                        format!(
+                            "{} replaces this damage with counters and mill",
+                            definition.name
+                        ),
+                        None,
+                    )
+                }
+            };
+            let chosen_player = if recipient
+                == DamageRecipientPredicate::ChosenPlayerOrControlledPermanent
+            {
+                let Some(seat) = state.chosen_player(provider) else {
+                    return Ok(());
+                };
+                Some(seat)
+            } else {
+                None
             };
             let id = CATALOG_MODIFIER_ID
                 .checked_add(modifiers.len() as u64)
@@ -574,18 +863,22 @@ pub(super) fn gather_with_counter_removals(
             };
             let mut qualified_sources = Vec::new();
             for (source, (colors, len)) in &sources {
-                if matches_damage_source(
-                    state,
-                    catalog,
-                    *source,
-                    &colors[..*len],
-                    predicate,
-                    context,
-                    source_untapped,
-                    source_controller_turn_only,
-                    source_unblocked,
-                )? && !qualified_sources.contains(source)
-                {
+                let matches_source = if source_must_be_self {
+                    source.object == Some(provider)
+                } else {
+                    matches_damage_source(
+                        state,
+                        catalog,
+                        *source,
+                        &colors[..*len],
+                        predicate,
+                        context,
+                        source_untapped,
+                        source_controller_turn_only,
+                        source_unblocked,
+                    )?
+                };
+                if matches_source && !qualified_sources.contains(source) {
                     qualified_sources.push(*source);
                 }
             }
@@ -618,6 +911,10 @@ pub(super) fn gather_with_counter_removals(
                     Some(crate::game::state::AttachmentTarget::Object(o)) => Some(o),
                     _ => None,
                 }),
+                chosen_player,
+                recipient_subtype,
+                recipient_exclude_self,
+                include_controller,
             });
             Ok(())
         },
@@ -1109,6 +1406,10 @@ mod tests {
             qualified_sources: vec![qualified],
             recipient: DamageRecipientPredicate::OpponentPermanent,
             attached_object: None,
+            chosen_player: None,
+            recipient_subtype: None,
+            recipient_exclude_self: false,
+            include_controller: false,
             combat: Some(true),
             application_group: None,
         };

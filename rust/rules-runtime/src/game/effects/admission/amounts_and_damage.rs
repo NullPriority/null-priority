@@ -311,6 +311,31 @@ pub(super) fn validate_target_reference(
             }
         }
     }
+    if let Operation::ReflexiveTrigger {
+        targets: rt_targets,
+        target_groups: rt_target_groups,
+        body,
+        ..
+    } = operation
+    {
+        let (eff_targets, eff_groups) = if !rt_targets.is_empty() || !rt_target_groups.is_empty() {
+            (rt_targets.as_slice(), rt_target_groups.as_slice())
+        } else {
+            (targets, target_groups)
+        };
+        for (index, child) in body.iter().enumerate() {
+            let child_prev = index.checked_sub(1).and_then(|i| body.get(i));
+            validate_target_reference(
+                catalog,
+                ability,
+                eff_targets,
+                eff_groups,
+                child,
+                child_prev,
+                None,
+            )?;
+        }
+    }
     if let Some(slot) = operation.target_slot() {
         let requirement = targets.get(slot).ok_or_else(|| {
             invalid_artifact(format!(

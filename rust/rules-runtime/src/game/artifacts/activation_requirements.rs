@@ -28,6 +28,8 @@ pub struct ActivationRequirements {
     pub class_level_equals: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_mana_adjustment: Option<ActivationManaAdjustment>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub forecast: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -266,6 +268,7 @@ impl ActivationRequirements {
             || self.mana_self_damage.is_some()
             || self.class_level_equals.is_some()
             || self.local_mana_adjustment.is_some()
+            || self.forecast
             || self
                 .condition
                 .as_ref()
@@ -322,6 +325,7 @@ impl ActivationRequirements {
             && self.attachment.is_none()
             && self.class_level_equals.is_none()
             && self.local_mana_adjustment.is_none()
+            && !self.forecast
     }
 
     pub fn validate_source_counter(&self) -> Result<(), Error> {
@@ -445,6 +449,20 @@ impl ActivationRequirements {
         }
         if let Some(adjustment) = &self.local_mana_adjustment {
             adjustment.validate()?;
+        }
+        if self.forecast {
+            let has_upkeep = self
+                .all_limits()
+                .any(|limit| limit == ActivationUseLimit::YourUpkeepOnly);
+            let has_once = self
+                .all_limits()
+                .any(|limit| limit == ActivationUseLimit::OncePerTurn);
+            if !has_upkeep || !has_once {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Forecast activation requires your_upkeep_only and once_per_turn limits",
+                ));
+            }
         }
         // Catalog also validates the shared PublicCondition ingredients and
         // admits only the observed condition or source-cost profiles.

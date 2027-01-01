@@ -99,7 +99,8 @@ pub(super) fn validate_ordered_leaf(
                                 | crate::game::artifacts::private_selection::LibrarySelection::TopOptionalGraveyard { .. }
                                 | crate::game::artifacts::private_selection::LibrarySelection::OrderTop { count: 1.. }
                                 | crate::game::artifacts::private_selection::LibrarySelection::SearchLand { .. }
-                                | crate::game::artifacts::private_selection::LibrarySelection::SearchLibrary { .. },
+                                | crate::game::artifacts::private_selection::LibrarySelection::SearchLibrary { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::SearchTargetedLibrary { .. },
                         }
                         | LibraryInstruction::VariableSelection { .. }
                         | LibraryInstruction::Mill { .. }
@@ -131,6 +132,39 @@ pub(super) fn validate_ordered_leaf(
             | LibraryInstruction::MillAmountAndFollowup { player, .. } = instruction
             {
                 validate_mill_player(ability, targets, *player, version)?;
+            }
+            if let LibraryInstruction::Selection {
+                selection:
+                    crate::game::artifacts::private_selection::LibrarySelection::SearchTargetedLibrary {
+                        library_player_slot,
+                        name_target_slot,
+                        ..
+                    },
+            } = instruction
+            {
+                if let Some(slot) = library_player_slot {
+                    if *slot != 0
+                        || !matches!(
+                            targets.get(usize::from(*slot)),
+                            Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+                        )
+                    {
+                        return Err(invalid_artifact(
+                            "targeted library search requires a declared player target at slot 0",
+                        ));
+                    }
+                }
+                if let Some(slot) = name_target_slot {
+                    if *slot != 0
+                        || !targets
+                            .get(usize::from(*slot))
+                            .is_some_and(|req| is_permanent_target_requirement(req, version))
+                    {
+                        return Err(invalid_artifact(
+                            "target-name library search requires a declared permanent target at slot 0",
+                        ));
+                    }
+                }
             }
         }
         Operation::Sequence { body } if !body.is_empty() => {}
@@ -214,16 +248,35 @@ pub(super) fn validate_ordered_leaf(
         | Operation::CopyUntilEndOfTurn { .. }
         | Operation::SwitchPowerToughness { .. }
         | Operation::RequireBlockingThisCombat { .. }
+        | Operation::NinjutsuEntry
         | Operation::ChooseDamageSource { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
-        Operation::ReflexiveTrigger { body, .. }
-            if version >= 6
-                && depth > 0
-                && is_resolving_kind(&ability.kind)
-                && !body.is_empty() =>
+        Operation::ReflexiveTrigger {
+            targets: rt_targets,
+            target_groups: rt_target_groups,
+            body,
+            ..
+        } if version >= 6
+            && depth > 0
+            && is_resolving_kind(&ability.kind)
+            && !body.is_empty() =>
         {
+            let eff_targets: &[TargetRequirement] = if !rt_targets.is_empty() {
+                rt_targets.as_slice()
+            } else if !rt_target_groups.is_empty() {
+                &[]
+            } else {
+                targets
+            };
             for child in body {
-                validate_ordered_leaf(ability, targets, child, depth + 1, body.len() > 1, version)?;
+                validate_ordered_leaf(
+                    ability,
+                    eff_targets,
+                    child,
+                    depth + 1,
+                    body.len() > 1,
+                    version,
+                )?;
             }
         }
         Operation::ReanimateWithFollowup { target, .. }
@@ -260,6 +313,10 @@ pub(super) fn validate_ordered_leaf(
             } => {}
         Operation::OfferModularCounterTransfer { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::OfferGraftCounterMovement
+            if version >= 6
+                && depth > 0
+                && matches!(ability.kind, AbilityKind::Triggered { .. }) => {}
         Operation::ProhibitNextUntap { steps, .. }
             if version >= 6
                 && depth > 0
@@ -338,6 +395,26 @@ pub(super) fn validate_ordered_leaf(
                         && activation.result == ActivationResult::Stack
                         && !activation.cost.reserves_source())
                     || matches!(ability.kind, AbilityKind::Triggered { .. })) => {}
+        Operation::ChooseBasicLandType { targets: land_targets, .. }
+            if version >= 6
+                && depth > 0
+                && is_resolving_kind(&ability.kind)
+                && match land_targets {
+                    crate::game::artifacts::instruction::BasicLandTypeTargetSet::Target0 => {
+                        targets.first().is_some_and(|requirement| {
+                            matches!(
+                                requirement,
+                                TargetRequirement::Object { predicate }
+                                    if predicate.zones == [crate::game::state::Zone::Battlefield]
+                                        && (predicate.types_all.contains(&crate::game::artifacts::CardType::Land)
+                                            || predicate.types_any == [crate::game::artifacts::CardType::Land])
+                            )
+                        })
+                    }
+                    crate::game::artifacts::instruction::BasicLandTypeTargetSet::ControlledLands => {
+                        targets.is_empty()
+                    }
+                } => {}
         Operation::ChooseCreatureType { effect, .. }
             if version >= 6
                 && depth > 0

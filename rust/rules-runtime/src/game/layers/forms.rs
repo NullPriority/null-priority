@@ -38,6 +38,7 @@ pub(super) struct EarlyFacts<'a> {
     pub all_creature_types: bool,
     pub base_override: Option<(i32, i32)>,
     pub ability_loss_at: Option<u64>,
+    pub basic_land_type_override_at: Option<u64>,
     pub removed_keywords: Vec<(u64, &'a [Keyword])>,
 }
 
@@ -132,12 +133,11 @@ fn has_all_creature_types_cda_for_card(
     }
 }
 
-/// True for closed CR 205.3 non-creature subtypes that Changeling never grants.
-pub(super) fn is_non_creature_subtype(subtype: &str) -> bool {
+/// True for closed CR 205.3i land subtypes (basic and nonbasic).
+pub(super) fn is_land_subtype(subtype: &str) -> bool {
     let lower = subtype.trim().to_ascii_lowercase();
     matches!(
         lower.as_str(),
-        // Land subtypes (CR 205.3i)
         "plains"
             | "island"
             | "swamp"
@@ -155,7 +155,18 @@ pub(super) fn is_non_creature_subtype(subtype: &str) -> bool {
             | "cave"
             | "town"
             | "planet"
-            // Artifact subtypes (CR 205.3g)
+    )
+}
+
+/// True for closed CR 205.3 non-creature subtypes that Changeling never grants.
+pub(super) fn is_non_creature_subtype(subtype: &str) -> bool {
+    if is_land_subtype(subtype) {
+        return true;
+    }
+    let lower = subtype.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        // Artifact subtypes (CR 205.3g)
             | "equipment"
             | "fortification"
             | "vehicle"
@@ -221,6 +232,7 @@ impl<'a> EarlyFacts<'a> {
             all_creature_types,
             base_override: None,
             ability_loss_at: None,
+            basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
         }
     }
@@ -259,6 +271,7 @@ impl<'a> EarlyFacts<'a> {
             all_creature_types,
             base_override: secondary.power.zip(secondary.toughness),
             ability_loss_at: None,
+            basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
         }
     }
@@ -321,6 +334,7 @@ impl<'a> EarlyFacts<'a> {
             all_creature_types,
             base_override: None,
             ability_loss_at: None,
+            basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
         }
     }
@@ -383,6 +397,7 @@ impl<'a> EarlyFacts<'a> {
             all_creature_types: false,
             base_override: Some(form.base_power_toughness()),
             ability_loss_at: None,
+            basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
         }
     }
@@ -403,6 +418,7 @@ impl<'a> EarlyFacts<'a> {
             all_creature_types: false,
             base_override: form.face_base_power_toughness(face),
             ability_loss_at: None,
+            basic_land_type_override_at: None,
             removed_keywords: Vec::new(),
         }
     }
@@ -579,6 +595,7 @@ fn is_global_form_change(change: &AttachedFormChange) -> bool {
             | AttachedFormChange::RemoveAllAbilities
             | AttachedFormChange::RemoveKeywords { .. }
             | AttachedFormChange::AddBasicLandTypes { .. }
+            | AttachedFormChange::SetBasicLandTypes { .. }
             | AttachedFormChange::SetCreatureSubtypes { .. }
             | AttachedFormChange::RemoveCreatureSubtypes { .. }
             | AttachedFormChange::AddSupertype { .. }
@@ -596,6 +613,7 @@ fn form_change_applies_in_layer(change: &AttachedFormChange, layer: u8) -> bool 
             | AttachedFormChange::RemoveCreature
             | AttachedFormChange::AllCreatureTypes
             | AttachedFormChange::AddBasicLandTypes { .. }
+            | AttachedFormChange::SetBasicLandTypes { .. }
             | AttachedFormChange::SetCreatureSubtypes { .. }
             | AttachedFormChange::RemoveCreatureSubtypes { .. }
             | AttachedFormChange::AddSupertype { .. },
@@ -609,6 +627,7 @@ fn form_change_applies_in_layer(change: &AttachedFormChange, layer: u8) -> bool 
         (
             6,
             AttachedFormChange::CreatureForm { .. }
+            | AttachedFormChange::SetBasicLandTypes { .. }
             | AttachedFormChange::RemoveAllAbilities
             | AttachedFormChange::RemoveKeywords { .. },
         ) => true,
@@ -678,6 +697,14 @@ fn apply_attached_form_change_in_layer<'a>(
                 apply_subtype_add(facts.subtypes.to_mut(), std::slice::from_ref(&subtype));
             }
         }
+        (4, AttachedFormChange::SetBasicLandTypes { basic_types }) => {
+            if facts.types.contains(&CardType::Land) {
+                crate::game::artifacts::land_type_override::replace_land_subtypes_with_basic(
+                    facts.subtypes.to_mut(),
+                    basic_types,
+                );
+            }
+        }
         (4, AttachedFormChange::SetCreatureSubtypes { subtypes }) => {
             if facts.types.contains(&CardType::Creature)
                 || facts.types.contains(&CardType::Kindred)
@@ -725,6 +752,20 @@ fn apply_attached_form_change_in_layer<'a>(
                     .ability_loss_at
                     .map_or(timestamp, |prev| prev.max(timestamp)),
             );
+        }
+        (6, AttachedFormChange::SetBasicLandTypes { .. }) => {
+            if facts.types.contains(&CardType::Land) {
+                facts.ability_loss_at = Some(
+                    facts
+                        .ability_loss_at
+                        .map_or(timestamp, |prev| prev.max(timestamp)),
+                );
+                facts.basic_land_type_override_at = Some(
+                    facts
+                        .basic_land_type_override_at
+                        .map_or(timestamp, |prev| prev.max(timestamp)),
+                );
+            }
         }
         (6, AttachedFormChange::RemoveKeywords { keywords }) => {
             facts.removed_keywords.push((timestamp, keywords.as_slice()));
@@ -1226,6 +1267,17 @@ fn early_facts_inner<'a>(
             subtypes.retain(|subtype| is_non_creature_subtype(subtype));
             facts.all_creature_types = false;
             apply_subtype_add(subtypes, std::slice::from_ref(replacement));
+        }
+        if effect.target == reference
+            && let Some(basic_type) = effect.replaced_basic_land_type
+            && facts.types.contains(&CardType::Land)
+        {
+            // CR 305.7: replacing a land's subtype with a basic land type removes
+            // its prior land subtypes while keeping non-land subtypes (e.g., Dryad).
+            let subtypes = facts.subtypes.to_mut();
+            subtypes.retain(|subtype| !is_land_subtype(subtype));
+            let replacement = basic_type.as_str().to_string();
+            apply_subtype_add(subtypes, std::slice::from_ref(&replacement));
         }
     }
     Ok(facts)
@@ -3509,5 +3561,142 @@ mod tests {
         // Phased-out permanents return Ok(None).
         state.object_mut(bf_ref).unwrap().phased_out = true;
         assert_eq!(copy_values_from_object(&state, &catalog, bf_ref).unwrap(), None);
+    }
+
+    #[test]
+    fn replaced_basic_land_type_replaces_land_subtypes_and_preserves_nonland_subtypes() {
+        use crate::game::artifacts::entry::BasicLandType;
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::layers::{current_characteristics, set_basic_land_type_until_end_of_turn};
+        use crate::game::state::{GameConfig, SeatId};
+
+        let dual_id = "94000000-0000-0000-0000-000000000060";
+        let dryad_id = "94000000-0000-0000-0000-000000000061";
+        let bear_id = "94000000-0000-0000-0000-000000000062";
+        let land_def = |id: &str, name: &str, card_types: Vec<CardType>, subtypes: Vec<&str>, colors: Vec<ManaColor>, power: Option<i32>, toughness: Option<i32>| {
+            use crate::game::artifacts::{
+                AbilityDefinition, ActivationAccess, ActivationCost, ActivationRequirements,
+                ActivationResult, ActivationSpec, ActivationTiming, ManaCost, ManaOutput,
+            };
+            let mut def = copy_test_def(id, name, card_types, false, subtypes, colors, power, toughness);
+            def.mana_cost = None;
+            def.abilities = vec![AbilityDefinition {
+                id: format!("{id}:fixture:mana"),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0])),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }];
+            def
+        };
+        let catalog = fixture_catalog_v6(vec![
+            land_def(
+                dual_id,
+                "Dual Land Fixture",
+                vec![CardType::Land],
+                vec!["Forest", "Desert"],
+                vec![],
+                None,
+                None,
+            ),
+            land_def(
+                dryad_id,
+                "Dryad Arbor Fixture",
+                vec![CardType::Land, CardType::Creature],
+                vec!["Forest", "Dryad"],
+                vec![ManaColor::Green],
+                Some(1),
+                Some(1),
+            ),
+            copy_test_def(
+                bear_id,
+                "Bear Fixture",
+                vec![CardType::Creature],
+                false,
+                vec!["Bear"],
+                vec![ManaColor::Green],
+                Some(2),
+                Some(2),
+            ),
+        ])
+        .unwrap();
+        let mut state = State::empty(
+            "forms-replaced-basic-land-type".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let dual = insert_bf_card(&mut state, dual_id, SeatId(0));
+        let dryad = insert_bf_card(&mut state, dryad_id, SeatId(0));
+        let bear = insert_bf_card(&mut state, bear_id, SeatId(0));
+
+        // Positive: replaces both basic and nonbasic land subtypes with Island.
+        assert!(
+            set_basic_land_type_until_end_of_turn(
+                &mut state,
+                &catalog,
+                &[dual, dryad],
+                BasicLandType::Island,
+            )
+            .unwrap()
+        );
+        let dual_facts = current_characteristics(&state, &catalog, dual)
+            .unwrap()
+            .unwrap();
+        assert_eq!(dual_facts.subtypes, vec!["island".to_owned()]);
+        // Positive: preserves non-land subtypes (Dryad) on a Land Creature.
+        let dryad_facts = current_characteristics(&state, &catalog, dryad)
+            .unwrap()
+            .unwrap();
+        assert!(dryad_facts.subtypes.iter().any(|s| s.eq_ignore_ascii_case("island")));
+        assert!(dryad_facts.subtypes.iter().any(|s| s.eq_ignore_ascii_case("dryad")));
+        assert!(!dryad_facts.subtypes.iter().any(|s| s.eq_ignore_ascii_case("forest")));
+
+        // Negative: non-land permanent subtypes are unchanged even if a modifier exists.
+        assert!(
+            set_basic_land_type_until_end_of_turn(
+                &mut state,
+                &catalog,
+                &[bear],
+                BasicLandType::Swamp,
+            )
+            .unwrap()
+        );
+        let bear_facts = current_characteristics(&state, &catalog, bear)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bear_facts.subtypes, vec!["Bear".to_owned()]);
     }
 }

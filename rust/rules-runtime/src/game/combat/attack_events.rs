@@ -370,7 +370,16 @@ pub fn publish_blocking_outcome(catalog: &Catalog, state: &mut State) -> Result<
         let event = events::publish_blocking_pairs(state, catalog, declaration, pairs)?;
         state.combat.blocking = Some(event);
     }
-    publish_unblocked_attackers(state)
+    publish_unblocked_attackers(state)?;
+    if let Some(event) = state.combat.unblocked
+        && let Some(EventKind::Combat(CombatEvent::AttackersUnblocked {
+            declaration,
+            attackers,
+        })) = events::event_at(state, event).map(|row| row.kind.clone())
+    {
+        events::discover_unblocked_attackers(state, catalog, event, declaration, &attackers)?;
+    }
+    Ok(())
 }
 
 pub(super) fn validate_blocking(state: &State, catalog: &Catalog) -> Result<(), CombatError> {

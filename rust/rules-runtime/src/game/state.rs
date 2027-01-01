@@ -880,6 +880,8 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) detain_designations: Vec<crate::game::effects::goad::DetainDesignation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) forced_attack_targets: Vec<crate::game::effects::tokens::encore::ForcedAttackTarget>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emblems: Vec<EmblemObject>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) death_exile_marks: Vec<super::events::DeathExileMark>,
@@ -1196,6 +1198,7 @@ impl State {
             continuous_effects: Vec::new(),
             control_effects: Vec::new(),
             detain_designations: Vec::new(),
+            forced_attack_targets: Vec::new(),
             emblems: Vec::new(),
             death_exile_marks: Vec::new(),
             damage_pairs_this_turn: Vec::new(),
@@ -1204,6 +1207,10 @@ impl State {
 
     pub fn monarch(&self) -> Option<SeatId> {
         self.designations.monarch()
+    }
+
+    pub fn is_night(&self) -> bool {
+        self.designations.is_night()
     }
 
     pub(crate) fn designations_mut(
@@ -1333,6 +1340,18 @@ impl State {
         &self,
     ) -> &[crate::game::effects::goad::DetainDesignation] {
         &self.detain_designations
+    }
+
+    pub(crate) fn forced_attack_player(&self, attacker: ObjectRef, turn: u64) -> Option<SeatId> {
+        self.forced_attack_targets
+            .iter()
+            .find(|entry| entry.attacker == attacker && entry.turn == turn)
+            .filter(|entry| {
+                self.object(attacker)
+                    .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+                    && self.player(entry.defender).is_ok_and(|player| player.in_game)
+            })
+            .map(|entry| entry.defender)
     }
 
     pub fn snapshot(&self, catalog_fingerprint: &str) -> Snapshot {

@@ -6,6 +6,10 @@ use super::{
 use crate::game::artifacts::{
     AbilityKind, CardDefinition, CardType, CastPermission, Catalog, TopOfLibraryFilter,
 };
+use crate::game::effects::action_permission_rules::{
+    can_play_forest_from_own_graveyard,
+    has_battlefield_opponent_more_lands_top_library_land_permission,
+};
 use crate::game::effects::static_permissions::{
     StaticActionPermission, StaticPermissionSource, can_play_land_from_own_graveyard,
 };
@@ -244,7 +248,10 @@ fn eligible_land_play_with_base_catalog(
     if card.zone == Zone::Library
         && card.owner == actor
         && state.top_of_library(actor) == Some(source)
-        && has_battlefield_top_library_land_permission(state, catalog, actor)?
+        && (has_battlefield_top_library_land_permission(state, catalog, actor)?
+            || has_battlefield_opponent_more_lands_top_library_land_permission(
+                state, catalog, actor,
+            )?)
     {
         return Ok(Some(LandAnnouncement {
             actor,
@@ -282,7 +289,9 @@ pub(super) fn eligible_land_play_with_catalog(
     let source = card.reference();
     if card.zone == Zone::Graveyard && card.owner == actor {
         let static_permissions = collect_own_graveyard_land_permissions(state, catalog, actor)?;
-        if can_play_land_from_own_graveyard(state, catalog, actor, source, &static_permissions) {
+        if can_play_land_from_own_graveyard(state, catalog, actor, source, &static_permissions)
+            || can_play_forest_from_own_graveyard(state, catalog, actor, source)?
+        {
             return Ok(Some(LandAnnouncement {
                 actor,
                 source,

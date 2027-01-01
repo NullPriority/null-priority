@@ -6,7 +6,10 @@ use crate::game::artifacts::cost::{
     AlternativeCostOption, CostDeclaration, CostPaymentModifier, CostSlotId, CostSpec, ObjectCost,
     ObjectCostChoice, PaidObjectCost,
 };
-use crate::game::artifacts::quantity::EffectiveStat;
+use crate::game::artifacts::instruction_path::visit_instruction_paths;
+use crate::game::artifacts::quantity::{
+    AmountExpr, BoundAmountRef, EffectiveStat, PaidObjectCharacteristic,
+};
 use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardType, Catalog, CounterKind, ManaColor, ObjectPredicate,
@@ -37,6 +40,55 @@ pub(super) fn is_modifier_slot(id: &str) -> bool {
 
 fn slot_name(slot: CostSlotId) -> String {
     format!("{PREFIX}{}", slot.0)
+}
+
+fn append_paid_object_expr_demand(
+    expr: &AmountExpr,
+    slot: CostSlotId,
+    demand: &mut DepartureDemand,
+) {
+    match expr {
+        AmountExpr::Captured(BoundAmountRef::PaidObject {
+            slot: bound_slot,
+            characteristic,
+        }) if *bound_slot == slot => match characteristic {
+            PaidObjectCharacteristic::Power => {
+                let q = QuantityDemand::SourceStat(EffectiveStat::Power);
+                if !demand.quantities.contains(&q) {
+                    demand.quantities.push(q);
+                }
+            }
+            PaidObjectCharacteristic::Toughness => {
+                let q = QuantityDemand::SourceStat(EffectiveStat::Toughness);
+                if !demand.quantities.contains(&q) {
+                    demand.quantities.push(q);
+                }
+            }
+            PaidObjectCharacteristic::ManaValue => {
+                demand.effective = true;
+            }
+        },
+        AmountExpr::Adjusted { expr, .. } => append_paid_object_expr_demand(expr, slot, demand),
+        _ => {}
+    }
+}
+
+fn append_paid_object_demands(
+    ability: &AbilityDefinition,
+    slot: CostSlotId,
+    demand: &mut DepartureDemand,
+) {
+    let mut inspect_body = |body: &[crate::game::artifacts::Operation]| {
+        let _ = visit_instruction_paths(body, |_, op| {
+            for expr in op.amount_operands() {
+                append_paid_object_expr_demand(expr, slot, demand);
+            }
+        });
+    };
+    inspect_body(&ability.instructions);
+    for mode in &ability.modes {
+        inspect_body(&mode.instructions);
+    }
 }
 
 pub(super) fn is_slot(id: &str) -> bool {
@@ -1372,6 +1424,17 @@ pub(super) fn commit(
         } else {
             DepartureDemand::default()
         };
+        if matches!(
+            &ability.kind,
+            crate::game::artifacts::AbilityKind::Activated { activation }
+                if matches!(
+                    &activation.result,
+                    crate::game::artifacts::ActivationResult::Mana(output)
+                        if crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output)
+                )
+        ) {
+            demand.effective = true;
+        }
         let operation = match cost {
             ObjectCost::Sacrifice { predicate } => {
                 if predicate.types_any.contains(&CardType::Creature) {
@@ -1431,6 +1494,9 @@ pub(super) fn commit(
                 ));
             }
         };
+        if operation == PaidDepartureKind::Sacrifice {
+            append_paid_object_demands(ability, selected.slot, &mut demand);
+        }
         let context = |error: crate::game::events::EventError| {
             Error::from(error).with_context(ErrorContext {
                 slot: Some(slot_name(selected.slot)),

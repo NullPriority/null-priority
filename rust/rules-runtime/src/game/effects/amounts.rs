@@ -714,6 +714,12 @@ fn read_query_raw(
                 .map(Some)
                 .map_err(|_| invalid_state("source counter quantity exceeds signed i32 range"))
         }
+        QueryDomain::SourceStat { characteristic } => {
+            let Some(source) = context.source else {
+                return Err(invalid_state("source stat quantity has no exact source"));
+            };
+            layers::read_source_stat(state, catalog, source, *characteristic)
+        }
         QueryDomain::ControllerExperienceCounters => {
             let Some(active) = active_controller_seat(state, context.controller)? else {
                 return Ok(None);

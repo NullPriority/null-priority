@@ -372,22 +372,35 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                 if !matches {
                     return Err(invalid_state("Stack operation does not match its artifact"));
                 }
-                crate::game::actions::validate_stack_declaration(entry, ability)?;
-                let parts = crate::game::actions::bound_mode_parts(
-                    ability,
-                    crate::game::actions::stack_mode_ids(entry),
-                )?;
-                let source_damage = parts
-                    .iter()
-                    .flat_map(|part| part.instructions)
-                    .any(crate::game::artifacts::Operation::uses_damage_source);
-                placement::validate_stack_receipt(catalog, state, entry, ability)?;
-                validate_paid_action(catalog, state, entry, ability, source_damage)?;
-                parts.iter().try_fold(0usize, |count, part| {
-                    count
-                        .checked_add(part.instructions.len())
-                        .ok_or_else(|| invalid_state("Announced instruction count overflow"))
-                })?
+                if object.kind == StackKind::TriggeredAbility
+                    && !entry.reflexive_body.is_empty()
+                {
+                    let (r_body, r_targets, r_groups) =
+                        effects::reflexive_trigger_parts(&entry.reflexive_body);
+                    crate::game::actions::validate_reflexive_stack_declaration(
+                        entry, r_targets, r_groups,
+                    )?;
+                    let source_damage = r_body
+                        .iter()
+                        .any(crate::game::artifacts::Operation::uses_damage_source);
+                    placement::validate_stack_receipt(catalog, state, entry, ability)?;
+                    validate_paid_action(catalog, state, entry, ability, source_damage)?;
+                    r_body.len()
+                } else {
+                    crate::game::actions::validate_stack_declaration(entry, ability)?;
+                    let parts = crate::game::actions::bound_mode_parts_for_entry(ability, entry)?;
+                    let source_damage = parts
+                        .iter()
+                        .flat_map(|part| part.instructions)
+                        .any(crate::game::artifacts::Operation::uses_damage_source);
+                    placement::validate_stack_receipt(catalog, state, entry, ability)?;
+                    validate_paid_action(catalog, state, entry, ability, source_damage)?;
+                    parts.iter().try_fold(0usize, |count, part| {
+                        count
+                            .checked_add(part.instructions.len())
+                            .ok_or_else(|| invalid_state("Announced instruction count overflow"))
+                    })?
+                }
             }
             None => return Err(invalid_state("Stack object has no executable ability")),
         }
@@ -902,6 +915,9 @@ fn validate_paid_action(
             ));
         }
     }
+    let _ = crate::game::actions::ninjutsu::validate_paid_ninjutsu_return(
+        state, catalog, entry, ability, paid, action.id,
+    )?;
     if let Some(payment) = paid.source_payment {
         if catalog.schema_version() >= 5 && payment.departure_event >= action.id {
             return Err(invalid_state(

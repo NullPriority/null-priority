@@ -15,9 +15,32 @@ pub(crate) enum ConditionTargetClassification<'a> {
     /// Controller-scoped `bound_preparation_condition` whose inner condition does
     /// not depend on the targeted object's characteristics.
     ControllerCondition(&'a Value),
+    /// Target-scoped `bound_preparation_condition` bound to `$target.<slot>`.
+    TargetCondition { slot: u8, inner: &'a Value },
+    /// Game-wide night designation check (`bound_preparation_condition`, `scope: "night"`).
+    NightScope,
     /// Target- or night-scoped condition requiring `PublicCondition::TargetMatches`
-    /// or `PublicCondition::IsNight` (staged in `target_guard_shared.patch`).
+    /// or `PublicCondition::IsNight` (for non-v16 envelopes still held out).
     TargetPredicateRequired { kind: &'a str, scope: &'a str },
+}
+
+/// Parse an optional `condition_target: "$target.<slot>"` slot index.
+pub(crate) fn extract_condition_target_slot(map: &Map<String, Value>) -> LoweringResult<Option<u8>> {
+    let Some(val) = map.get("condition_target") else {
+        return Ok(None);
+    };
+    let raw_target = val
+        .as_str()
+        .ok_or_else(|| err("apply_if_public_condition `condition_target` must be a string"))?;
+    let Some(slot_str) = raw_target.strip_prefix("$target.") else {
+        return Err(err(format!(
+            "apply_if_public_condition `condition_target` must reference `$target.<slot>`, got `{raw_target}`"
+        )));
+    };
+    slot_str
+        .parse::<u8>()
+        .map(Some)
+        .map_err(|_| err(format!("apply_if_public_condition `condition_target` has invalid slot `{raw_target}`")))
 }
 
 /// Validate and classify an `apply_if_public_condition` envelope with `condition_target`.
@@ -73,10 +96,16 @@ pub(crate) fn classify_condition_target_envelope<'a>(
                         })?;
                     Ok(ConditionTargetClassification::ControllerCondition(inner))
                 }
-                "target" | "night" => Ok(ConditionTargetClassification::TargetPredicateRequired {
-                    kind: "bound_preparation_condition",
-                    scope,
-                }),
+                "target" => {
+                    let inner = cond_obj
+                        .get("condition")
+                        .filter(|v| v.is_object())
+                        .ok_or_else(|| {
+                            err("bound_preparation_condition `target` scope requires object `condition`")
+                        })?;
+                    Ok(ConditionTargetClassification::TargetCondition { slot, inner })
+                }
+                "night" => Ok(ConditionTargetClassification::NightScope),
                 other => Err(err(format!(
                     "bound_preparation_condition has unsupported scope `{other}`"
                 ))),

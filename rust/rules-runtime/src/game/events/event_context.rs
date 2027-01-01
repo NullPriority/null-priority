@@ -76,6 +76,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::ManaUndone { .. }
         | EventKind::ResolutionManaPaid { .. }
         | EventKind::Cycled { .. }
+        | EventKind::Exploited { .. }
         | EventKind::AbilityActivated { .. }
         | EventKind::SpellCast { .. }
         | EventKind::ZoneChanged { .. }
@@ -308,6 +309,11 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
         }
         E::PermanentGoaded { permanent, .. } => result.object(*permanent),
         E::Mutated { permanent, .. } => result.object(*permanent),
+        E::Exploited { source, sacrificed, controller, .. } => {
+            result.object(*source);
+            result.object(*sacrificed);
+            result.player(*controller);
+        }
         E::SoulbondPaired { first, second, .. } => {
             result.object(*first);
             result.object(*second);

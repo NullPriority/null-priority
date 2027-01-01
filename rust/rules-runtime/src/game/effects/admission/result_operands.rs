@@ -537,6 +537,18 @@ pub(super) fn validate_result_operands(
                     || stack_activation(&ability.kind)
                     || matches!(ability.kind, AbilityKind::Triggered { .. }))
         }
+        Operation::Monstrosity { .. } => {
+            catalog.schema_version() >= 6
+                && targets.is_empty()
+                && (stack_activation(&ability.kind)
+                    || matches!(ability.kind, AbilityKind::Triggered { .. }))
+        }
+        Operation::Renown { amount } => {
+            catalog.schema_version() >= 6
+                && *amount > 0
+                && targets.is_empty()
+                && matches!(ability.kind, AbilityKind::Triggered { .. })
+        }
         Operation::CopyStackItem {
             source: _,
             target_mode: _,
@@ -557,10 +569,30 @@ pub(super) fn validate_result_operands(
         Operation::ManifestTop => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
         }
+        Operation::KinshipReveal { followup } => {
+            catalog.schema_version() >= 6
+                && is_resolving_kind(&ability.kind)
+                && (1..=3).contains(&followup.len())
+        }
         Operation::Connive { .. } => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
         }
+        Operation::EncoreTokens => {
+            catalog.schema_version() >= 6
+                && targets.is_empty()
+                && instructions.len() == 1
+                && matches!(
+                    &ability.kind,
+                    AbilityKind::Activated { activation }
+                        if activation.access
+                            == crate::game::artifacts::activation::ActivationAccess::GraveyardOwner
+                            && activation.timing == ActivationTiming::Sorcery
+                            && activation.cost.exile_source
+                            && activation.result == ActivationResult::Stack
+                )
+        }
         Operation::OfferModularCounterTransfer { target: _ }
+        | Operation::OfferGraftCounterMovement
         | Operation::ChooseMyriadTokenDestinations
         | Operation::Extort
         | Operation::RecycleGraveyardsIntoLibraries { .. }
@@ -596,6 +628,11 @@ pub(super) fn validate_result_operands(
         | Operation::AttachEntryToTarget { .. } => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
         }
+        Operation::NinjutsuEntry => {
+            catalog.schema_version() >= 6
+                && targets.is_empty()
+                && crate::game::actions::ninjutsu::ability_is_ninjutsu(ability)
+        }
         Operation::ReanimateWithFollowup { target, .. } => {
             catalog.schema_version() >= 6
                 && is_resolving_kind(&ability.kind)
@@ -627,6 +664,29 @@ pub(super) fn validate_result_operands(
                     } => targets.get(usize::from(*target)).is_some_and(|requirement| {
                         is_permanent_target_requirement(requirement, catalog.schema_version())
                     }),
+                }
+        }
+        Operation::ChooseBasicLandType {
+            choices: _,
+            targets: land_targets,
+        } => {
+            catalog.schema_version() >= 6
+                && is_resolving_kind(&ability.kind)
+                && match land_targets {
+                    crate::game::artifacts::instruction::BasicLandTypeTargetSet::Target0 => {
+                        targets.first().is_some_and(|requirement| {
+                            matches!(
+                                requirement,
+                                TargetRequirement::Object { predicate }
+                                    if predicate.zones == [crate::game::state::Zone::Battlefield]
+                                        && (predicate.types_all.contains(&crate::game::artifacts::CardType::Land)
+                                            || predicate.types_any == [crate::game::artifacts::CardType::Land])
+                            )
+                        })
+                    }
+                    crate::game::artifacts::instruction::BasicLandTypeTargetSet::ControlledLands => {
+                        targets.is_empty()
+                    }
                 }
         }
         Operation::ChooseCreatureType {
@@ -893,14 +953,25 @@ pub(super) fn validate_result_operands(
             }
             return Ok(());
         }
-        Operation::ReflexiveTrigger { body, .. } => {
+        Operation::ReflexiveTrigger {
+            targets: rt_targets,
+            target_groups: rt_target_groups,
+            body,
+            ..
+        } => {
             if catalog.schema_version() < 6 {
                 return Err(invalid_artifact(
                     "operation requires schema version 6+",
                 ));
             }
+            let (eff_targets, eff_groups) =
+                if !rt_targets.is_empty() || !rt_target_groups.is_empty() {
+                    (rt_targets.as_slice(), rt_target_groups.as_slice())
+                } else {
+                    (targets, target_groups)
+                };
             for op in body {
-                validate_result_operands(catalog, ability, targets, body, target_groups, op)?;
+                validate_result_operands(catalog, ability, eff_targets, body, eff_groups, op)?;
             }
             return Ok(());
         }

@@ -519,6 +519,7 @@ def _compile_residual_node_face(
             exact=not blocked,
             template_id=template_id,
             effects=(effect,),
+            runtime_coverage=("requires_effect_lowering",),
             mechanics=mechanics,
             residual_ids=blocked,
             capability_dependencies=gate.capabilities,

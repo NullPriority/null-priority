@@ -47,6 +47,7 @@ pub enum ExtendedReduction {
     DistinctTypes,
     DistinctSubtypes,
     DistinctColors,
+    Distinct(EffectiveStat),
     MaximumManaValue,
     SumManaValue,
 }
@@ -62,6 +63,7 @@ impl From<QueryReduction> for ExtendedReduction {
             QueryReduction::DistinctTypes => Self::DistinctTypes,
             QueryReduction::DistinctSubtypes => Self::DistinctSubtypes,
             QueryReduction::DistinctColors => Self::DistinctColors,
+            QueryReduction::Distinct(stat) => Self::Distinct(stat),
             QueryReduction::MaximumManaValue => Self::MaximumManaValue,
             QueryReduction::SumManaValue => Self::SumManaValue,
         }
@@ -124,6 +126,7 @@ pub fn read_quantity_wide(
         | QueryDomain::TurnHistory(_)
         | QueryDomain::SourceCounter { .. }
         | QueryDomain::SourceTotalCounters
+        | QueryDomain::SourceStat { .. }
         | QueryDomain::ControllerExperienceCounters
         | QueryDomain::ControllerSpeed
         | QueryDomain::OpponentCount
@@ -338,6 +341,16 @@ pub fn read_quantity_wide(
                 .copied()
                 .fold(0u32, u32::saturating_add);
             Ok(Some(i64::from(count)))
+        }
+        QueryDomain::SourceStat { characteristic } => {
+            quantity.validate()?;
+            let Some(source) = context.source else {
+                return Ok(None);
+            };
+            let Some(value) = read_source_stat(state, catalog, source, *characteristic)? else {
+                return Ok(None);
+            };
+            Ok(Some(i64::from(value)))
         }
         QueryDomain::ControllerExperienceCounters => {
             quantity.validate()?;
@@ -666,6 +679,7 @@ pub(crate) fn reduce_extended<'a>(
     let mut distinct_types = BTreeSet::<CardType>::new();
     let mut distinct_subtypes = BTreeSet::<String>::new();
     let mut distinct_colors = [false; 5];
+    let mut distinct_stats = BTreeSet::<i32>::new();
     let mut maximum_mana_value: Option<u32> = None;
     let mut sum_mana_value = 0i64;
     for member in members {
@@ -784,7 +798,8 @@ pub(crate) fn reduce_extended<'a>(
             }
             ExtendedReduction::Maximum(characteristic)
             | ExtendedReduction::Minimum(characteristic)
-            | ExtendedReduction::Sum(characteristic) => {
+            | ExtendedReduction::Sum(characteristic)
+            | ExtendedReduction::Distinct(characteristic) => {
                 let facts = completed
                     .ok_or_else(|| unsupported("stat reduction requires completed facts"))?;
                 let value = match characteristic {
@@ -801,6 +816,9 @@ pub(crate) fn reduce_extended<'a>(
                     }
                     ExtendedReduction::Minimum(_) => {
                         minimum = Some(minimum.map_or(value, |prior| prior.min(value)));
+                    }
+                    ExtendedReduction::Distinct(_) => {
+                        distinct_stats.insert(value);
                     }
                     ExtendedReduction::Count
                     | ExtendedReduction::MaximumNameCount
@@ -829,6 +847,8 @@ pub(crate) fn reduce_extended<'a>(
             i64::try_from(distinct_colors.into_iter().filter(|present| *present).count())
                 .map_err(|_| invalid_state("distinct color count overflow"))?
         }
+        ExtendedReduction::Distinct(_) => i64::try_from(distinct_stats.len())
+            .map_err(|_| invalid_state("distinct stat count overflow"))?,
         ExtendedReduction::MaximumManaValue => i64::from(maximum_mana_value.unwrap_or(0)),
         ExtendedReduction::SumManaValue => sum_mana_value,
     })
@@ -913,6 +933,7 @@ pub fn public_condition_holds(
                 | QueryDomain::TurnHistory(_)
                 | QueryDomain::SourceCounter { .. }
                 | QueryDomain::SourceTotalCounters
+                | QueryDomain::SourceStat { .. }
                 | QueryDomain::ControllerExperienceCounters
                 | QueryDomain::ControllerSpeed
                 | QueryDomain::OpponentCount
@@ -1220,6 +1241,12 @@ pub fn public_condition_holds(
                         && player.id != context.controller
                         && controller.life > player.life
                 }))
+        }
+        PublicCondition::IsNight => Ok(state.is_night()),
+        PublicCondition::TargetMatches { .. } | PublicCondition::TargetEnteredThisTurn { .. } => {
+            Err(unsupported(
+                "target-slot public condition requires resolving stack entry context",
+            ))
         }
         PublicCondition::UniquePlayerMaximum { metric } => {
             let mut counts = BTreeMap::<SeatId, i64>::new();

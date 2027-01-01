@@ -34,6 +34,8 @@ impl CostSlotId {
     pub const CONSPIRE_TAP: Self = Self(u16::MAX - 1);
     /// Reserved for CR 702.166 Bargain optional sacrifice payments.
     pub const BARGAIN_SACRIFICE: Self = Self(u16::MAX - 2);
+    /// Reserved for CR 702.49 Ninjutsu unblocked-attacker return payments.
+    pub const NINJUTSU_RETURN: Self = Self(u16::MAX - 3);
 }
 
 /// Additional object operands only. The owning spell/activation still supplies
@@ -1701,7 +1703,9 @@ fn is_five_color_any_output(output: &ManaOutput) -> bool {
 fn is_admitted_sacrifice_output(output: &ManaOutput) -> bool {
     match output {
         ManaOutput::FixedBundle(bundle) => bundle.iter().any(|&amount| amount > 0),
-        ManaOutput::MultipleOfOneColor { .. } => output.validate().is_ok(),
+        ManaOutput::MultipleOfOneColor { .. } | ManaOutput::Combination { .. } => {
+            output.validate().is_ok()
+        }
         _ => is_five_color_any_output(output),
     }
 }
@@ -1727,13 +1731,18 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
             bundle.iter().copied().map(u64::from).sum::<u64>() >= 1
         }
         ManaOutput::MultipleOfOneColor { .. }
+        | ManaOutput::Combination { .. }
         | ManaOutput::Quantity { .. }
         | ManaOutput::ControlledLandSubtypePair { .. }
         | ManaOutput::ControlledCreatureThreshold { .. }
         | ManaOutput::PublicBoard { .. }
         | ManaOutput::OpponentsAttackedThisTurn { .. }
+        | ManaOutput::StorageSplit { .. }
+        | ManaOutput::Scalar { .. }
         | ManaOutput::OneEachFromDomain { .. } => output.validate().is_ok(),
-        ManaOutput::ChosenColor => false,
+        ManaOutput::ChosenColor
+        | ManaOutput::LandPotential { .. }
+        | ManaOutput::LandPlayThisTurn { .. } => false,
     };
     if cost.tap_source
         && !cost.sacrifice_source
@@ -2000,7 +2009,29 @@ impl CostDeclaration {
             }
         }
         let modes = self.modes();
+        if self.entwine_paid {
+            let Some(entwine) = cost.and_then(|spec| spec.entwine.as_ref()) else {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "entwine_paid requires an authored Entwine cost",
+                ));
+            };
+            if modes != entwine.mode_ids.as_slice() {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Declared modes must match all entwine mode_ids in order when entwine is paid",
+                ));
+            }
+        }
         if !modes.is_empty() {
+            if let Some(entwine) = cost.and_then(|spec| spec.entwine.as_ref()) {
+                if !self.entwine_paid && modes.iter().any(|mode| !entwine.mode_ids.contains(mode)) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Declared modes must belong to entwine mode_ids",
+                    ));
+                }
+            }
             if let Some(repeatable) = cost.and_then(|spec| spec.repeatable_modes.as_ref()) {
                 if modes.len() > usize::from(repeatable.count)
                     || modes.iter().any(|mode| !repeatable.mode_ids.contains(mode))
@@ -3553,6 +3584,68 @@ mod tests {
                 mana: generic(0),
             }
             .validate()
+            .is_err()
+        );
+
+        // CostDeclaration enforces entwine_paid mode selection and round-trips cleanly.
+        let paid_ok = CostDeclaration {
+            entwine_paid: true,
+            declared_modes: vec![ModeId(0), ModeId(1)],
+            ..CostDeclaration::default()
+        };
+        assert!(paid_ok.validate_for(Some(&entwine)).is_ok());
+        let encoded_decl =
+            serde_json::to_string(&paid_ok).expect("serialize entwine CostDeclaration");
+        let decoded_decl: CostDeclaration =
+            serde_json::from_str(&encoded_decl).expect("deserialize entwine CostDeclaration");
+        assert_eq!(decoded_decl, paid_ok);
+
+        // Reject missing cost spec, empty modes, partial modes, and reversed mode order when paid.
+        assert!(paid_ok.validate_for(None).is_err());
+        assert!(
+            CostDeclaration {
+                entwine_paid: true,
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&entwine))
+            .is_err()
+        );
+        assert!(
+            CostDeclaration {
+                entwine_paid: true,
+                mode: Some(ModeId(0)),
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&entwine))
+            .is_err()
+        );
+        assert!(
+            CostDeclaration {
+                entwine_paid: true,
+                declared_modes: vec![ModeId(1), ModeId(0)],
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&entwine))
+            .is_err()
+        );
+
+        // Unpaid declaration accepts a single in-range mode and rejects an out-of-range mode.
+        assert!(
+            CostDeclaration {
+                entwine_paid: false,
+                mode: Some(ModeId(0)),
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&entwine))
+            .is_ok()
+        );
+        assert!(
+            CostDeclaration {
+                entwine_paid: false,
+                mode: Some(ModeId(2)),
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&entwine))
             .is_err()
         );
     }

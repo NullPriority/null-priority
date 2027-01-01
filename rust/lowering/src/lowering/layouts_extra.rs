@@ -433,10 +433,9 @@ pub fn lower_extra_layout_ability(
             }
             if ability.event == EVENT_MUTATED_SELF {
                 let _event = lower_mutate_trigger_event(ctx, ability)?;
-                return Err(LoweringError::native(format!(
-                    "Mutate trigger (TriggerEvent::SelfMutated exists in artifacts and lowers via lower_mutate_trigger_event) requires: {}",
-                    mutate_missing_ast_summary()
-                )));
+                // Defer to `triggers::lower_trigger` so `mod.rs` packages the full
+                // executable triggered ability (targets + effects + `TriggerEvent::SelfMutated`).
+                return Ok(None);
             }
             if ability
                 .effects
@@ -3685,12 +3684,7 @@ mod tests {
         with_cond.event_condition = Some(json!({"field": "source", "op": "eq", "value": "self"}));
         assert!(lower_mutate_trigger_event(&ctx, &with_cond).is_err());
 
-        let err = lower_extra_layout_ability(&ctx, &trigger).unwrap_err();
-        assert!(err.message.contains("TriggerEvent::SelfMutated"));
-        assert!(err.message.contains("lower_mutate_trigger_event"));
-        assert!(err.message.contains("Operation::MutateMerge"));
-        assert!(err.message.contains("Card.merged_cards"));
-        assert!(err.message.contains("events/occurrences.rs"));
+        assert_eq!(lower_extra_layout_ability(&ctx, &trigger).unwrap(), None);
     }
 
     #[test]

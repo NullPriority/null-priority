@@ -234,8 +234,12 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::LegendRuleExemption { .. }
         | AbilityKind::CounterProhibition { .. }
         | AbilityKind::ToughnessAssignment { .. }
+        | AbilityKind::AttachedActivationRule { .. }
+        | AbilityKind::TargetProhibition { .. }
         | AbilityKind::Splice { .. }
         | AbilityKind::TokenCreationReplacement { .. }
+        | AbilityKind::LifeReplacement { .. }
+        | AbilityKind::ActionPermissionRule { .. }
         | AbilityKind::ActivationCost { .. }
         | AbilityKind::Entry { .. }
         | AbilityKind::Ascend
@@ -842,6 +846,14 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             }
         )
     });
+    let has_creature_type_designation = card.abilities.iter().any(|ability| {
+        matches!(
+            ability.kind,
+            AbilityKind::Entry {
+                rule: super::EntryRule::ChooseCreatureType { .. }
+            }
+        )
+    });
     let has_bestow = version >= 6
         && card.abilities.iter().any(|ability| {
             matches!(
@@ -1090,6 +1102,74 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                                 &invalid,
                             )?;
                         }
+                        if let super::ManaOutput::StorageSplit { .. } = output {
+                            if version < 6 {
+                                return Err(invalid("storage split mana output requires schema-v6"));
+                            }
+                            output.validate().map_err(&invalid)?;
+                        }
+                        if let super::ManaOutput::Combination { .. } = output {
+                            if version < 6 {
+                                return Err(invalid("combination mana output requires schema-v6"));
+                            }
+                            output.validate().map_err(&invalid)?;
+                        }
+                        if matches!(
+                            output,
+                            super::ManaOutput::LandPotential { .. }
+                                | super::ManaOutput::LandPlayThisTurn { .. }
+                        ) {
+                            if version < 6 {
+                                return Err(invalid(
+                                    "land potential or land-play mana output requires schema-v6",
+                                ));
+                            }
+                            output.validate().map_err(&invalid)?;
+                        }
+                        if let super::ManaOutput::Scalar { amount, .. } = output {
+                            if version < 6 {
+                                return Err(invalid("scalar mana output requires schema-v6"));
+                            }
+                            output.validate().map_err(&invalid)?;
+                            match amount {
+                                super::activation::ScalarManaAmount::Quantity { quantity } => {
+                                    check_quantity_version(
+                                        quantity,
+                                        version,
+                                        "scalar mana quantity requires schema-v4 or schema-v5",
+                                        "scalar mana quantity requires schema-v6",
+                                        &invalid,
+                                    )?;
+                                }
+                                super::activation::ScalarManaAmount::PaidSacrificeManaValue => {
+                                    let sac_count = ability
+                                        .costs
+                                        .as_ref()
+                                        .map(|spec| {
+                                            spec.objects
+                                                .iter()
+                                                .filter(|cost| {
+                                                    matches!(
+                                                        cost,
+                                                        super::cost::ObjectCost::Sacrifice { .. }
+                                                    ) || matches!(
+                                                        cost,
+                                                        super::cost::ObjectCost::Selected { term }
+                                                            if term.operation == super::selected_cost::SelectedOperation::Sacrifice
+                                                                && term.count == 1
+                                                    )
+                                                })
+                                                .count()
+                                        })
+                                        .unwrap_or(0);
+                                    if sac_count != 1 {
+                                        return Err(invalid(
+                                            "paid sacrifice mana value requires exactly one single-object sacrifice cost",
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                         if matches!(output, super::ManaOutput::ChosenColor)
                             && (version < 5 || !has_color_designation)
                         {
@@ -1221,6 +1301,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     &modifier.recipients,
                     version,
                     has_color_designation,
+                    has_creature_type_designation,
                     has_attachment_form,
                     &invalid,
                 )?;
@@ -1334,6 +1415,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     &modifier.base.recipients,
                     version,
                     has_color_designation,
+                    has_creature_type_designation,
                     has_attachment_form,
                     &invalid,
                 )?;
@@ -1396,6 +1478,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                         &modifier.base.recipients,
                         version,
                         has_color_designation,
+                        has_creature_type_designation,
                         has_attachment_form,
                         &invalid,
                     )?;
@@ -1501,6 +1584,25 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 )?;
                 rule.validate().map_err(|error| invalid(&error.to_string()))?;
             }
+            AbilityKind::AttachedActivationRule { .. } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "attached activation rule requires schema-v6",
+                    &invalid,
+                )?;
+            }
+            AbilityKind::TargetProhibition { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "target prohibition requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
             AbilityKind::Splice { spec } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 check_schema_min(version, 6, "splice requires schema-v6", &invalid)?;
@@ -1512,6 +1614,26 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     version,
                     6,
                     "token creation replacement requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::LifeReplacement { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "life replacement requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::ActionPermissionRule { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "action permission rule requires schema-v6",
                     &invalid,
                 )?;
                 rule.validate().map_err(|error| invalid(&error.to_string()))?;
@@ -1583,7 +1705,11 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::LegendRuleExemption { .. }
                             | AbilityKind::CounterProhibition { .. }
                             | AbilityKind::ToughnessAssignment { .. }
+                            | AbilityKind::AttachedActivationRule { .. }
+                            | AbilityKind::TargetProhibition { .. }
                             | AbilityKind::TokenCreationReplacement { .. }
+                            | AbilityKind::LifeReplacement { .. }
+                            | AbilityKind::ActionPermissionRule { .. }
                     )
                 })));
     if version >= 5 && land && !distinct_intrinsic_mana(card, mana_count) {
@@ -1719,6 +1845,20 @@ fn validate_ability_costs(
         }
     };
     checked.map_err(|error| invalid(&error.to_string()))?;
+    if let Some(entwine) = &cost.entwine {
+        if ability.allow_repeat_modes
+            || ability.modes.len() != entwine.mode_ids.len()
+            || !ability
+                .modes
+                .iter()
+                .map(|mode| mode.id)
+                .eq(entwine.mode_ids.iter().copied())
+        {
+            return Err(invalid(
+                "EntwineCostSpec mode_ids must match authored modes in order without repeat",
+            ));
+        }
+    }
     if version < 4 && (cost.x_units != 0 || cost.kicker.is_some()) {
         return Err(invalid("announced X or Kicker requires schema-v4"));
     }
@@ -2018,6 +2158,7 @@ fn validate_recipient_binding(
     recipients: &RecipientBinding,
     version: u16,
     has_color_designation: bool,
+    has_creature_type_designation: bool,
     has_attachment_form: bool,
     invalid: &impl Fn(&str) -> ArtifactError,
 ) -> Result<(), ArtifactError> {
@@ -2028,6 +2169,18 @@ fn validate_recipient_binding(
         RecipientBinding::BattlefieldOfChosenColor { .. } if !has_color_designation => {
             return Err(invalid(
                 "chosen-color modifier requires the same source's entry designation",
+            ));
+        }
+        RecipientBinding::BattlefieldOfChosenCreatureType { .. } if version < 6 => {
+            return Err(invalid(
+                "chosen-creature-type modifier requires schema-v6",
+            ));
+        }
+        RecipientBinding::BattlefieldOfChosenCreatureType { .. }
+            if !has_creature_type_designation =>
+        {
+            return Err(invalid(
+                "chosen-creature-type modifier requires the same source's entry designation",
             ));
         }
         RecipientBinding::AttachedObject { .. } if !has_attachment_form => {

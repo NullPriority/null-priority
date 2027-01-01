@@ -449,7 +449,10 @@ impl<'a> LibraryChoice<'a> {
                         None,
                         None,
                     ),
-                    PrivateOperand::Library(LibrarySelection::SearchLibrary { .. }) => (
+                    PrivateOperand::Library(
+                        LibrarySelection::SearchLibrary { .. }
+                            | LibrarySelection::SearchTargetedLibrary { .. },
+                    ) => (
                         "library",
                         "search_library",
                         "Choose cards from the search",
@@ -494,17 +497,25 @@ impl<'a> LibraryChoice<'a> {
                         if search.placement == LandPlacement::HandRevealed
                 ) {
                     context["search_spec"] = json!({"destination": "hand", "reveal": true});
-                } else if let PrivateOperand::Library(LibrarySelection::SearchLibrary {
-                    destination,
-                    reveal,
-                    ..
-                }) = operand
+                } else if let PrivateOperand::Library(
+                    LibrarySelection::SearchLibrary {
+                        destination,
+                        reveal,
+                        ..
+                    }
+                    | LibrarySelection::SearchTargetedLibrary {
+                        destination,
+                        reveal,
+                        ..
+                    },
+                ) = operand
                 {
                     let destination = match destination {
                         LibrarySearchDestination::Hand => "hand",
                         LibrarySearchDestination::Battlefield
                         | LibrarySearchDestination::BattlefieldTapped => "battlefield",
                         LibrarySearchDestination::Graveyard => "graveyard",
+                        LibrarySearchDestination::Exile => "exile",
                         LibrarySearchDestination::LibraryTop
                         | LibrarySearchDestination::LibraryThird => "library",
                     };

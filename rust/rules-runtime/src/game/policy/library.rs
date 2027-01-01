@@ -201,7 +201,8 @@ pub(super) fn private_selection(
                         | LibrarySelection::TopOptionalSlotsToHandAndRest { .. }
                         | LibrarySelection::TopToHandAndTop { .. }
                         | LibrarySelection::TopOptionalGraveyard { .. }
-                        | LibrarySelection::SearchLibrary { .. },
+                        | LibrarySelection::SearchLibrary { .. }
+                        | LibrarySelection::SearchTargetedLibrary { .. },
                 ) => draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::Hand(
                     HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
@@ -253,7 +254,10 @@ pub(super) fn private_selection(
                 };
             useful.min(ranked.len())
         }
-        PrivateOperand::Library(LibrarySelection::SearchLibrary { max_count, .. }) => {
+        PrivateOperand::Library(
+            LibrarySelection::SearchLibrary { max_count, .. }
+            | LibrarySelection::SearchTargetedLibrary { max_count, .. },
+        ) => {
             usize::from(*max_count)
                 .min(usize::from(slot.max))
                 .min(ranked.len())

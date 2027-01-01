@@ -348,7 +348,12 @@ pub(crate) fn lower_monstrosity(
 ) -> LoweringResult<Operation> {
     let spec = parse_monstrosity(ctx.schema_version, map)?;
     reject_monstrosity_targets(targets)?;
-    Err(LoweringError::native(spec.missing_variant_diagnostic()))
+    match spec.amount {
+        MonstrosityAmountSpec::Fixed(amount) => Ok(Operation::Monstrosity { amount }),
+        MonstrosityAmountSpec::PublicQueryEffectAmount { .. } => {
+            Err(LoweringError::native(spec.missing_variant_diagnostic()))
+        }
+    }
 }
 
 #[cfg(test)]

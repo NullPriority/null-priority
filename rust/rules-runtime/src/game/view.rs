@@ -1082,6 +1082,7 @@ fn simple_equipment_advice(
         RecipientBinding::AttachedObject { .. }
         | RecipientBinding::Battlefield { .. }
         | RecipientBinding::BattlefieldOfChosenColor { .. }
+        | RecipientBinding::BattlefieldOfChosenCreatureType { .. }
         | RecipientBinding::SourceObject { .. }
         | RecipientBinding::SoulbondPair { .. }
         | RecipientBinding::SourceRingBearerObject { .. }

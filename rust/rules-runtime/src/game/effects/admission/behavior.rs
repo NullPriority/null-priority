@@ -352,6 +352,44 @@ pub(super) fn validate_modifiers(
                 ));
             }
         }
+        Operation::ModifyTargetBoundSelection {
+            selector,
+            modifier,
+            ..
+        } => {
+            use crate::game::artifacts::instruction::TargetBoundSelection;
+            let (target_slot, predicate, expects_player) = match selector {
+                TargetBoundSelection::SameNameAsTarget { target, predicate } => {
+                    (usize::from(*target), predicate, false)
+                }
+                TargetBoundSelection::ControlledByTargetPlayer { target, predicate } => {
+                    (usize::from(*target), predicate, true)
+                }
+            };
+            predicate.validate()?;
+            if !battlefield_only(predicate)
+                || !modifier.is_valid()
+                || (version < 6 && !modifier.granted_abilities.is_empty())
+            {
+                return Err(invalid_artifact(
+                    "invalid target-bound selection modifier",
+                ));
+            }
+            let Some(req) = targets.get(target_slot) else {
+                return Err(invalid_artifact(
+                    "target-bound selection modifier references missing target slot",
+                ));
+            };
+            let is_player = matches!(
+                req,
+                TargetRequirement::Player | TargetRequirement::OpponentPlayer
+            );
+            if expects_player != is_player {
+                return Err(invalid_artifact(
+                    "target-bound selection modifier target kind mismatch",
+                ));
+            }
+        }
         Operation::ModifySelectionDynamic {
             predicate,
             keywords,
@@ -468,6 +506,16 @@ pub(super) fn validate_modifiers(
                 ));
             }
             restriction.validate(version)?;
+        }
+        Operation::OfferGraftCounterMovement => {
+            if version < 6
+                || !matches!(ability.kind, AbilityKind::Triggered { .. })
+                || !targets.is_empty()
+            {
+                return Err(invalid_artifact(
+                    "graft counter movement requires an untargeted V6 triggered ability",
+                ));
+            }
         }
         Operation::AddEventObjectCounters { .. } => {
             if version < 6 || !matches!(ability.kind, AbilityKind::Triggered { .. }) {

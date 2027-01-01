@@ -324,6 +324,7 @@ impl TriggerEvent {
                             } => (1, 1),
                             Timing::Attack { .. } => (2, 0),
                             Timing::Block { .. } => (3, 0),
+                            Timing::BecomesBlocked { .. } => (3, 1),
                             Timing::TurnedFaceUp { .. } => (4, 0),
                             Timing::SelfCombatDamage { .. } => (5, 0),
                             Timing::Sacrificed { .. } => (6, 0),
@@ -335,6 +336,8 @@ impl TriggerEvent {
                             Timing::Step { .. } => (11, 0),
                             Timing::Draw { .. } => (12, 0),
                             Timing::LeaveGraveyard { .. } => (13, 0),
+                            Timing::CardCycled { .. } => (14, 0),
+                            Timing::LandPlayed { .. } => (15, 0),
                             _ => return false,
                         };
                         subscription.cardinality == Cardinality::EachMember

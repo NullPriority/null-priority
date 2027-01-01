@@ -98,6 +98,28 @@ pub(super) fn operation_target_is_supported(
                 TargetRequirement::Player | TargetRequirement::OpponentPlayer
             )
         }
+        Operation::Library {
+            instruction:
+                LibraryInstruction::Selection {
+                    selection:
+                        crate::game::artifacts::private_selection::LibrarySelection::SearchTargetedLibrary {
+                            library_player_slot,
+                            name_target_slot,
+                            ..
+                        },
+                },
+        } if schema_version >= 6 => {
+            if library_player_slot.is_some() {
+                matches!(
+                    requirement,
+                    TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                )
+            } else if name_target_slot.is_some() {
+                permanent
+            } else {
+                false
+            }
+        }
         Operation::Damage { .. }
         | Operation::DamageAmount { .. }
         | Operation::DamageWithDeathExile { .. } => {
@@ -442,6 +464,16 @@ pub(super) fn operation_target_is_supported(
         Operation::SwitchPowerToughness { .. } if schema_version >= 6 => permanent,
         Operation::RequireBlockingThisCombat { .. } if schema_version >= 6 => creature,
         Operation::OfferModularCounterTransfer { .. } if schema_version >= 6 => permanent,
+        Operation::ChooseBasicLandType {
+            targets: crate::game::artifacts::instruction::BasicLandTypeTargetSet::Target0,
+            ..
+        } if schema_version >= 6 => matches!(
+            requirement,
+            TargetRequirement::Object { predicate }
+                if battlefield_only(predicate)
+                    && (predicate.types_all.contains(&CardType::Land)
+                        || predicate.types_any == [CardType::Land])
+        ),
         Operation::ChooseCreatureType { effect, .. } if schema_version >= 6 => match effect {
             CreatureTypeChoiceEffect::SetSubtypes {
                 targets: CreatureTypeTargetSet::Target0,
@@ -580,6 +612,19 @@ pub(super) fn operation_target_is_supported(
                 && predicate.controller == ControllerRelation::ContextController)
         }
         Operation::ModifyTargetSubtypes { .. } => creature,
+        Operation::ModifyTargetBoundSelection { selector, .. } if schema_version >= 6 => {
+            match selector {
+                crate::game::artifacts::instruction::TargetBoundSelection::ControlledByTargetPlayer { .. } => {
+                    matches!(
+                        requirement,
+                        TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                    )
+                }
+                crate::game::artifacts::instruction::TargetBoundSelection::SameNameAsTarget { .. } => {
+                    permanent
+                }
+            }
+        }
         Operation::GrantDeclarationRestriction { .. } if schema_version >= 6 => {
             creature
                 || matches!(

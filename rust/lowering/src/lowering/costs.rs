@@ -32,9 +32,10 @@ use super::predicates::{lower_object_predicate, lower_object_predicate_ext, pars
 use super::quantities::{lower_counter_kind, lower_public_condition};
 use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
 use _np_rules_native::game::artifacts::cost::{
-    BargainCostSpec, ConspireCostSpec, CostSlotId, CostSpec, EscalateCostSpec, EscalateKind,
-    ExtendedManaCost, GiftCostSpec, GiftKind, KickerEntryCounterSpec, KickerEntryKeyword, ModeId,
-    ModeManaPriceSpec, ObjectCost, RepeatableAddon, RepeatableModeSpec, parse_special_mana_symbol,
+    BargainCostSpec, ConspireCostSpec, CostSlotId, CostSpec, EntwineCostSpec, EscalateCostSpec,
+    EscalateKind, ExtendedManaCost, GiftCostSpec, GiftKind, KickerEntryCounterSpec,
+    KickerEntryKeyword, ModeId, ModeManaPriceSpec, ObjectCost, RepeatableAddon, RepeatableModeSpec,
+    parse_special_mana_symbol,
 };
 use _np_rules_native::game::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, DamageHistoryFilter, MAX_ANY_OF_BRANCHES,
@@ -1992,6 +1993,43 @@ fn lower_tiered_mode_mana_prices(
     Ok(spec)
 }
 
+fn lower_entwine_cost(
+    schema_version: u16,
+    schema_obj: &Map<String, Value>,
+    ability: &AbilityIR,
+) -> LoweringResult<EntwineCostSpec> {
+    let parsed = additional::parse_entwine_cost_carrier(schema_version, schema_obj)?;
+    validate_spell_cost_ability(ability, "Entwine cost carrier")?;
+    let inner = schema_obj["entwine"]
+        .as_object()
+        .ok_or_else(|| LoweringError::native("entwine carrier must be an object"))?;
+    let mode_ids = parse_contiguous_mode_ids(&inner["mode_ids"], 2, "entwine.mode_ids")?;
+    if !ability.modes.is_empty() {
+        if ability.modes.len() != mode_ids.len() {
+            return Err(LoweringError::native(
+                "entwine.mode_ids count does not match ability.modes",
+            ));
+        }
+        for (idx, mode) in ability.modes.iter().enumerate() {
+            if let Some(id) = mode.get("mode_id").and_then(Value::as_str) {
+                let expected = format!("mode_{}", idx + 1);
+                if id != expected {
+                    return Err(LoweringError::native(format!(
+                        "entwine ability.modes[{idx}].mode_id must be {expected:?}, got {id:?}"
+                    )));
+                }
+            }
+        }
+    }
+    let spec = EntwineCostSpec {
+        mode_ids,
+        mana: parsed.mana,
+    };
+    spec.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(spec)
+}
+
 fn lower_escalate_cost(
     schema_version: u16,
     schema_obj: &Map<String, Value>,
@@ -2246,12 +2284,20 @@ pub fn lower_spell_cost(
         .as_object()
         .ok_or_else(|| LoweringError::native("Unsupported additional spell price envelope"))?;
     if ctx.schema_version >= 6 && schema_obj.contains_key("entwine") {
-        let spec =
-            additional::parse_entwine_cost_carrier(ctx.schema_version, schema_obj)?;
-        return Err(LoweringError::native(format!(
-            "Entwine cost carrier (mode_ids={:?}) has no CostSpec::entwine field yet",
-            spec.mode_ids
-        )));
+        let entwine = lower_entwine_cost(ctx.schema_version, schema_obj, ability)?;
+        let spec = CostSpec {
+            objects,
+            x_units,
+            kicker,
+            addons,
+            payment_modifiers: Vec::new(),
+            extended_mana,
+            entwine: Some(entwine),
+            ..Default::default()
+        };
+        spec.validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(Some(spec));
     }
     if ctx.schema_version >= 6 && schema_obj.contains_key("spree") {
         let parsed = additional::parse_spree_cost_carrier(ctx.schema_version, schema_obj)?;
@@ -8738,7 +8784,7 @@ mod tests {
             .to_string();
         assert!(amvl_err.contains("announced_mana_value_limit"));
 
-        // Fail closed on entwine, spree, alternative_additional_cost, and targeted-fixed
+        // Lower entwine (CR 702.42a) and fail closed on targeted-fixed
         let plain_rec = base_record("oid", "Plain.", Some("{1}{U}"));
         let entwine_ab = AbilityIR {
             key: "oid:spell:front".to_string(),
@@ -8748,6 +8794,10 @@ mod tests {
             active_zone: "stack".to_string(),
             destination: Some("graveyard".to_string()),
             trust_level: "trusted".to_string(),
+            modes: vec![
+                json!({"mode_id": "mode_1"}),
+                json!({"mode_id": "mode_2"}),
+            ],
             cost_schema: Some(json!({
                 "entwine": {
                     "mana": {"GENERIC": 2, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0},
@@ -8758,13 +8808,112 @@ mod tests {
             ..AbilityIR::default()
         };
         let entwine_prog = base_program("oid", "Plain.", Some("{1}{U}"), vec![entwine_ab.clone()]);
-        let entwine_err = lower_spell_cost(
+        let entwine_spec = lower_spell_cost(
             &LoweringContext::new(&plain_rec, &entwine_prog, 6),
             &entwine_ab,
         )
-        .expect_err("entwine must fail closed")
-        .to_string();
-        assert!(entwine_err.contains("CostSpec::entwine"));
+        .expect("entwine v6 must lower")
+        .expect("expected CostSpec");
+        assert_eq!(
+            entwine_spec.entwine,
+            Some(EntwineCostSpec {
+                mode_ids: vec![ModeId(0), ModeId(1)],
+                mana: ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                },
+            })
+        );
+        let encoded_entwine =
+            serde_json::to_string(&entwine_spec).expect("serialize lowered entwine CostSpec");
+        let decoded_entwine: CostSpec =
+            serde_json::from_str(&encoded_entwine).expect("deserialize lowered entwine CostSpec");
+        assert_eq!(decoded_entwine, entwine_spec);
+
+        // Fail closed on v5, zero mana, mismatched mode count, mismatched mode_id, non-contiguous mode_ids, extra keys, and untrusted ability.
+        assert!(
+            lower_spell_cost(
+                &LoweringContext::new(&plain_rec, &entwine_prog, 5),
+                &entwine_ab,
+            )
+            .is_err()
+        );
+        let mut zero_entwine = entwine_ab.clone();
+        zero_entwine.cost_schema = Some(json!({
+            "entwine": {
+                "mana": {"GENERIC": 0, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0},
+                "mode_ids": ["mode_1", "mode_2"],
+                "schema_version": 1
+            }
+        }));
+        assert!(
+            lower_spell_cost(
+                &LoweringContext::new(&plain_rec, &entwine_prog, 6),
+                &zero_entwine,
+            )
+            .is_err()
+        );
+        let mut bad_modes_entwine = entwine_ab.clone();
+        bad_modes_entwine.modes.push(json!({"mode_id": "mode_3"}));
+        assert!(
+            lower_spell_cost(
+                &LoweringContext::new(&plain_rec, &entwine_prog, 6),
+                &bad_modes_entwine,
+            )
+            .is_err()
+        );
+        let mut bad_mode_id_entwine = entwine_ab.clone();
+        bad_mode_id_entwine.modes = vec![
+            json!({"mode_id": "mode_2"}),
+            json!({"mode_id": "mode_1"}),
+        ];
+        assert!(
+            lower_spell_cost(
+                &LoweringContext::new(&plain_rec, &entwine_prog, 6),
+                &bad_mode_id_entwine,
+            )
+            .is_err()
+        );
+        let mut non_contig_entwine = entwine_ab.clone();
+        non_contig_entwine.cost_schema = Some(json!({
+            "entwine": {
+                "mana": {"GENERIC": 2, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0},
+                "mode_ids": ["mode_1", "mode_3"],
+                "schema_version": 1
+            }
+        }));
+        assert!(
+            lower_spell_cost(
+                &LoweringContext::new(&plain_rec, &entwine_prog, 6),
+                &non_contig_entwine,
+            )
+            .is_err()
+        );
+        let mut extra_key_entwine = entwine_ab.clone();
+        extra_key_entwine.cost_schema = Some(json!({
+            "entwine": {
+                "mana": {"GENERIC": 2, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0},
+                "mode_ids": ["mode_1", "mode_2"],
+                "schema_version": 1
+            },
+            "extra": {}
+        }));
+        assert!(
+            lower_spell_cost(
+                &LoweringContext::new(&plain_rec, &entwine_prog, 6),
+                &extra_key_entwine,
+            )
+            .is_err()
+        );
+        let mut untrusted_entwine = entwine_ab.clone();
+        untrusted_entwine.trust_level = "arbiter".to_string();
+        assert!(
+            lower_spell_cost(
+                &LoweringContext::new(&plain_rec, &entwine_prog, 6),
+                &untrusted_entwine,
+            )
+            .is_err()
+        );
 
         let targeted_ab = AbilityIR {
             event: "cast.cost.modify".to_string(),

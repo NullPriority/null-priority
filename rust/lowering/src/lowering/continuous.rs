@@ -30,6 +30,7 @@ pub(crate) mod attachment;
 mod anthem;
 mod declarations;
 mod conditionals;
+pub(crate) mod land_type;
 pub(crate) mod printed_keywords;
 pub(crate) mod static_effects;
 
@@ -67,6 +68,7 @@ use static_effects::{
     lower_legend_rule_exemption, lower_leveler_bands, lower_station_symbols,
     lower_trigger_multiplier, lower_unlimited_hand_size,
 };
+use land_type::{HANDLER_BASIC_LAND_TYPE_SETTING, lower_basic_land_type_setting};
 
 pub(super) const EVENT_EVALUATE: &str = "characteristics.evaluate";
 pub(super) const EVENT_CONTINUOUS: &str = "continuous";
@@ -528,6 +530,9 @@ pub fn lower_continuous(
         (HANDLER_BASIC_LAND_TYPE_ADD_ALL_LANDS, 1) if ctx.schema_version >= 6 => {
             lower_basic_land_type_add_all_lands(ctx, ability, handler).map(Some)
         }
+        (HANDLER_BASIC_LAND_TYPE_SETTING, 1) if ctx.schema_version >= 6 => {
+            lower_basic_land_type_setting(ctx, ability, handler).map(Some)
+        }
         (HANDLER_CONTROLLER_EXPERIENCE, 1) if ctx.schema_version >= 6 => {
             lower_controller_experience(ctx, ability, handler).map(Some)
         }
@@ -562,6 +567,82 @@ pub fn lower_continuous(
                     predicate: spec.predicate,
                 },
             }))
+        }
+        (attachment::activation::HANDLER_ATTACHED_ACTIVATION_RULE_V1, 1)
+            if ctx.schema_version >= 6 =>
+        {
+            use _np_rules_native::game::artifacts::AttachedActivationScope;
+            let spec = attachment::activation::lower_attached_activation_rule_v1(
+                ctx, ability, handler,
+            )?;
+            let scope = match spec.scope {
+                attachment::activation::AttachedActivationScope::All => {
+                    AttachedActivationScope::All
+                }
+                attachment::activation::AttachedActivationScope::Nonmana => {
+                    AttachedActivationScope::Nonmana
+                }
+            };
+            Ok(Some(AbilityKind::AttachedActivationRule { scope }))
+        }
+        (static_effects::prohibitions_static_ascend_init::HANDLER_TARGET_PROHIBITION_V1, 1)
+            if ctx.schema_version >= 6 =>
+        {
+            use _np_rules_native::game::artifacts::{
+                TargetProhibitionAffected, TargetProhibitionControllerRelation,
+                TargetProhibitionRestriction, TargetProhibitionRule, TargetProhibitionSourceKind,
+            };
+            use static_effects::prohibitions_static_ascend_init::{
+                TargetProhibitionAffected as SpecAffected,
+                TargetProhibitionControllerRelation as SpecRelation,
+                TargetProhibitionSourceKind as SpecKind,
+                lower_target_prohibition_v1,
+            };
+            let spec = lower_target_prohibition_v1(ctx, ability, handler)?;
+            let restrictions = spec
+                .restrictions
+                .into_iter()
+                .map(|r| TargetProhibitionRestriction {
+                    schema_version: r.schema_version,
+                    affected: match r.affected {
+                        SpecAffected::Source => TargetProhibitionAffected::Source,
+                        SpecAffected::AttachedCreature => {
+                            TargetProhibitionAffected::AttachedCreature
+                        }
+                        SpecAffected::GraveyardCards => TargetProhibitionAffected::GraveyardCards,
+                        SpecAffected::ControlledCreatures => {
+                            TargetProhibitionAffected::ControlledCreatures
+                        }
+                        SpecAffected::Creatures => TargetProhibitionAffected::Creatures,
+                    },
+                    controller_relation: match r.controller_relation {
+                        SpecRelation::Any => TargetProhibitionControllerRelation::Any,
+                        SpecRelation::ActingOpponent => {
+                            TargetProhibitionControllerRelation::ActingOpponent
+                        }
+                        SpecRelation::SourceOpponent => {
+                            TargetProhibitionControllerRelation::SourceOpponent
+                        }
+                    },
+                    kinds: r
+                        .kinds
+                        .into_iter()
+                        .map(|k| match k {
+                            SpecKind::Ability => TargetProhibitionSourceKind::Ability,
+                            SpecKind::Spell => TargetProhibitionSourceKind::Spell,
+                        })
+                        .collect(),
+                    colors_any: r.colors_any,
+                    colors_none: r.colors_none,
+                    types_all: r.types_all,
+                    subtypes_all: r.subtypes_all,
+                    excludes_other_auras: r.excludes_other_auras,
+                })
+                .collect();
+            let rule = TargetProhibitionRule { restrictions };
+            rule.validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            Ok(Some(AbilityKind::TargetProhibition { rule }))
         }
         _ => {
             let map = has_exact_keys(

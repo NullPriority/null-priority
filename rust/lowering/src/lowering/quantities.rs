@@ -1,6 +1,7 @@
 //! Lower admitted `CardProgram` amount operands, public queries, and conditions.
 
 pub(crate) mod counter_amount;
+pub(crate) mod paid_object_activation;
 pub(crate) mod public_count;
 pub(crate) mod scalar;
 

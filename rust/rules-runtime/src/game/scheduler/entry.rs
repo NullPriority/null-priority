@@ -9,6 +9,10 @@ use crate::game::artifacts::{
     AbilityKind, CardDefinition, CardType, CastPermission, Catalog, Keyword, ManaColor,
     TopOfLibraryFilter,
 };
+use crate::game::effects::action_permission_rules::{
+    can_play_forest_from_own_graveyard,
+    has_battlefield_opponent_more_lands_top_library_land_permission,
+};
 use crate::game::effects::static_permissions::{
     StaticActionPermission, StaticPermissionSource, can_play_land_from_own_graveyard,
 };
@@ -702,7 +706,8 @@ fn validate_land_resume_permission(
                 actor,
                 announcement.source,
                 &static_permissions,
-            ) {
+            ) || can_play_forest_from_own_graveyard(state, catalog, actor, announcement.source)?
+            {
                 Ok(())
             } else {
                 Err(invalid_state(
@@ -718,7 +723,11 @@ fn validate_land_resume_permission(
                     "Saved library land entry is no longer the top card of its owner's library",
                 ));
             }
-            if has_battlefield_top_library_land_permission(state, catalog, actor)? {
+            if has_battlefield_top_library_land_permission(state, catalog, actor)?
+                || has_battlefield_opponent_more_lands_top_library_land_permission(
+                    state, catalog, actor,
+                )?
+            {
                 Ok(())
             } else {
                 Err(invalid_state(

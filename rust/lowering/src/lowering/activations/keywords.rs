@@ -12,9 +12,6 @@ use _np_rules_native::game::state::Zone;
 
 use super::catalog::{ActivationFlags, CATALOG, COUNTER_KEYWORD_CAPABILITY, CREW, CREW_CAPABILITY, CYCLING, ENCORE, ENCORE_CAPABILITY, FIXED_COUNTER_KEYWORD, FIXED_MANA_OUTPUT_CAPABILITY, GRAVEYARD_COPY, GRAVEYARD_COPY_CAPABILITY, HAND_EXILE_MANA, HAND_EXILE_MANA_CAPABILITY, ONCE_PER_TURN_CAPABILITY, SourceMeta, TYPECYCLING, TYPECYCLING_CAPABILITY, UNEARTH, UNEARTH_CAPABILITY, base_cost, catalog_matches, expected_catalog_map, expected_cost_schema, extract_metadata, handler_id, mana_cost_to_json, mana_is_nonzero, parse_catalog_context, parse_handler_envelope, partition_handlers, require_ordinary_cost_text, stack_activation_for_version};
 use super::mana::lower_fixed_modes;
-use super::pricing::is_verified_gain_life_builtin_key;
-use super::requirements::checked_life_payment;
-use super::selected_costs::is_fixed_basic_land_search;
 
 const NINJUTSU: &str = "ability.activated.ninjutsu.v1";
 const NINJUTSU_EFFECT_OP: &str = "ninjutsu_entry";
@@ -166,6 +163,144 @@ fn lower_reinforce(
         ActivationTiming::Priority,
         ActivationCost {
             discard_source: true,
+            ..base_cost(mana, false, false)
+        },
+        ActivationRequirements::default(),
+        None,
+    )
+}
+
+fn lower_scavenge(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    catalog: &Value,
+    descriptor: &Value,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6
+        || ability.event != "activate"
+        || ability.active_zone != "graveyard"
+        || ability.event_condition.is_some()
+        || ability.trigger_limit.is_some()
+        || ability.destination.is_some()
+        || !ability.has_capability(COUNTER_KEYWORD_CAPABILITY)
+    {
+        return Err(LoweringError::native(
+            "Scavenge activation requires schema-v6 graveyard authority",
+        ));
+    }
+    let (raw, meta, mana, flags, mut expected) =
+        parse_catalog_context(ctx, ability, catalog, "Scavenge activation")?;
+    let expected_target = json!({
+        "categories": ["permanent"],
+        "count": 1,
+        "types_any": ["creature"],
+        "zones": ["battlefield"],
+    });
+    expected.insert("zones".into(), json!(["graveyard"]));
+    expected.insert("exile_source".into(), json!(true));
+    expected.insert("builtin_semantic_key".into(), json!(ability.key));
+    expected.insert("target_schema".into(), expected_target.clone());
+    expected.insert("fixed_mana_outputs".into(), json!([]));
+    expected.insert("color_set_mana_output".into(), Value::Null);
+    if flags.tap_source
+        || flags.sacrifice_source
+        || flags.mana_ability
+        || !flags.sorcery_speed
+        || raw.get("discard_source") != Some(&json!(false))
+        || raw.get("untap_source") != Some(&json!(false))
+        || raw.get("life_payment") != Some(&json!(0))
+        || raw.get("energy_payment") != Some(&json!(0))
+        || raw.get("loyalty_delta").is_some_and(|v| !v.is_null())
+        || raw.get("crew_threshold").is_some_and(|v| !v.is_null())
+        || raw.get("mana_spend_restriction").is_some_and(|v| !v.is_null())
+        || !catalog_matches(catalog, Value::Object(expected))
+    {
+        return Err(LoweringError::native(
+            "Scavenge activation catalog retains an unported field or cost",
+        ));
+    }
+    let spec = parse_handler_envelope(
+        descriptor,
+        FIXED_COUNTER_KEYWORD,
+        1,
+        None,
+        "Scavenge activation",
+    )?;
+    let expected_keys = [
+        "ability_id",
+        "amount",
+        "cost_text",
+        "line_index",
+        "mana_cost",
+        "mechanic",
+        "oracle_line",
+    ];
+    if spec.len() != expected_keys.len() || !expected_keys.iter().all(|k| spec.contains_key(*k)) {
+        return Err(LoweringError::native(
+            "Scavenge activation spec fields must match closed fixed-counter-keyword shape",
+        ));
+    }
+    if spec.get("mechanic").and_then(Value::as_str) != Some("scavenge") {
+        return Err(LoweringError::native(
+            "Scavenge activation requires mechanic=\"scavenge\"",
+        ));
+    }
+    let amount = exact_u32(
+        spec.get("amount").unwrap_or(&Value::Null),
+        "Scavenge amount",
+    )?;
+    let mana_json = mana_cost_to_json(mana);
+    let spec_cost_text = spec.get("cost_text").and_then(Value::as_str);
+    let cost_text_matches = spec_cost_text == Some(meta.cost_text.as_str())
+        || spec_cost_text.is_some_and(|s| {
+            format!("{s}, Exile this card from your graveyard") == meta.cost_text
+                && matches!(
+                    parse_printed_mana_cost(Some(s)),
+                    Ok((parsed, complex)) if complex.is_empty() && parsed == mana
+                )
+        });
+    let expected_cost = expected_cost_schema(
+        &mana_json,
+        &meta.cost_text,
+        false,
+        false,
+        false,
+        true,
+        0,
+        None,
+        raw.get("source_counter_removal_cost"),
+        None,
+        None,
+        None,
+        None,
+    );
+    let expected_effect = json!({
+        "op": "place_counters",
+        "counter": "+1/+1",
+        "amount": amount,
+        "card": "$target.0",
+        "source": "$source",
+    });
+    if amount == 0
+        || spec.get("ability_id").and_then(Value::as_str) != Some(meta.ability_id.as_str())
+        || spec.get("line_index").and_then(Value::as_u64) != Some(u64::from(meta.line_index))
+        || spec.get("oracle_line").and_then(Value::as_str) != Some(meta.oracle_line.as_str())
+        || spec.get("mana_cost") != Some(&mana_json)
+        || !cost_text_matches
+        || ability.target_schema.as_ref() != Some(&expected_target)
+        || ability.cost_schema.as_ref() != Some(&expected_cost)
+        || ability.effects != [expected_effect]
+    {
+        return Err(LoweringError::native(
+            "Scavenge activation catalog, cost, target, or effect differs from its fixed-counter-keyword spec",
+        ));
+    }
+    stack_activation_for_version(
+        ctx.schema_version,
+        ActivationAccess::GraveyardOwner,
+        ActivationTiming::Sorcery,
+        ActivationCost {
+            exile_source: true,
             ..base_cost(mana, false, false)
         },
         ActivationRequirements::default(),
@@ -407,15 +542,8 @@ fn lower_ninjutsu(
     descriptor: &Value,
 ) -> LoweringResult<AbilityKind> {
     let spec = parse_ninjutsu_spec(ctx, ability, catalog, descriptor)?;
-    let _validated = build_ninjutsu_activation_spec(&spec)?;
-    let access_name = if spec.commander {
-        "ActivationAccess::HandOrCommandOwner"
-    } else {
-        "ActivationAccess::HandOwner"
-    };
-    Err(LoweringError::native(format!(
-        "Ninjutsu activation (ability.activated.ninjutsu.v1) validated cleanly as {access_name} with SelectedOperation::ReturnToOwnerHand + CombatStateFilter::UnblockedAttacking, but stays fail-closed until runtime execution lands: (1) actions/activation.rs does not execute spec.cost.selected_cost, enforce ninjutsu_return_candidates (unblocked attacker + combat epoch + PaidUnblockedDeparture binding to $context.fixed_combat_return), or record hand/command reveal visibility, (2) scheduler/continuation.rs::expected_source_cost lacks non-exile HandOwner/HandOrCommandOwner reveal/return-attacker branch and hand-incarnation resolution recheck, (3) no Operation::NinjutsuEntry (ninjutsu_entry) effect lowering binding combat::aims::EnteringAttack with require_tapped=true, (4) selected_costs.rs SELECTED_COST_TABLE lacks return_unblocked_attacker_to_owner_hand (and activations.rs hardcodes selected_cost: None)"
-    )))
+    let activation = build_ninjutsu_activation_spec(&spec)?;
+    Ok(AbilityKind::Activated { activation })
 }
 
 pub(super) fn crew_effect() -> Value {
@@ -665,66 +793,6 @@ fn lower_typecycling(
         ActivationRequirements::default(),
         None,
     )
-}
-
-fn channel_hand_activation(
-    ctx: &LoweringContext<'_>,
-    ability: &AbilityIR,
-    raw: &Map<String, Value>,
-    meta: &SourceMeta,
-    mana: ManaCost,
-    flags: ActivationFlags,
-    life_payment: u32,
-) -> LoweringResult<(ActivationAccess, ActivationTiming)> {
-    let builtin_key_ok = raw.get("builtin_semantic_key").and_then(Value::as_str)
-        == Some(ability.key.as_str())
-        || is_verified_gain_life_builtin_key(ctx, ability, raw, flags);
-    if ctx.schema_version < 6
-        || ability.active_zone != "hand"
-        || raw.get("zones") != Some(&json!(["hand"]))
-        || raw.get("discard_source") != Some(&json!(true))
-        || flags.tap_source
-        || flags.sacrifice_source
-        || raw.get("exile_source") != Some(&json!(false))
-        || flags.mana_ability
-        || !builtin_key_ok
-        || (!mana_is_nonzero(mana) && life_payment == 0)
-        || ability.effects.is_empty()
-    {
-        return Err(LoweringError::native(
-            "Channel hand activation requires schema-v6 hand discard and nonzero mana or life cost",
-        ));
-    }
-    let mana_json = mana_cost_to_json(mana);
-    let expected_cost = expected_cost_schema(
-        &mana_json,
-        &meta.cost_text,
-        false,
-        false,
-        true,
-        false,
-        life_payment,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
-    if ability.cost_schema.as_ref() != Some(&expected_cost)
-        || ability.target_schema.as_ref().unwrap_or(&Value::Null)
-            != raw.get("target_schema").unwrap_or(&Value::Null)
-    {
-        return Err(LoweringError::native(
-            "Channel activation price or targets differ from source declarations",
-        ));
-    }
-    let timing = if flags.sorcery_speed {
-        ActivationTiming::Sorcery
-    } else {
-        ActivationTiming::Priority
-    };
-    Ok((ActivationAccess::HandOwner, timing))
 }
 
 pub(super) fn level_up_activation(
@@ -1236,65 +1304,8 @@ pub(super) fn try_non_battlefield_access(
             }
         }
         if ability.handlers.len() == 1 && handler_id(&ability.handlers[0]) == Some(CATALOG) {
-            let catalog = &ability.handlers[0];
-            let (raw, meta, mana, flags, mut expected) =
-                parse_catalog_context(ctx, ability, catalog, "Channel activation")?;
-            let life_payment = checked_life_payment(ctx, ability, raw)?;
-            if life_payment > 0 {
-                expected.insert("life_payment".into(), json!(life_payment));
-            }
-            expected.insert("zones".into(), json!(["hand"]));
-            expected.insert("discard_source".into(), json!(true));
-            if let Some(search) = raw.get("library_search_types") {
-                if search != &json!([]) {
-                    if ctx.schema_version < 6
-                        || search != &json!(["basic land"])
-                        || flags.mana_ability
-                        || flags.sorcery_speed
-                        || ability.target_schema.is_some()
-                        || ability.effects.len() != 1
-                        || !is_fixed_basic_land_search(
-                            &ability.effects[0],
-                            search,
-                            ctx.schema_version,
-                        )
-                    {
-                        return Err(LoweringError::native(
-                            "Channel basic-land search body was not corroborated",
-                        ));
-                    }
-                    expected.insert("library_search_types".into(), search.clone());
-                }
-            }
-            if !catalog_matches(catalog, Value::Object(expected)) {
-                return Err(LoweringError::native(
-                    "Channel activation catalog retains an unported field",
-                ));
-            }
-            let (access, timing) =
-                channel_hand_activation(ctx, ability, raw, &meta, mana, flags, life_payment)?;
-            let cost = ActivationCost {
-                mana,
-                tap_source: false,
-                sacrifice_source: false,
-                exile_source: false,
-                discard_source: true,
-                life_payment,
-                loyalty_delta: None,
-                crew_power: None,
-                energy_payment: 0,
-                selected_cost: None,
-                station: None,
-            };
-            return stack_activation_for_version(
-                ctx.schema_version,
-                access,
-                timing,
-                cost,
-                ActivationRequirements::default(),
-                None,
-            )
-            .map(Some);
+            return super::channel::lower_hand_catalog_activation(ctx, ability, &ability.handlers[0])
+                .map(Some);
         }
         return lower_cycling(ctx, ability).map(Some);
     }
@@ -1353,6 +1364,9 @@ pub(super) fn try_non_battlefield_access(
                         Some(mana),
                     )
                     .map(Some);
+                }
+                Some(FIXED_COUNTER_KEYWORD) => {
+                    return lower_scavenge(ctx, ability, catalogs[0], authorities[0]).map(Some);
                 }
                 _ => {}
             }
@@ -1694,6 +1708,183 @@ mod tests {
         assert!(try_non_battlefield_access(&ctx, &program.abilities[0]).is_err());
     }
 
+    fn scavenge_fixture(
+        amount: u32,
+        mana: ManaCost,
+        spec_cost_text: &str,
+        effect_amount: u32,
+        sorcery_speed: bool,
+    ) -> AbilityIR {
+        let key = "00000000-0000-0000-0000-000000000001:ability:ab1".to_string();
+        let mana_json = mana_cost_to_json(mana);
+        let cost_text = format!("{spec_cost_text}, Exile this card from your graveyard");
+        let oracle_line = format!(
+            "Scavenge {spec_cost_text} ({cost_text}: Put a number of +1/+1 counters equal to this card's power on target creature. Scavenge only as a sorcery.)"
+        );
+        let meta = SourceMeta {
+            ability_id: "ab1".to_string(),
+            line_index: 0,
+            oracle_line: oracle_line.clone(),
+            cost_text: cost_text.clone(),
+            effect_text: format!("Put {amount} +1/+1 counters on target creature."),
+        };
+        let flags = ActivationFlags {
+            tap_source: false,
+            sacrifice_source: false,
+            mana_ability: false,
+            sorcery_speed,
+        };
+        let target_schema = reinforce_target_schema();
+        let mut seed = Map::new();
+        seed.insert("builtin_semantic_key".into(), json!(&key));
+        seed.insert("fixed_mana_outputs".into(), json!([]));
+        seed.insert("color_set_mana_output".into(), Value::Null);
+        seed.insert("mana_spend_restriction".into(), Value::Null);
+        seed.insert("target_schema".into(), target_schema.clone());
+        let mut payload = expected_catalog_map(&meta, &mana_json, flags, &seed);
+        payload.insert("zones".into(), json!(["graveyard"]));
+        payload.insert("exile_source".into(), json!(true));
+        let catalog = json!({
+            "handler_id": CATALOG,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": Value::Object(payload),
+        });
+        let descriptor = json!({
+            "handler_id": FIXED_COUNTER_KEYWORD,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "amount": amount,
+                "cost_text": spec_cost_text,
+                "line_index": 0,
+                "mana_cost": mana_json,
+                "mechanic": "scavenge",
+                "oracle_line": oracle_line,
+            },
+        });
+        let cost_schema = expected_cost_schema(
+            &mana_json,
+            &cost_text,
+            false,
+            false,
+            false,
+            true,
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        AbilityIR {
+            key,
+            ability_id: "ability:ab1".to_string(),
+            face_id: Some("front".to_string()),
+            event: "activate".to_string(),
+            active_zone: "graveyard".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![COUNTER_KEYWORD_CAPABILITY.to_string()],
+            target_schema: Some(target_schema),
+            cost_schema: Some(cost_schema),
+            effects: vec![json!({
+                "op": "place_counters",
+                "counter": "+1/+1",
+                "amount": effect_amount,
+                "card": "$target.0",
+                "source": "$source",
+            })],
+            handlers: vec![descriptor, catalog],
+            ..AbilityIR::default()
+        }
+    }
+
+    #[test]
+    fn scavenge_lowers_to_graveyard_owner_sorcery_stack_activation() {
+        let mana = ManaCost {
+            generic: 6,
+            colored: [0, 0, 1, 0, 0, 0],
+        };
+        let ab = scavenge_fixture(5, mana, "{6}{B}", 5, true);
+        let (record, program) = test_ctx("Creature — Zombie Wurm", vec![ab]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let Some(AbilityKind::Activated { activation }) =
+            try_non_battlefield_access(&ctx, &program.abilities[0]).expect("scavenge lowers")
+        else {
+            panic!("expected Activated");
+        };
+        assert_eq!(activation.access, ActivationAccess::GraveyardOwner);
+        assert_eq!(activation.timing, ActivationTiming::Sorcery);
+        assert_eq!(activation.cost.mana, mana);
+        assert_eq!(activation.result, ActivationResult::Stack);
+        assert!(activation.cost.exile_source);
+        assert!(!activation.cost.discard_source);
+        assert!(!activation.cost.tap_source);
+        assert!(!activation.cost.sacrifice_source);
+        assert!(activation.validate(None).is_ok());
+    }
+
+    #[test]
+    fn scavenge_allows_zero_mana_cost_slitherhead_shape() {
+        let mana = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let ab = scavenge_fixture(1, mana, "{0}", 1, true);
+        let (record, program) = test_ctx("Creature — Plant Zombie", vec![ab]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let Some(AbilityKind::Activated { activation }) =
+            try_non_battlefield_access(&ctx, &program.abilities[0]).expect("zero-mana scavenge lowers")
+        else {
+            panic!("expected Activated");
+        };
+        assert_eq!(activation.access, ActivationAccess::GraveyardOwner);
+        assert_eq!(activation.timing, ActivationTiming::Sorcery);
+        assert_eq!(activation.cost.mana, mana);
+        assert!(activation.cost.exile_source);
+        assert!(activation.validate(None).is_ok());
+    }
+
+    #[test]
+    fn scavenge_rejects_mismatched_counter_amount() {
+        let mana = ManaCost {
+            generic: 5,
+            colored: [0, 0, 0, 0, 1, 0],
+        };
+        let ab = scavenge_fixture(2, mana, "{5}{G}", 3, true);
+        let (record, program) = test_ctx("Creature — Insect", vec![ab]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(try_non_battlefield_access(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn scavenge_rejects_instant_speed() {
+        let mana = ManaCost {
+            generic: 5,
+            colored: [0, 0, 0, 0, 1, 0],
+        };
+        let ab = scavenge_fixture(2, mana, "{5}{G}", 2, false);
+        let (record, program) = test_ctx("Creature — Insect", vec![ab]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(try_non_battlefield_access(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn scavenge_rejects_pre_v6_schema() {
+        let mana = ManaCost {
+            generic: 5,
+            colored: [0, 0, 0, 0, 1, 0],
+        };
+        let ab = scavenge_fixture(2, mana, "{5}{G}", 2, true);
+        let (record, program) = test_ctx("Creature — Insect", vec![ab]);
+        let ctx = LoweringContext::new(&record, &program, 5);
+        assert!(try_non_battlefield_access(&ctx, &program.abilities[0]).unwrap().is_none());
+        let (catalogs, authorities) = partition_handlers(&program.abilities[0]);
+        assert!(lower_scavenge(&ctx, &program.abilities[0], catalogs[0], authorities[0]).is_err());
+    }
+
     #[test]
     fn ninjutsu_parses_strictly_and_fails_closed_with_ast_gap_diagnostic() {
         let mana = ManaCost {
@@ -1723,19 +1914,14 @@ mod tests {
         assert!(!activation.cost.sacrifice_source);
         assert!(activation.validate_for_version(None, 5).is_err());
         assert!(activation.validate_for_version(None, 6).is_ok());
-        let err = try_non_battlefield_access(&ctx, &program.abilities[0])
-            .expect_err("ninjutsu must fail closed until runtime execution exists")
-            .to_string();
-        assert!(err.contains("ActivationAccess::HandOwner"));
-        assert!(err.contains("CombatStateFilter::UnblockedAttacking"));
-        assert!(err.contains("actions/activation.rs"));
-        assert!(err.contains("scheduler/continuation.rs"));
-        assert!(err.contains("return_unblocked_attacker_to_owner_hand"));
-        assert!(err.contains("ninjutsu_entry"));
+        let lowered = try_non_battlefield_access(&ctx, &program.abilities[0])
+            .expect("ninjutsu lowers cleanly")
+            .expect("ninjutsu produces AbilityKind");
+        assert_eq!(lowered, AbilityKind::Activated { activation });
     }
 
     #[test]
-    fn commander_ninjutsu_reports_hand_or_command_owner_gap() {
+    fn commander_ninjutsu_lowers_with_hand_or_command_owner_access() {
         let mana = ManaCost {
             generic: 0,
             colored: [0, 1, 1, 0, 0, 0],
@@ -1756,11 +1942,10 @@ mod tests {
         assert_ne!(activation.access, ActivationAccess::HandOwner);
         assert!(activation.validate_for_version(None, 5).is_err());
         assert!(activation.validate_for_version(None, 6).is_ok());
-        let err = try_non_battlefield_access(&ctx, &program.abilities[0])
-            .expect_err("commander ninjutsu must fail closed")
-            .to_string();
-        assert!(err.contains("ActivationAccess::HandOrCommandOwner"));
-        assert!(err.contains("ninjutsu_entry"));
+        let lowered = try_non_battlefield_access(&ctx, &program.abilities[0])
+            .expect("commander ninjutsu lowers cleanly")
+            .expect("commander ninjutsu produces AbilityKind");
+        assert_eq!(lowered, AbilityKind::Activated { activation });
     }
 
     #[test]

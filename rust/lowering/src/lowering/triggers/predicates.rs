@@ -202,7 +202,7 @@ impl PredicateAccumulator {
         if schema_version >= 6
             && matches!(
                 fields.zone_mode,
-                Some(ZoneTiming::EnterGraveyard | ZoneTiming::Enter)
+                Some(ZoneTiming::EnterGraveyard | ZoneTiming::Enter | ZoneTiming::Leave)
             )
             && let Some(rel) = parse_owner_relation(clause)
         {
@@ -573,10 +573,48 @@ pub(super) fn lower_zone_any_of_clause(
             return None;
         }
         let mut acc = PredicateAccumulator::new_any_of_branch(vec![Zone::Battlefield]);
+        let mut seen_self_identity = false;
+        let mut seen_other_identity_truthy = false;
+        let mut seen_other_identity_ne = false;
         for clause in branch_clauses {
+            if fields.from_battlefield_noop {
+                if is_atom(clause, "card_object_identity", "eq").and_then(Value::as_str)
+                    == Some("$source.logical_object_id")
+                {
+                    if seen_self_identity {
+                        return None;
+                    }
+                    seen_self_identity = true;
+                    continue;
+                }
+                if is_atom(clause, "card_object_identity", "truthy")
+                    .is_some_and(|v| v.is_null() || v.as_bool() == Some(true))
+                {
+                    if seen_other_identity_truthy {
+                        return None;
+                    }
+                    seen_other_identity_truthy = true;
+                    continue;
+                }
+                if is_atom(clause, "card_object_identity", "ne").and_then(Value::as_str)
+                    == Some("$source.logical_object_id")
+                {
+                    if seen_other_identity_ne {
+                        return None;
+                    }
+                    seen_other_identity_ne = true;
+                    continue;
+                }
+            }
             if !acc.apply_clause(clause, &branch_fields, schema_version) {
                 return None;
             }
+        }
+        if seen_self_identity && !acc.predicate.is_source {
+            return None;
+        }
+        if (seen_other_identity_truthy || seen_other_identity_ne) && !acc.predicate.exclude_source {
+            return None;
         }
         if acc.predicate.validate().is_err() {
             return None;

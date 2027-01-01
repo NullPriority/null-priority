@@ -2734,15 +2734,13 @@ fn lower_self_graveyard_exile(
             "invalid self-graveyard-exile replacement descriptor",
         ));
     }
-    // Do NOT alias to GraveyardExileScope::SourceDies:
+    // CR 614.6 / CR 712.8 / CR 702.146a:
     // `replacement.zone.self-graveyard-exile.v1` applies "from anywhere"
-    // (battlefield, stack, etc.) on the active face (CR 614.6 / CR 712.8),
-    // whereas `SourceDies` only checks `before.origin == Zone::Battlefield`
-    // on `state.battlefield()`.
-    Err(LoweringError::native(
-        "unsupported zone.change entry handler \"replacement.zone.self-graveyard-exile.v1\": \
-         missing GraveyardExileScope::SelfFromAnywhere runtime provider",
-    ))
+    // (battlefield, stack, hand, library, etc.) on the active face, distinct
+    // from battlefield-only `GraveyardExileScope::SourceDies`.
+    validate_entry_rule(EntryRule::GraveyardExileReplacement {
+        scope: GraveyardExileScope::SelfFromAnywhere,
+    })
 }
 
 fn lower_battlefield_entry_state(handler: &Value) -> LoweringResult<Option<EntryRule>> {
@@ -5439,7 +5437,7 @@ mod tests {
     }
 
     #[test]
-    fn self_graveyard_exile_requires_v6_and_reports_missing_runtime_provider() {
+    fn self_graveyard_exile_lowers_on_v6_and_rejects_prev6() {
         let record = CardRecord::default();
         let program = CardProgram::default();
         let ctx = test_ctx(&record, &program);
@@ -5462,17 +5460,14 @@ mod tests {
             .to_string();
         assert!(v5_err.contains("6") || v5_err.contains("version"), "{v5_err}");
 
-        // v6 fails explicitly without aliasing to SourceDies; preserves classifier prefix.
-        let err = lower_entry(&ctx, &ability).unwrap_err().to_string();
-        assert!(
-            err.starts_with(
-                "unsupported zone.change entry handler \"replacement.zone.self-graveyard-exile.v1\""
-            ),
-            "{err}"
-        );
-        assert!(
-            err.contains("GraveyardExileScope::SelfFromAnywhere"),
-            "{err}"
+        // v6 lowers to SelfFromAnywhere without aliasing to SourceDies.
+        assert_eq!(
+            lower_entry(&ctx, &ability).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::GraveyardExileReplacement {
+                    scope: GraveyardExileScope::SelfFromAnywhere,
+                },
+            })
         );
 
         // Keeps self-graveyard-exile distinct from battlefield-only replacement route.

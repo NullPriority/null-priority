@@ -343,7 +343,17 @@ pub(super) fn lower_conditional(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    match lower_conditional_base(ctx, map, targets, derivatives) {
+    lower_conditional_with_groups(ctx, map, targets, &[], derivatives)
+}
+
+pub(super) fn lower_conditional_with_groups(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_conditional_base(ctx, map, targets, target_groups, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => crate::lowering::instructions::zone_moves::from_hand::lower_kicked_conditional_general(
             ctx,
@@ -362,6 +372,7 @@ fn lower_conditional_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
+    target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 4 {
@@ -421,7 +432,14 @@ fn lower_conditional_base(
                     "apply_if_public_condition `target_binding` requires a targeted ability",
                 ));
             };
-            if targets.is_empty() || target_binding != expected {
+            let condition_slot = crate::lowering::predicates::public_state_choice::extract_condition_target_slot(map)?
+                .map(usize::from);
+            let matches_schema = crate::lowering::predicates::apply_if_target::target_binding_matches_ability_schema(
+                target_binding,
+                expected,
+                condition_slot,
+            );
+            if (targets.is_empty() && target_groups.is_empty()) || !matches_schema {
                 return Err(err(
                     "apply_if_public_condition `target_binding` must match the ability target schema",
                 ));
@@ -455,6 +473,18 @@ fn lower_conditional_base(
                         ctx.schema_version,
                     )?)
                 }
+                ConditionTargetClassification::TargetCondition { slot, inner } => {
+                    EffectCondition::PublicCondition(
+                        crate::lowering::predicates::apply_if_target::lower_target_scope_condition(
+                            inner,
+                            slot,
+                            ctx.schema_version,
+                        )?,
+                    )
+                }
+                ConditionTargetClassification::NightScope => EffectCondition::PublicCondition(
+                    crate::lowering::predicates::apply_if_target::lower_night_scope_condition(),
+                ),
                 ConditionTargetClassification::TargetPredicateRequired { kind, scope } => {
                     let missing = if scope == "night" {
                         "PublicCondition::IsNight"
@@ -1778,10 +1808,12 @@ mod tests {
                     [Operation::ReflexiveTrigger {
                         controller: RecipientRef::Controller,
                         target_schema_present: false,
+                        targets,
+                        target_groups,
                         body,
                         paid_x_binding: false,
                         mechanic_ids,
-                    }] if body == &vec![Operation::Draw { amount: 1 }]
+                    }] if targets.is_empty() && target_groups.is_empty() && body == &vec![Operation::Draw { amount: 1 }]
                         && mechanic_ids == &vec!["cr-121-drawing-a-card".to_string()]
                 )
         ));
@@ -1805,9 +1837,53 @@ mod tests {
                 "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
             }
         });
-        let err = lower_offer_optional_payment_with_w7(
+        let targeted_lowered = lower_offer_optional_payment_with_w7(
             &ctx,
             targeted.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .expect("targeted reflexive sacrifice should lower");
+        assert!(matches!(
+            targeted_lowered,
+            Operation::OfferOptionalPayment {
+                ref then_body,
+                ref else_body,
+                ..
+            } if else_body.is_empty()
+                && matches!(
+                    then_body.as_slice(),
+                    [Operation::ReflexiveTrigger {
+                        target_schema_present: true,
+                        targets,
+                        target_groups,
+                        ..
+                    }] if targets.len() == 1 && target_groups.is_empty()
+                )
+        ));
+
+        let modal_targeted = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "schema_version": 4,
+            "payment": {
+                "amount": 1,
+                "kind": "sacrifice",
+                "predicate": { "types_any": ["creature"], "zones": ["battlefield"] },
+                "requirements": null,
+                "schema_version": 2
+            },
+            "reflexive_program": {
+                "kind": "reflexive_trigger_program",
+                "schema_version": 4,
+                "mechanic_ids": ["cr-115-targets"],
+                "target_schema": { "min_modes": 2, "max_modes": 2, "modes": {} },
+                "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
+            }
+        });
+        let err = lower_offer_optional_payment_with_w7(
+            &ctx,
+            modal_targeted.as_object().unwrap(),
             &[],
             &mut derivatives,
         )
@@ -1921,6 +1997,7 @@ mod tests {
             &ctx,
             controller_snow.as_object().unwrap(),
             &[TargetRequirement::Creature],
+            &[],
             &mut derivatives,
         )
         .expect("controller-scoped bound_preparation_condition should lower");
@@ -1939,6 +2016,7 @@ mod tests {
             &ctx,
             bad_slot.as_object().unwrap(),
             &[TargetRequirement::Creature],
+            &[],
             &mut derivatives,
         )
         .is_err());
@@ -1949,11 +2027,12 @@ mod tests {
             &ctx,
             bad_ref.as_object().unwrap(),
             &[TargetRequirement::Creature],
+            &[],
             &mut derivatives,
         )
         .is_err());
 
-        // sv 16 target scope fails closed naming PublicCondition::TargetMatches.
+        // sv 16 target scope lowers source_entered_this_turn to PublicCondition::TargetEnteredThisTurn.
         let mut target_scope = controller_snow.clone();
         target_scope["condition"] = json!({
             "kind": "bound_preparation_condition",
@@ -1966,20 +2045,23 @@ mod tests {
                 "counter_name": null
             }
         });
-        let err = lower_conditional_base(
+        let lowered = lower_conditional_base(
             &ctx,
             target_scope.as_object().unwrap(),
             &[TargetRequirement::Creature],
+            &[],
             &mut derivatives,
         )
-        .unwrap_err();
-        assert!(
-            err.message.contains("PublicCondition::TargetMatches"),
-            "expected TargetMatches diagnostic, got: {}",
-            err.message
-        );
+        .expect("target source_entered_this_turn should lower");
+        assert!(matches!(
+            lowered,
+            Operation::Conditional {
+                condition: EffectCondition::PublicCondition(PublicCondition::TargetEnteredThisTurn { slot: 0 }),
+                ..
+            }
+        ));
 
-        // sv 16 night scope fails closed naming PublicCondition::IsNight.
+        // sv 16 night scope lowers to PublicCondition::IsNight.
         let mut night_scope = controller_snow;
         night_scope["condition"] = json!({
             "kind": "bound_preparation_condition",
@@ -1987,18 +2069,21 @@ mod tests {
             "scope": "night",
             "condition": null
         });
-        let err = lower_conditional_base(
+        let lowered_night = lower_conditional_base(
             &ctx,
             night_scope.as_object().unwrap(),
             &[TargetRequirement::Creature],
+            &[],
             &mut derivatives,
         )
-        .unwrap_err();
-        assert!(
-            err.message.contains("PublicCondition::IsNight"),
-            "expected IsNight diagnostic, got: {}",
-            err.message
-        );
+        .expect("night scope should lower to PublicCondition::IsNight");
+        assert!(matches!(
+            lowered_night,
+            Operation::Conditional {
+                condition: EffectCondition::PublicCondition(PublicCondition::IsNight),
+                ..
+            }
+        ));
 
         // sv 17 current_target_replacement_condition target & night scopes fail closed.
         let sv17_target = json!({
@@ -2020,6 +2105,7 @@ mod tests {
             &ctx,
             sv17_target.as_object().unwrap(),
             &[TargetRequirement::Creature],
+            &[],
             &mut derivatives,
         )
         .unwrap_err();
@@ -2031,6 +2117,7 @@ mod tests {
             &ctx,
             sv17_night.as_object().unwrap(),
             &[TargetRequirement::Creature],
+            &[],
             &mut derivatives,
         )
         .unwrap_err();
@@ -2053,6 +2140,7 @@ mod tests {
             &ctx,
             sv40.as_object().unwrap(),
             &[TargetRequirement::Creature],
+            &[],
             &mut derivatives,
         )
         .unwrap_err();

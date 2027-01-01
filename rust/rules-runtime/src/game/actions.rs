@@ -9,6 +9,7 @@ mod funding;
 mod grouped_targets;
 mod land_entry;
 mod modal_targets;
+pub(crate) mod ninjutsu;
 mod object_payment;
 mod payment;
 mod resolution_payment;
@@ -27,8 +28,11 @@ pub use declaration::offers_paid_kicker;
 pub use grouped_targets::{DeclarationSlot, bound_group, declaration_slot};
 pub(crate) use land_entry::{LandAnnouncement, PendingLandPlay, commit_land_play};
 pub(crate) use modal_targets::{
-    BoundAbilityBody, DeclaredTriggerTargets, announced_trigger_declaration, bound_ability_body,
-    bound_mode_parts, quote_trigger_targets, stack_mode_ids, validate_stack_declaration,
+    BoundAbilityBody, DeclaredTriggerTargets, announced_reflexive_trigger_declaration,
+    announced_trigger_declaration, bound_ability_body,
+    bound_mode_parts_for_entry, quote_reflexive_trigger_targets, quote_trigger_targets,
+    reflexive_trigger_target_slots, validate_reflexive_stack_declaration,
+    validate_stack_declaration,
 };
 pub use modal_targets::{mode_id, mode_target_index, offered_modal_branches};
 pub use payment::{PaymentQuote, QuoteDomainUpdate, QuotedManaPrice, QuotedSlotDomain};
@@ -870,6 +874,12 @@ pub(crate) fn priority_offers(
                     modifier_generic_capacity = max_modifier_generic_discount(&modifier_slots);
                 }
             }
+            let entwine_legal = quote
+                .ability
+                .costs
+                .as_ref()
+                .is_some_and(CostSpec::has_entwine)
+                && modal_targets::entwine_modes_legal(&frame, context, quote.ability)?;
             let Some(prices) = declaration::offer(
                 state,
                 &quote,
@@ -878,6 +888,7 @@ pub(crate) fn priority_offers(
                 &funding,
                 addon_ceiling,
                 modifier_generic_capacity,
+                entwine_legal,
             )?
             else {
                 continue;
@@ -1062,13 +1073,14 @@ fn cast(
     let target_context = TargetContext::announcing(actor, source);
     let terms = declaration::Terms::read(quote.ability.costs.as_ref(), selection, true)?;
     let frame = CharacteristicRead::new(state, catalog);
-    let (modes, targets, group) = modal_targets::declare_ability_targets(
+    let (modes, targets, group) = modal_targets::declare_ability_targets_with_entwine(
         state,
         catalog,
         &frame,
         target_context,
         quote.ability,
         terms.addon.as_slice(),
+        terms.entwine_paid,
         selection,
     )?;
     let quote = if targets.is_empty() {
@@ -1522,17 +1534,22 @@ pub(crate) fn quote_payment(
                 prefix,
                 false,
             )?;
-            let modal = modal_targets::modal_quote(
+            let terms = declaration::Terms::read(quote.ability.costs.as_ref(), prefix, false)?;
+            let modal = modal_targets::modal_quote_with_entwine(
                 state,
                 catalog,
                 TargetContext::announcing(*actor, *source),
                 quote.ability,
+                terms.entwine_paid,
                 prefix,
             )?;
             let mode_ready = !modal
                 .next
                 .iter()
                 .any(|slot| slot.id == modal_targets::MODE_SLOT);
+            if !mode_ready {
+                required.retain(|slot| slot.id != modal_targets::MODE_SLOT);
+            }
             required.extend(modal.next);
             let mut modal_updates = modal.updates;
             if !mode_ready || required.iter().any(|slot| slot.id == declaration::X_SLOT) {
@@ -1553,7 +1570,15 @@ pub(crate) fn quote_payment(
                         .cloned(),
                 );
             }
-            let terms = declaration::Terms::read(quote.ability.costs.as_ref(), prefix, false)?;
+            if choice_values(prefix, declaration::ENTWINE_SLOT).is_empty() {
+                required.extend(
+                    offer
+                        .choices
+                        .iter()
+                        .filter(|slot| slot.id == declaration::ENTWINE_SLOT)
+                        .cloned(),
+                );
+            }
             let fuel = funding::discover(state, catalog, player)?;
             let frame = CharacteristicRead::new(state, catalog);
             let modifier_plan = read_modifier_payments(
@@ -1696,7 +1721,10 @@ pub fn requires_declaration_quote(offer: &Offer) -> bool {
             )
         ) || matches!(
             slot.id.as_str(),
-            declaration::X_SLOT | declaration::KICKER_SLOT | modal_targets::MODE_SLOT
+            declaration::X_SLOT
+                | declaration::KICKER_SLOT
+                | declaration::ENTWINE_SLOT
+                | modal_targets::MODE_SLOT
         ) || declaration::is_conspire_slot(&slot.id)
             || declaration::is_bargain_slot(&slot.id)
             || object_payment::is_slot(&slot.id)
@@ -1759,10 +1787,16 @@ pub fn offer_quote_dependencies(offer: &Offer) -> Vec<(String, Vec<String>)> {
                         }
                         Some(DeclarationSlot::PriceOption) => is_payment(&lane.id),
                         _ => {
-                            (selector.id == declaration::KICKER_SLOT
-                                || object_payment::is_slot(&selector.id)
-                                || object_payment::is_modifier_slot(&selector.id))
-                                && is_payment(&lane.id)
+                            if selector.id == declaration::ENTWINE_SLOT {
+                                is_payment(&lane.id)
+                                    || lane.id == modal_targets::MODE_SLOT
+                                    || modal_targets::mode_slot_parts(&lane.id).is_some()
+                            } else {
+                                (selector.id == declaration::KICKER_SLOT
+                                    || object_payment::is_slot(&selector.id)
+                                    || object_payment::is_modifier_slot(&selector.id))
+                                    && is_payment(&lane.id)
+                            }
                         }
                     }
                 })

@@ -24,11 +24,14 @@ mod history;
 mod library_disclosure;
 mod library_results;
 mod life;
+mod life_replacement;
+mod mana_potential;
 mod mana_production;
 mod modifiers;
 pub(crate) mod occurrences;
 mod owner;
 mod replacement_order;
+pub(crate) mod scalar_mana;
 pub(crate) mod subscriptions;
 mod tap;
 mod triggers;
@@ -96,6 +99,10 @@ pub use life::{
     LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain, can_pay_life, lose_life,
     lose_life_batch, pay_life, pay_life_with_event,
 };
+pub use life_replacement::{
+    LifeChangeResolution, LifeReplacementPlayerScope, LifeReplacementRule, resolve_life_gain,
+    resolve_life_loss,
+};
 pub use replacement_order::{
     ReplacementClass, ReplacementResumeKind, ReplacementResumeTarget, TokenBatchEntry,
     TokenBatchOutcome, TokenCreatureChoice, TokenDescriptor, TokenReplacementRuleRef,
@@ -123,15 +130,16 @@ pub use occurrences::{
     prepare_target_announcement, publish_target_announcement,
     bound_spell_x, bound_zone_cohort_count, damage_source_for_object,
     damage_source_for_resolution, has_waiting_triggers, intervening_condition_holds,
-    commit_effect_phase_out, commit_goad, commit_untap_phasing, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
-    publish_committed_draw, publish_soulbond, publish_step,
+    commit_effect_phase_out, commit_goad, commit_untap_phasing, discover_mutated, discover_unblocked_attackers, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
+    publish_committed_draw, publish_exploited, publish_soulbond, publish_step,
     validate_trigger_receipt, validate_waiting_trigger_receipts,
 };
 pub(crate) use occurrences::discover_attachment_changed;
 pub use owner::{change_permanent_control, change_permanent_control_caused};
 pub use subscriptions::{
-    AttachmentTargetKind, AttackSubject, BecameTargetSubject, BlockSubject, BoundMember,
-    Cardinality, CasterScope, DamageRecipientKind, DrawFacts, DrawMode, InterveningCondition,
+    AttachmentTargetKind, AttackSubject, BecameTargetSubject, BecomesBlockedSubject, BlockSubject,
+    BoundMember, Cardinality, CasterScope, DamageRecipientKind, DrawFacts, DrawMode,
+    InterveningCondition, PlayerAttackedAttacker, PlayerAttackedDefender,
     SelfCombatDamageRecipient, SourceRoster, StackKindFilter, StepPlayer, SubjectRelation,
     Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
@@ -145,6 +153,7 @@ pub use triggers::{
 };
 pub(crate) use triggers::{enqueue_state_trigger, waiting_triggers_for_source};
 pub use turn_occurrences::controller_created_token_this_turn;
+pub(crate) use turn_occurrences::opponent_dealt_damage_this_turn;
 
 pub use zone::{
     ConditionalEntryCounter, LibraryPlacement, MadnessRedirect, ZoneArrival, ZoneChoice,
@@ -285,6 +294,15 @@ pub enum EventKind {
         source: ObjectRef,
         ability: AbilityId,
         discard_event: EventId,
+    },
+    /// CR 702.110b/c: emitted when an exploit ability's controller actually
+    /// sacrifices a creature as that ability resolves while the exploiting
+    /// creature is on the battlefield (or sacrifices itself).
+    Exploited {
+        source: ObjectRef,
+        sacrificed: ObjectRef,
+        controller: SeatId,
+        zone_event: EventId,
     },
     AbilityActivated {
         seat: SeatId,
@@ -712,7 +730,8 @@ impl EventState {
         if catalog.schema_version() < 6 && (self.event_time.is_some()
             || self.journal.iter().any(|event| matches!(event.kind,
                 EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
-                    | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. })))
+                    | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. }
+                    | EventKind::Exploited { .. })))
         {
             return Err(EventError::Invalid("event time index requires the V6 carrier"));
         }
@@ -913,6 +932,28 @@ mod transaction_tests {
         assert!(encoded.contains("\"merged_card\":\"card-gemrazer\""));
         let decoded: EventKind =
             serde_json::from_str(&encoded).expect("deserialize mutated event");
+        assert_eq!(decoded, event);
+    }
+
+    #[test]
+    fn exploited_event_kind_serde_roundtrip() {
+        let event = EventKind::Exploited {
+            source: ObjectRef {
+                id: crate::game::state::ObjectId(3),
+                incarnation: 1,
+            },
+            sacrificed: ObjectRef {
+                id: crate::game::state::ObjectId(4),
+                incarnation: 1,
+            },
+            controller: SeatId(0),
+            zone_event: EventId(9),
+        };
+        let encoded = serde_json::to_string(&event).expect("serialize exploited event");
+        assert!(encoded.contains("\"kind\":\"exploited\""));
+        assert!(encoded.contains("\"zone_event\":9"));
+        let decoded: EventKind =
+            serde_json::from_str(&encoded).expect("deserialize exploited event");
         assert_eq!(decoded, event);
     }
 }

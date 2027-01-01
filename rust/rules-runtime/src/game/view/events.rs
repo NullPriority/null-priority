@@ -536,6 +536,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} cycled a card.", player(*seat)),
             1,
         ),
+        EventKind::Exploited { controller, .. } => (
+            "creature.exploited",
+            actor(*controller),
+            format!("{} exploited a creature.", player(*controller)),
+            1,
+        ),
         EventKind::AbilityActivated { seat, .. } => (
             "stack.activate",
             actor(*seat),
@@ -850,6 +856,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
     let (source, target) = match &event.kind {
         EventKind::PermanentGoaded { permanent, .. } => (None, Some(*permanent)),
         EventKind::Mutated { permanent, .. } => (None, Some(*permanent)),
+        EventKind::Exploited { source, sacrificed, .. } => (Some(*source), Some(*sacrificed)),
         EventKind::TriggeredManaProduced {
             provider, producer, ..
         } => (Some(*provider), Some(*producer)),

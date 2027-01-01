@@ -149,11 +149,12 @@ pub(super) fn parse_cycling_trigger(
 
 /// Lower a cycling trigger through `triggers/mod.rs::lower_trigger`.
 ///
-/// - `card.cycled.self` lowers directly onto the existing closed
+/// - `card.cycled.self` lowers directly onto the closed
 ///   `Timing::Cycled` self-observer subscription (`SourceRoster::Graveyard`).
-/// - `card.cycled` validates its typed [`CycledTriggerSpec`] and fails closed
-///   until the runtime adds battlefield observer discovery/binding for cycling
-///   (see `packets/trig-cycle.md`).
+/// - `card.cycled` lowers directly onto the closed
+///   `Timing::CardCycled` battlefield observer subscription
+///   (`SourceRoster::Battlefield`), kept separate from `Timing::Discard` so
+///   ordinary discards never fire cycling triggers.
 pub(super) fn lower_cycling_trigger(
     schema_version: u16,
     ability: &AbilityIR,
@@ -182,9 +183,33 @@ pub(super) fn lower_cycling_trigger(
             }
             Ok(Some(kind))
         }
-        CycledTriggerSpec::PublicCycled { .. } => Err(LoweringError::native(
-            "card.cycled trigger requires a dedicated cycling trigger event (separate from Timing::Discard to avoid double-triggering)",
-        )),
+        CycledTriggerSpec::PublicCycled {
+            player,
+            exclude_self,
+            limit,
+        } => {
+            let kind = build_subscription(
+                SourceRoster::Battlefield,
+                Timing::CardCycled {
+                    player,
+                    exclude_self,
+                },
+                false,
+                limit,
+                None,
+            )?;
+            let AbilityKind::Triggered { ref event } = kind else {
+                return Err(LoweringError::native(
+                    "card.cycled subscription did not lower to Triggered",
+                ));
+            };
+            if !event.is_closed() {
+                return Err(LoweringError::native(
+                    "card.cycled subscription is not closed",
+                ));
+            }
+            Ok(Some(kind))
+        }
     }
 }
 
@@ -323,10 +348,36 @@ mod tests {
             })
         );
 
-        // Public cycling remains fail-closed until runtime battlefield discovery lands.
-        assert!(lower_cycling_trigger(6, &any_player).is_err());
-        assert!(lower_cycling_trigger(6, &you_cycle).is_err());
-        assert!(lower_cycling_trigger(6, &you_another).is_err());
+        // Public cycling lowers to dedicated Timing::CardCycled on Battlefield (never Timing::Discard).
+        for (ability, expected_player, expected_exclude_self) in [
+            (any_player, PlayerRelation::Any, false),
+            (you_cycle, PlayerRelation::Controller, false),
+            (you_another, PlayerRelation::Controller, true),
+        ] {
+            let lowered = lower_cycling_trigger(6, &ability)
+                .expect("card.cycled v6 battlefield should lower")
+                .expect("card.cycled should match");
+            let AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } = lowered
+            else {
+                panic!("expected TriggerEvent::Subscription");
+            };
+            assert_eq!(sub.source, SourceRoster::Battlefield);
+            assert_eq!(
+                sub.timing,
+                Timing::CardCycled {
+                    player: expected_player,
+                    exclude_self: expected_exclude_self,
+                }
+            );
+            assert_eq!(sub.cardinality, Cardinality::EachMember);
+            assert_eq!(sub.limit, None);
+            assert_eq!(sub.intervening, None);
+            assert!(!matches!(sub.timing, Timing::Discard { .. }));
+            assert!(!matches!(sub.timing, Timing::Cycled));
+            assert!(TriggerEvent::Subscription(sub).is_closed());
+        }
     }
 
     #[test]
@@ -351,6 +402,25 @@ mod tests {
                 limit: Some(UsageLimit::OncePerTurnLiveIncarnation),
             })
         );
+        let lowered = lower_cycling_trigger(6, &ability)
+            .expect("opponent once-per-turn card.cycled should lower")
+            .expect("card.cycled should match");
+        let AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(sub),
+        } = lowered
+        else {
+            panic!("expected TriggerEvent::Subscription");
+        };
+        assert_eq!(sub.source, SourceRoster::Battlefield);
+        assert_eq!(
+            sub.timing,
+            Timing::CardCycled {
+                player: PlayerRelation::Opponent,
+                exclude_self: true,
+            }
+        );
+        assert_eq!(sub.limit, Some(UsageLimit::OncePerTurnLiveIncarnation));
+        assert!(TriggerEvent::Subscription(sub).is_closed());
     }
 
     #[test]

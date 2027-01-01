@@ -2,6 +2,8 @@
 
 pub(crate) mod public_state;
 
+pub(crate) mod apply_if_target;
+
 pub(crate) mod public_state_choice;
 
 use serde_json::{Map, Value};

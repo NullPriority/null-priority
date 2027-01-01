@@ -166,6 +166,7 @@ impl ContinuousQualifiers {
 pub(super) enum RecipientKind {
     Battlefield,
     BattlefieldOfChosenColor,
+    BattlefieldOfChosenCreatureType,
 }
 
 

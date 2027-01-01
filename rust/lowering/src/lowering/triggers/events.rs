@@ -1004,52 +1004,7 @@ fn lower_exploit_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    if schema_version < 6 {
-        return Err(LoweringError::native(
-            "creature.exploits.self trigger requires schema version 6+",
-        ));
-    }
-    if ability.active_zone != "battlefield" {
-        return Err(LoweringError::native(
-            "creature.exploits.self trigger requires battlefield active_zone (CR 702.110c)",
-        ));
-    }
-    if !ability.handlers.is_empty()
-        || non_null_opt(&ability.cost_schema).is_some()
-        || ability.destination.is_some()
-    {
-        return Err(LoweringError::native(
-            "creature.exploits.self trigger rejects handlers, cost_schema, and destination",
-        ));
-    }
-    if !has_modal_body(ability, schema_version) && ability.effects.is_empty() {
-        return Err(LoweringError::native(
-            "creature.exploits.self trigger requires effects or modal body",
-        ));
-    }
-    if ability.has_coverage(COVERAGE_BATCH) {
-        return Err(LoweringError::native(
-            "creature.exploits.self trigger does not accept batch coverage",
-        ));
-    }
-    if ability.has_coverage(COVERAGE_INTERVENING) {
-        return Err(LoweringError::native(
-            "creature.exploits.self trigger does not accept intervening condition coverage",
-        ));
-    }
-    if condition_opt(ability).is_some() {
-        return Err(LoweringError::native(
-            "creature.exploits.self trigger does not accept an event_condition envelope",
-        ));
-    }
-    if non_null_opt(&ability.trigger_limit).is_some() {
-        return Err(LoweringError::native(
-            "creature.exploits.self trigger does not accept a trigger_limit",
-        ));
-    }
-    Err(LoweringError::native(
-        "creature.exploits.self trigger requires a dedicated Timing::SelfExploited and EventKind::Exploited envelope (distinct from creature.dies and permanent.sacrificed) per CR 702.110b/c",
-    ))
+    super::entry_and_zone::exploit::lower_exploit_subscription(schema_version, ability)
 }
 
 pub(super) fn lower_v6_event_subscription(
@@ -1110,6 +1065,13 @@ pub(super) fn lower_v6_event_subscription(
         "spell.cast" => lower_spell_cast_subscription(schema_version, ability),
         "spell.cast_or_copy" => lower_spell_cast_or_copy_subscription(schema_version, ability),
         "creature.attacks" => lower_v6_attack_subscription(schema_version, ability),
+        "combat.player_attacked" => {
+            super::combat::player_attacked::lower_player_attacked_subscription(schema_version, ability)
+        }
+        "creature.unblocked" => super::combat::unblocked::lower_unblocked_subscription(schema_version, ability),
+        "land.played" => {
+            super::land_played::lower_land_played_subscription(schema_version, ability)
+        }
         "card.discarded" => lower_discard_subscription(schema_version, ability),
         "life.gained" | "life.lost" | "life.change" | "life.first_gain" => {
             lower_life_subscription(ability)
@@ -1290,22 +1252,77 @@ fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Op
         "land.enter" if schema_version >= 6 => {
             lower_multi_event_zone_timing(schema_version, event, condition)
         }
+        "land.played" if schema_version >= 6 => {
+            let cond = (!condition.is_null()).then_some(condition);
+            super::land_played::lower_land_played_timing(schema_version, cond)
+                .map(|timing| (15, timing))
+        }
         "spell.cast" if schema_version >= 6 => {
-            let predicate = if condition.is_null() {
-                ObjectPredicate {
-                    zones: vec![Zone::Stack],
-                    ..ObjectPredicate::default()
-                }
+            let (predicate, from_zone, exclude_from_zone) = if condition.is_null() {
+                (
+                    ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        ..ObjectPredicate::default()
+                    },
+                    None,
+                    None,
+                )
             } else {
-                lower_spell_cast_predicate(schema_version, Some(condition))?
+                let clauses = conjuncts(Some(condition));
+                if clauses.is_empty() {
+                    return None;
+                }
+                let mut from_zone: Option<Zone> = None;
+                let mut exclude_from_zone: Option<Zone> = None;
+                let mut physical_card = false;
+                let mut pred_clauses = Vec::with_capacity(clauses.len());
+                for clause in clauses {
+                    if is_truthy_atom(clause, "physical_card", true) {
+                        physical_card = true;
+                        continue;
+                    }
+                    if let Some(value) = is_atom(clause, "from", "eq")
+                        .or_else(|| is_atom(clause, "origin", "eq"))
+                    {
+                        let zone = value.as_str().and_then(|s| parse_zone(s).ok())?;
+                        if from_zone.is_some() {
+                            return None;
+                        }
+                        from_zone = Some(zone);
+                        continue;
+                    }
+                    if let Some(value) = is_atom(clause, "from", "ne")
+                        .or_else(|| is_atom(clause, "origin", "ne"))
+                    {
+                        let zone = value.as_str().and_then(|s| parse_zone(s).ok())?;
+                        if exclude_from_zone.is_some() {
+                            return None;
+                        }
+                        exclude_from_zone = Some(zone);
+                        continue;
+                    }
+                    pred_clauses.push(clause);
+                }
+                let mut predicate = if pred_clauses.is_empty() {
+                    ObjectPredicate {
+                        zones: vec![Zone::Stack],
+                        ..ObjectPredicate::default()
+                    }
+                } else {
+                    lower_spell_cast_clauses(&pred_clauses, schema_version)?
+                };
+                if physical_card {
+                    predicate.token = Some(false);
+                }
+                (predicate, from_zone, exclude_from_zone)
             };
             Some((
                 9,
                 Timing::SpellCast {
                     subject: SubjectRelation::Any,
                     predicate,
-                    from_zone: None,
-                    exclude_from_zone: None,
+                    from_zone,
+                    exclude_from_zone,
                     qualified_spell_cast_number: None,
                     creature_target_controllers: false,
                     kicked: false,
@@ -1997,19 +2014,28 @@ mod tests {
     }
 
     #[test]
-    fn creature_exploits_self_requires_dedicated_envelope_not_death_or_sacrifice() {
+    fn creature_exploits_self_lowers_to_dedicated_self_exploited_timing() {
         let rakshasa_gravecaller = make_event_ability(
             "creature.exploits.self",
             "battlefield",
             None,
             &[COVERAGE_FRAGMENT],
         );
-        let err = lower_v6_event_subscription(6, &rakshasa_gravecaller)
-            .expect_err("creature.exploits.self must not equate to death or sacrifice");
-        assert!(err.message.contains("Timing::SelfExploited"));
-        assert!(err.message.contains("EventKind::Exploited"));
-        assert!(err.message.contains("creature.dies"));
-        assert!(err.message.contains("permanent.sacrificed"));
+        let lowered = lower_v6_event_subscription(6, &rakshasa_gravecaller)
+            .unwrap()
+            .expect("creature.exploits.self lowers to Timing::SelfExploited");
+        assert!(matches!(
+            lowered,
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SelfExploited,
+                    cardinality: Cardinality::EachMember,
+                    intervening: None,
+                    limit: None,
+                }),
+            }
+        ));
 
         let mut fell_stinger = make_event_ability(
             "creature.exploits.self",
@@ -2018,9 +2044,18 @@ mod tests {
             &[COVERAGE_FRAGMENT],
         );
         fell_stinger.target_schema = Some(json!({"count": 1, "kind": "player"}));
-        let err = lower_v6_event_subscription(6, &fell_stinger)
-            .expect_err("targeted exploit result must reach the dedicated envelope gate");
-        assert!(err.message.contains("Timing::SelfExploited"));
+        let lowered = lower_v6_event_subscription(6, &fell_stinger)
+            .unwrap()
+            .expect("targeted exploit result lowers to Timing::SelfExploited");
+        assert!(matches!(
+            lowered,
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::SelfExploited,
+                    ..
+                }),
+            }
+        ));
 
         let mut modal_exploit = make_event_ability(
             "creature.exploits.self",
@@ -2030,9 +2065,18 @@ mod tests {
         );
         modal_exploit.effects.clear();
         modal_exploit.target_schema = Some(json!({"modes": []}));
-        let err = lower_v6_event_subscription(6, &modal_exploit)
-            .expect_err("modal exploit result must be admitted past the empty-effects check");
-        assert!(err.message.contains("Timing::SelfExploited"));
+        let lowered = lower_v6_event_subscription(6, &modal_exploit)
+            .unwrap()
+            .expect("modal exploit result lowers to Timing::SelfExploited");
+        assert!(matches!(
+            lowered,
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::SelfExploited,
+                    ..
+                }),
+            }
+        ));
 
         // Contrast: ordinary permanent.sacrificed still lowers to Timing::Sacrificed.
         let ordinary_sacrifice = make_event_ability(

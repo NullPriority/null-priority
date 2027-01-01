@@ -746,6 +746,16 @@ impl ToughnessAssignmentRule {
     }
 }
 
+/// Scope of `ability.static.attached-activation-rule.v1` (CR 602.2 / 605).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachedActivationScope {
+    All,
+    Nonmana,
+    NonmanaNonloyalty,
+    Loyalty,
+}
+
 /// Typed static rule for `ability.static.legend-rule-exemption.v1`
 /// (*Mirror Box*, *Sakashima of a Thousand Faces*, *The Master, Multiplied*, *Mirror Gallery*).
 #[allow(dead_code)]
@@ -895,6 +905,14 @@ pub enum AbilityKind {
     ToughnessAssignment {
         rule: ToughnessAssignmentRule,
     },
+    /// CR 602.2 / 605: Static rule prohibiting activation of abilities on the attached permanent.
+    AttachedActivationRule {
+        scope: AttachedActivationScope,
+    },
+    /// CR 601.2c / 702.11 / 702.18: Static rule prohibiting targeting matching objects.
+    TargetProhibition {
+        rule: super::TargetProhibitionRule,
+    },
     /// CR 702.47: Static splice cost ability functioning from its owner's hand.
     Splice {
         spec: super::cost::SpliceCostSpec,
@@ -902,6 +920,14 @@ pub enum AbilityKind {
     /// CR 614: Static replacement rule modifying token creation events.
     TokenCreationReplacement {
         rule: TokenCreationReplacementRule,
+    },
+    /// CR 614: Static replacement rule modifying life-gain or life-loss events.
+    LifeReplacement {
+        rule: crate::game::events::LifeReplacementRule,
+    },
+    /// Static Wave 6C `action.permission` rule (graveyard Forest play, haste activation, loyalty cap/timing, conditional library-top land play).
+    ActionPermissionRule {
+        rule: crate::game::effects::action_permission_rules::ActionPermissionRule,
     },
 }
 
@@ -945,8 +971,12 @@ impl AbilityKind {
             Self::LegendRuleExemption { .. } => "legend_rule_exemption",
             Self::CounterProhibition { .. } => "counter_prohibition",
             Self::ToughnessAssignment { .. } => "toughness_assignment",
+            Self::AttachedActivationRule { .. } => "attached_activation_rule",
+            Self::TargetProhibition { .. } => "target_prohibition",
             Self::Splice { .. } => "splice",
             Self::TokenCreationReplacement { .. } => "token_creation_replacement",
+            Self::LifeReplacement { .. } => "life_replacement",
+            Self::ActionPermissionRule { .. } => "action_permission_rule",
         }
     }
 
@@ -974,8 +1004,12 @@ impl AbilityKind {
                 | Self::LegendRuleExemption { .. }
                 | Self::CounterProhibition { .. }
                 | Self::ToughnessAssignment { .. }
+                | Self::AttachedActivationRule { .. }
+                | Self::TargetProhibition { .. }
                 | Self::Splice { .. }
                 | Self::TokenCreationReplacement { .. }
+                | Self::LifeReplacement { .. }
+                | Self::ActionPermissionRule { .. }
                 | Self::ActivationCost { .. }
         )
     }

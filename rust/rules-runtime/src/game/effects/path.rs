@@ -160,12 +160,6 @@ fn eval_public_condition(
         PublicCondition::ControllerMaxSpeed => Err(unsupported(
             "controller max speed condition requires speed tracking",
         )),
-        PublicCondition::ControllerCreatureNumericExists { .. } => Err(unsupported(
-            "controller creature numeric exists condition requires runtime evaluation",
-        )),
-        PublicCondition::PublicPowerAggregateAtLeast { .. } => Err(unsupported(
-            "public power aggregate condition requires runtime evaluation",
-        )),
         PublicCondition::SourceAttackedThisTurn => Err(unsupported(
             "source attacked this turn condition requires attack history tracking",
         )),
@@ -178,6 +172,50 @@ fn eval_public_condition(
         PublicCondition::UniquePlayerMaximum { .. } => Err(unsupported(
             "unique player maximum condition requires runtime evaluation",
         )),
+        PublicCondition::IsNight => Ok(state.is_night()),
+        PublicCondition::TargetEnteredThisTurn { slot } => {
+            let Some(crate::game::wire::Target::Object { object }) =
+                super::bindings::current_bound_target(state, entry, usize::from(*slot))?
+            else {
+                return Ok(false);
+            };
+            let turn = state.turn_sequence();
+            Ok(state.object(object).is_ok_and(|card| {
+                card.zone == Zone::Battlefield
+                    && !card.phased_out
+                    && turn > 0
+                    && card.entered_on == turn
+            }))
+        }
+        PublicCondition::TargetMatches { slot, predicate } => {
+            let Some(crate::game::wire::Target::Object { object }) =
+                super::bindings::current_bound_target(state, entry, usize::from(*slot))?
+            else {
+                return Ok(false);
+            };
+            let Ok(card) = state.object(object) else {
+                return Ok(false);
+            };
+            if card.zone != Zone::Battlefield || card.phased_out {
+                return Ok(false);
+            }
+            let Some(facts) =
+                crate::game::layers::current_characteristics(state, catalog, object)?
+            else {
+                return Ok(false);
+            };
+            Ok(crate::game::layers::matches_with_state(
+                state,
+                catalog,
+                card,
+                &facts,
+                predicate,
+                crate::game::layers::MatchContext {
+                    controller: entry.object.controller,
+                    source: entry.object.source,
+                },
+            ))
+        }
         other => crate::game::layers::public_condition_holds(
             state,
             catalog,

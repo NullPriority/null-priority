@@ -151,7 +151,7 @@ def compile_vision_faces(
             template_id="p2-sa-29-vision-off-turn-cast-v1",
             effects=({"op": "p2_sa_29_vision_off_turn_cast", _MARKER_FIELD: 1},),
             mechanics=("p2-sa-29-off-turn-cast-modal-phase-out", "cr-603-4-intervening-if", "cr-702-26-phasing"),
-            runtime_coverage=(),
+            runtime_coverage=("requires_effect_lowering",),
         )
         updated.append(
             OracleFaceIR(

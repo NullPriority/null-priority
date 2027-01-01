@@ -114,9 +114,15 @@ pub(super) fn resume_target(
     resume: AfterChecks,
     selection: &Selection,
 ) -> Result<Work, Error> {
-    let ability = trigger_ability(catalog, &trigger)?;
-    let declaration =
-        actions::announced_trigger_declaration(state, catalog, &trigger, ability, selection)?;
+    let declaration = if !trigger.reflexive_body.is_empty() {
+        let (_, r_targets, r_groups) = effects::reflexive_trigger_parts(&trigger.reflexive_body);
+        actions::announced_reflexive_trigger_declaration(
+            state, catalog, &trigger, r_targets, r_groups, selection,
+        )?
+    } else {
+        let ability = trigger_ability(catalog, &trigger)?;
+        actions::announced_trigger_declaration(state, catalog, &trigger, ability, selection)?
+    };
     place_trigger(catalog, state, trigger, Some(declaration))?;
     Ok(Work::PlaceBatch {
         triggers: remaining,
@@ -130,7 +136,13 @@ pub(super) fn target_slots(
     trigger: &Trigger,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
     if !trigger.reflexive_body.is_empty() {
-        return Ok(Some(Vec::new()));
+        let (_, r_targets, r_groups) = effects::reflexive_trigger_parts(&trigger.reflexive_body);
+        if r_targets.is_empty() && r_groups.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        return actions::reflexive_trigger_target_slots(
+            state, catalog, trigger, r_targets, r_groups,
+        );
     }
     let ability = trigger_ability(catalog, trigger)?;
     actions::trigger_target_slots(state, catalog, trigger, ability)

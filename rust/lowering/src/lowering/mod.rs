@@ -5,6 +5,7 @@
 
 pub(crate) mod prevention_damage_ext;
 
+pub mod action_permission_rules;
 pub mod activations;
 pub mod attachments;
 pub mod batch_ops;
@@ -12,6 +13,7 @@ pub mod battles_vehicles;
 pub mod bestow_granted;
 pub mod cast_permissions;
 pub mod choose_option;
+pub mod combat_block_rules;
 pub mod combat_restrictions;
 pub mod context;
 pub mod continuous;
@@ -24,6 +26,7 @@ pub mod gain_control;
 pub mod input;
 pub mod instructions;
 pub mod layouts_extra;
+pub mod life_replacement;
 pub mod linked_exile;
 pub mod mana_op;
 pub mod mana_rider;
@@ -1519,6 +1522,36 @@ fn lower_single_ability<'a>(
                 qualified_tags,
             });
         }
+        if v6
+            && ability.event == "characteristics.evaluate"
+            && ability.handlers.len() == 2
+            && ability.handlers[1]
+                .get("handler_id")
+                .and_then(Value::as_str)
+                == Some("ability.static.attached-activation-rule.v1")
+        {
+            let mut primary_ir = ability.clone();
+            primary_ir.handlers = vec![ability.handlers[0].clone()];
+            let mut rule_ir = ability.clone();
+            rule_ir.handlers = vec![ability.handlers[1].clone()];
+            if let (Some(primary_kind), Some(rule_kind)) = (
+                continuous::lower_continuous(&ctx, &primary_ir)?,
+                continuous::lower_continuous(&ctx, &rule_ir)?,
+            ) {
+                let mut outcome =
+                    AbilityOutcome::static_ability(face_id, ability.key.clone(), primary_kind);
+                outcome.extra_abilities.push(make_ability(
+                    format!("{}:attached-activation-rule", ability.key),
+                    rule_kind,
+                    vec![],
+                    vec![],
+                    None,
+                    vec![],
+                    None,
+                ));
+                return Ok(outcome);
+            }
+        }
         if let Some(kind) = continuous::lower_continuous(&ctx, ability)? {
             let mut outcome = AbilityOutcome::static_ability(face_id, ability.key.clone(), kind);
             if let AbilityKind::QualifiedContinuous { ref modifier } =
@@ -1859,9 +1892,19 @@ fn lower_single_ability<'a>(
                 kind,
             ));
         }
+        if let Some(kind) = action_permission_rules::lower_action_permission_rule(&ctx, ability)? {
+            return Ok(AbilityOutcome::static_ability(
+                face_id,
+                ability.key.clone(),
+                kind,
+            ));
+        }
         return Err(LoweringError::native(
             "unsupported ability envelope for event \"action.permission\"",
         ));
+    } else if ability.event == "life.change" {
+        life_replacement::lower_life_replacement_rule(&ctx, ability)?
+            .ok_or_else(|| LoweringError::native("unsupported ability envelope for event \"life.change\""))?
     } else if ability.event == "draw" {
         if let Some(kind) = instructions::library_hand::draw::try_lower_draw_replacement(&ctx, ability)? {
             return Ok(AbilityOutcome::static_ability(
@@ -1916,6 +1959,10 @@ fn lower_single_ability<'a>(
     } else if ability.event == "combat.declaration" {
         combat_restrictions::lower_combat_restriction(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported combat declaration restriction envelope")
+        })?
+    } else if ability.event == combat_block_rules::COMBAT_BLOCK_EVENT {
+        combat_block_rules::lower_combat_block_rule(&ctx, ability)?.ok_or_else(|| {
+            LoweringError::native("unsupported ability envelope for event \"combat.block\"")
         })?
     } else if ability.event == crate::lowering::continuous::static_effects::untap::UNTAP_STEP_EVENT {
         let rule = crate::lowering::continuous::static_effects::untap::lower_untap_step_rule(&ctx, ability)?.ok_or_else(|| {
@@ -2109,6 +2156,14 @@ fn lower_single_ability<'a>(
                 continue;
             }
             let instr_ctx = ctx.for_instruction(index);
+            if let Some(ops) = combat_restrictions::try_lower_ignore_defender_permission(
+                &instr_ctx,
+                effect,
+                &target_requirements,
+            )? {
+                lowered_instructions.extend(ops);
+                continue;
+            }
             let op = instructions::lower_instruction_with_groups(
                 &instr_ctx,
                 effect,
@@ -3657,6 +3712,7 @@ fn is_static_descriptor_kind(kind: &AbilityKind) -> bool {
             | AbilityKind::TriggerMultiplierV2 { .. }
             | AbilityKind::TriggerProhibition { .. }
             | AbilityKind::TokenCreationReplacement { .. }
+            | AbilityKind::LifeReplacement { .. }
             | AbilityKind::UmbraArmor
     )
 }
@@ -5048,6 +5104,88 @@ fn reconcile_reinforce_and_provoke_keywords(
         });
         if has_reinforce {
             actual_keywords.insert("reinforce".to_string());
+        }
+    }
+
+    // 3. Scavenge: graveyard-owner sorcery stack activation with `exile_source: true`
+    //    and exact `AddCounters(+1/+1, amount)` on `$target.0`.
+    if expected_keywords.contains("scavenge") {
+        let scavenge_amount = |src: &AbilityIR| -> Option<u32> {
+            let mut matched = src.handlers.iter().filter_map(|handler| {
+                let map = handler.as_object()?;
+                if map.get("handler_id").and_then(Value::as_str)
+                    != Some("ability.activated.fixed-counter-keyword.v1")
+                    || map.get("schema_version").and_then(Value::as_u64) != Some(1)
+                    || map.get("event").and_then(Value::as_str) != Some("activate")
+                {
+                    return None;
+                }
+                let ability = map.get("ability")?.as_object()?;
+                if ability.get("mechanic").and_then(Value::as_str) != Some("scavenge") {
+                    return None;
+                }
+                let amount = u32::try_from(ability.get("amount")?.as_u64()?).ok()?;
+                (amount > 0).then_some(amount)
+            });
+            let amount = matched.next()?;
+            matched.next().is_none().then_some(amount)
+        };
+        let has_scavenge = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.event != "activate"
+                || src.active_zone != "graveyard"
+                || !src.has_capability("activation.counter_keyword.fixed")
+                || src
+                    .cost_schema
+                    .as_ref()
+                    .and_then(|c| c.get("exile_source"))
+                    .and_then(Value::as_bool)
+                    != Some(true)
+            {
+                return false;
+            }
+            let Some(amount) = scavenge_amount(src) else {
+                return false;
+            };
+            let source_effect_ok = matches!(
+                src.effects.as_slice(),
+                [effect]
+                    if effect.get("op").and_then(Value::as_str) == Some("place_counters")
+                        && effect.get("counter").and_then(Value::as_str) == Some("+1/+1")
+                        && effect.get("amount").and_then(Value::as_u64) == Some(u64::from(amount))
+                        && effect.get("card").and_then(Value::as_str) == Some("$target.0")
+                        && effect.get("source").and_then(Value::as_str) == Some("$source")
+            );
+            if !source_effect_ok {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                &host.kind,
+                AbilityKind::Activated { activation }
+                    if activation.access == ActivationAccess::GraveyardOwner
+                        && activation.timing == ActivationTiming::Sorcery
+                        && activation.result == ActivationResult::Stack
+                        && activation.cost.exile_source
+                        && !activation.cost.discard_source
+                        && !activation.cost.sacrifice_source
+                        && !activation.cost.tap_source
+            ) && host.targets.len() == 1
+                && matches!(
+                    host.instructions.as_slice(),
+                    [Operation::AddCounters {
+                        target: 0,
+                        kind: CounterKind::PlusOnePlusOne,
+                        count,
+                    }] if *count == amount
+                )
+        });
+        if has_scavenge {
+            actual_keywords.insert("scavenge".to_string());
         }
     }
 }
@@ -7730,6 +7868,39 @@ fn reconcile_wave5a_keywords(
         });
         if has_escalate {
             actual_keywords.insert("escalate".to_string());
+        }
+    }
+
+    // 6b. Entwine (20 cards): CR 702.42a.
+    if expected_keywords.contains("entwine") {
+        let has_entwine = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            let has_cost_carrier = src
+                .cost_schema
+                .as_ref()
+                .and_then(Value::as_object)
+                .is_some_and(|c| c.contains_key("entwine"));
+            if !src.has_capability("casting.additional_cost.entwine_fixed_modes")
+                || !src.has_capability("choice.modal.fixed_nonrepeating")
+                || !has_cost_carrier
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(host.kind, AbilityKind::Spell)
+                && host.modes.len() >= 2
+                && host
+                    .costs
+                    .as_ref()
+                    .and_then(|c| c.entwine.as_ref())
+                    .is_some_and(|e| e.mode_ids.len() == host.modes.len())
+        });
+        if has_entwine {
+            actual_keywords.insert("entwine".to_string());
         }
     }
 
@@ -13409,7 +13580,7 @@ mod tests {
     #[test]
     fn reconcile_wave5a_keywords_positive_and_fail_closed() {
         use _np_rules_native::game::artifacts::cost::{
-            CostSpec, EscalateCostSpec, EscalateKind, ModeManaPriceSpec,
+            CostSpec, EntwineCostSpec, EscalateCostSpec, EscalateKind, ModeManaPriceSpec,
         };
         use _np_rules_native::game::artifacts::entry::EntryRule;
         use _np_rules_native::game::artifacts::quantity::AmountExpr;
@@ -13690,6 +13861,68 @@ mod tests {
             &mut act_esc,
         );
         assert_eq!(act_esc, set(&["escalate"]));
+
+        // Entwine positive + fail-closed when missing CostSpec::entwine.
+        let entwine_src = AbilityIR {
+            key: format!("{ORACLE_ID}:spell:front"),
+            ability_id: "spell:front".to_string(),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                "casting.additional_cost.entwine_fixed_modes".to_string(),
+                "choice.modal.fixed_nonrepeating".to_string(),
+            ],
+            cost_schema: Some(json!({ "entwine": { "mode_ids": ["mode_1", "mode_2"] } })),
+            provenance: json!({ "face_id": "front" }),
+            face_id: Some("front".to_string()),
+            ..AbilityIR::default()
+        };
+        let entwine_host = make_ab(
+            &entwine_src.key,
+            AbilityKind::Spell,
+            vec![],
+            Some(CostSpec {
+                entwine: Some(EntwineCostSpec {
+                    mode_ids: vec![
+                        _np_rules_native::game::artifacts::cost::ModeId(0),
+                        _np_rules_native::game::artifacts::cost::ModeId(1),
+                    ],
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [0; 6],
+                    },
+                }),
+                ..CostSpec::default()
+            }),
+            mk_modes(2),
+        );
+        let mut act_entwine = BTreeSet::new();
+        reconcile_wave5a_keywords(
+            &mk_rec("Entwine {2}"),
+            &mk_prog(vec!["front"], vec![entwine_src.clone()]),
+            "front",
+            &set(&["entwine"]),
+            &[entwine_host],
+            &[],
+            &[],
+            &mut act_entwine,
+        );
+        assert_eq!(act_entwine, set(&["entwine"]));
+        let mut act_entwine_missing = BTreeSet::new();
+        let entwine_host_no_cost =
+            make_ab(&entwine_src.key, AbilityKind::Spell, vec![], None, mk_modes(2));
+        reconcile_wave5a_keywords(
+            &mk_rec("Entwine {2}"),
+            &mk_prog(vec!["front"], vec![entwine_src]),
+            "front",
+            &set(&["entwine"]),
+            &[entwine_host_no_cost],
+            &[],
+            &[],
+            &mut act_entwine_missing,
+        );
+        assert!(act_entwine_missing.is_empty());
 
         // Search filter (hexproof / reach) positive + fail-closed when missing keyword.
         let search_src = AbilityIR {

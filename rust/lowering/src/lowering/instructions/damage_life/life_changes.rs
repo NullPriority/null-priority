@@ -11,7 +11,9 @@ use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
 use _np_rules_native::game::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use crate::lowering::quantities::lower_amount_with_bindings;
+use crate::lowering::quantities::paid_object_activation::{
+    lower_verified_paid_object_amount, validate_activation_paid_object_amount,
+};
 use crate::lowering::context::require_exact_keys_in_label as require_exact_keys;
 
 pub(crate) fn req_str<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringResult<&'a str> {
@@ -148,6 +150,9 @@ fn validate_dynamic_amount(
         AmountExpr::Captured(BoundAmountRef::TargetCharacteristic { slot, .. }) => {
             require_target_characteristic(ctx, targets, *slot, label)
         }
+        AmountExpr::Captured(BoundAmountRef::PaidObject { .. }) => {
+            validate_activation_paid_object_amount(ctx, amount, label)
+        }
         AmountExpr::Adjusted { expr, .. } => validate_dynamic_amount(ctx, targets, expr, label),
         AmountExpr::Captured(BoundAmountRef::SourceEntryX) => Err(err(format!(
             "{label} captured binding `SourceEntryX` is not supported by this lowering path"
@@ -167,7 +172,7 @@ pub(crate) fn lower_dynamic_amount(
     raw: &Value,
     label: &str,
 ) -> LoweringResult<AmountExpr> {
-    let amount = lower_amount_with_bindings(raw, None, None, ctx.schema_version)?;
+    let amount = lower_verified_paid_object_amount(ctx, raw)?;
     if matches!(amount, AmountExpr::Fixed(n) if n <= 0) {
         return Err(err(format!("{label} fixed amount must be positive")));
     }

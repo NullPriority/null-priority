@@ -24,6 +24,10 @@ use crate::game::artifacts::{
     ActivationTargetCondition, ActivationTargetRelation, ActivationTiming, CardType, Catalog,
     CounterKind, Keyword, ManaBundle, ManaColor, ManaCost, ManaOutput,
 };
+use crate::game::effects::action_permission_rules::{
+    can_activate_controlled_creature_as_haste, controlled_planeswalker_loyalty_cap,
+    source_has_self_loyalty_instant,
+};
 use crate::game::effects::static_permissions::{
     StaticManaSpendingMode, StaticPermissionSource, can_activate_equip_at_instant,
     effective_tap_mana_multiplier, static_mana_spending_modes,
@@ -156,7 +160,7 @@ fn matches_intrinsic_mana_ability(
 /// basic land type already covered by an active printed intrinsic mana ability
 /// and failing closed when the permanent has lost all abilities (Layer 6).
 #[allow(dead_code)]
-pub(super) fn synthesized_intrinsic_mana_abilities(
+pub(crate) fn synthesized_intrinsic_mana_abilities(
     frame: &CharacteristicRead<'_>,
     card: &Card,
 ) -> Result<Vec<AbilityDefinition>, Error> {
@@ -168,7 +172,9 @@ pub(super) fn synthesized_intrinsic_mana_abilities(
     {
         return Ok(Vec::new());
     }
-    let Some(active) = active_source_abilities(frame, card.reference())? else {
+    let Some((owner, printed_programs)) =
+        crate::game::layers::active_source_abilities_for_intrinsic_mana(frame, card.reference())?
+    else {
         return Ok(Vec::new());
     };
     let Some(facts) = frame.current(card.reference())? else {
@@ -190,14 +196,13 @@ pub(super) fn synthesized_intrinsic_mana_abilities(
             present[slot] = true;
         }
     }
-    let card_id = active.registry_owner.id.as_str();
+    let card_id = owner.id.as_str();
     let mut synthesized = Vec::new();
     for (slot, &basic) in CANONICAL_BASIC_LAND_TYPES.iter().enumerate() {
         if !present[slot] {
             continue;
         }
-        if active
-            .programs
+        if printed_programs
             .iter()
             .any(|ability| matches_intrinsic_mana_ability(ability, card_id, basic))
         {
@@ -332,6 +337,26 @@ fn record_activation_usage(
     spec: &ActivationSpec,
     is_battlefield_loyalty: bool,
 ) -> Result<(), Error> {
+    record_activation_usage_with_loyalty_cap(
+        state,
+        schema_version,
+        source,
+        ability,
+        spec,
+        is_battlefield_loyalty,
+        1,
+    )
+}
+
+fn record_activation_usage_with_loyalty_cap(
+    state: &mut State,
+    schema_version: u16,
+    source: ObjectRef,
+    ability: &crate::game::artifacts::AbilityId,
+    spec: &ActivationSpec,
+    is_battlefield_loyalty: bool,
+    loyalty_cap: u32,
+) -> Result<(), Error> {
     if has_exhaust_once_limit(spec) {
         if schema_version < 6 {
             return Err(reject(
@@ -348,8 +373,8 @@ fn record_activation_usage(
     }
     let usage_cap = spec.requirements.usage_cap();
     if let Some(cap) = match (is_battlefield_loyalty, usage_cap) {
-        (true, Some(cap)) => Some(cap.min(1)),
-        (true, None) => Some(1),
+        (true, Some(cap)) => Some(cap.min(loyalty_cap)),
+        (true, None) => Some(loyalty_cap),
         (false, cap) => cap,
     } {
         if cap == 2
@@ -506,15 +531,18 @@ fn can_crew(
     Ok(total_positive >= i64::from(required_power))
 }
 
-fn loyalty_used_this_turn(
+fn loyalty_uses_this_turn(
     state: &State,
     card: &Card,
     def: &crate::game::artifacts::CardDefinition,
-) -> bool {
-    def.abilities.iter().any(|other| {
-        matches!(&other.kind, AbilityKind::Activated { activation } if is_loyalty_ability(activation))
-            && state.activation_used_this_turn(card.reference(), &other.id)
-    })
+) -> u32 {
+    def.abilities
+        .iter()
+        .filter(|other| {
+            matches!(&other.kind, AbilityKind::Activated { activation } if is_loyalty_ability(activation))
+        })
+        .map(|other| state.activation_uses_this_turn(card.reference(), &other.id))
+        .fold(0u32, u32::saturating_add)
 }
 
 fn collect_static_permissions(
@@ -708,7 +736,12 @@ fn battlefield_available(
     {
         return Ok(false);
     }
-    if !timing_permits(state, catalog, player.id, spec, loyalty, context)? {
+    let self_loyalty_instant = loyalty
+        && context.is_some()
+        && source_has_self_loyalty_instant(state, catalog, card.reference())?;
+    if !self_loyalty_instant
+        && !timing_permits(state, catalog, player.id, spec, loyalty, context)?
+    {
         return Ok(false);
     }
     if catalog.schema_version() >= 6
@@ -723,6 +756,17 @@ fn battlefield_available(
         if !synthesized {
             return Ok(false);
         }
+    }
+    if catalog.schema_version() >= 6
+        && super::activation_requirements::attached_activation_rule_blocks(
+            state,
+            catalog,
+            card.reference(),
+            matches!(spec.result, ActivationResult::Mana(_)),
+            loyalty,
+        )?
+    {
+        return Ok(false);
     }
     if !super::activation_requirements::limits_permit(
         state,
@@ -769,7 +813,8 @@ fn battlefield_available(
     }
     let def = definition(catalog, card)?;
     if loyalty {
-        if loyalty_used_this_turn(state, card, def) {
+        let loyalty_cap = controlled_planeswalker_loyalty_cap(state, catalog, player.id)?;
+        if loyalty_uses_this_turn(state, card, def) >= loyalty_cap {
             return Ok(false);
         }
         let needed = loyalty_removal_cost(spec);
@@ -805,11 +850,13 @@ fn battlefield_available(
         let creature = effective_creature(state, catalog, card.reference())?.ok_or_else(|| {
             Error::new(ErrorCode::InvalidState, "Missing creature characteristics")
         })?;
+        let has_haste = creature.has_keyword(Keyword::Haste)
+            || can_activate_controlled_creature_as_haste(state, catalog, player.id)?;
         if !creature_can_attack_or_use_tap(
             state,
             player.id,
             card,
-            creature.has_keyword(Keyword::Haste),
+            has_haste,
         )? {
             return Ok(false);
         }
@@ -914,6 +961,11 @@ pub(super) fn available(
             card,
             &spec.requirements,
         )? {
+            return Ok(false);
+        }
+        if super::ninjutsu::is_ninjutsu_activation(spec)
+            && !super::ninjutsu::ninjutsu_available(state, catalog, player.id, spec)?
+        {
             return Ok(false);
         }
         return Ok(other_zone_available(player, card, spec.access));
@@ -1908,21 +1960,31 @@ pub(super) fn offer_choices(
             if ability.costs.as_ref().is_some_and(|cost| cost.x_units > 0) {
                 return Ok(None);
             }
-            let modes = available_mana_modes(state, catalog, player, card.reference(), output)?;
-            if modes.is_empty() {
-                return Ok(None);
-            }
             let mut choices = Vec::new();
-            if modes.len() > 1 {
-                choices.push(ChoiceSlot {
-                    id: OUTPUT_SLOT.into(),
-                    min: 1,
-                    max: 1,
-                    options: modes
-                        .into_iter()
-                        .map(|(mode, _)| ChoiceValue::ManaOutput { mode })
-                        .collect(),
-                });
+            if crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output) {
+                if !matches!(
+                    output.bound_color_domain(),
+                    Some(crate::game::artifacts::activation::ManaColorDomain::FixedColors(colors))
+                        if colors.len() == 1
+                ) {
+                    return Ok(None);
+                }
+            } else {
+                let modes = available_mana_modes(state, catalog, player, card.reference(), output)?;
+                if modes.is_empty() {
+                    return Ok(None);
+                }
+                if modes.len() > 1 {
+                    choices.push(ChoiceSlot {
+                        id: OUTPUT_SLOT.into(),
+                        min: 1,
+                        max: 1,
+                        options: modes
+                            .into_iter()
+                            .map(|(mode, _)| ChoiceValue::ManaOutput { mode })
+                            .collect(),
+                    });
+                }
             }
             if has_price_options(spec)
                 || spec.cost.costs_mana()
@@ -2007,6 +2069,13 @@ pub(super) fn offer_choices(
                         .collect(),
                 });
             }
+            if let Some(slot) =
+                super::ninjutsu::offer_return_slot(state, catalog, player.id, spec)?
+            {
+                choices.push(slot);
+            } else if super::ninjutsu::is_ninjutsu_activation(spec) {
+                return Ok(None);
+            }
             choices.extend(payment);
             choices.extend(super::stack_note_slot(state));
             Ok(Some(choices))
@@ -2087,8 +2156,14 @@ fn activate_mana(
             "Exhaust activation limit already used for this permanent"
         }));
     }
-    let modes = available_mana_modes(state, catalog, player, source, output)?;
-    let (mode, bundle) = read_mana_mode(player, &modes, selection)?;
+    let paid_sacrifice_mana =
+        crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output);
+    let preselected_mode = if paid_sacrifice_mana {
+        None
+    } else {
+        let modes = available_mana_modes(state, catalog, player, source, output)?;
+        Some(read_mana_mode(player, &modes, selection)?)
+    };
     let declaration = if ability.costs.is_some() {
         let frame = CharacteristicRead::new(state, catalog);
         Some(super::object_payment::declare(
@@ -2102,6 +2177,25 @@ fn activate_mana(
     } else {
         None
     };
+    if paid_sacrifice_mana {
+        let [chosen] = declaration
+            .as_ref()
+            .map(|decl| decl.objects.as_slice())
+            .unwrap_or(&[])
+        else {
+            return Err(reject(
+                "Paid sacrifice mana requires exactly one sacrificed object",
+            ));
+        };
+        let preview = crate::game::events::scalar_mana::preview_paid_sacrifice_mana_modes(
+            state,
+            catalog,
+            actor,
+            chosen.object,
+            output,
+        )?;
+        let _ = read_mana_mode(player, &preview, selection)?;
+    }
     let price = selected_price(state, catalog, spec, player, selection)?;
     let paid_input = if let Some(option) = price {
         let funding = super::funding::discover(state, catalog, player)?;
@@ -2173,6 +2267,22 @@ fn activate_mana(
         )?
     } else {
         Vec::new()
+    };
+    let (mode, bundle) = match preselected_mode {
+        Some(pair) => pair,
+        None => {
+            let modes = crate::game::events::scalar_mana::scalar_mana_modes_with_paid(
+                state,
+                catalog,
+                actor,
+                source,
+                &ability.id,
+                output,
+                &paid_objects,
+            )?;
+            let post_player = live_player(state, actor)?;
+            read_mana_mode(post_player, &modes, selection)?
+        }
     };
     if spec.requirements.mana_self_damage.is_some()
         && (catalog.schema_version() < 6
@@ -2416,13 +2526,19 @@ fn commit_stack_source_costs(
     }
     let is_battlefield_loyalty =
         spec.access == ActivationAccess::BattlefieldController && is_loyalty_ability(spec);
-    record_activation_usage(
+    let loyalty_cap = if is_battlefield_loyalty {
+        controlled_planeswalker_loyalty_cap(state, catalog, actor)?
+    } else {
+        1
+    };
+    record_activation_usage_with_loyalty_cap(
         state,
         catalog.schema_version(),
         source,
         &ability.id,
         spec,
         is_battlefield_loyalty,
+        loyalty_cap,
     )?;
     if catalog.schema_version() >= 3 && spec.access == ActivationAccess::BattlefieldController {
         state
@@ -2637,6 +2753,9 @@ fn activate_stack(
         commit_source_departure(state, catalog, actor, source, ability, spec, &demand)?;
     let objects =
         super::object_payment::commit(state, catalog, actor, source, ability, &declaration, demand)?;
+    let _ninjutsu_paid = super::ninjutsu::commit_ninjutsu_costs(
+        state, catalog, actor, source, ability, spec, selection,
+    )?;
     let paid_cost = (catalog.schema_version() >= 3 || source_damage.is_some()).then(|| {
         PaidCostReceipt {
             payer: actor,

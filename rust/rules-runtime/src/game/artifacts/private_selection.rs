@@ -4,6 +4,7 @@ use super::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter};
 use super::{CardType, ManaColor, ObjectPredicate};
 use super::action_targets::{is_false, validate_positive_u16, validate_predicate_in_zone};
 use super::instruction::{invalid_artifact, is_player_recipient};
+use super::quantity::AmountExpr;
 use super::recipient::RecipientRef;
 use crate::game::state::{ObjectRef, Zone};
 use crate::game::wire::{Error, ErrorCode};
@@ -30,6 +31,7 @@ pub enum LibrarySearchDestination {
     Battlefield,
     BattlefieldTapped,
     Graveyard,
+    Exile,
     LibraryTop,
     LibraryThird,
 }
@@ -40,6 +42,7 @@ impl LibrarySearchDestination {
             Self::Hand => Zone::Hand,
             Self::Battlefield | Self::BattlefieldTapped => Zone::Battlefield,
             Self::Graveyard => Zone::Graveyard,
+            Self::Exile => Zone::Exile,
             Self::LibraryTop | Self::LibraryThird => Zone::Library,
         }
     }
@@ -245,6 +248,21 @@ pub enum LibrarySelection {
         #[serde(default, skip_serializing_if = "is_false")]
         reveal: bool,
     },
+    /// Search a library (own or targeted player's) with optional minimum count
+    /// and/or target-object name matching, placing chosen cards into
+    /// `destination`, then shuffling the searched library (CR 701.19).
+    SearchTargetedLibrary {
+        filter: LibraryCardFilter,
+        min_count: u16,
+        max_count: u16,
+        destination: LibrarySearchDestination,
+        #[serde(default, skip_serializing_if = "is_false")]
+        reveal: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        library_player_slot: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name_target_slot: Option<u8>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -345,7 +363,8 @@ impl LibrarySelection {
             | Self::TopOptionalSlotsToHandAndRest { .. }
             | Self::TopToHandAndTop { .. }
             | Self::TopOptionalGraveyard { .. }
-            | Self::SearchLibrary { .. } => false,
+            | Self::SearchLibrary { .. }
+            | Self::SearchTargetedLibrary { .. } => false,
             Self::SearchLand { search } => search.is_closed(),
         }
     }
@@ -360,7 +379,8 @@ impl LibrarySelection {
             | Self::TopOptionalSlotsToHandAndRest { .. }
             | Self::TopToHandAndTop { .. }
             | Self::TopOptionalGraveyard { .. }
-            | Self::SearchLibrary { .. } => true,
+            | Self::SearchLibrary { .. }
+            | Self::SearchTargetedLibrary { .. } => true,
             Self::SearchLand { search } => search.requires_v6(),
         }
     }
@@ -399,6 +419,14 @@ impl LibrarySelection {
             Self::TopOptionalGraveyard { .. } => (0, eligible.min(1), false),
             Self::SearchLand { search } => (0, eligible.min(search.maximum()), search.maximum() > 1),
             Self::SearchLibrary { max_count, .. } => (0, eligible.min(usize::from(*max_count)), false),
+            Self::SearchTargetedLibrary {
+                min_count,
+                max_count,
+                ..
+            } => {
+                let maximum = eligible.min(usize::from(*max_count));
+                (usize::from(*min_count).min(maximum), maximum, false)
+            }
         }
     }
 
@@ -508,6 +536,37 @@ impl LibrarySelection {
             } => {
                 validate_positive_u16(*max_count, "library search max_count must be positive")
                     .map_err(invalid_artifact)?;
+                filter.validate()
+            }
+            Self::SearchTargetedLibrary {
+                filter,
+                min_count,
+                max_count,
+                destination,
+                reveal,
+                library_player_slot,
+                name_target_slot,
+            } => {
+                validate_positive_u16(*max_count, "targeted library search max_count must be positive")
+                    .map_err(invalid_artifact)?;
+                if min_count > max_count {
+                    return Err(invalid_artifact(
+                        "targeted library search min_count exceeds max_count",
+                    ));
+                }
+                if library_player_slot.is_none() && name_target_slot.is_none() {
+                    return Err(invalid_artifact(
+                        "targeted library search requires library_player_slot or name_target_slot",
+                    ));
+                }
+                if *destination == LibrarySearchDestination::Hand
+                    && name_target_slot.is_some()
+                    && !reveal
+                {
+                    return Err(invalid_artifact(
+                        "target-name library search to hand requires reveal: true (CR 701.19b)",
+                    ));
+                }
                 filter.validate()
             }
         }
@@ -624,6 +683,8 @@ pub struct ApnapSelection {
     pub predicate: ObjectPredicate,
     pub count: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count_expr: Option<AmountExpr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum: Option<u16>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
@@ -637,6 +698,7 @@ impl ApnapSelection {
             || self.zone != ApnapZone::Hand
             || self.action != ApnapAction::Discard
             || !self.hidden
+            || self.count_expr.is_some()
             || self.minimum.is_some()
     }
 
@@ -651,6 +713,14 @@ impl ApnapSelection {
         }
         validate_positive_u16(self.count, "APNAP selection count must be positive")
             .map_err(invalid_artifact)?;
+        if let Some(expr) = &self.count_expr {
+            if self.count != 1 {
+                return Err(invalid_artifact(
+                    "APNAP dynamic count_expr requires sentinel count 1",
+                ));
+            }
+            expr.validate()?;
+        }
         if let Some(min) = self.minimum {
             if min > self.count {
                 return Err(invalid_artifact(
@@ -869,6 +939,7 @@ mod tests {
                 ..ObjectPredicate::default()
             },
             count: 2,
+            count_expr: None,
             minimum: None,
             hidden: true,
             action: ApnapAction::Discard,
@@ -890,6 +961,7 @@ mod tests {
                 ..ObjectPredicate::default()
             },
             count: 2,
+            count_expr: None,
             minimum: Some(0),
             hidden: false,
             action: ApnapAction::ReturnToHand,

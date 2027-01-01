@@ -1414,7 +1414,7 @@ pub(crate) fn resolve_apnap_player_entry_lossless(
             Ok(RecipientRef::Opponents)
         }
         Some("$context.defending_player")
-            if matches!(event, "creature.attacks" | "creature.attacks.self") =>
+            if matches!(event, "creature.attacks" | "creature.attacks.self" | "creature.unblocked") =>
         {
             Ok(RecipientRef::DeclaredAttack)
         }

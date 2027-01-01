@@ -564,6 +564,9 @@ pub(super) fn lower_receivers(
         RecipientKind::BattlefieldOfChosenColor => {
             RecipientBinding::BattlefieldOfChosenColor { predicate }
         }
+        RecipientKind::BattlefieldOfChosenCreatureType => {
+            RecipientBinding::BattlefieldOfChosenCreatureType { predicate }
+        }
     };
     Ok((binding, guard))
 }
@@ -623,6 +626,11 @@ pub(super) fn lower_fixed_query_modifier_with_decl(
             },
             RecipientBinding::BattlefieldOfChosenColor { .. } => {
                 RecipientBinding::BattlefieldOfChosenColor {
+                    predicate: creature_pred,
+                }
+            }
+            RecipientBinding::BattlefieldOfChosenCreatureType { .. } => {
+                RecipientBinding::BattlefieldOfChosenCreatureType {
                     predicate: creature_pred,
                 }
             }

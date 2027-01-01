@@ -111,10 +111,14 @@ pub(crate) fn lower_unsupported_modal_choice_opcode(
             targets,
             derivatives,
         ),
-        Some("choose_target_basic_land_type") => missing_variant(
-            "choose_target_basic_land_type",
-            "Operation::ChooseBasicLandType",
-        ),
+        Some("choose_target_basic_land_type") => {
+            crate::lowering::instructions::modifiers_keywords::type_grants::lower_choose_target_basic_land_type(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+        }
         Some("choose_permanents_to_keep_by_type") => missing_variant(
             "choose_permanents_to_keep_by_type",
             "Operation::ChoosePermanentsToKeepByType",

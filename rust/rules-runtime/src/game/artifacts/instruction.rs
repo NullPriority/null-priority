@@ -1,6 +1,8 @@
 //! Closed operands for the one native instruction executor.
 
-use super::action_targets::{is_false, validate_battlefield_predicate, validate_positive_u32};
+use super::action_targets::{
+    TargetGroup, TargetRequirement, is_false, validate_battlefield_predicate, validate_positive_u32,
+};
 use super::allocated_damage::AllocatedDamage;
 use super::emblem::CreateEmblemSpec;
 use super::instruction_path::EffectCondition;
@@ -1031,6 +1033,16 @@ pub enum ChosenCreatureTypeResult {
     ControlledCountRevealEntry,
 }
 
+/// Recipient set for `Operation::ChooseBasicLandType` (CR 305.7).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BasicLandTypeTargetSet {
+    /// `$target.0` (schema v1/v2/v3).
+    Target0,
+    /// Each land controlled by the resolving ability's controller (schema v4).
+    ControlledLands,
+}
+
 /// Typed effect payload for `Operation::ChooseCreatureType`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -1565,6 +1577,25 @@ impl TemporaryCopyScope {
     }
 }
 
+/// Target-bound battlefield selection scope for
+/// [`Operation::ModifyTargetBoundSelection`] (CR 201.2, CR 611.2c).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TargetBoundSelection {
+    /// Target permanent and every other battlefield permanent matching `predicate`
+    /// that shares its current name (CR 201.2; face-down permanents have no name).
+    SameNameAsTarget {
+        target: u8,
+        predicate: ObjectPredicate,
+    },
+    /// Every battlefield permanent matching `predicate` currently controlled by
+    /// the targeted player (CR 611.2c).
+    ControlledByTargetPlayer {
+        target: u8,
+        predicate: ObjectPredicate,
+    },
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
@@ -1683,6 +1714,12 @@ pub enum Operation {
     AddSourceCounters {
         kind: CounterKind,
         count: u32,
+    },
+    Monstrosity {
+        amount: u32,
+    },
+    Renown {
+        amount: u32,
     },
     AddCountersAmount {
         target: u8,
@@ -1941,6 +1978,12 @@ pub enum Operation {
         predicate: ObjectPredicate,
         modifier: Modifier,
     },
+    ModifyTargetBoundSelection {
+        selector: TargetBoundSelection,
+        modifier: Modifier,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        untap: bool,
+    },
     ModifySelectionDynamic {
         predicate: ObjectPredicate,
         amount: AmountExpr,
@@ -2150,15 +2193,28 @@ pub enum Operation {
     /// CR 701.34: manifest the top card of the controller's library face down
     /// as a 2/2 creature permanent.
     ManifestTop,
+    /// CR 207.2c (Kinship): look at the top card of the controller's library; if
+    /// it shares a creature type with the source permanent, reveal it and execute
+    /// `followup`.
+    KinshipReveal {
+        followup: Vec<Operation>,
+    },
     /// CR 702.43a (Modular): optionally move the source's +1/+1 counters from
     /// its LKI departure snapshot onto the targeted artifact creature.
     OfferModularCounterTransfer {
         target: u8,
     },
+    /// CR 702.54a (Graft): optionally move one +1/+1 counter from the source
+    /// permanent onto the entering creature permanent carried by the trigger event.
+    OfferGraftCounterMovement,
     /// CR 702.116a (Myriad): for each opponent other than the defending
     /// player, optionally create a tapped and attacking token copy of the
     /// source attacking that opponent, exiled at end of combat.
     ChooseMyriadTokenDestinations,
+    /// CR 702.141a (Encore): for each living opponent, create a token copy
+    /// of the exiled graveyard source card with haste that must attack that
+    /// opponent this turn if able, sacrificed at the next end step.
+    EncoreTokens,
     /// CR 702.101a (Extort): optionally pay {W/B}; if paid, each opponent
     /// loses 1 life and the controller gains life equal to the total lost.
     Extort,
@@ -2207,6 +2263,13 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         excluded: Option<String>,
         effect: CreatureTypeChoiceEffect,
+    },
+    /// Choose a basic land type (optionally restricted to `choices`) and apply
+    /// Layer 4 subtype replacement until end of turn (CR 305.7).
+    ChooseBasicLandType {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        choices: Vec<super::entry::BasicLandType>,
+        targets: BasicLandTypeTargetSet,
     },
     /// Place `amount` counters of `kind` onto the permanent attached to/by the source.
     AddCountersToAttached {
@@ -2448,6 +2511,10 @@ pub enum Operation {
         controller: RecipientRef,
         #[serde(default, skip_serializing_if = "is_false")]
         target_schema_present: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        targets: Vec<TargetRequirement>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        target_groups: Vec<TargetGroup>,
         body: Vec<Operation>,
         #[serde(default, skip_serializing_if = "is_false")]
         paid_x_binding: bool,
@@ -2475,6 +2542,8 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "is_false")]
         untap_blocker: bool,
     },
+    /// CR 702.49a: put the revealed Ninjutsu source onto the battlefield tapped and attacking.
+    NinjutsuEntry,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -2540,6 +2609,11 @@ impl Operation {
             | Self::AddSourceCounters { count, .. }
             | Self::AddEventObjectCounters { count, .. } => {
                 validate_positive_u32(*count, "counter count must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::Monstrosity { .. } => Ok(()),
+            Self::Renown { amount } => {
+                validate_positive_u32(*amount, "renown amount must be positive")
                     .map_err(invalid_artifact)
             }
             Self::AddCountersAmount { amount, .. }
@@ -2949,6 +3023,24 @@ impl Operation {
                 Ok(())
             }
             Self::ModifySelection { predicate, .. } => predicate.validate(),
+            Self::ModifyTargetBoundSelection {
+                selector,
+                modifier,
+                ..
+            } => {
+                match selector {
+                    TargetBoundSelection::SameNameAsTarget { predicate, .. }
+                    | TargetBoundSelection::ControlledByTargetPlayer { predicate, .. } => {
+                        predicate.validate()?
+                    }
+                }
+                if !modifier.is_valid() {
+                    return Err(invalid_artifact(
+                        "invalid target-bound selection modifier",
+                    ));
+                }
+                Ok(())
+            }
             Self::ModifySelectionDynamic {
                 predicate, amount, ..
             } => {
@@ -3317,6 +3409,17 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::KinshipReveal { followup } => {
+                if followup.is_empty() || followup.len() > 3 {
+                    return Err(invalid_artifact(
+                        "kinship reveal requires 1 to 3 followup operations",
+                    ));
+                }
+                for op in followup {
+                    op.validate()?;
+                }
+                Ok(())
+            }
             Self::Populate
             | Self::CopyStackItem { .. }
             | Self::PhaseOutPermanent { .. }
@@ -3325,7 +3428,9 @@ impl Operation {
             | Self::Suspect { .. }
             | Self::ManifestTop
             | Self::OfferModularCounterTransfer { .. }
+            | Self::OfferGraftCounterMovement
             | Self::ChooseMyriadTokenDestinations
+            | Self::EncoreTokens
             | Self::Extort
             | Self::PrepareSource
             | Self::SoulbondChoice
@@ -3515,6 +3620,18 @@ impl Operation {
                 {
                     return Err(invalid_artifact(
                         "connive target card slot must match target_current_controller player slot",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ChooseBasicLandType { choices, .. } => {
+                if choices
+                    .iter()
+                    .enumerate()
+                    .any(|(i, c)| choices[..i].contains(c))
+                {
+                    return Err(invalid_artifact(
+                        "choose_basic_land_type choices must be unique",
                     ));
                 }
                 Ok(())
@@ -3818,6 +3935,9 @@ impl Operation {
             Self::CopyUntilEndOfTurn { scope, .. } => scope.validate(),
             Self::ReflexiveTrigger {
                 controller,
+                target_schema_present,
+                targets,
+                target_groups,
                 body,
                 mechanic_ids,
                 ..
@@ -3827,6 +3947,27 @@ impl Operation {
                     return Err(invalid_artifact(
                         "reflexive_trigger controller must be a player recipient",
                     ));
+                }
+                if !targets.is_empty() && !target_groups.is_empty() {
+                    return Err(invalid_artifact(
+                        "reflexive_trigger cannot mix flat targets and target_groups",
+                    ));
+                }
+                if (!targets.is_empty() || !target_groups.is_empty()) && !*target_schema_present {
+                    return Err(invalid_artifact(
+                        "reflexive_trigger with targets requires target_schema_present",
+                    ));
+                }
+                for requirement in targets {
+                    requirement.validate().map_err(invalid_artifact)?;
+                }
+                for (index, group) in target_groups.iter().enumerate() {
+                    if usize::from(group.id.0) != index {
+                        return Err(invalid_artifact(
+                            "reflexive_trigger target_groups IDs must follow authored order",
+                        ));
+                    }
+                    group.validate().map_err(invalid_artifact)?;
                 }
                 if body.is_empty() {
                     return Err(invalid_artifact(
@@ -3881,6 +4022,7 @@ impl Operation {
                 Ok(())
             }
             Self::RequireBlockingThisCombat { .. } => Ok(()),
+            Self::NinjutsuEntry => Ok(()),
         }
     }
 
@@ -3973,20 +4115,26 @@ impl Operation {
             | Self::DeathReturnWithCounter { .. }
             | Self::Amass { .. }
             | Self::Populate
+            | Self::Monstrosity { .. }
+            | Self::Renown { .. }
             | Self::CopyStackItem { .. }
             | Self::PhaseOutPermanent { .. }
             | Self::Goad { .. }
             | Self::Detain { .. }
             | Self::Suspect { .. }
             | Self::ManifestTop
+            | Self::KinshipReveal { .. }
             | Self::OfferModularCounterTransfer { .. }
+            | Self::OfferGraftCounterMovement
             | Self::ChooseMyriadTokenDestinations
+            | Self::EncoreTokens
             | Self::Extort
             | Self::RecycleGraveyardsIntoLibraries { .. }
             | Self::PrepareSource
             | Self::GainClassLevel { .. }
             | Self::Connive { .. }
             | Self::ChooseCreatureType { .. }
+            | Self::ChooseBasicLandType { .. }
             | Self::AddCountersToAttached { .. }
             | Self::AddCountersToTargets { .. }
             | Self::CounterContextStack { .. }
@@ -4030,7 +4178,8 @@ impl Operation {
             | Self::WinGame { .. }
             | Self::SetLifeTotal { .. }
             | Self::SwitchPowerToughness { .. }
-            | Self::RequireBlockingThisCombat { .. } => true,
+            | Self::RequireBlockingThisCombat { .. }
+            | Self::NinjutsuEntry => true,
             Self::CreateEmblem(spec) => spec.requires_v6(),
             Self::CreateToken {
                 recipient,
@@ -4121,6 +4270,18 @@ impl Operation {
                 predicate.requires_v6()
                     || modifier.keywords.iter().copied().any(Keyword::requires_v6)
             }
+            Self::ModifyTargetBoundSelection {
+                selector,
+                modifier,
+                ..
+            } => {
+                let predicate = match selector {
+                    TargetBoundSelection::SameNameAsTarget { predicate, .. }
+                    | TargetBoundSelection::ControlledByTargetPlayer { predicate, .. } => predicate,
+                };
+                predicate.requires_v6()
+                    || modifier.keywords.iter().copied().any(Keyword::requires_v6)
+            }
             _ => false,
         }
     }
@@ -4159,6 +4320,17 @@ impl Operation {
                 predicate,
                 modifier,
             } => predicate.requires_v4() || modifier.keywords.contains(&super::Keyword::Shroud),
+            Self::ModifyTargetBoundSelection {
+                selector,
+                modifier,
+                ..
+            } => {
+                let predicate = match selector {
+                    TargetBoundSelection::SameNameAsTarget { predicate, .. }
+                    | TargetBoundSelection::ControlledByTargetPlayer { predicate, .. } => predicate,
+                };
+                predicate.requires_v4() || modifier.keywords.contains(&super::Keyword::Shroud)
+            }
             Self::DamageBatch { batch } => batch.recipients.iter().any(requires_v4_recipient),
             Self::DestructionBatch { batch } => requires_v4_recipient(&batch.recipients),
             _ => false,
@@ -4238,6 +4410,12 @@ impl Operation {
             | Self::AttachTargetToEntry { target }
             | Self::AttachEntryToTarget { target }
             | Self::DamageWithDeathExile { target, .. } => Some(usize::from(*target)),
+            Self::ModifyTargetBoundSelection { selector, .. } => match selector {
+                TargetBoundSelection::SameNameAsTarget { target, .. }
+                | TargetBoundSelection::ControlledByTargetPlayer { target, .. } => {
+                    Some(usize::from(*target))
+                }
+            },
             Self::SearchTargetNamedLibrary { slot, .. } => Some(usize::from(*slot)),
             Self::CopyStackItem {
                 source: StackCopySource::Target { slot },
@@ -4303,6 +4481,19 @@ impl Operation {
                     | super::library::LibraryInstruction::MillAmount { player, .. }
                     | super::library::LibraryInstruction::MillAmountAndFollowup { player, .. },
             } => player.target_slot(),
+            Self::Library {
+                instruction:
+                    super::library::LibraryInstruction::Selection {
+                        selection:
+                            super::private_selection::LibrarySelection::SearchTargetedLibrary {
+                                library_player_slot,
+                                name_target_slot,
+                                ..
+                            },
+                    },
+            } => library_player_slot
+                .or(*name_target_slot)
+                .map(usize::from),
             Self::ChooseCardsApnap { selection } => selection.players.announced_slot(),
             Self::OfferOptionalManaPayment { payer, .. }
             | Self::OfferOptionalPayment { payer, .. } => payer.announced_slot(),
@@ -4332,6 +4523,10 @@ impl Operation {
             Self::OptionalControlled { optional } => {
                 optional.body.first().and_then(Self::target_slot)
             }
+            Self::ChooseBasicLandType {
+                targets: BasicLandTypeTargetSet::Target0,
+                ..
+            } => Some(0),
             Self::ChooseCreatureType { effect, .. } => match effect {
                 CreatureTypeChoiceEffect::SetSubtypes {
                     targets: CreatureTypeTargetSet::Target0,
@@ -4484,6 +4679,7 @@ impl Operation {
             {
                 (allocation.amount_operand(), None)
             }
+            Self::ChooseCardsApnap { selection } => (selection.count_expr.as_ref(), None),
             Self::DamageBatch { batch } => (Some(&batch.amount), None),
             Self::LifeBatch { batch } => (
                 Some(&batch.amount),
@@ -5729,9 +5925,14 @@ mod tests {
 
         for (op, name) in [
             (
+                Operation::OfferGraftCounterMovement,
+                "offer_graft_counter_movement",
+            ),
+            (
                 Operation::ChooseMyriadTokenDestinations,
                 "choose_myriad_token_destinations",
             ),
+            (Operation::EncoreTokens, "encore_tokens"),
             (Operation::Extort, "extort"),
             (Operation::PrepareSource, "prepare_source"),
         ] {
@@ -7281,6 +7482,8 @@ mod tests {
             Operation::ReflexiveTrigger {
                 controller: RecipientRef::TargetController { slot: 1 },
                 target_schema_present: true,
+                targets: vec![TargetRequirement::AnyTarget],
+                target_groups: Vec::new(),
                 body: vec![Operation::Damage {
                     amount: 2,
                     target: 0,
@@ -7389,6 +7592,8 @@ mod tests {
                     },
                 },
                 target_schema_present: false,
+                targets: Vec::new(),
+                target_groups: Vec::new(),
                 body: vec![Operation::Draw { amount: 1 }],
                 paid_x_binding: false,
                 mechanic_ids: Vec::new(),
@@ -7396,6 +7601,8 @@ mod tests {
             Operation::ReflexiveTrigger {
                 controller: RecipientRef::Controller,
                 target_schema_present: false,
+                targets: Vec::new(),
+                target_groups: Vec::new(),
                 body: Vec::new(),
                 paid_x_binding: false,
                 mechanic_ids: Vec::new(),
@@ -7403,6 +7610,8 @@ mod tests {
             Operation::ReflexiveTrigger {
                 controller: RecipientRef::Controller,
                 target_schema_present: false,
+                targets: Vec::new(),
+                target_groups: Vec::new(),
                 body: vec![Operation::Draw { amount: 0 }],
                 paid_x_binding: false,
                 mechanic_ids: Vec::new(),
@@ -7410,6 +7619,8 @@ mod tests {
             Operation::ReflexiveTrigger {
                 controller: RecipientRef::Controller,
                 target_schema_present: false,
+                targets: Vec::new(),
+                target_groups: Vec::new(),
                 body: vec![Operation::Draw { amount: 1 }],
                 paid_x_binding: false,
                 mechanic_ids: vec!["cr-115".into(), "cr-115".into()],
@@ -7417,9 +7628,46 @@ mod tests {
             Operation::ReflexiveTrigger {
                 controller: RecipientRef::Controller,
                 target_schema_present: false,
+                targets: Vec::new(),
+                target_groups: Vec::new(),
                 body: vec![Operation::Draw { amount: 1 }],
                 paid_x_binding: false,
                 mechanic_ids: vec![" cr-115".into()],
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: false,
+                targets: vec![TargetRequirement::Player],
+                target_groups: Vec::new(),
+                body: vec![Operation::Draw { amount: 1 }],
+                paid_x_binding: false,
+                mechanic_ids: Vec::new(),
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: true,
+                targets: vec![TargetRequirement::Player],
+                target_groups: vec![TargetGroup::new(
+                    super::super::action_targets::TargetGroupId(0),
+                    TargetRequirement::Creature,
+                    super::super::action_targets::TargetCount::UpTo(2),
+                )],
+                body: vec![Operation::Draw { amount: 1 }],
+                paid_x_binding: false,
+                mechanic_ids: Vec::new(),
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: true,
+                targets: Vec::new(),
+                target_groups: vec![TargetGroup::new(
+                    super::super::action_targets::TargetGroupId(1),
+                    TargetRequirement::Creature,
+                    super::super::action_targets::TargetCount::UpTo(2),
+                )],
+                body: vec![Operation::Draw { amount: 1 }],
+                paid_x_binding: false,
+                mechanic_ids: Vec::new(),
             },
         ];
         for op in &invalid_ops {

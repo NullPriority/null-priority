@@ -7,6 +7,9 @@ pub(crate) mod death_return;
 pub(crate) mod arrivals;
 
 pub(crate) mod death;
+pub(crate) mod exploit;
+pub(crate) mod mutate;
+pub(crate) mod permanent_graveyard_attached;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
@@ -1015,12 +1018,36 @@ pub(super) fn lower_zone_subscription(
     let mut from_zone: Option<Zone> = None;
     let mut to_zones: Vec<Zone> = Vec::new();
     let mut active_player_only = false;
+    let mut seen_other_identity_truthy = false;
+    let mut seen_other_identity_ne = false;
     for clause in filtered_clauses {
         if is_departure && fixed_subject.is_none() && json_exact_eq(clause, &self_identity_clause) {
             if seen_self_identity {
                 return Ok(None);
             }
             seen_self_identity = true;
+            continue;
+        }
+        if is_departure
+            && fixed_subject.is_none()
+            && is_atom(clause, "card_object_identity", "truthy")
+                .is_some_and(|v| v.is_null() || v.as_bool() == Some(true))
+        {
+            if seen_other_identity_truthy {
+                return Ok(None);
+            }
+            seen_other_identity_truthy = true;
+            continue;
+        }
+        if is_departure
+            && fixed_subject.is_none()
+            && is_atom(clause, "card_object_identity", "ne").and_then(Value::as_str)
+                == Some("$source.logical_object_id")
+        {
+            if seen_other_identity_ne {
+                return Ok(None);
+            }
+            seen_other_identity_ne = true;
             continue;
         }
         if schema_version >= 6 {
@@ -1081,6 +1108,62 @@ pub(super) fn lower_zone_subscription(
                 to_zones = parsed;
                 continue;
             }
+            if transition == ZoneTiming::Leave
+                && let Some(val) = is_atom(clause, "to", "ne")
+            {
+                let Some(excluded) = val.as_str().and_then(|s| parse_zone(s).ok()) else {
+                    return Ok(None);
+                };
+                if !to_zones.is_empty() || matches!(excluded, Zone::Battlefield | Zone::Outside) {
+                    return Ok(None);
+                }
+                // Exhaustive complement over valid ZoneTiming::Leave destinations
+                // (Zone minus Battlefield and Outside), avoiding schema churn on ZoneFiltered.
+                to_zones = [
+                    Zone::Library,
+                    Zone::Hand,
+                    Zone::Graveyard,
+                    Zone::Exile,
+                    Zone::Command,
+                    Zone::Stack,
+                ]
+                .into_iter()
+                .filter(|&zone| zone != excluded)
+                .collect();
+                continue;
+            }
+            if let Some(map) = clause.as_object()
+                && map.len() == 1
+                && let Some(arr) = map.get("any").and_then(Value::as_array)
+                && !arr.is_empty()
+                && arr.iter().all(|item| is_atom(item, "to", "eq").is_some())
+            {
+                if !to_zones.is_empty() {
+                    return Ok(None);
+                }
+                let mut parsed = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let Some(zone) = is_atom(item, "to", "eq")
+                        .and_then(Value::as_str)
+                        .and_then(|s| parse_zone(s).ok())
+                    else {
+                        return Ok(None);
+                    };
+                    let valid_dest = match transition {
+                        ZoneTiming::Enter => zone == Zone::Battlefield,
+                        ZoneTiming::Leave => !matches!(zone, Zone::Battlefield | Zone::Outside),
+                        ZoneTiming::Dies
+                        | ZoneTiming::PutIntoGraveyard
+                        | ZoneTiming::EnterGraveyard => zone == Zone::Graveyard,
+                    };
+                    if !valid_dest || parsed.contains(&zone) {
+                        return Ok(None);
+                    }
+                    parsed.push(zone);
+                }
+                to_zones = parsed;
+                continue;
+            }
             if json_exact_eq(clause, &own_turn_clause) {
                 if active_player_only {
                     return Ok(None);
@@ -1120,6 +1203,11 @@ pub(super) fn lower_zone_subscription(
     if seen_self_identity
         && acc.subject != Some(SubjectRelation::Source)
         && fixed_subject != Some(SubjectRelation::Source)
+    {
+        return Ok(None);
+    }
+    if (seen_other_identity_truthy || seen_other_identity_ne)
+        && acc.subject != Some(SubjectRelation::Other)
     {
         return Ok(None);
     }
@@ -1702,5 +1790,216 @@ mod tests {
                 }),
             })
         ));
+    }
+
+    #[test]
+    fn permanent_leave_lowers_wave6c_owner_other_exclude_dest_and_any_of_shapes() {
+        // Azorius Aethermage: owner == $source.controller, to == hand.
+        let bounce_owned = make_ability(
+            "permanent.leave",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "from", "op": "eq", "value": "battlefield"},
+                    {"field": "to", "op": "eq", "value": "hand"},
+                    {"field": "owner", "op": "eq", "value": "$source.controller"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            lower_zone_subscription(6, &bounce_owned).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::ZoneFiltered {
+                        transition: ZoneTiming::Leave,
+                        subject: SubjectRelation::Any,
+                        predicate,
+                        to_zones,
+                        ..
+                    },
+                    ..
+                }),
+            }) if predicate.owner == Some(
+                _np_rules_native::game::artifacts::object_predicate::SeatRelation::ContextController
+            ) && to_zones == vec![Zone::Hand]
+        ));
+
+        // Suki: redundant card_object_identity guards for SubjectRelation::Other + active player.
+        let mut other_active_turn = make_ability(
+            "permanent.leave",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "from", "op": "eq", "value": "battlefield"},
+                    {"field": "card_object_identity", "op": "truthy", "value": true},
+                    {"field": "card_object_identity", "op": "ne", "value": "$source.logical_object_id"},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "source_controller_is_active_player", "op": "eq", "value": true},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        other_active_turn.trigger_limit = Some(json!({
+            "kind": "once_per_turn",
+            "schema_version": 2,
+            "source_scope": "event_incarnation",
+        }));
+        assert!(matches!(
+            lower_zone_subscription(6, &other_active_turn).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::ZoneFiltered {
+                        transition: ZoneTiming::Leave,
+                        subject: SubjectRelation::Other,
+                        active_player_only: true,
+                        ..
+                    },
+                    limit: Some(UsageLimit::OncePerTurnEventIncarnation),
+                    ..
+                }),
+            })
+        ));
+
+        // Imperial Cosmographer: to != graveyard expands to exhaustive non-graveyard Leave zones.
+        let leave_not_dies = make_ability(
+            "permanent.leave",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "from", "op": "eq", "value": "battlefield"},
+                    {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "to", "op": "ne", "value": "graveyard"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            lower_zone_subscription(6, &leave_not_dies).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::ZoneFiltered {
+                        transition: ZoneTiming::Leave,
+                        subject: SubjectRelation::Other,
+                        to_zones,
+                        ..
+                    },
+                    ..
+                }),
+            }) if !to_zones.contains(&Zone::Graveyard)
+                && to_zones.contains(&Zone::Exile)
+                && to_zones.contains(&Zone::Hand)
+                && to_zones.contains(&Zone::Library)
+                && to_zones.contains(&Zone::Command)
+        ));
+
+        // Shard of the Void Dragon / God-Eternal Oketra: any([to == graveyard, to == exile]).
+        let any_dest = make_ability(
+            "permanent.leave",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "from", "op": "eq", "value": "battlefield"},
+                    {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                    {"any": [
+                        {"field": "to", "op": "eq", "value": "graveyard"},
+                        {"field": "to", "op": "eq", "value": "exile"},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            lower_zone_subscription(6, &any_dest).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::ZoneFiltered {
+                        transition: ZoneTiming::Leave,
+                        to_zones,
+                        ..
+                    },
+                    ..
+                }),
+            }) if to_zones == vec![Zone::Graveyard, Zone::Exile]
+        ));
+
+        // Psychomancer / Slagstone Refinery: self-or-other-nontoken-artifact with identity guards.
+        let self_or_artifact = make_ability(
+            "permanent.leave",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "from", "op": "eq", "value": "battlefield"},
+                    {"any": [
+                        {"all": [
+                            {"field": "card", "op": "eq", "value": "$source.ref"},
+                            {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+                        ]},
+                        {"all": [
+                            {"field": "card_object_identity", "op": "truthy", "value": true},
+                            {"field": "card_object_identity", "op": "ne", "value": "$source.logical_object_id"},
+                            {"field": "card", "op": "ne", "value": "$source.ref"},
+                            {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                            {"field": "token", "op": "eq", "value": false},
+                            {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                        ]},
+                    ]},
+                    {"any": [
+                        {"field": "to", "op": "eq", "value": "graveyard"},
+                        {"field": "to", "op": "eq", "value": "exile"},
+                    ]},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            lower_zone_subscription(6, &self_or_artifact).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::ZoneFiltered {
+                        transition: ZoneTiming::Leave,
+                        subject: SubjectRelation::Any,
+                        predicate,
+                        to_zones,
+                        ..
+                    },
+                    ..
+                }),
+            }) if predicate.any_of.len() == 2
+                && predicate.any_of[0].is_source
+                && predicate.any_of[1].exclude_source
+                && predicate.any_of[1].token == Some(false)
+                && to_zones == vec![Zone::Graveyard, Zone::Exile]
+        ));
+
+        // Fail-closed: identity ne without card != $source.ref is rejected.
+        let dangling_identity = make_ability(
+            "permanent.leave",
+            "battlefield",
+            Some(json!({
+                "field": "card_object_identity",
+                "op": "ne",
+                "value": "$source.logical_object_id",
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(lower_zone_subscription(6, &dangling_identity).unwrap(), None);
+
+        // Fail-closed: duplicate zone in any([to == ...]) is rejected.
+        let dup_any_dest = make_ability(
+            "permanent.leave",
+            "battlefield",
+            Some(json!({
+                "any": [
+                    {"field": "to", "op": "eq", "value": "graveyard"},
+                    {"field": "to", "op": "eq", "value": "graveyard"},
+                ]
+            })),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert_eq!(lower_zone_subscription(6, &dup_any_dest).unwrap(), None);
     }
 }

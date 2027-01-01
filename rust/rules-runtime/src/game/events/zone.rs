@@ -508,6 +508,24 @@ fn matches_graveyard_exile_replacement(
     let subject_definition = catalog.card(subject_definition_id).ok_or(EventError::Invalid(
         "zone proposal object has no loaded definition",
     ))?;
+    // CR 614.6 / CR 712.8 / CR 702.146a: `SelfFromAnywhere` applies to the
+    // object itself from any non-graveyard origin (battlefield, stack, hand,
+    // library, etc.) on its active face, unless phased out or face down on the
+    // battlefield (CR 702.26b / CR 708.2a).
+    if !(before.origin == Zone::Battlefield && (subject.phased_out || subject.face_down))
+        && subject_definition.abilities.iter().any(|ability| {
+            matches!(
+                &ability.kind,
+                AbilityKind::Entry {
+                    rule: EntryRule::GraveyardExileReplacement {
+                        scope: GraveyardExileScope::SelfFromAnywhere,
+                    },
+                }
+            )
+        })
+    {
+        return Ok(true);
+    }
     let is_creature = if before.origin == Zone::Battlefield {
         current_characteristics(state, catalog, proposal.object)
             .map_err(EventError::Dependency)?
@@ -560,6 +578,7 @@ fn matches_graveyard_exile_replacement(
                 GraveyardExileScope::SourceDies => {
                     reference == proposal.object && before.origin == Zone::Battlefield
                 }
+                GraveyardExileScope::SelfFromAnywhere => reference == proposal.object,
             };
             if matched {
                 return Ok(true);

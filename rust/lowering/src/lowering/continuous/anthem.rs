@@ -28,6 +28,7 @@ use super::{
     HANDLER_FIXED_QUERY_ABILITY_GRANT, HANDLER_FIXED_QUERY_CHAR_GRANT,
     HANDLER_FIXED_QUERY_CHAR_PROTECTION_GRANT, HANDLER_FIXED_QUERY_PROTECTION_GRANT,
     HANDLER_KEYWORD_GRANT, HANDLER_SHARED_CREATURE_TYPE_ANTHEM,
+    HANDLER_SOURCE_COUNTER_ANTHEM_V3,
 };
 use super::common::{
     ContinuousQualifiers, RecipientKind, bare_creature_predicate, build_envelope, build_modifier,
@@ -302,6 +303,20 @@ pub(super) fn lower_source_counter_anthem_v3(
     ability: &AbilityIR,
     handler: &Map<String, Value>,
 ) -> LoweringResult<AbilityKind> {
+    lower_source_counter_anthem_v3_with_recipient(
+        ctx,
+        ability,
+        handler,
+        RecipientKind::Battlefield,
+    )
+}
+
+fn lower_source_counter_anthem_v3_with_recipient(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Map<String, Value>,
+    recipient_kind: RecipientKind,
+) -> LoweringResult<AbilityKind> {
     if ctx.schema_version < 6 {
         return Err(LoweringError::native(
             "source-counter anthem v3 requires schema-v6",
@@ -323,7 +338,7 @@ pub(super) fn lower_source_counter_anthem_v3(
     let (recipients, guard) = lower_receivers(
         ctx,
         &handler["condition"],
-        RecipientKind::Battlefield,
+        recipient_kind,
         true,
         true,
         true,
@@ -752,10 +767,7 @@ pub(super) fn lower_chosen_anthem(
                     "chosen creature-type designation requires schema-v6",
                 ));
             }
-            return Err(LoweringError::native(
-                "unsupported chosen designation scope \"creature_type\": \
-                 missing RecipientBinding::BattlefieldOfChosenCreatureType runtime provider",
-            ));
+            RecipientKind::BattlefieldOfChosenCreatureType
         }
         other => {
             return Err(LoweringError::native(format!(
@@ -790,6 +802,9 @@ pub(super) fn lower_chosen_anthem(
             &body["modifier"],
             recipient_kind,
         ),
+        (HANDLER_SOURCE_COUNTER_ANTHEM_V3, 3) => {
+            lower_source_counter_anthem_v3_with_recipient(ctx, ability, body, recipient_kind)
+        }
         (HANDLER_KEYWORD_GRANT, 1)
         | (HANDLER_DISJOINT_NEGATIVE_GRANT, 1)
         | (HANDLER_FIXED_QUERY_PROTECTION_GRANT, 2)
@@ -942,7 +957,7 @@ mod tests {
     }
 
     #[test]
-    fn chosen_creature_type_requires_v6_and_reports_missing_runtime_provider() {
+    fn chosen_creature_type_requires_v6_and_lowers_to_battlefield_of_chosen_creature_type() {
         let (rec, prog) = test_record_and_program();
         let ab = base_ability();
         let handler = chosen_handler(json!("creature_type"));
@@ -956,14 +971,54 @@ mod tests {
         );
 
         let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
-        let v6_err = lower_chosen_anthem(&ctx_v6, &ab, &handler)
-            .expect_err("creature_type designation requires runtime provider");
-        assert!(
-            v6_err
-                .to_string()
-                .contains("BattlefieldOfChosenCreatureType"),
-            "unexpected v6 error: {v6_err}"
-        );
+        let kind = lower_chosen_anthem(&ctx_v6, &ab, &handler)
+            .expect("creature_type designation should lower on v6");
+        match kind {
+            AbilityKind::Continuous { modifier } => {
+                assert!(matches!(
+                    modifier.recipients,
+                    RecipientBinding::BattlefieldOfChosenCreatureType { ref predicate }
+                        if predicate.controller == ControllerRelation::ContextController
+                ));
+                assert_eq!(modifier.modifier.power, 1);
+                assert_eq!(modifier.modifier.toughness, 1);
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn chosen_creature_type_lowers_source_counter_anthem_v3() {
+        let (rec, prog) = test_record_and_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let ab = base_ability();
+        let mut handler = chosen_handler(json!("creature_type"));
+        handler["body"]["handler_id"] = json!(HANDLER_SOURCE_COUNTER_ANTHEM_V3);
+        handler["body"]["schema_version"] = json!(3);
+        handler["body"]["modifier"] = json!({
+            "power": 1,
+            "toughness": 1,
+            "source_counter": "charge"
+        });
+        let kind = lower_chosen_anthem(&ctx, &ab, &handler)
+            .expect("chosen creature_type source-counter anthem should lower");
+        match kind {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::BattlefieldOfChosenCreatureType { ref predicate }
+                        if predicate.controller == ControllerRelation::ContextController
+                ));
+                let qty = modifier.quantity.expect("expected quantity modifier");
+                assert_eq!(qty.power_per, 1);
+                assert_eq!(qty.toughness_per, 1);
+                assert!(matches!(qty.quantity.domain, QueryDomain::SourceCounter { .. }));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        handler["body"]["modifier"]["source_counter"] = json!("not_a_real_counter");
+        assert!(lower_chosen_anthem(&ctx, &ab, &handler).is_err());
     }
 
     #[test]

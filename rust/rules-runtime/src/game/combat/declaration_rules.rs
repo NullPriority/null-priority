@@ -103,6 +103,20 @@ pub fn forbids_attacking_source_controller(
         )
 }
 
+/// Whether `attacker`'s `CantAttackSourceControllerPlayerOnly` rule forbids
+/// attacking `recipient` when the granting source is controlled by
+/// `source_controller` (player only; planeswalkers are unaffected).
+pub fn forbids_attacking_source_controller_player_only(
+    attacker: &CharacteristicFacts,
+    source_controller: SeatId,
+    recipient: AttackRecipient,
+) -> bool {
+    attacker
+        .declaration_rules
+        .contains(&DeclarationRestriction::CantAttackSourceControllerPlayerOnly)
+        && recipient == AttackRecipient::Player(source_controller)
+}
+
 /// Maximum number of attackers `blocker` may be declared blocking (`None` = unlimited).
 pub fn blocker_capacity(blocker: &CharacteristicFacts) -> Option<u16> {
     let mut extra: u16 = 0;
@@ -223,6 +237,19 @@ pub enum DeclarationRestriction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         blocker_filter: Option<ObjectPredicate>,
     },
+    CantAttackSourceControllerPlayerOnly,
+    MaxAttackersAgainstSourceController {
+        maximum: u16,
+    },
+    CantAttackIfPowerGreaterThanSourceControllerHandSize,
+    SourceOpponentsCantAttackIfCastSpellThisTurn,
+    CantAttackUnlessOpponentDealtDamageThisTurn,
+    CantAttackUnlessDefendingPlayerPoisoned,
+    CantAttackUnlessDefendingPlayerIsMonarch,
+    RequiresMatchingCompanionAttacker {
+        predicate: ObjectPredicate,
+        minimum: u16,
+    },
 }
 
 impl DeclarationRestriction {
@@ -274,7 +301,15 @@ impl DeclarationRestriction {
             | Self::CantAttackUnlessDefendingPlayerControls { .. }
             | Self::CantBlockMatching { .. }
             | Self::CantBlockPowerGreater
-            | Self::CantBeBlockedWhileDefendingPlayerControls { .. } => true,
+            | Self::CantBeBlockedWhileDefendingPlayerControls { .. }
+            | Self::CantAttackSourceControllerPlayerOnly
+            | Self::MaxAttackersAgainstSourceController { .. }
+            | Self::CantAttackIfPowerGreaterThanSourceControllerHandSize
+            | Self::SourceOpponentsCantAttackIfCastSpellThisTurn
+            | Self::CantAttackUnlessOpponentDealtDamageThisTurn
+            | Self::CantAttackUnlessDefendingPlayerPoisoned
+            | Self::CantAttackUnlessDefendingPlayerIsMonarch
+            | Self::RequiresMatchingCompanionAttacker { .. } => true,
         }
     }
 
@@ -304,7 +339,13 @@ impl DeclarationRestriction {
             | Self::BlockEachCombatIfAble
             | Self::MustBeBlockedIfAble
             | Self::MustBeBlockedByAllIfAble
-            | Self::CantAttackSourceController => {
+            | Self::CantAttackSourceController
+            | Self::CantAttackSourceControllerPlayerOnly
+            | Self::CantAttackIfPowerGreaterThanSourceControllerHandSize
+            | Self::SourceOpponentsCantAttackIfCastSpellThisTurn
+            | Self::CantAttackUnlessOpponentDealtDamageThisTurn
+            | Self::CantAttackUnlessDefendingPlayerPoisoned
+            | Self::CantAttackUnlessDefendingPlayerIsMonarch => {
                 if schema_version < 6 {
                     return Err(invalid_rule(
                         "Extended declaration evasion/restriction rules require schema version 6",
@@ -537,6 +578,30 @@ impl DeclarationRestriction {
                 }
                 Ok(())
             }
+            Self::MaxAttackersAgainstSourceController { maximum } => {
+                if schema_version < 6 || *maximum == 0 {
+                    return Err(invalid_rule(
+                        "Maximum attackers against source controller requires schema version 6 and a positive limit",
+                    ));
+                }
+                Ok(())
+            }
+            Self::RequiresMatchingCompanionAttacker { predicate, minimum } => {
+                if schema_version < 6 || *minimum == 0 {
+                    return Err(invalid_rule(
+                        "Matching companion attacker requirement requires schema version 6 and a positive minimum",
+                    ));
+                }
+                predicate.validate()?;
+                if predicate.zones != [Zone::Battlefield]
+                    || !predicate.types_all.contains(&CardType::Creature)
+                {
+                    return Err(invalid_rule(
+                        "Matching companion attacker predicate must target battlefield creatures",
+                    ));
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -567,6 +632,15 @@ pub(super) fn allows_own_declaration(
             if !count.is_some_and(|count| count >= i64::from(*minimum)) {
                 return Ok(false);
             }
+        }
+        if matches!(
+            rule,
+            DeclarationRestriction::CantAttackUnlessOpponentDealtDamageThisTurn
+        ) && !crate::game::events::opponent_dealt_damage_this_turn(
+            read.state(),
+            creature.controller,
+        )? {
+            return Ok(false);
         }
     }
     Ok(true)
@@ -606,6 +680,21 @@ pub(super) fn allows_attacking_defender(
     attacker: &CharacteristicFacts,
     defender: SeatId,
 ) -> Result<bool, Error> {
+    for rule in &attacker.declaration_rules {
+        match rule {
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerPoisoned => {
+                if read.state().player_poison(defender)? == 0 {
+                    return Ok(false);
+                }
+            }
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerIsMonarch => {
+                if read.state().monarch() != Some(defender) {
+                    return Ok(false);
+                }
+            }
+            _ => {}
+        }
+    }
     let rules: Vec<_> = attacker
         .declaration_rules
         .iter()
@@ -926,7 +1015,15 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::BlockEachCombatIfAble
             | DeclarationRestriction::MustBeBlockedIfAble
             | DeclarationRestriction::MustBeBlockedByAllIfAble
-            | DeclarationRestriction::CantAttackSourceController => {}
+            | DeclarationRestriction::CantAttackSourceController
+            | DeclarationRestriction::CantAttackSourceControllerPlayerOnly
+            | DeclarationRestriction::MaxAttackersAgainstSourceController { .. }
+            | DeclarationRestriction::CantAttackIfPowerGreaterThanSourceControllerHandSize
+            | DeclarationRestriction::SourceOpponentsCantAttackIfCastSpellThisTurn
+            | DeclarationRestriction::CantAttackUnlessOpponentDealtDamageThisTurn
+            | DeclarationRestriction::CantAttackUnlessDefendingPlayerPoisoned
+            | DeclarationRestriction::CantAttackUnlessDefendingPlayerIsMonarch
+            | DeclarationRestriction::RequiresMatchingCompanionAttacker { .. } => {}
             DeclarationRestriction::CantBeBlocked => return Some(BlockRejection::CantBeBlocked),
             DeclarationRestriction::CantBeBlockedBy { predicate } => {
                 if matches(
@@ -1706,13 +1803,23 @@ mod tests {
             vec![],
             vec![CardType::Creature],
             vec![Keyword::Defender],
-            vec![perm, DeclarationRestriction::CantAttack],
+            vec![perm.clone(), DeclarationRestriction::CantAttack],
+        );
+        let locked_wall = test_creature(
+            5,
+            0,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![Keyword::Defender],
+            vec![perm, DeclarationRestriction::CantAttackOrBlock],
         );
         let normal = test_creature(4, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
 
         assert!(attacker_self_blocked(&wall));
         assert!(!attacker_self_blocked(&freed_wall));
         assert!(attacker_self_blocked(&forbidden_wall));
+        assert!(attacker_self_blocked(&locked_wall));
         assert!(!attacker_self_blocked(&normal));
 
         let no_lands = BTreeSet::new();
@@ -2080,6 +2187,64 @@ mod tests {
         assert_eq!(
             block_evasion_rejection(&attacker, &blocker, &BTreeSet::new()),
             None
+        );
+    }
+
+    #[test]
+    fn wave6c_declaration_restrictions_validate_and_forbid_player_only() {
+        let player_only = DeclarationRestriction::CantAttackSourceControllerPlayerOnly;
+        assert!(player_only.requires_v6());
+        assert!(player_only.validate(6).is_ok());
+        assert!(player_only.validate(5).is_err());
+
+        let attacker = test_creature(
+            1,
+            1,
+            2,
+            vec![],
+            vec![CardType::Creature],
+            vec![],
+            vec![player_only.clone()],
+        );
+        let pw_src = AttackRecipient::Object(super::super::AttackedObject {
+            permanent: super::super::AttackedPermanent {
+                object: crate::game::combat::test_obj(9, 1),
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: SeatId(0),
+        });
+        assert!(forbids_attacking_source_controller_player_only(
+            &attacker,
+            SeatId(0),
+            AttackRecipient::Player(SeatId(0)),
+        ));
+        assert!(!forbids_attacking_source_controller_player_only(
+            &attacker,
+            SeatId(0),
+            pw_src,
+        ));
+        assert!(
+            DeclarationRestriction::MaxAttackersAgainstSourceController { maximum: 0 }
+                .validate(6)
+                .is_err()
+        );
+        assert!(
+            DeclarationRestriction::MaxAttackersAgainstSourceController { maximum: 2 }
+                .validate(6)
+                .is_ok()
+        );
+        assert!(
+            DeclarationRestriction::RequiresMatchingCompanionAttacker {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    colors_any: vec![ManaColor::Black, ManaColor::Green],
+                    ..ObjectPredicate::default()
+                },
+                minimum: 1,
+            }
+            .validate(6)
+            .is_ok()
         );
     }
 }

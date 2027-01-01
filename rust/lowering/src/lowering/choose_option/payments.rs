@@ -512,6 +512,8 @@ mod tests {
                 then_body: vec![Operation::ReflexiveTrigger {
                     controller: RecipientRef::Controller,
                     target_schema_present: false,
+                    targets: vec![],
+                    target_groups: vec![],
                     body: vec![Operation::Draw { amount: 1 }],
                     paid_x_binding: false,
                     mechanic_ids: vec!["reflexive_trigger".to_string()],
@@ -554,6 +556,8 @@ mod tests {
                     Operation::ReflexiveTrigger {
                         controller: RecipientRef::Controller,
                         target_schema_present: false,
+                        targets: vec![],
+                        target_groups: vec![],
                         body: vec![Operation::Draw { amount: 2 }],
                         paid_x_binding: true,
                         mechanic_ids: vec![],

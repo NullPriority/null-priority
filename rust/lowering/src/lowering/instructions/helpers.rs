@@ -20,6 +20,10 @@ use super::super::context::{
 use super::super::input::AbilityIR;
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::{amount_binding_id, lower_amount_with_bindings};
+use super::super::quantities::paid_object_activation::{
+    contains_paid_object_binding, lower_verified_paid_object_amount,
+    validate_activation_paid_object_amount,
+};
 use super::super::targets::is_permanent_target_list;
 pub(super) use super::super::context::require_exact_instruction_fields as require_exact_keys;
 
@@ -328,7 +332,7 @@ pub(super) fn lower_batch_amount(
             .ok_or_else(|| err("scoped effect requires a positive fixed amount"))?;
         return Ok(AmountExpr::Fixed(fixed as i32));
     }
-    let amount = lower_amount_with_bindings(val, None, None, ctx.schema_version)?;
+    let amount = lower_verified_paid_object_amount(ctx, val)?;
     match &amount {
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx)?,
         AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
@@ -338,10 +342,16 @@ pub(super) fn lower_batch_amount(
                 ));
             }
         }
+        AmountExpr::Captured(BoundAmountRef::PaidObject { .. }) => {
+            validate_activation_paid_object_amount(ctx, &amount, field)?;
+        }
+        AmountExpr::Adjusted { .. } if contains_paid_object_binding(&amount) => {
+            validate_activation_paid_object_amount(ctx, &amount, field)?;
+        }
         AmountExpr::SourceStat { .. } | AmountExpr::PublicQuery { .. } => {}
         _ => {
             return Err(err(
-                "batch requires a source stat, public query, committed event amount, or announced X",
+                "batch requires a source stat, public query, committed event amount, paid activation stat, or announced X",
             ));
         }
     }

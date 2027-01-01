@@ -338,7 +338,8 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
         | InterveningCondition::SoulbondOwnEntry
         | InterveningCondition::SoulbondOtherEntry
         | InterveningCondition::EntrantNameAbsent
-        | InterveningCondition::EvolveEntrantLarger => return Ok(()),
+        | InterveningCondition::EvolveEntrantLarger
+        | InterveningCondition::SourceNotRenowned => return Ok(()),
         InterveningCondition::SourceCounterAtLeast { counter, minimum } => {
             if !is_valid_counter_name(counter) || *minimum == 0 {
                 return Err(unsupported(
@@ -621,6 +622,15 @@ pub(crate) fn evaluate_restored_public_condition(
         }
         PublicCondition::UniquePlayerMaximum { .. } => {
             Err(unsupported("conditions.public.unique_player_maximum"))
+        }
+        PublicCondition::IsNight => {
+            Err(unsupported("conditions.public.is_night"))
+        }
+        PublicCondition::TargetMatches { .. } => {
+            Err(unsupported("conditions.public.target_matches"))
+        }
+        PublicCondition::TargetEnteredThisTurn { .. } => {
+            Err(unsupported("conditions.public.target_entered_this_turn"))
         }
     }
 }

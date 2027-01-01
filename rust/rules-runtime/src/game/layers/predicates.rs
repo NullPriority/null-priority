@@ -620,7 +620,7 @@ impl<'a> PredicateFacts<'a> {
         color != ManaColor::Colorless && self.colors.contains(&color)
     }
 
-    fn has_subtype(&self, subtype: &str) -> bool {
+    pub(super) fn has_subtype(&self, subtype: &str) -> bool {
         self.subtypes
             .iter()
             .any(|actual| actual.eq_ignore_ascii_case(subtype))

@@ -12,6 +12,7 @@ pub(crate) mod recycle_gy_exact_ops;
 pub(crate) mod search_flow_special;
 pub(crate) mod search_search_library_emit;
 pub(crate) mod search_search_library_ext;
+pub(crate) mod search_shuffle_targeted;
 pub(crate) mod selection_hand_inspection;
 pub(crate) mod selection_lib_impulsive;
 pub(crate) mod top_order_misc_tail;
@@ -22,6 +23,7 @@ pub(crate) mod draw;
 pub(crate) mod explore;
 pub(crate) mod inspection;
 pub(crate) mod land_filter;
+pub(crate) mod kinship;
 pub(crate) mod manifest;
 pub(crate) mod mill;
 pub(crate) mod recycle;
@@ -413,6 +415,13 @@ pub(super) fn lower_search(
         Err(_) => match search::lower_search_w9(ctx, map, targets, derivatives) {
             Ok(op) => Ok(op),
             Err(existing_err) => {
+                match search_shuffle_targeted::try_lower_search_shuffle_targeted(
+                    ctx, map, targets,
+                ) {
+                    Ok(Some(op)) => return Ok(op),
+                    Ok(None) => {}
+                    Err(e) => return Err(e),
+                }
                 let sibling_err = match search_search_library_ext::lower_targeted_sibling_land_search(
                     u32::from(ctx.schema_version),
                     map,
@@ -1460,8 +1469,24 @@ fn lower_choose_cards_apnap_base(
     {
         return Err(err("untargeted choose_cards_apnap does not accept targets"));
     }
-    let count = as_positive_u16(req_field(map, "count")?)
-        .ok_or_else(|| err("choose_cards_apnap `count` must be a positive u16"))?;
+    let (count, count_expr) = {
+        let count_val = req_field(map, "count")?;
+        if count_val.is_object() {
+            let expr = crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount(
+                ctx, count_val,
+            )?;
+            if !crate::lowering::quantities::paid_object_activation::contains_paid_object_binding(&expr) {
+                return Err(err(
+                    "choose_cards_apnap dynamic `count` supports only verified paid-object bindings",
+                ));
+            }
+            (1u16, Some(expr))
+        } else {
+            let fixed = as_positive_u16(count_val)
+                .ok_or_else(|| err("choose_cards_apnap `count` must be a positive u16"))?;
+            (fixed, None)
+        }
+    };
     let hidden = match map.get("hidden") {
         None => false,
         Some(v) => v
@@ -1483,6 +1508,7 @@ fn lower_choose_cards_apnap_base(
         zone,
         predicate,
         count,
+        count_expr,
         minimum: None,
         hidden,
         action,

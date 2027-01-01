@@ -272,6 +272,23 @@ impl State {
         self.has_counter(object, CounterKind::Brick.name())
     }
 
+    /// Return whether a permanent currently carries the CR 701.31 monstrous designation.
+    pub fn is_monstrous(&self, object: ObjectRef) -> bool {
+        self.object(object)
+            .is_ok_and(|card| card.permanent_statuses().monstrous_value.is_some())
+    }
+
+    /// Return whether a permanent currently carries the CR 702.112 renowned designation.
+    pub fn is_renowned(&self, object: ObjectRef) -> bool {
+        self.object(object)
+            .is_ok_and(|card| card.permanent_statuses().renowned)
+    }
+
+    /// Return the recorded CR 701.31 monstrosity X value if the permanent is monstrous.
+    pub fn monstrous_value(&self, object: ObjectRef) -> Result<Option<u32>, StateError> {
+        Ok(self.object(object)?.permanent_statuses().monstrous_value)
+    }
+
     pub fn has_keyword_counter(
         &self,
         object: ObjectRef,
@@ -914,5 +931,39 @@ mod tests {
                 "{kind:?} should be supported"
             );
         }
+    }
+
+    #[test]
+    fn monstrous_designation_persists_across_counter_removal_and_is_once_only() {
+        use crate::game::layers::PermanentStatusChange;
+        use crate::game::rules_profile::RulesProfile;
+
+        let mut state = super::super::tests::match_state(504, 2);
+        state.config.rules_profile = RulesProfile::for_catalog_schema(6);
+        let alice = SeatId(0);
+        let creature = permanent(&mut state, alice);
+
+        assert!(!state.is_monstrous(creature));
+        assert_eq!(state.monstrous_value(creature).unwrap(), None);
+
+        // CR 701.31a: become monstrous with 3 +1/+1 counters.
+        state.add_counters(creature, "+1/+1", 3).unwrap();
+        state
+            .commit_permanent_status_change(creature, PermanentStatusChange::BecomeMonstrous(3))
+            .unwrap();
+        assert!(state.is_monstrous(creature));
+        assert_eq!(state.monstrous_value(creature).unwrap(), Some(3));
+
+        // Removing all +1/+1 counters does NOT clear the monstrous designation.
+        state.remove_counters_of_name(creature, "+1/+1", 3).unwrap();
+        assert_eq!(state.counter_count(creature, "+1/+1").unwrap(), 0);
+        assert!(state.is_monstrous(creature));
+        assert_eq!(state.monstrous_value(creature).unwrap(), Some(3));
+
+        // Once monstrous, applying BecomeMonstrous again keeps the original value.
+        state
+            .commit_permanent_status_change(creature, PermanentStatusChange::BecomeMonstrous(5))
+            .unwrap();
+        assert_eq!(state.monstrous_value(creature).unwrap(), Some(3));
     }
 }

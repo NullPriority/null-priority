@@ -2174,11 +2174,29 @@ mod tests {
             .unwrap()
             .for_instruction(0);
         let mut derivs = Vec::new();
-        let rp_err =
+        let rp_lowered =
             lower_offer_optional_payment(&ctx, as_map(&non_mana_reflexive), &[], &mut derivs)
-                .unwrap_err();
-        assert!(rp_err.message.contains("Operation::ReflexiveTrigger"));
-        assert!(rp_err.message.contains("target_schema"));
+                .expect("targeted non-mana reflexive_program should lower on v6+");
+        assert!(matches!(
+            rp_lowered,
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::Sacrifice { amount: 1, .. },
+                mandatory: false,
+                ref then_body,
+                ref else_body,
+            } if else_body.is_empty()
+                && matches!(
+                    then_body.as_slice(),
+                    [Operation::ReflexiveTrigger {
+                        controller: RecipientRef::Controller,
+                        target_schema_present: true,
+                        targets,
+                        target_groups,
+                        ..
+                    }] if targets.len() == 1 && target_groups.is_empty()
+                )
+        ));
 
         let untargeted_reflexive = json!({
             "op": "offer_optional_payment",
@@ -2216,10 +2234,12 @@ mod tests {
                     [Operation::ReflexiveTrigger {
                         controller: RecipientRef::Controller,
                         target_schema_present: false,
+                        targets,
+                        target_groups,
                         body,
                         paid_x_binding: false,
                         mechanic_ids,
-                    }] if body == &vec![Operation::Draw { amount: 1 }]
+                    }] if targets.is_empty() && target_groups.is_empty() && body == &vec![Operation::Draw { amount: 1 }]
                         && mechanic_ids == &vec!["cr-121-drawing-a-card".to_string()]
                 )
         ));

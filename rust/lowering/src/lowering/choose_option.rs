@@ -1691,6 +1691,7 @@ pub(super) fn lower_controlled_return(
         zone: ApnapZone::Battlefield,
         predicate,
         count: maximum,
+        count_expr: None,
         minimum: Some(minimum),
         hidden: false,
         action: ApnapAction::ReturnToHand,
@@ -2034,6 +2035,7 @@ mod tests {
                         ..ObjectPredicate::default()
                     },
                     count: 1,
+                    count_expr: None,
                     minimum: Some(1),
                     hidden: false,
                     action: ApnapAction::ReturnToHand,
@@ -2070,6 +2072,7 @@ mod tests {
                         ..ObjectPredicate::default()
                     },
                     count: 2,
+                    count_expr: None,
                     minimum: Some(0),
                     hidden: false,
                     action: ApnapAction::ReturnToHand,
@@ -2104,6 +2107,7 @@ mod tests {
                         ..ObjectPredicate::default()
                     },
                     count: 1,
+                    count_expr: None,
                     minimum: Some(0),
                     hidden: false,
                     action: ApnapAction::ReturnToHand,

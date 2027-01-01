@@ -243,6 +243,7 @@ pub(super) fn declared_required_attackers_snapshot(
     actor: SeatId,
     required_attackers: &BTreeSet<ObjectRef>,
 ) -> Result<BTreeSet<ObjectRef>, CombatError> {
+    let current_turn = turn(read.state()).number;
     let mut snapshot = BTreeSet::new();
     for card in read
         .state()
@@ -251,12 +252,16 @@ pub(super) fn declared_required_attackers_snapshot(
     {
         if let Some(facts) =
             super::stabilization::live_battlefield_creature(read, card.reference(), Some(actor))?
-            && !required_attack_duties_with_rules(
+            && (!required_attack_duties_with_rules(
                 card,
                 required_attackers.contains(&facts.reference),
                 &facts.declaration_rules,
             )
             .is_empty()
+                || read
+                    .state()
+                    .forced_attack_player(facts.reference, current_turn)
+                    .is_some())
         {
             snapshot.insert(facts.reference);
         }

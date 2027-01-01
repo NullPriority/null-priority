@@ -47,7 +47,10 @@ pub use facts::{
     CastingSubject, CharacteristicFacts, casting_characteristics, current_characteristics,
     effective_creature, printed_mana_value,
 };
-pub(crate) use facts::{CharacteristicRead, activation_available, active_source_abilities};
+pub(crate) use facts::{
+    CharacteristicRead, activation_available, active_source_abilities,
+    active_source_abilities_for_intrinsic_mana,
+};
 pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub(crate) use modifiers::{
     add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords, keywords_unique,
@@ -63,12 +66,13 @@ pub use modifiers::{
     expire_end_of_combat, expire_end_of_turn, expire_on_turn_advance, expire_on_upkeep,
     order_layer_effects, prune_stale_modifiers, remove_keywords_until_end_of_turn_set,
     resolve_linked_exile_stats, resolve_linked_exile_subtypes, set_base_pt_until_end_of_turn,
-    set_creature_type_until_end_of_turn, set_source_characteristics_until_end_of_turn,
+    set_basic_land_type_until_end_of_turn, set_creature_type_until_end_of_turn,
+    set_source_characteristics_until_end_of_turn,
     validate_journal,
 };
 pub use predicates::{
     ExtendedObjectFilters, MatchContext, matches, matches_any, matches_source_facts,
-    select_battlefield, select_battlefield_any, select_battlefield_extended,
+    matches_with_state, select_battlefield, select_battlefield_any, select_battlefield_extended,
 };
 pub use quantities::{
     BASIC_LAND_TYPES, ExtendedReduction, ReadStage, count_controlled_distinct_basic_land_types,

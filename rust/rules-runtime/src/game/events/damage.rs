@@ -262,6 +262,8 @@ pub enum PreventionAmount {
     All,
     HalfRoundedUp,
     Fixed { amount: u32 },
+    AllBut { remaining: u32 },
+    AllIfAtMost { max_amount: u32 },
     Shield { remaining: u32 },
     NextInstance { limit: Option<u32> },
 }
@@ -275,6 +277,17 @@ pub enum PreventionAftermath {
     Reflect {
         source: DamageSource,
         target: DamageTarget,
+    },
+    MillRecipient {
+        factor: u32,
+    },
+    MillOpponents {
+        controller: SeatId,
+        factor: u32,
+    },
+    PutCountersOnRecipient {
+        counter: CounterKind,
+        per_damage: u32,
     },
 }
 
@@ -293,6 +306,12 @@ pub enum DamageModifierEffect {
     },
     Redirect {
         target: DamageTarget,
+    },
+    ReplaceWithCountersAndMill {
+        source_object: ObjectRef,
+        counter: CounterKind,
+        counter_per_damage: u32,
+        mill_factor: u32,
     },
 }
 
@@ -357,12 +376,32 @@ impl NewDamageModifier {
             DamageModifierEffect::Prevent {
                 amount:
                     PreventionAmount::Fixed { amount: 0 }
+                    | PreventionAmount::AllBut { remaining: 0 }
+                    | PreventionAmount::AllIfAtMost { max_amount: 0 }
                     | PreventionAmount::Shield { remaining: 0 }
                     | PreventionAmount::NextInstance { limit: Some(0) },
                 ..
             } => Err(EventError::Invalid(
                 "prevention must prevent a positive amount",
             )),
+            DamageModifierEffect::Prevent {
+                aftermath:
+                    Some(
+                        PreventionAftermath::MillRecipient { factor: 0 }
+                        | PreventionAftermath::MillOpponents { factor: 0, .. }
+                        | PreventionAftermath::PutCountersOnRecipient { per_damage: 0, .. },
+                    ),
+                ..
+            } => Err(EventError::Invalid(
+                "prevention aftermath factor must be positive",
+            )),
+            DamageModifierEffect::ReplaceWithCountersAndMill {
+                counter_per_damage: 0,
+                ..
+            }
+            | DamageModifierEffect::ReplaceWithCountersAndMill { mill_factor: 0, .. } => Err(
+                EventError::Invalid("replacement counters-and-mill factors must be positive"),
+            ),
             DamageModifierEffect::Prevent {
                 amount,
                 aftermath: Some(PreventionAftermath::Reflect { .. }),
@@ -521,6 +560,8 @@ struct ObjectFacts {
     minus_one_counters: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     card_types: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    subtypes: Vec<String>,
 }
 
 fn is_zero(count: &u32) -> bool {
@@ -861,6 +902,22 @@ impl DamageBasis {
             card_types.contains(&CardType::Planeswalker),
             card_types.contains(&CardType::Battle),
         );
+        let subtypes = if let Some(facts) = &live_facts {
+            facts
+                .subtypes
+                .iter()
+                .map(|subtype| subtype.to_ascii_lowercase())
+                .collect()
+        } else {
+            catalog
+                .card(&card.definition)
+                .map_or_else(Vec::new, |def| {
+                    def.subtypes
+                        .iter()
+                        .map(|subtype| subtype.to_ascii_lowercase())
+                        .collect()
+                })
+        };
         let protection = live_facts.map_or_else(Vec::new, |facts| facts.protection);
         let loyalty_counters = if is_planeswalker {
             card.counters
@@ -909,6 +966,7 @@ impl DamageBasis {
             defense_counters,
             minus_one_counters,
             card_types,
+            subtypes,
         }))
     }
 
@@ -1186,30 +1244,33 @@ fn applicable(
         {
             return Ok(false);
         }
-        let (target_object, target_controller, target_is_player, target_types) = match row.current {
-            DamageTarget::Player(seat) => (None, seat, true, &[][..]),
-            DamageTarget::Object(object) => {
-                let recipient = basis
-                    .objects
-                    .iter()
-                    .find(|facts| facts.object == object)
-                    .ok_or(EventError::Invalid("damage recipient is missing"))?;
-                (
-                    Some(object),
-                    recipient.controller,
-                    false,
-                    recipient.card_types.as_slice(),
-                )
-            }
-        };
-        return Ok(provider.matches(
+        let (target_object, target_controller, target_is_player, target_types, target_subtypes) =
+            match row.current {
+                DamageTarget::Player(seat) => (None, seat, true, &[][..], &[][..]),
+                DamageTarget::Object(object) => {
+                    let recipient = basis
+                        .objects
+                        .iter()
+                        .find(|facts| facts.object == object)
+                        .ok_or(EventError::Invalid("damage recipient is missing"))?;
+                    (
+                        Some(object),
+                        recipient.controller,
+                        false,
+                        recipient.card_types.as_slice(),
+                        recipient.subtypes.as_slice(),
+                    )
+                }
+            };
+        return Ok(provider.matches_with_subtypes(
             row.source_for_matching(),
             row.proposal.combat,
             target_object,
             target_controller,
             target_is_player,
             target_types,
-        ));
+            target_subtypes,
+        ) && effect_applicable(basis, row, modifier));
     }
     if modifier
         .spec
@@ -1385,12 +1446,24 @@ fn applicable(
             return Ok(false);
         }
     }
-    Ok(match modifier.spec.effect {
+    Ok(effect_applicable(basis, row, modifier))
+}
+
+fn effect_applicable(basis: &DamageBasis, row: &DamageRow, modifier: &DamageModifier) -> bool {
+    match modifier.spec.effect {
         DamageModifierEffect::Redirect { target } => {
             target != row.current && basis.chooser(target).is_ok()
         }
+        DamageModifierEffect::Prevent {
+            amount: PreventionAmount::AllBut { remaining },
+            ..
+        } => row.amount > remaining,
+        DamageModifierEffect::Prevent {
+            amount: PreventionAmount::AllIfAtMost { max_amount },
+            ..
+        } => row.amount <= max_amount,
         _ => true,
-    })
+    }
 }
 
 fn shared_next_instance(modifier: &DamageModifier) -> bool {
@@ -1553,6 +1626,10 @@ fn apply_selection(
             application.new_target = *target;
             false
         }
+        DamageModifierEffect::ReplaceWithCountersAndMill { .. } => {
+            application.new_amount = 0;
+            false
+        }
         // CR 615.12 still applies applicable prevention once. An actual
         // shield and its prevented-amount-dependent followups remain unused.
         DamageModifierEffect::Prevent { .. }
@@ -1565,6 +1642,14 @@ fn apply_selection(
                 PreventionAmount::All => row.amount,
                 PreventionAmount::HalfRoundedUp => row.amount.div_ceil(2),
                 PreventionAmount::Fixed { amount } => row.amount.min(*amount),
+                PreventionAmount::AllBut { remaining } => row.amount.saturating_sub(*remaining),
+                PreventionAmount::AllIfAtMost { max_amount } => {
+                    if row.amount <= *max_amount {
+                        row.amount
+                    } else {
+                        0
+                    }
+                }
                 PreventionAmount::Shield { remaining } => row.amount.min(*remaining),
                 PreventionAmount::NextInstance { limit } => {
                     row.amount.min(limit.unwrap_or(row.amount))
@@ -1646,6 +1731,7 @@ mod protection_tests {
                 defense_counters: 0,
                 minus_one_counters: 0,
                 card_types: vec![CardType::Creature],
+                subtypes: vec![],
             }],
             modifiers: ModifierState {
                 active: vec![
@@ -1814,6 +1900,7 @@ mod protection_tests {
                 defense_counters: 0,
                 minus_one_counters: 0,
                 card_types: vec![CardType::Creature],
+                subtypes: vec![],
             }],
             modifiers: ModifierState::default(),
             catalog_modifiers: vec![],
@@ -2195,6 +2282,10 @@ mod protection_tests {
             qualified_sources: vec![source],
             recipient: DamageRecipientPredicate::Any,
             attached_object: None,
+            chosen_player: None,
+            recipient_subtype: None,
+            recipient_exclude_self: false,
+            include_controller: false,
             combat: Some(true),
             application_group: Some("fog-static".into()),
         };
@@ -2286,6 +2377,7 @@ mod protection_tests {
                 defense_counters: 0,
                 minus_one_counters: 0,
                 card_types: vec![CardType::Creature],
+                subtypes: vec![],
             }],
             modifiers: ModifierState::default(),
             catalog_modifiers: vec![],
@@ -3785,6 +3877,21 @@ fn commit_damage_transaction(
     let mut causes = BTreeMap::new();
     let mut damage_events = BTreeMap::new();
     let mut combat_hits = Vec::new();
+    let mut pending_aftermaths: Vec<PendingDamageAftermath> = Vec::new();
+    let modifier_effects: BTreeMap<ModifierId, DamageModifierEffect> = draft
+        .basis
+        .catalog_modifiers
+        .iter()
+        .map(|entry| (entry.modifier.id, entry.modifier.spec.effect))
+        .chain(
+            draft
+                .basis
+                .modifiers
+                .active
+                .iter()
+                .map(|entry| (entry.id, entry.spec.effect)),
+        )
+        .collect();
     for row in draft.results {
         let equipment = if row.amount > 0
             && row.proposal.combat
@@ -3886,21 +3993,72 @@ fn commit_damage_transaction(
                     },
                 )?;
                 causes.insert((row.id, application.modifier), receipt);
-                if let Some(PreventionAftermath::GainLife { seat }) = application.aftermath {
-                    if state.player(seat)?.in_game {
-                        life::publish_gain(
-                            state,
-                            catalog,
-                            seat,
-                            application.prevented,
-                            None,
-                            Some(receipt),
-                        )?;
+                match application.aftermath {
+                    Some(PreventionAftermath::GainLife { seat }) => {
+                        if state.player(seat)?.in_game {
+                            life::publish_gain(
+                                state,
+                                catalog,
+                                seat,
+                                application.prevented,
+                                None,
+                                Some(receipt),
+                            )?;
+                        }
                     }
+                    Some(PreventionAftermath::MillRecipient { factor }) => {
+                        if let DamageTarget::Player(seat) = application.previous_target
+                            && state.player(seat)?.in_game
+                        {
+                            let count = usize::try_from(
+                                application
+                                    .prevented
+                                    .checked_mul(factor)
+                                    .ok_or(EventError::Invalid("prevention mill count overflow"))?,
+                            )
+                            .map_err(|_| EventError::Invalid("prevention mill count overflow"))?;
+                            pending_aftermaths.push(PendingDamageAftermath::MillRecipient {
+                                seat,
+                                count,
+                                cause: receipt,
+                            });
+                        }
+                    }
+                    Some(PreventionAftermath::MillOpponents { controller, factor }) => {
+                        let count = usize::try_from(
+                            application
+                                .prevented
+                                .checked_mul(factor)
+                                .ok_or(EventError::Invalid("prevention mill count overflow"))?,
+                        )
+                        .map_err(|_| EventError::Invalid("prevention mill count overflow"))?;
+                        pending_aftermaths.push(PendingDamageAftermath::MillOpponents {
+                            controller,
+                            count,
+                            cause: receipt,
+                        });
+                    }
+                    Some(PreventionAftermath::PutCountersOnRecipient {
+                        counter,
+                        per_damage,
+                    }) => {
+                        if let DamageTarget::Object(subject) = application.previous_target {
+                            let amount = application.prevented.checked_mul(per_damage).ok_or(
+                                EventError::Invalid("prevention counter placement overflow"),
+                            )?;
+                            pending_aftermaths.push(PendingDamageAftermath::PutCounters {
+                                subject,
+                                counter,
+                                amount,
+                                cause: receipt,
+                            });
+                        }
+                    }
+                    _ => {}
                 }
                 receipt
             } else {
-                emit_caused(
+                let receipt = emit_caused(
                     state,
                     root,
                     EventKind::DamageReplaced {
@@ -3909,7 +4067,42 @@ fn commit_damage_transaction(
                         previous_amount: application.previous_amount,
                         resulting_amount: application.new_amount,
                     },
-                )?
+                )?;
+                if let Some(DamageModifierEffect::ReplaceWithCountersAndMill {
+                    source_object,
+                    counter,
+                    counter_per_damage,
+                    mill_factor,
+                }) = modifier_effects.get(&application.modifier).copied()
+                    && application.previous_amount > application.new_amount
+                {
+                    let replaced = application.previous_amount - application.new_amount;
+                    let counter_amount = replaced.checked_mul(counter_per_damage).ok_or(
+                        EventError::Invalid("replacement counter placement overflow"),
+                    )?;
+                    pending_aftermaths.push(PendingDamageAftermath::PutCounters {
+                        subject: source_object,
+                        counter,
+                        amount: counter_amount,
+                        cause: receipt,
+                    });
+                    if let DamageTarget::Player(seat) = application.previous_target
+                        && state.player(seat)?.in_game
+                    {
+                        let count = usize::try_from(
+                            replaced
+                                .checked_mul(mill_factor)
+                                .ok_or(EventError::Invalid("replacement mill count overflow"))?,
+                        )
+                        .map_err(|_| EventError::Invalid("replacement mill count overflow"))?;
+                        pending_aftermaths.push(PendingDamageAftermath::MillRecipient {
+                            seat,
+                            count,
+                            cause: receipt,
+                        });
+                    }
+                }
+                receipt
             };
             if application.spends_shield_counter {
                 let DamageTarget::Object(subject) = application.previous_target else {
@@ -3951,5 +4144,112 @@ fn commit_damage_transaction(
             Some(cause),
         )?;
     }
+    execute_pending_aftermaths(state, catalog, pending_aftermaths)?;
     Ok(combat_hits)
+}
+
+enum PendingDamageAftermath {
+    MillRecipient {
+        seat: SeatId,
+        count: usize,
+        cause: EventId,
+    },
+    MillOpponents {
+        controller: SeatId,
+        count: usize,
+        cause: EventId,
+    },
+    PutCounters {
+        subject: ObjectRef,
+        counter: CounterKind,
+        amount: u32,
+        cause: EventId,
+    },
+}
+
+fn mill_with_cause(
+    state: &mut State,
+    catalog: &Catalog,
+    owner: SeatId,
+    count: usize,
+    cause: EventId,
+) -> Result<(), EventError> {
+    if count == 0 {
+        return Ok(());
+    }
+    let cards = state.scry_candidates(owner, count)?;
+    if cards.is_empty() {
+        return Ok(());
+    }
+    let proposals = cards
+        .into_iter()
+        .map(|object| super::zone::ZoneProposal::for_object(state, object, Zone::Graveyard, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    let super::zone::ZoneProgress::Complete(draft) = super::zone::prepare_zone_with_options(
+        state,
+        catalog,
+        proposals,
+        super::zone::ZoneOptions {
+            cause: Some(cause),
+            ..super::zone::ZoneOptions::default()
+        },
+    )?
+    else {
+        return Err(EventError::Unsupported(
+            "milled card zone replacement choice during damage replacement",
+        ));
+    };
+    super::zone::commit_zone_change_with_demands(state, catalog, draft, BTreeMap::new())?;
+    Ok(())
+}
+
+fn execute_pending_aftermaths(
+    state: &mut State,
+    catalog: &Catalog,
+    pending: Vec<PendingDamageAftermath>,
+) -> Result<(), EventError> {
+    for action in pending {
+        match action {
+            PendingDamageAftermath::MillRecipient { seat, count, cause } => {
+                if state.player(seat)?.in_game {
+                    mill_with_cause(state, catalog, seat, count, cause)?;
+                }
+            }
+            PendingDamageAftermath::MillOpponents {
+                controller,
+                count,
+                cause,
+            } => {
+                for seat in apnap_order(state) {
+                    if seat != controller && state.player(seat)?.in_game {
+                        mill_with_cause(state, catalog, seat, count, cause)?;
+                    }
+                }
+            }
+            PendingDamageAftermath::PutCounters {
+                subject,
+                counter,
+                amount,
+                cause,
+            } => {
+                if amount > 0
+                    && state
+                        .object(subject)
+                        .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+                {
+                    state.add_counters(subject, counter.name(), amount)?;
+                    emit_caused(
+                        state,
+                        cause,
+                        EventKind::CounterPlaced {
+                            subject,
+                            counter: counter.name().into(),
+                            amount,
+                        },
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
 }

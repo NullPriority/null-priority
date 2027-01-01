@@ -315,6 +315,7 @@ pub(super) fn offer(
     sources: &[funding::FundingGroup],
     addon_ceiling: Option<u32>,
     modifier_generic_capacity: i64,
+    entwine_legal: bool,
 ) -> Result<Option<OfferedPrice>, Error> {
     let for_price =
         |price| super::spell_payment(state, player, catalog, price, quote.spend_scope, sources);
@@ -420,7 +421,7 @@ pub(super) fn offer(
             merge_payment_slots(&mut payment, paid.slots()?);
         }
     }
-    if spec.entwine.is_some() {
+    if entwine_legal && spec.entwine.is_some() {
         let paid = Terms {
             announced_x: None,
             kicker_paid: false,

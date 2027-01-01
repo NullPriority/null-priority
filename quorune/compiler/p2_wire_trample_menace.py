@@ -98,7 +98,7 @@ def compile_umaro_faces(
             lowerable=False,
             reason=reason,
             template_id=UMARO_TEMPLATE,
-            runtime_coverage=(),
+            runtime_coverage=("requires_effect_lowering",),
             effects=(
                 {
                     "op": "p2_umaro_random_modal",

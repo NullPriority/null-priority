@@ -1362,7 +1362,23 @@ fn v6_widened_subscriptions_and_explicit_refusals() {
         .is_err()
     );
     assert!(run_lower(6, &make_ability("saga.chapter.1", "battlefield", None, &[])).is_err());
-    assert!(run_lower(6, &make_ability("card.cycled", "battlefield", None, &[])).is_err());
+    assert_eq!(
+        run_lower(6, &make_ability("card.cycled", "battlefield", None, &[]))
+            .unwrap()
+            .unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::CardCycled {
+                    player: PlayerRelation::Any,
+                    exclude_self: false,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        }
+    );
     assert_eq!(
         run_lower(6, &make_ability("card.discarded.self", "exile", None, &[]))
             .unwrap()
@@ -1986,7 +2002,22 @@ fn creature_blocks_v6_subjects_and_pairs() {
         })),
         &[],
     );
-    assert!(run_lower(6, &defender).unwrap().is_none());
+    assert_eq!(
+        run_lower(6, &defender).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Block {
+                    subject: BlockSubject::ControlledWithKeyword {
+                        keyword: Keyword::Defender,
+                    },
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        }
+    );
 
     let pair_flying = make_ability(
         "creature.blocks",
@@ -2943,7 +2974,7 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
             }),
         }
     );
-    assert!(
+    assert_eq!(
         run_lower(
             6,
             &make_ability(
@@ -2954,9 +2985,20 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
             )
         )
         .unwrap()
-        .is_none()
+        .unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::BecomesBlocked {
+                    subject: _np_rules_native::game::events::BecomesBlockedSubject::Controlled,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        }
     );
-    assert!(run_lower(
+    assert_eq!(run_lower(
         6,
         &make_ability(
             "creature.becomes_blocked",
@@ -2966,7 +3008,17 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
         )
     )
     .unwrap()
-    .is_none());
+    .unwrap(), AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::BecomesBlocked {
+                subject: _np_rules_native::game::events::BecomesBlockedSubject::AttachedCreature,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        }),
+    });
 
     // 2. creature.attacks: OneOrMore Controlled batch lowers; filtered batch fails closed
     let attack_batch = make_ability(

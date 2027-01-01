@@ -23,7 +23,6 @@ pub(crate) mod transfer;
 
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::cost::CostSlotId;
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::quantity::AmountExpr;
@@ -184,7 +183,10 @@ pub(super) fn lower_place_counters(
             }) && (TARGET_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter)
         });
         if is_source_card || target_slot.is_some() {
-            let paid_slot = (ab.event == "activate").then_some(CostSlotId(0));
+            let paid_slot =
+                crate::lowering::quantities::paid_object_activation::resolve_verified_activation_cost_slot_id(
+                    ctx, raw_amount,
+                )?;
             return match crate::lowering::quantities::counter_amount::plan_add_counters_amount(
                 raw_amount,
                 paid_slot,
@@ -378,7 +380,7 @@ pub(super) fn lower_place_counters_on_set(
         && map.contains_key("set")
         && map.contains_key("counter")
         && map.contains_key("amount")
-        && let (Ok(ab), Ok(counter_name), Some(raw_amount), Some(set)) = (
+        && let (Ok(_ab), Ok(counter_name), Some(raw_amount), Some(set)) = (
             require_ability(ctx),
             req_str(map, "counter"),
             map.get("amount"),
@@ -408,7 +410,10 @@ pub(super) fn lower_place_counters_on_set(
             true,
             false,
         )?;
-        let paid_slot = (ab.event == "activate").then_some(CostSlotId(0));
+        let paid_slot =
+            crate::lowering::quantities::paid_object_activation::resolve_verified_activation_cost_slot_id(
+                ctx, raw_amount,
+            )?;
         return match crate::lowering::quantities::counter_amount::plan_place_counters_on_set_amount(
             raw_amount,
             paid_slot,
@@ -510,7 +515,7 @@ pub(super) fn lower_place_player_counters(
     if ctx.schema_version >= 6
         && map.get("amount").is_some_and(Value::is_object)
         && str_field(map, "source") == Some("$source")
-        && let (Ok(ab), Ok(counter_str), Ok(subjects), Some(raw_amount)) = (
+        && let (Ok(_ab), Ok(counter_str), Ok(subjects), Some(raw_amount)) = (
             require_ability(ctx),
             req_str(map, "counter"),
             req_str(map, "subjects"),
@@ -558,7 +563,10 @@ pub(super) fn lower_place_player_counters(
             None
         };
         if let (Some(counter), Some(recipient)) = (counter, recipient) {
-            let paid_slot = (ab.event == "activate").then_some(CostSlotId(0));
+            let paid_slot =
+                crate::lowering::quantities::paid_object_activation::resolve_verified_activation_cost_slot_id(
+                    ctx, raw_amount,
+                )?;
             return match crate::lowering::quantities::counter_amount::plan_place_player_counters_amount(
                 raw_amount,
                 paid_slot,
@@ -1340,4 +1348,80 @@ pub(super) fn lower_create_token_then_counters(
     Err(err(
         "create_token_then_counters awaiting runtime execution in effects.rs (inline TokenDefinition)",
     ))
+}
+
+#[cfg(test)]
+mod monstrosity_tests {
+    use _np_rules_native::game::artifacts::instruction::Operation;
+    use serde_json::json;
+
+    use crate::lowering::context::LoweringContext;
+
+    use super::adapt::lower_adapt;
+    use super::support::{as_map, make_ctx_data};
+
+    #[test]
+    fn monstrosity_lowers_fixed_amounts_and_rejects_invalid_or_dynamic() {
+        let fixed = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": 3
+        });
+        let (rec, prog) = make_ctx_data("activate", "battlefield", None, vec![fixed.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_adapt(&ctx, as_map(&fixed), &[], &mut derivs).unwrap(),
+            Operation::Monstrosity { amount: 3 }
+        );
+
+        let large = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": 10
+        });
+        assert_eq!(
+            lower_adapt(&ctx, as_map(&large), &[], &mut derivs).unwrap(),
+            Operation::Monstrosity { amount: 10 }
+        );
+
+        // Zero amount fails closed.
+        let zero = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": 0
+        });
+        assert!(lower_adapt(&ctx, as_map(&zero), &[], &mut derivs).is_err());
+
+        // Dynamic public_query_effect_amount (e.g. Maester Seymour) still fails closed.
+        let dynamic = json!({
+            "op": "fixed_self_counter_keyword_action",
+            "source": "$source",
+            "action": "monstrosity",
+            "amount": {
+                "binding_id": "front:front:n2:quantity:x:controlled-creature-counter-monstrosity",
+                "coefficient": 1,
+                "kind": "public_query_effect_amount",
+                "quantity": {"reduction": "total_counters"},
+                "schema_version": 2
+            }
+        });
+        assert!(lower_adapt(&ctx, as_map(&dynamic), &[], &mut derivs).is_err());
+
+        // Schema v5 rejects monstrosity.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_adapt(&ctx_v5, as_map(&fixed), &[], &mut derivs).is_err());
+    }
 }

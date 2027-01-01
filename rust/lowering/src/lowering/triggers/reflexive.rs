@@ -4,12 +4,14 @@
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::TokenDefinition;
-use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::action_targets::{TargetGroup, TargetRequirement};
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
 use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err};
-use crate::lowering::instructions::lower_instruction_with_derivatives;
+use crate::lowering::instructions::lower_instruction_with_groups;
+use crate::lowering::linked_exile::is_paired_source_departure_return;
+use crate::lowering::targets::{lower_target_groups, lower_targets};
 
 const REFLEXIVE_PROGRAM_V4_ALLOWED_KEYS: &[&str] = &[
     "kind",
@@ -43,6 +45,73 @@ const REFLEXIVE_PAYMENT_KINDS: &[&str] = &[
     "return_to_owner_hand",
     "return_owner_hand",
 ];
+
+fn value_references_context_binding(value: &Value) -> bool {
+    match value {
+        Value::String(s) => s.starts_with("$context."),
+        Value::Array(items) => items.iter().any(value_references_context_binding),
+        Value::Object(map) => map.values().any(value_references_context_binding),
+        _ => false,
+    }
+}
+
+fn is_ranged_or_grouped_target_schema(map: &Map<String, Value>) -> bool {
+    if map.contains_key("groups") || map.contains_key("min") || map.contains_key("max") {
+        return true;
+    }
+    if map.contains_key("count_parameter") {
+        return true;
+    }
+    map.get("up_to")
+        .and_then(Value::as_u64)
+        .is_some_and(|n| n > 1)
+}
+
+fn lower_reflexive_target_schema(
+    ctx: &LoweringContext<'_>,
+    ts: &Value,
+) -> LoweringResult<(Vec<TargetRequirement>, Vec<TargetGroup>)> {
+    let ts_map = ts.as_object().ok_or_else(|| {
+        err("reflexive_program `target_schema` must be a JSON object or null")
+    })?;
+    if ts_map.contains_key("modes") {
+        return Err(err(
+            "reflexive_program modal `target_schema` is not yet representable on Operation::ReflexiveTrigger",
+        ));
+    }
+    if value_references_context_binding(ts) {
+        return Err(err(
+            "reflexive_program `target_schema` referencing `$context.*` requires runtime context propagation",
+        ));
+    }
+    if is_ranged_or_grouped_target_schema(ts_map) {
+        let groups = lower_target_groups(ctx, ts).map_err(|e| {
+            err(format!(
+                "reflexive_program invalid grouped/ranged `target_schema`: {}",
+                e.message
+            ))
+        })?;
+        if groups.is_empty() {
+            return Err(err(
+                "reflexive_program `target_schema` produced no target groups",
+            ));
+        }
+        Ok((Vec::new(), groups))
+    } else {
+        let reqs = lower_targets(ctx, ts).map_err(|e| {
+            err(format!(
+                "reflexive_program invalid `target_schema`: {}",
+                e.message
+            ))
+        })?;
+        if reqs.is_empty() {
+            return Err(err(
+                "reflexive_program `target_schema` produced no target requirements",
+            ));
+        }
+        Ok((reqs, Vec::new()))
+    }
+}
 
 /// Strict parser for v4 `reflexive_program` payloads (CR 603.12)
 /// targeting `Operation::ReflexiveTrigger`.
@@ -108,19 +177,21 @@ pub(crate) fn parse_reflexive_program_v4(
         },
     };
 
-    let target_schema_present = match map.get("target_schema_present") {
+    let mut target_schema_present = match map.get("target_schema_present") {
         None => false,
         Some(v) => v
             .as_bool()
             .ok_or_else(|| err("reflexive_program `target_schema_present` must be a boolean"))?,
     };
-    if let Some(ts) = map.get("target_schema") {
-        if !ts.is_null() {
-            return Err(err(
-                "reflexive_program non-null `target_schema` is not yet representable on Operation::ReflexiveTrigger",
-            ));
-        }
-    }
+    let (reflexive_targets, reflexive_target_groups, reflexive_target_schema) =
+        match map.get("target_schema") {
+            Some(ts) if !ts.is_null() => {
+                let (reqs, groups) = lower_reflexive_target_schema(ctx, ts)?;
+                target_schema_present = true;
+                (reqs, groups, Some(ts.clone()))
+            }
+            _ => (Vec::new(), Vec::new(), None),
+        };
     if let Some(t) = map.get("targets") {
         if !t.is_null() && !t.as_array().is_some_and(Vec::is_empty) {
             return Err(err(
@@ -179,20 +250,53 @@ pub(crate) fn parse_reflexive_program_v4(
         return Err(err("reflexive_program requires a non-empty `effects`/`body`"));
     }
 
+    // Scope `current_ability.target_schema` to the reflexive trigger's own target
+    // schema so child lowerers that inspect `ab.target_schema` (such as
+    // `place_counters_on_targets`) observe the reflexive target contract rather
+    // than the outer ability's empty schema.
+    let scoped_ability = reflexive_target_schema
+        .as_ref()
+        .and_then(|ts| {
+            ctx.current_ability.map(|ab| {
+                let mut cloned = ab.clone();
+                cloned.target_schema = Some(ts.clone());
+                cloned
+            })
+        });
+    let body_ctx = if let Some(ab) = scoped_ability.as_ref() {
+        LoweringContext {
+            current_ability: Some(ab),
+            ..*ctx
+        }
+    } else {
+        *ctx
+    };
+
     let mut body = Vec::with_capacity(body_items.len());
     for (idx, item) in body_items.iter().enumerate() {
-        let child_ctx = ctx.with_instruction_child(InstructionBranch::Then, idx);
-        body.push(lower_instruction_with_derivatives(
+        if idx > 0 && is_paired_source_departure_return(&body_items[idx - 1], item) {
+            continue;
+        }
+        let child_ctx = body_ctx.with_instruction_child(InstructionBranch::Then, idx);
+        body.push(lower_instruction_with_groups(
             &child_ctx,
             item,
-            targets,
+            &reflexive_targets,
+            &reflexive_target_groups,
             derivatives,
         )?);
+    }
+    if body.is_empty() {
+        return Err(err(
+            "reflexive_program produced an empty executable body",
+        ));
     }
 
     let op = Operation::ReflexiveTrigger {
         controller,
         target_schema_present,
+        targets: reflexive_targets,
+        target_groups: reflexive_target_groups,
         body,
         paid_x_binding,
         mechanic_ids,
@@ -206,8 +310,11 @@ pub(crate) fn parse_reflexive_program_v4(
 mod tests {
     use super::*;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use _np_rules_native::game::artifacts::instruction::MultiTargetCounterAmount;
+    use _np_rules_native::game::artifacts::{ControllerRelation, CounterKind, ObjectPredicate};
+    use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
     use serde_json::json;
-
 
     fn make_ctx_data(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {
         let ability = AbilityIR {
@@ -282,6 +389,8 @@ mod tests {
                 Operation::ReflexiveTrigger {
                     controller: RecipientRef::Controller,
                     target_schema_present: false,
+                    targets: Vec::new(),
+                    target_groups: Vec::new(),
                     body: vec![Operation::Draw { amount: 1 }],
                     paid_x_binding: payment_kind == "mana",
                     mechanic_ids: vec!["reflexive_trigger".to_string()],
@@ -304,14 +413,64 @@ mod tests {
         });
         assert!(parse_reflexive_program_v4(&ctx, as_map(&unknown), &[], &mut derivatives).is_err());
 
-        // Non-null target_schema fails closed.
-        let with_targets = json!({
+        // Malformed target_schema fails closed.
+        let bad_targets = json!({
             "kind": "reflexive_trigger_program",
             "target_schema": { "slot": 0 },
             "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
         });
         assert!(
-            parse_reflexive_program_v4(&ctx, as_map(&with_targets), &[], &mut derivatives).is_err()
+            parse_reflexive_program_v4(&ctx, as_map(&bad_targets), &[], &mut derivatives).is_err()
+        );
+
+        // Modal target_schema fails closed.
+        let modal_targets = json!({
+            "kind": "reflexive_trigger_program",
+            "target_schema": { "min_modes": 2, "max_modes": 2, "modes": {} },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
+        });
+        assert!(
+            parse_reflexive_program_v4(&ctx, as_map(&modal_targets), &[], &mut derivatives)
+                .is_err()
+        );
+
+        // Context-bound target_schema fails closed.
+        let context_targets = json!({
+            "kind": "reflexive_trigger_program",
+            "target_schema": {
+                "categories": ["permanent"],
+                "controller_seat": "$context.defending_player",
+                "count": 1,
+                "types_any": ["creature"],
+                "zones": ["battlefield"]
+            },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
+        });
+        assert!(
+            parse_reflexive_program_v4(&ctx, as_map(&context_targets), &[], &mut derivatives)
+                .is_err()
+        );
+
+        // Non-object target_schema fails closed.
+        let string_targets = json!({
+            "kind": "reflexive_trigger_program",
+            "target_schema": "creature",
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
+        });
+        assert!(
+            parse_reflexive_program_v4(&ctx, as_map(&string_targets), &[], &mut derivatives)
+                .is_err()
+        );
+
+        // Non-empty `targets` array fails closed.
+        let explicit_targets = json!({
+            "kind": "reflexive_trigger_program",
+            "targets": [{ "slot": 0 }],
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
+        });
+        assert!(
+            parse_reflexive_program_v4(&ctx, as_map(&explicit_targets), &[], &mut derivatives)
+                .is_err()
         );
 
         // Duplicate mechanic_ids fails closed.
@@ -329,5 +488,203 @@ mod tests {
             "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }]
         });
         assert!(parse_reflexive_program_v4(&ctx, as_map(&bad_ctrl), &[], &mut derivatives).is_err());
+    }
+
+    #[test]
+    fn lowers_targeted_reflexive_program_v4_shapes() {
+        let (record, program) = make_ctx_data("permanent.enter.self", "battlefield", vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        let mut derivatives = Vec::new();
+
+        // Target player sequence (draw + lose life).
+        let player_seq = json!({
+            "kind": "reflexive_trigger_program",
+            "schema_version": 1,
+            "mechanic_ids": ["fixed-target-player-effect-sequence", "cr-115-targets"],
+            "target_schema": {
+                "categories": ["player"],
+                "count": 1,
+                "player_relation": "any",
+                "zones": ["player"]
+            },
+            "effects": [
+                { "op": "draw", "player": "$target.0", "count": 2, "private": true },
+                { "op": "lose_life", "player": "$target.0", "amount": 2 }
+            ]
+        });
+        let lowered_player =
+            parse_reflexive_program_v4(&ctx, as_map(&player_seq), &[], &mut derivatives).unwrap();
+        assert_eq!(
+            lowered_player,
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: true,
+                targets: vec![TargetRequirement::Player],
+                target_groups: Vec::new(),
+                body: vec![
+                    Operation::DrawFor {
+                        recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                        amount: 2,
+                    },
+                    Operation::LifeBatch {
+                        batch: _np_rules_native::game::artifacts::recipient::LifeBatch {
+                            amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(2),
+                            losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                            gain: _np_rules_native::game::artifacts::recipient::CompanionGain::None,
+                        },
+                    },
+                ],
+                paid_x_binding: false,
+                mechanic_ids: vec![
+                    "fixed-target-player-effect-sequence".to_string(),
+                    "cr-115-targets".to_string(),
+                ],
+            }
+        );
+
+        // Up-to-2 target creature group with `place_counters_on_targets`.
+        let up_to_two = json!({
+            "kind": "reflexive_trigger_program",
+            "schema_version": 1,
+            "mechanic_ids": ["cr-122-counters", "cr-115-targets"],
+            "target_schema": {
+                "categories": ["permanent"],
+                "types_any": ["creature"],
+                "up_to": 2,
+                "zones": ["battlefield"]
+            },
+            "effects": [{
+                "op": "place_counters_on_targets",
+                "source": "$source",
+                "cards": "$targets",
+                "counter": "+1/+1",
+                "amount": 1,
+                "maximum_targets": 2
+            }]
+        });
+        let lowered_up_to =
+            parse_reflexive_program_v4(&ctx, as_map(&up_to_two), &[], &mut derivatives).unwrap();
+        assert_eq!(
+            lowered_up_to,
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: true,
+                targets: Vec::new(),
+                target_groups: vec![TargetGroup::new(
+                    TargetGroupId(0),
+                    TargetRequirement::Creature,
+                    TargetCount::Range {
+                        minimum: 0,
+                        maximum: 2,
+                    },
+                )],
+                body: vec![Operation::AddCountersToTargets {
+                    targets: vec![0, 1],
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: MultiTargetCounterAmount::Fixed(1),
+                    up_to: Some(2),
+                    support_source_context: None,
+                    announced_target_count: false,
+                }],
+                paid_x_binding: false,
+                mechanic_ids: vec!["cr-122-counters".to_string(), "cr-115-targets".to_string()],
+            }
+        );
+
+        // AnyTarget damage.
+        let any_dmg = json!({
+            "kind": "reflexive_trigger_program",
+            "schema_version": 1,
+            "mechanic_ids": ["cr-120-damage", "cr-115-targets"],
+            "target_schema": {
+                "categories": ["player", "permanent"],
+                "count": 1,
+                "predicate": "damageable",
+                "zones": ["player", "battlefield"]
+            },
+            "effects": [{ "op": "damage", "source": "$source", "target": "$target.0", "amount": 2 }]
+        });
+        assert!(matches!(
+            parse_reflexive_program_v4(&ctx, as_map(&any_dmg), &[], &mut derivatives).unwrap(),
+            Operation::ReflexiveTrigger {
+                target_schema_present: true,
+                targets,
+                target_groups,
+                ..
+            } if targets == vec![TargetRequirement::AnyTarget] && target_groups.is_empty()
+        ));
+
+        // Paired `linked_exile_return` (`source_departure`) skips companion return node.
+        let linked = json!({
+            "kind": "reflexive_trigger_program",
+            "schema_version": 3,
+            "mechanic_ids": ["linked-exile-return", "cr-115-targets"],
+            "target_schema": {
+                "categories": ["permanent"],
+                "controller_relation": "opponent",
+                "count": 1,
+                "types_any": ["creature"],
+                "zones": ["battlefield"]
+            },
+            "effects": [
+                {
+                    "op": "linked_exile_return",
+                    "phase": "exile",
+                    "binding_id": "blink:test",
+                    "cards": "$targets",
+                    "spec": {
+                        "controller": "owner",
+                        "entry_counters": [],
+                        "keywords": [],
+                        "schema_version": 2,
+                        "tapped": false,
+                        "timing": "source_departure"
+                    }
+                },
+                {
+                    "op": "linked_exile_return",
+                    "phase": "return",
+                    "binding_id": "blink:test",
+                    "spec": {
+                        "controller": "owner",
+                        "entry_counters": [],
+                        "keywords": [],
+                        "schema_version": 2,
+                        "tapped": false,
+                        "timing": "source_departure"
+                    }
+                }
+            ]
+        });
+        let lowered_linked =
+            parse_reflexive_program_v4(&ctx, as_map(&linked), &[], &mut derivatives).unwrap();
+        assert!(matches!(
+            lowered_linked,
+            Operation::ReflexiveTrigger {
+                target_schema_present: true,
+                ref targets,
+                ref target_groups,
+                ref body,
+                ..
+            } if target_groups.is_empty()
+                && targets == &vec![TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_any: vec![_np_rules_native::game::artifacts::CardType::Creature],
+                        controller: ControllerRelation::Opponent,
+                        ..ObjectPredicate::default()
+                    }
+                }]
+                && body.len() == 1
+                && matches!(
+                    body[0],
+                    Operation::LinkedExileSetup {
+                        lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+                        ..
+                    }
+                )
+        ));
     }
 }

@@ -365,6 +365,16 @@ impl LibraryInstruction {
             | Self::MillAmountAndFollowup { player, .. } => player.target_slot(),
             Self::SearchTargetControllerBasic { slot } => Some(usize::from(slot)),
             Self::Explore { target } => target.map(usize::from),
+            Self::Selection {
+                selection:
+                    LibrarySelection::SearchTargetedLibrary {
+                        library_player_slot,
+                        name_target_slot,
+                        ..
+                    },
+            } => library_player_slot
+                .or(name_target_slot)
+                .map(usize::from),
             _ => None,
         }
     }

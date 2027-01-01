@@ -13,7 +13,9 @@ use crate::game::artifacts::private_selection::{
     LibrarySelection,
 };
 use crate::game::artifacts::quantity::AmountExpr;
-use crate::game::artifacts::{CardDefinition, CardType, Catalog, ObjectPredicate, Operation};
+use crate::game::artifacts::{
+    CardDefinition, CardType, Catalog, ObjectPredicate, Operation, RecipientRef,
+};
 use crate::game::scheduler::{StackEntry, replies};
 use crate::game::state::{
     ObjectRef, PrivateDomain, PrivateZoneScope, SeatId, StackId, State, Zone,
@@ -58,6 +60,7 @@ pub(crate) enum Placement {
     BattlefieldTapped,
     GraveyardAsDiscard,
     Graveyard,
+    Exile,
     LibraryTop,
     LibraryThird,
 }
@@ -105,6 +108,7 @@ fn is_executable_library_selection(selection: &LibrarySelection) -> bool {
                     | LibrarySelection::TopToHandAndTop { .. }
                     | LibrarySelection::TopOptionalGraveyard { .. }
                     | LibrarySelection::SearchLibrary { .. }
+                    | LibrarySelection::SearchTargetedLibrary { .. }
                     | LibrarySelection::SearchLand {
                         search: LandSearch {
                             placement: LandPlacement::HandRevealed,
@@ -210,7 +214,9 @@ impl PrivateOperand {
                 }
             }
             Self::Library(
-                LibrarySelection::SearchLand { .. } | LibrarySelection::SearchLibrary { .. },
+                LibrarySelection::SearchLand { .. }
+                | LibrarySelection::SearchLibrary { .. }
+                | LibrarySelection::SearchTargetedLibrary { .. },
             ) => PrivateZoneScope::Library,
             Self::Hand(_) => PrivateZoneScope::Hand,
             Self::VariableSelection { .. } => PrivateZoneScope::LibraryTop { requested: 0 },
@@ -225,6 +231,21 @@ impl PrivateOperand {
             }) => {
                 let maximum = eligible.min(usize::from(*max_count));
                 let minimum = if filter.is_empty() { maximum } else { 0 };
+                (minimum, maximum, false)
+            }
+            Self::Library(LibrarySelection::SearchTargetedLibrary {
+                filter,
+                min_count,
+                max_count,
+                name_target_slot,
+                ..
+            }) => {
+                let maximum = eligible.min(usize::from(*max_count));
+                let minimum = if filter.is_empty() && name_target_slot.is_none() {
+                    maximum
+                } else {
+                    usize::from(*min_count).min(maximum)
+                };
                 (minimum, maximum, false)
             }
             Self::Library(selection) => selection.selection_bounds(eligible),
@@ -463,9 +484,37 @@ fn is_library_search_operand(operand: &PrivateOperand) -> bool {
     matches!(
         operand,
         PrivateOperand::Library(
-            LibrarySelection::SearchLibrary { .. } | LibrarySelection::SearchLand { .. }
+            LibrarySelection::SearchLibrary { .. }
+            | LibrarySelection::SearchTargetedLibrary { .. }
+            | LibrarySelection::SearchLand { .. }
         )
     )
+}
+
+fn private_library_owner(
+    state: &State,
+    entry: &StackEntry,
+    actor: SeatId,
+    operand: &PrivateOperand,
+) -> Result<SeatId, Error> {
+    if let PrivateOperand::Library(LibrarySelection::SearchTargetedLibrary {
+        library_player_slot: Some(slot),
+        ..
+    }) = operand
+    {
+        let owners = super::bindings::bound_player_set(
+            state,
+            entry,
+            &RecipientRef::AnnouncedTarget { slot: *slot },
+        )?;
+        let [owner] = owners.as_slice() else {
+            return Err(invalid_state(
+                "targeted library search requires exactly one live target player",
+            ));
+        };
+        return Ok(*owner);
+    }
+    Ok(actor)
 }
 
 fn evaluate_search_decision(
@@ -550,9 +599,10 @@ impl PrivateChoice {
         }
         let actor = private_actor(state, catalog, entry, &path)?
             .ok_or_else(|| invalid_state("private selection has no live authorized viewer"))?;
-        let scope = effective_scope(state, catalog, entry, actor, &operand)?;
+        let owner = private_library_owner(state, entry, actor, &operand)?;
+        let scope = effective_scope(state, catalog, entry, owner, &operand)?;
         let domain = state
-            .inspect_private_domain(actor, actor, scope)
+            .inspect_private_domain(actor, owner, scope)
             .map_err(|error| effect_error(entry, error))?;
         Ok(Self {
             stack: entry.id,
@@ -583,14 +633,15 @@ impl PrivateChoice {
             matches!(self.domain.scope(), PrivateZoneScope::LibraryTop { .. })
         } else {
             let expected_scope =
-                effective_scope(state, catalog, entry, self.domain.actor(), &self.operand)?;
+                effective_scope(state, catalog, entry, self.domain.owner(), &self.operand)?;
             self.domain.scope() == expected_scope
         };
+        let expected_owner = private_library_owner(state, entry, self.domain.actor(), &self.operand)?;
         if !entry.targets_checked
             || actual.as_ref() != Some(&self.operand)
             || entry.id != self.stack
             || Some(self.domain.actor()) != private_actor(state, catalog, entry, &self.path)?
-            || self.domain.owner() != self.domain.actor()
+            || self.domain.owner() != expected_owner
             || !scope_ok
         {
             return Err(invalid_state(
@@ -721,7 +772,8 @@ impl PrivateChoice {
             PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
                 (Some(search.selector), None)
             }
-            PrivateOperand::Library(LibrarySelection::SearchLibrary { filter, .. }) => {
+            PrivateOperand::Library(LibrarySelection::SearchLibrary { filter, .. })
+            | PrivateOperand::Library(LibrarySelection::SearchTargetedLibrary { filter, .. }) => {
                 (None, Some(filter))
             }
             PrivateOperand::Hand(HandSelection::PutCard { filter, .. }) => (None, Some(filter)),
@@ -741,6 +793,24 @@ impl PrivateChoice {
             ),
             _ => None,
         };
+        let required_name: Option<String> = match &self.operand {
+            PrivateOperand::Library(LibrarySelection::SearchTargetedLibrary {
+                name_target_slot: Some(slot),
+                ..
+            }) => match super::bindings::current_bound_target(state, entry, usize::from(*slot))? {
+                Some(Target::Object { object }) => {
+                    let target_obj = state
+                        .object(object)
+                        .map_err(|error| effect_error(entry, error))?;
+                    let target_def = catalog.card(&target_obj.definition).ok_or_else(|| {
+                        invalid_state("target-name search lacks target immutable card facts")
+                    })?;
+                    Some(target_def.name.clone())
+                }
+                _ => return Ok(Vec::new()),
+            },
+            _ => None,
+        };
         let mut candidates = Vec::new();
         for reference in self.presentation_subjects() {
             let card = state
@@ -749,6 +819,11 @@ impl PrivateChoice {
             let definition = catalog.card(&card.definition).ok_or_else(|| {
                 invalid_state("private selection lacks its authorized immutable card facts")
             })?;
+            if let Some(ref target_name) = required_name {
+                if definition.name != *target_name {
+                    continue;
+                }
+            }
             let matches = match card_filter {
                 Some(filter) => matches_library_card_filter(definition, filter, announced_x),
                 None => matches_land_selector(definition, land_selector),
@@ -1166,11 +1241,18 @@ impl PrivateChoice {
                     .collect();
                 Ok(AcceptedPrivateChoice::Search(moves))
             }
-            PrivateOperand::Library(LibrarySelection::SearchLibrary {
-                destination,
-                reveal,
-                ..
-            }) => {
+            PrivateOperand::Library(
+                LibrarySelection::SearchLibrary {
+                    destination,
+                    reveal,
+                    ..
+                }
+                | LibrarySelection::SearchTargetedLibrary {
+                    destination,
+                    reveal,
+                    ..
+                },
+            ) => {
                 let placement = search_destination_placement(*destination);
                 let moves = selected
                     .into_iter()
@@ -1335,6 +1417,7 @@ fn search_destination_placement(destination: LibrarySearchDestination) -> Placem
         LibrarySearchDestination::Battlefield => Placement::Battlefield,
         LibrarySearchDestination::BattlefieldTapped => Placement::BattlefieldTapped,
         LibrarySearchDestination::Graveyard => Placement::Graveyard,
+        LibrarySearchDestination::Exile => Placement::Exile,
         LibrarySearchDestination::LibraryTop => Placement::LibraryTop,
         LibrarySearchDestination::LibraryThird => Placement::LibraryThird,
     }
@@ -1361,6 +1444,7 @@ impl Placement {
             Self::Hand => Zone::Hand,
             Self::Battlefield | Self::BattlefieldTapped => Zone::Battlefield,
             Self::GraveyardAsDiscard | Self::Graveyard => Zone::Graveyard,
+            Self::Exile => Zone::Exile,
             Self::LibraryTop | Self::LibraryThird => Zone::Library,
         }
     }
@@ -1964,8 +2048,24 @@ fn apnap_eligible_for(
     Ok(eligible)
 }
 
-fn apnap_bounds(selection: &ApnapSelection, eligible_len: usize) -> ChoiceBounds {
-    let maximum = eligible_len.min(usize::from(selection.count));
+fn resolve_apnap_count(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    selection: &ApnapSelection,
+) -> Result<usize, Error> {
+    match &selection.count_expr {
+        Some(expr) => {
+            let value = super::amounts::magnitude(state, catalog, entry, expr)?;
+            usize::try_from(value)
+                .map_err(|_| invalid_state("APNAP dynamic count exceeds usize range"))
+        }
+        None => Ok(usize::from(selection.count)),
+    }
+}
+
+fn apnap_bounds(selection: &ApnapSelection, count: usize, eligible_len: usize) -> ChoiceBounds {
+    let maximum = eligible_len.min(count);
     let minimum = match selection.minimum {
         Some(min) => eligible_len.min(usize::from(min)),
         None => maximum,
@@ -1997,6 +2097,9 @@ impl ApnapChoice {
             return Err(invalid_state("APNAP selection has no authored operand"));
         };
         selection.validate()?;
+        if resolve_apnap_count(state, catalog, entry, selection)? == 0 {
+            return Ok(ApnapStep::Complete(false));
+        }
         let order = ordered_apnap_seats(state, catalog, entry, selection)?;
         if order.is_empty() {
             return Ok(ApnapStep::Complete(false));
@@ -2078,7 +2181,8 @@ impl ApnapChoice {
             }
             let eligible =
                 apnap_eligible_for(state, catalog, entry, &self.selection, record.seat)?;
-            let bounds = apnap_bounds(&self.selection, eligible.len());
+            let count = resolve_apnap_count(state, catalog, entry, &self.selection)?;
+            let bounds = apnap_bounds(&self.selection, count, eligible.len());
             if !(bounds.minimum..=bounds.maximum).contains(&record.selected.len()) {
                 return Err(invalid_state(
                     "APNAP selection recorded an out-of-bounds choice count",
@@ -2130,13 +2234,15 @@ impl ApnapChoice {
             ));
         }
         self.validate(state, catalog, entry)?;
+        let count = u16::try_from(resolve_apnap_count(state, catalog, entry, &self.selection)?)
+            .map_err(|_| invalid_state("APNAP dynamic count exceeds the wire bound"))?;
         let observed = apnap_eligible_for(state, catalog, entry, &self.selection, viewer)?;
         Ok(AuthorizedApnapPrompt {
             owner: viewer,
             zone: self.selection.zone,
             action: self.selection.action,
             hidden: self.selection.hidden,
-            count: self.selection.count,
+            count,
             observed,
         })
     }
@@ -2149,7 +2255,8 @@ impl ApnapChoice {
     ) -> Result<ChoiceSlot, Error> {
         self.validate(state, catalog, entry)?;
         let offered = apnap_eligible_for(state, catalog, entry, &self.selection, self.active)?;
-        let bounds = apnap_bounds(&self.selection, offered.len());
+        let count = resolve_apnap_count(state, catalog, entry, &self.selection)?;
+        let bounds = apnap_bounds(&self.selection, count, offered.len());
         let min = u16::try_from(bounds.minimum)
             .map_err(|_| invalid_state("APNAP choice minimum exceeds the wire bound"))?;
         let max = u16::try_from(bounds.maximum)
@@ -2185,7 +2292,8 @@ impl ApnapChoice {
         }
         self.validate(state, catalog, entry)?;
         let offered = apnap_eligible_for(state, catalog, entry, &self.selection, self.active)?;
-        let bounds = apnap_bounds(&self.selection, offered.len());
+        let count = resolve_apnap_count(state, catalog, entry, &self.selection)?;
+        let bounds = apnap_bounds(&self.selection, count, offered.len());
         let selected =
             replies::decode_selection_cards(selection, &offered, bounds.minimum, bounds.maximum)?;
         self.chosen.push(ApnapSeatChoice {
@@ -2617,6 +2725,7 @@ mod tests {
                     ..crate::game::artifacts::ObjectPredicate::default()
                 },
                 count: 1,
+                count_expr: None,
                 minimum: None,
                 hidden: true,
                 action: ApnapAction::Discard,
@@ -2814,12 +2923,13 @@ mod tests {
                 ..crate::game::artifacts::ObjectPredicate::default()
             },
             count: 3,
+            count_expr: None,
             minimum: None,
             hidden: false,
             action: ApnapAction::ReturnToHand,
         };
         assert_eq!(
-            apnap_bounds(&base, 2),
+            apnap_bounds(&base, 3, 2),
             ChoiceBounds {
                 minimum: 2,
                 maximum: 2,
@@ -2831,7 +2941,7 @@ mod tests {
             ..base.clone()
         };
         assert_eq!(
-            apnap_bounds(&optional, 5),
+            apnap_bounds(&optional, 3, 5),
             ChoiceBounds {
                 minimum: 0,
                 maximum: 3,
@@ -2843,7 +2953,7 @@ mod tests {
             ..base
         };
         assert_eq!(
-            apnap_bounds(&partial, 1),
+            apnap_bounds(&partial, 3, 1),
             ChoiceBounds {
                 minimum: 1,
                 maximum: 1,
@@ -3228,6 +3338,7 @@ mod tests {
                 ..ObjectPredicate::default()
             },
             count,
+            count_expr: None,
             minimum: None,
             hidden: false,
             action: ApnapAction::Sacrifice,
@@ -3302,7 +3413,7 @@ mod tests {
             vec![defender_seat]
         );
         assert_eq!(
-            apnap_bounds(&annihilator_1, 3),
+            apnap_bounds(&annihilator_1, 1, 3),
             ChoiceBounds {
                 minimum: 1,
                 maximum: 1,
@@ -3310,7 +3421,7 @@ mod tests {
             }
         );
         assert_eq!(
-            apnap_bounds(&annihilator_2, 3),
+            apnap_bounds(&annihilator_2, 2, 3),
             ChoiceBounds {
                 minimum: 2,
                 maximum: 2,

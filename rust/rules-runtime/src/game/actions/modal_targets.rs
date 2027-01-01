@@ -515,6 +515,30 @@ pub(super) fn offer_ability_targets(
     }
 }
 
+/// Returns whether every mode required when paying entwine has a legal current target assignment.
+pub(super) fn entwine_modes_legal(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    ability: &AbilityDefinition,
+) -> Result<bool, Error> {
+    if ability.modes.is_empty()
+        || !ability
+            .costs
+            .as_ref()
+            .is_some_and(crate::game::artifacts::CostSpec::has_entwine)
+    {
+        return Ok(false);
+    }
+    Ok(offer_in_with_rule(
+        frame,
+        context,
+        None,
+        ability,
+        ModeRule::for_ability_and_entwine(ability, true),
+    )?
+    .is_some())
+}
+
 /// Shared declaration dispatch for both spell casts and stack activations.
 pub(super) fn declare_ability_targets(
     state: &State,
@@ -523,6 +547,22 @@ pub(super) fn declare_ability_targets(
     context: TargetContext,
     ability: &AbilityDefinition,
     addons: &[crate::game::artifacts::cost::DeclaredAddon],
+    selection: &Selection,
+) -> Result<(Vec<ModeId>, Vec<Target>, Option<GroupAnnouncement>), Error> {
+    declare_ability_targets_with_entwine(
+        state, catalog, frame, context, ability, addons, false, selection,
+    )
+}
+
+/// Shared declaration dispatch that enforces CR 702.42 entwine mode rules when `entwine_paid`.
+pub(super) fn declare_ability_targets_with_entwine(
+    state: &State,
+    catalog: &Catalog,
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    ability: &AbilityDefinition,
+    addons: &[crate::game::artifacts::cost::DeclaredAddon],
+    entwine_paid: bool,
     selection: &Selection,
 ) -> Result<(Vec<ModeId>, Vec<Target>, Option<GroupAnnouncement>), Error> {
     if !ability.target_groups.is_empty() {
@@ -540,7 +580,15 @@ pub(super) fn declare_ability_targets(
         let targets = super::announced_targets(state, catalog, context, ability, selection)?;
         Ok((Vec::new(), targets, None))
     } else {
-        let chosen = declare(state, catalog, context, ability, selection)?;
+        let chosen = declare_in_with_rule(
+            state,
+            catalog,
+            context,
+            None,
+            ability,
+            ModeRule::for_ability_and_entwine(ability, entwine_paid),
+            selection,
+        )?;
         Ok((chosen.modes, chosen.targets, None))
     }
 }
@@ -818,6 +866,17 @@ pub(super) fn modal_quote(
     ability: &AbilityDefinition,
     prefix: &Selection,
 ) -> Result<GroupQuote, Error> {
+    modal_quote_with_entwine(state, catalog, context, ability, false, prefix)
+}
+
+pub(super) fn modal_quote_with_entwine(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    ability: &AbilityDefinition,
+    entwine_paid: bool,
+    prefix: &Selection,
+) -> Result<GroupQuote, Error> {
     if ability.modes.is_empty() {
         return Ok(GroupQuote {
             next: Vec::new(),
@@ -825,7 +884,15 @@ pub(super) fn modal_quote(
             complete: true,
         });
     }
-    quote_modes(state, catalog, context, None, ability, prefix)
+    quote_modes_with_rule(
+        state,
+        catalog,
+        context,
+        None,
+        ability,
+        ModeRule::for_ability_and_entwine(ability, entwine_paid),
+        prefix,
+    )
 }
 
 pub(super) fn extend_required(
@@ -945,6 +1012,136 @@ fn trigger_context(trigger: &Trigger) -> TargetContext {
         source: trigger.source,
         source_stack: None,
     }
+}
+
+pub(crate) fn reflexive_trigger_target_slots(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    targets: &[TargetRequirement],
+    target_groups: &[TargetGroup],
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    let context = trigger_context(trigger);
+    let frame = CharacteristicRead::new(state, catalog);
+    if !target_groups.is_empty() {
+        return grouped_targets::group_slots(&frame, context, Some(trigger), target_groups);
+    }
+    scoped_requirements_in(&frame, context, Some(trigger), targets)
+}
+
+pub(crate) fn quote_reflexive_trigger_targets(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    targets: &[TargetRequirement],
+    target_groups: &[TargetGroup],
+    prefix: &Selection,
+) -> Result<PaymentQuote, Error> {
+    let context = trigger_context(trigger);
+    let quote = if !target_groups.is_empty() {
+        grouped_targets::quote_groups(
+            &CharacteristicRead::new(state, catalog),
+            context,
+            Some(trigger),
+            target_groups,
+            &[],
+            prefix,
+        )?
+    } else {
+        let next = reflexive_trigger_target_slots(state, catalog, trigger, targets, target_groups)?
+            .ok_or_else(|| illegal("The reflexive trigger lost its legal target domain"))?
+            .into_iter()
+            .filter(|slot| choice_values(prefix, &slot.id).len() < usize::from(slot.min))
+            .collect::<Vec<_>>();
+        GroupQuote {
+            complete: next.is_empty(),
+            next,
+            updates: Vec::new(),
+        }
+    };
+    Ok(PaymentQuote {
+        next: quote.next,
+        can_finish: quote.complete,
+        updates: quote.updates,
+        price: None,
+    })
+}
+
+pub(crate) fn announced_reflexive_trigger_declaration(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    targets: &[TargetRequirement],
+    target_groups: &[TargetGroup],
+    selection: &Selection,
+) -> Result<DeclaredTriggerTargets, Error> {
+    let context = trigger_context(trigger);
+    if !target_groups.is_empty() {
+        let result = grouped_targets::announce_groups(
+            &CharacteristicRead::new(state, catalog),
+            context,
+            Some(trigger),
+            target_groups,
+            &[],
+            selection,
+        )?;
+        return Ok(DeclaredTriggerTargets {
+            modes: Vec::new(),
+            targets: result.targets,
+            target_groups: result.groups,
+            damage_shares: result.shares,
+        });
+    }
+    Ok(DeclaredTriggerTargets {
+        modes: Vec::new(),
+        target_groups: Vec::new(),
+        damage_shares: Vec::new(),
+        targets: announced_scoped_requirements(
+            state,
+            catalog,
+            context,
+            Some(trigger),
+            targets,
+            selection,
+        )?,
+    })
+}
+
+pub(crate) fn validate_reflexive_stack_declaration(
+    entry: &StackEntry,
+    targets: &[TargetRequirement],
+    target_groups: &[TargetGroup],
+) -> Result<(), Error> {
+    if !entry.triggered_modes.is_empty()
+        || !entry.triggered_damage_shares.is_empty()
+        || entry.paid_cost.is_some()
+    {
+        return Err(saved(
+            "Saved reflexive trigger carries incompatible modal, damage-share, or paid declaration",
+        ));
+    }
+    if target_groups.is_empty() {
+        if !entry.triggered_target_groups.is_empty()
+            || entry.object.targets.len() != targets.len()
+        {
+            return Err(saved("Saved reflexive trigger target count changed"));
+        }
+        return Ok(());
+    }
+    if !targets.is_empty() {
+        return Err(saved(
+            "Saved reflexive trigger mixes flat targets and target groups",
+        ));
+    }
+    grouped_targets::validate_locked_groups_with_x(
+        target_groups,
+        entry.triggered_target_groups.as_slice(),
+        &entry.object.targets,
+        &[],
+        &[],
+        None,
+    )
+    .map_err(|error| saved(error.to_string()))
 }
 
 pub(crate) fn trigger_declaration_slots(
@@ -1071,6 +1268,23 @@ pub(crate) fn bound_mode_parts<'a>(
     bound_mode_parts_with_rule(ability, modes, ModeRule::from_ability(ability))
 }
 
+/// Bind ordered mode bodies for a stack entry, applying CR 702.42 entwine mode rules when paid.
+pub(crate) fn bound_mode_parts_for_entry<'a>(
+    ability: &'a AbilityDefinition,
+    entry: &StackEntry,
+) -> Result<Vec<BoundAbilityBody<'a>>, Error> {
+    let entwine_paid = entry.triggered_modes.is_empty()
+        && entry
+            .paid_cost
+            .as_ref()
+            .is_some_and(|paid| paid.declaration.entwine_paid);
+    bound_mode_parts_with_rule(
+        ability,
+        stack_mode_ids(entry),
+        ModeRule::for_ability_and_entwine(ability, entwine_paid),
+    )
+}
+
 pub(super) fn bound_mode_parts_with_rule<'a>(
     ability: &'a AbilityDefinition,
     modes: &[ModeId],
@@ -1144,8 +1358,13 @@ pub(crate) fn bound_ability_body<'a>(
     ability: &'a AbilityDefinition,
     paid: Option<&super::PaidCostReceipt>,
 ) -> Result<BoundAbilityBody<'a>, Error> {
-    let mut parts =
-        bound_mode_parts(ability, paid.map_or(&[], |paid| paid.declaration.modes()))?.into_iter();
+    let entwine_paid = paid.is_some_and(|paid| paid.declaration.entwine_paid);
+    let mut parts = bound_mode_parts_with_rule(
+        ability,
+        paid.map_or(&[], |paid| paid.declaration.modes()),
+        ModeRule::for_ability_and_entwine(ability, entwine_paid),
+    )?
+    .into_iter();
     let body = parts
         .next()
         .ok_or_else(|| saved("Missing announced body"))?;
@@ -1197,7 +1416,7 @@ pub(crate) fn validate_stack_declaration(
             "Stack entry carries both triggered damage shares and a paid cost receipt",
         ));
     }
-    let parts = bound_mode_parts(ability, stack_mode_ids(entry))?;
+    let parts = bound_mode_parts_for_entry(ability, entry)?;
     let (groups, shares, addons) = entry.paid_cost.as_ref().map_or(
         (
             entry.triggered_target_groups.as_slice(),
@@ -1672,6 +1891,89 @@ mod tests {
             bound_mode_parts_with_rule(&entwined, &[ModeId(0), ModeId(1), ModeId(2)], paid).is_ok()
         );
         assert!(bound_mode_parts_with_rule(&entwined, &[ModeId(0), ModeId(1)], paid).is_err());
+
+        // Stack-entry binding honors `paid_cost.declaration.entwine_paid`.
+        use crate::game::actions::PaidCostReceipt;
+        use crate::game::events::TriggerContext;
+        use crate::game::scheduler::{ProgramRef, StackEntry, StackKind, StackObject};
+        use crate::game::state::{ObjectId, StackId};
+        let mk_entry = |entwine_paid: bool, modes: Vec<ModeId>| StackEntry {
+            id: StackId(1),
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: Some(PaidCostReceipt {
+                payer: SeatId(0),
+                announced_source: ObjectRef {
+                    id: ObjectId(1),
+                    incarnation: 1,
+                },
+                ability: entwined.id.clone(),
+                declaration: CostDeclaration {
+                    entwine_paid,
+                    declared_modes: modes,
+                    ..CostDeclaration::default()
+                },
+                mana_spent: [0; 6],
+                spent_sources: Vec::new(),
+                default_destination: None,
+                intrinsic_counter_prohibition: false,
+                objects: Vec::new(),
+                source_damage: None,
+                source_payment: None,
+                counter: None,
+                activation_price: None,
+                granted_play: None,
+            }),
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            ward_payment: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+            object: StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: "card".into(),
+                    ability: Some(entwined.id.clone()),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: false,
+        };
+        assert_eq!(
+            bound_mode_parts_for_entry(
+                &entwined,
+                &mk_entry(true, vec![ModeId(0), ModeId(1), ModeId(2)]),
+            )
+            .unwrap()
+            .len(),
+            3
+        );
+        assert!(
+            bound_mode_parts_for_entry(&entwined, &mk_entry(true, vec![ModeId(0), ModeId(1)]))
+                .is_err()
+        );
+        assert_eq!(
+            bound_mode_parts_for_entry(&entwined, &mk_entry(false, vec![ModeId(1)]))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            bound_mode_parts_for_entry(&entwined, &mk_entry(false, vec![ModeId(0), ModeId(1)]))
+                .is_err()
+        );
     }
 
     #[test]

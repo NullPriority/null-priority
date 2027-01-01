@@ -276,6 +276,7 @@ impl LoweredZoneGraveyardObserver {
                 controller: self.filter.controller,
                 owner,
                 non_token_only: self.filter.non_token_only,
+                types_any: Vec::new(),
                 subtypes_any: self.filter.subtypes_any.clone(),
                 toughness,
                 required_counter,

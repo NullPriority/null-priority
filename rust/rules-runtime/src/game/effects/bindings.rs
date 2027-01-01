@@ -248,7 +248,8 @@ pub(super) fn context_player(state: &State, entry: &StackEntry) -> Result<SeatId
         TriggerContext::Entry { .. }
         | TriggerContext::BlockPair { .. }
         | TriggerContext::CounterPlaced { .. }
-        | TriggerContext::CounterRemoved { .. } => None,
+        | TriggerContext::CounterRemoved { .. }
+        | TriggerContext::Mutated { .. } => None,
         TriggerContext::None => {
             let receipt = entry.trigger_occurrence.ok_or_else(|| {
                 invalid_state("context_player requires a triggering occurrence or context")
@@ -286,7 +287,8 @@ fn event_context_player(kind: &EventKind) -> Option<SeatId> {
         | EventKind::LifeChanged { seat, .. }
         | EventKind::LifeGained { seat, .. }
         | EventKind::LifeLost { seat, .. }
-        | EventKind::Cycled { seat, .. } => Some(*seat),
+        | EventKind::Cycled { seat, .. }
+        | EventKind::Exploited { controller: seat, .. } => Some(*seat),
         EventKind::ControlChanged { previous, .. } => Some(*previous),
         EventKind::TapChanged { before, .. } => Some(before.controller),
         EventKind::EffectDiscarded { actor, .. } => Some(*actor),
@@ -628,6 +630,7 @@ pub(super) fn event_counter_object(
             TriggerContext::CounterPlaced { subject, .. }
             | TriggerContext::CounterRemoved { subject, .. } => Some(*subject),
             TriggerContext::AttachmentChanged { attachment, .. } => Some(*attachment),
+            TriggerContext::Mutated { permanent, .. } => Some(*permanent),
             _ => None,
         },
         EventCounterBinding::DamageRecipientObject => match &entry.trigger_context {
@@ -719,6 +722,7 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
         | TriggerContext::CounterPlaced { event, .. }
         | TriggerContext::CounterRemoved { event, .. }
         | TriggerContext::AttachmentChanged { event, .. }
+        | TriggerContext::Mutated { event, .. }
         | TriggerContext::Tap { event }
         | TriggerContext::Library { event } => *event == receipt.cause,
         TriggerContext::None | TriggerContext::Delayed { .. } => false,

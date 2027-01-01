@@ -19,6 +19,7 @@ use crate::game::state::{CopiedTokenForm, ObjectKind, ObjectRef, SeatId, State, 
 use crate::game::wire::{Error, ErrorCode};
 
 pub(super) mod attacking;
+pub(crate) mod encore;
 
 /// Resolved CR 707.2 copy plan backed by state invariants accepted by
 /// `state::object_forms::valid_synthetic_form`.
@@ -435,6 +436,7 @@ fn resolve_event_object_copy_source(
         events::TriggerContext::CounterPlaced { subject, .. }
         | events::TriggerContext::CounterRemoved { subject, .. } => subject,
         events::TriggerContext::AttachmentChanged { attachment, .. } => attachment,
+        events::TriggerContext::Mutated { permanent, .. } => permanent,
         events::TriggerContext::Tap { event } => match events::event_at(state, event).map(|row| &row.kind) {
             Some(events::EventKind::TapChanged { before, .. }) => before.reference,
             _ => {

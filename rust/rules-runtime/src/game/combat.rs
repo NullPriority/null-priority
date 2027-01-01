@@ -35,6 +35,8 @@ pub use attack_events::{
     publish_blocking_outcome, publish_unblocked_attackers,
 };
 pub use attack_obligations::{BlockingRequirement, install_created_attack_grants};
+#[cfg(test)]
+pub(crate) use attack_obligations::{AttackDuty, attack_objective};
 pub use declaration_rules::bands::{AttackBand, BandQuality};
 pub use damage::{
     CombatDamageTraits, DamageAssignment, DamageAssignmentOption, DamageOutcomeBreakdown,

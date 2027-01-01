@@ -1,4 +1,4 @@
-use super::{CardType, ControllerRelation, ManaColor, ObjectPredicate};
+use super::{CardType, ControllerRelation, CounterKind, ManaColor, ObjectPredicate};
 use crate::game::state::{SeatId, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,69 @@ pub enum DamageRule {
         #[serde(default)]
         source_unblocked: bool,
     },
+    /// Static damage redirection to the permanent this Aura/Equipment is
+    /// attached to when that host matches `required_type` (e.g. Pariah,
+    /// Pariah's Shield).
+    RedirectToAttached {
+        source: ObjectPredicate,
+        recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+        required_type: CardType,
+    },
+    /// Static prevention leaving at most `remaining` damage (e.g. "prevent all
+    /// but 1 of that damage", Temple Altisaur, Hyperion).
+    PreventAllBut {
+        remaining: u32,
+        source: ObjectPredicate,
+        recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recipient_subtype: Option<String>,
+        #[serde(default)]
+        recipient_exclude_self: bool,
+        #[serde(default)]
+        include_controller: bool,
+    },
+    /// Static prevention of all matching damage when the instance is at most
+    /// `max_amount` (e.g. "If a source would deal 3 or less damage to this
+    /// creature, prevent that damage", Callous Giant).
+    PreventIfAtMost {
+        max_amount: u32,
+        source: ObjectPredicate,
+        recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+    },
+    /// Static prevention of all matching damage with a tied aftermath effect
+    /// (e.g. Purity life gain, Angel of Suffering double mill, The Mindskinner
+    /// opponents mill, Vigor +1/+1 counters on prevented damage).
+    PreventAllWithAftermath {
+        source: ObjectPredicate,
+        recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+        #[serde(default)]
+        recipient_exclude_self: bool,
+        #[serde(default)]
+        source_controller_turn_only: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        application_group: Option<String>,
+        aftermath: DamagePreventionAftermath,
+    },
+    /// True replacement effect (NOT prevention; immune to prevention
+    /// prohibitions) replacing damage with counters on the source and mill on
+    /// the recipient player (e.g. Szadek, Lord of Secrets).
+    ReplaceWithCountersAndMill {
+        source_is_self: bool,
+        recipient: DamageRecipientPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        combat: Option<bool>,
+        counter_name: String,
+        counter_per_damage: u32,
+        mill_factor: u32,
+    },
     /// Closed battlefield-controller-creatures prevention prohibition (CR 615.12,
     /// Questing Beast). Kept verbatim for existing `events/damage.rs` and
     /// `events/modifiers.rs` callers.
@@ -96,6 +159,56 @@ pub enum DamageRule {
         #[serde(default)]
         combat_only: bool,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DamagePreventionAftermath {
+    /// Controller of the rule gains life equal to the prevented damage (Purity).
+    GainLifeToController,
+    /// Recipient player mills `factor * prevented` cards (Angel of Suffering).
+    MillRecipient { factor: u32 },
+    /// Each opponent of the rule's controller mills `factor * prevented` cards (The Mindskinner).
+    MillOpponents { factor: u32 },
+    /// Recipient permanent receives `per_damage * prevented` counters of `counter_name` (Vigor).
+    PutCountersOnRecipient {
+        counter_name: String,
+        per_damage: u32,
+    },
+}
+
+impl DamagePreventionAftermath {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::GainLifeToController => Ok(()),
+            Self::MillRecipient { factor } | Self::MillOpponents { factor } => {
+                if *factor == 0 {
+                    return Err(invalid_rule(
+                        "damage prevention mill factor must be positive",
+                    ));
+                }
+                Ok(())
+            }
+            Self::PutCountersOnRecipient {
+                counter_name,
+                per_damage,
+            } => {
+                if counter_name.trim().is_empty()
+                    || CounterKind::for_name(counter_name).is_none()
+                {
+                    return Err(invalid_rule(
+                        "damage prevention aftermath counter_name has no native CounterKind",
+                    ));
+                }
+                if *per_damage == 0 {
+                    return Err(invalid_rule(
+                        "damage prevention aftermath per_damage must be positive",
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -115,6 +228,9 @@ pub enum DamageRecipientPredicate {
     SelfSource,
     SourceAttachedObject,
     SourceAttachedObjectOfType { card_type: CardType },
+    /// Player designated on entry via `state.chosen_player(provider)` or a
+    /// permanent they control (Sawhorn Nemesis).
+    ChosenPlayerOrControlledPermanent,
 }
 
 impl DamageRecipientPredicate {
@@ -149,7 +265,8 @@ impl DamageRecipientPredicate {
             Self::ControllerOrControllerPermanent => is_controller,
             Self::SelfSource
             | Self::SourceAttachedObject
-            | Self::SourceAttachedObjectOfType { .. } => false,
+            | Self::SourceAttachedObjectOfType { .. }
+            | Self::ChosenPlayerOrControlledPermanent => false,
         }
     }
 
@@ -257,6 +374,11 @@ impl DamageRule {
             | Self::PreventHalfRoundedUp { .. }
             | Self::PreventAndRemoveCounter { .. }
             | Self::RedirectToSource { .. }
+            | Self::RedirectToAttached { .. }
+            | Self::PreventAllBut { .. }
+            | Self::PreventIfAtMost { .. }
+            | Self::PreventAllWithAftermath { .. }
+            | Self::ReplaceWithCountersAndMill { .. }
             | Self::ProhibitPrevention(_)
             | Self::ProhibitPreventionScoped { .. } => true,
         }
@@ -322,7 +444,87 @@ impl DamageRule {
                 }
                 validate_damage_source_predicate(source)
             }
-            Self::RedirectToSource { source, .. } => validate_damage_source_predicate(source),
+            Self::RedirectToSource { source, .. }
+            | Self::RedirectToAttached { source, .. } => validate_damage_source_predicate(source),
+            Self::PreventAllBut {
+                remaining,
+                source,
+                recipient_subtype,
+                ..
+            } => {
+                if *remaining == 0 {
+                    return Err(invalid_rule(
+                        "prevent-all-but remaining damage must be positive",
+                    ));
+                }
+                if recipient_subtype
+                    .as_deref()
+                    .is_some_and(|st| st.trim().is_empty())
+                {
+                    return Err(invalid_rule(
+                        "prevent-all-but recipient_subtype must be non-empty",
+                    ));
+                }
+                validate_damage_source_predicate(source)
+            }
+            Self::PreventIfAtMost {
+                max_amount, source, ..
+            } => {
+                if *max_amount == 0 {
+                    return Err(invalid_rule(
+                        "threshold damage prevention max_amount must be positive",
+                    ));
+                }
+                validate_damage_source_predicate(source)
+            }
+            Self::PreventAllWithAftermath {
+                source,
+                application_group,
+                aftermath,
+                ..
+            } => {
+                if application_group
+                    .as_deref()
+                    .is_some_and(|group| group.trim().is_empty())
+                {
+                    return Err(invalid_rule(
+                        "damage prevention application group must be non-empty",
+                    ));
+                }
+                aftermath.validate()?;
+                validate_damage_source_predicate(source)
+            }
+            Self::ReplaceWithCountersAndMill {
+                source_is_self,
+                counter_name,
+                counter_per_damage,
+                mill_factor,
+                ..
+            } => {
+                if !*source_is_self {
+                    return Err(invalid_rule(
+                        "counters-and-mill damage replacement requires source_is_self",
+                    ));
+                }
+                if counter_name.trim().is_empty()
+                    || CounterKind::for_name(counter_name).is_none()
+                {
+                    return Err(invalid_rule(
+                        "counters-and-mill damage replacement counter_name has no native CounterKind",
+                    ));
+                }
+                if *counter_per_damage == 0 {
+                    return Err(invalid_rule(
+                        "counters-and-mill damage replacement counter_per_damage must be positive",
+                    ));
+                }
+                if *mill_factor == 0 {
+                    return Err(invalid_rule(
+                        "counters-and-mill damage replacement mill_factor must be positive",
+                    ));
+                }
+                Ok(())
+            }
             Self::ProhibitPrevention(prohibition) => {
                 if !prohibition.is_valid() {
                     return Err(invalid_rule("unsupported damage prevention prohibition"));
@@ -424,6 +626,11 @@ impl DamageRule {
             | Self::PreventHalfRoundedUp { .. }
             | Self::PreventAndRemoveCounter { .. }
             | Self::RedirectToSource { .. }
+            | Self::RedirectToAttached { .. }
+            | Self::PreventAllBut { .. }
+            | Self::PreventIfAtMost { .. }
+            | Self::PreventAllWithAftermath { .. }
+            | Self::ReplaceWithCountersAndMill { .. }
             | Self::ProhibitPreventionScoped { .. } => None,
         }
     }
@@ -449,7 +656,12 @@ impl DamageRule {
             | Self::PreventAll { source, .. }
             | Self::PreventHalfRoundedUp { source, .. }
             | Self::PreventAndRemoveCounter { source, .. }
-            | Self::RedirectToSource { source, .. } => Some(source),
+            | Self::RedirectToSource { source, .. }
+            | Self::RedirectToAttached { source, .. }
+            | Self::PreventAllBut { source, .. }
+            | Self::PreventIfAtMost { source, .. }
+            | Self::PreventAllWithAftermath { source, .. } => Some(source),
+            Self::ReplaceWithCountersAndMill { .. } => None,
             Self::ProhibitPrevention(rule) => Some(&rule.source),
             Self::ProhibitPreventionScoped { source, .. } => source.as_ref(),
         }
@@ -463,7 +675,12 @@ impl DamageRule {
             | Self::PreventAll { recipient, .. }
             | Self::PreventHalfRoundedUp { recipient, .. }
             | Self::PreventAndRemoveCounter { recipient, .. }
-            | Self::RedirectToSource { recipient, .. } => Some(*recipient),
+            | Self::RedirectToSource { recipient, .. }
+            | Self::RedirectToAttached { recipient, .. }
+            | Self::PreventAllBut { recipient, .. }
+            | Self::PreventIfAtMost { recipient, .. }
+            | Self::PreventAllWithAftermath { recipient, .. }
+            | Self::ReplaceWithCountersAndMill { recipient, .. } => Some(*recipient),
             Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. } => None,
         }
     }
@@ -494,9 +711,39 @@ impl DamageRule {
             }
             | Self::RedirectToSource {
                 recipient, combat, ..
+            }
+            | Self::RedirectToAttached {
+                recipient, combat, ..
+            }
+            | Self::PreventAllBut {
+                recipient, combat, ..
+            }
+            | Self::PreventIfAtMost {
+                recipient, combat, ..
             } => {
                 combat_matches(*combat)
                     && ctx.source_matches_predicate
+                    && recipient_matches(*recipient)
+            }
+            Self::ReplaceWithCountersAndMill {
+                source_is_self,
+                recipient,
+                combat,
+                ..
+            } => {
+                combat_matches(*combat)
+                    && (!*source_is_self || ctx.source_is_self)
+                    && recipient_matches(*recipient)
+            }
+            Self::PreventAllWithAftermath {
+                recipient,
+                combat,
+                source_controller_turn_only,
+                ..
+            } => {
+                combat_matches(*combat)
+                    && ctx.source_matches_predicate
+                    && (!*source_controller_turn_only || ctx.is_rule_controller_turn)
                     && recipient_matches(*recipient)
             }
             Self::PreventAmount {
@@ -550,13 +797,23 @@ impl DamageRule {
             Self::PreventAmount {
                 amount: prevented, ..
             } => amount.saturating_sub(*prevented),
-            Self::PreventAll { .. } => 0,
+            Self::PreventAll { .. } | Self::PreventAllWithAftermath { .. } => 0,
+            Self::PreventAllBut { remaining, .. } => amount.min(*remaining),
+            Self::PreventIfAtMost { max_amount, .. } => {
+                if amount <= *max_amount {
+                    0
+                } else {
+                    amount
+                }
+            }
+            Self::ReplaceWithCountersAndMill { .. } => 0,
             Self::PreventHalfRoundedUp { .. } => amount.saturating_sub(amount.div_ceil(2)),
             Self::PreventAndRemoveCounter { amount: limit, .. } => match limit {
                 None => 0,
                 Some(prevented) => amount.saturating_sub(*prevented),
             },
             Self::RedirectToSource { .. }
+            | Self::RedirectToAttached { .. }
             | Self::ProhibitPrevention(_)
             | Self::ProhibitPreventionScoped { .. } => amount,
         }
@@ -1266,5 +1523,196 @@ mod tests {
         };
         assert_eq!(redirect.eval_amount(5, ctx), 5);
         assert!(!redirect.eval_prevention_prohibition(ctx));
+    }
+
+    #[test]
+    fn wave6_damage_rule_variants_validate_round_trip_and_eval() {
+        let base_ctx = DamageRuleContext {
+            rule_controller: SeatId(0),
+            target_controller: SeatId(0),
+            target_is_player: true,
+            target_types: &[],
+            is_combat: false,
+            source_matches_predicate: true,
+            source_is_self: false,
+            source_untapped: true,
+            is_rule_controller_turn: true,
+        };
+
+        // PreventAllBut (Temple Altisaur / Hyperion)
+        let altisaur = DamageRule::PreventAllBut {
+            remaining: 1,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::ControllerPermanent,
+            combat: None,
+            recipient_subtype: Some("dinosaur".into()),
+            recipient_exclude_self: true,
+            include_controller: false,
+        };
+        assert!(altisaur.requires_v6());
+        assert!(altisaur.validate_for_version(5).is_err());
+        assert!(altisaur.validate_for_version(6).is_ok());
+        let json = serde_json::to_value(&altisaur).unwrap();
+        assert_eq!(json["kind"], "prevent_all_but");
+        assert_eq!(serde_json::from_value::<DamageRule>(json).unwrap(), altisaur);
+        let perm_ctx = DamageRuleContext {
+            target_is_player: false,
+            target_types: &[CardType::Creature],
+            ..base_ctx
+        };
+        assert_eq!(altisaur.eval_amount(5, perm_ctx), 1);
+        assert_eq!(altisaur.eval_amount(1, perm_ctx), 1);
+        assert!(
+            DamageRule::PreventAllBut {
+                remaining: 0,
+                source: ObjectPredicate::default(),
+                recipient: DamageRecipientPredicate::ControllerPermanent,
+                combat: None,
+                recipient_subtype: Some("dinosaur".into()),
+                recipient_exclude_self: true,
+                include_controller: false,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            DamageRule::PreventAllBut {
+                remaining: 1,
+                source: ObjectPredicate::default(),
+                recipient: DamageRecipientPredicate::ControllerPermanent,
+                combat: None,
+                recipient_subtype: Some("  ".into()),
+                recipient_exclude_self: true,
+                include_controller: false,
+            }
+            .validate()
+            .is_err()
+        );
+
+        // PreventIfAtMost (Callous Giant)
+        let threshold = DamageRule::PreventIfAtMost {
+            max_amount: 3,
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Controller,
+            combat: None,
+        };
+        assert!(threshold.requires_v6());
+        assert!(threshold.validate_for_version(6).is_ok());
+        let tjson = serde_json::to_value(&threshold).unwrap();
+        assert_eq!(tjson["kind"], "prevent_if_at_most");
+        assert_eq!(serde_json::from_value::<DamageRule>(tjson).unwrap(), threshold);
+        assert_eq!(threshold.eval_amount(3, base_ctx), 0);
+        assert_eq!(threshold.eval_amount(4, base_ctx), 4);
+        assert!(
+            DamageRule::PreventIfAtMost {
+                max_amount: 0,
+                source: ObjectPredicate::default(),
+                recipient: DamageRecipientPredicate::Controller,
+                combat: None,
+            }
+            .validate()
+            .is_err()
+        );
+
+        // RedirectToAttached (Pariah / Pariah's Shield)
+        let redirect_att = DamageRule::RedirectToAttached {
+            source: ObjectPredicate::default(),
+            recipient: DamageRecipientPredicate::Controller,
+            combat: None,
+            required_type: CardType::Creature,
+        };
+        assert!(redirect_att.requires_v6());
+        assert!(redirect_att.validate_for_version(6).is_ok());
+        let rjson = serde_json::to_value(&redirect_att).unwrap();
+        assert_eq!(rjson["kind"], "redirect_to_attached");
+        assert_eq!(
+            serde_json::from_value::<DamageRule>(rjson).unwrap(),
+            redirect_att
+        );
+        assert_eq!(redirect_att.eval_amount(5, base_ctx), 5);
+
+        // PreventAllWithAftermath (Purity / Angel of Suffering / Mindskinner / Vigor)
+        for aftermath in [
+            DamagePreventionAftermath::GainLifeToController,
+            DamagePreventionAftermath::MillRecipient { factor: 2 },
+            DamagePreventionAftermath::MillOpponents { factor: 1 },
+            DamagePreventionAftermath::PutCountersOnRecipient {
+                counter_name: "+1/+1".into(),
+                per_damage: 1,
+            },
+        ] {
+            let rule = DamageRule::PreventAllWithAftermath {
+                source: ObjectPredicate::default(),
+                recipient: DamageRecipientPredicate::Controller,
+                combat: Some(false),
+                recipient_exclude_self: false,
+                source_controller_turn_only: false,
+                application_group: None,
+                aftermath,
+            };
+            assert!(rule.validate_for_version(6).is_ok());
+            let ajson = serde_json::to_value(&rule).unwrap();
+            assert_eq!(serde_json::from_value::<DamageRule>(ajson).unwrap(), rule);
+            assert_eq!(rule.eval_amount(4, base_ctx), 0);
+        }
+        assert!(DamagePreventionAftermath::MillRecipient { factor: 0 }.validate().is_err());
+        assert!(
+            DamagePreventionAftermath::PutCountersOnRecipient {
+                counter_name: "bogus".into(),
+                per_damage: 1,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            DamagePreventionAftermath::PutCountersOnRecipient {
+                counter_name: "+1/+1".into(),
+                per_damage: 0,
+            }
+            .validate()
+            .is_err()
+        );
+
+        // ReplaceWithCountersAndMill (Szadek)
+        let szadek = DamageRule::ReplaceWithCountersAndMill {
+            source_is_self: true,
+            recipient: DamageRecipientPredicate::AnyPlayer,
+            combat: Some(true),
+            counter_name: "+1/+1".into(),
+            counter_per_damage: 1,
+            mill_factor: 1,
+        };
+        assert!(szadek.validate_for_version(6).is_ok());
+        let sjson = serde_json::to_value(&szadek).unwrap();
+        assert_eq!(sjson["kind"], "replace_with_counters_and_mill");
+        assert_eq!(serde_json::from_value::<DamageRule>(sjson).unwrap(), szadek);
+        let self_combat_ctx = DamageRuleContext {
+            source_is_self: true,
+            is_combat: true,
+            ..base_ctx
+        };
+        assert_eq!(szadek.eval_amount(5, self_combat_ctx), 0);
+        assert_eq!(szadek.eval_amount(5, base_ctx), 5);
+        assert!(
+            DamageRule::ReplaceWithCountersAndMill {
+                source_is_self: false,
+                recipient: DamageRecipientPredicate::AnyPlayer,
+                combat: Some(true),
+                counter_name: "+1/+1".into(),
+                counter_per_damage: 1,
+                mill_factor: 1,
+            }
+            .validate()
+            .is_err()
+        );
+
+        // ChosenPlayerOrControlledPermanent
+        let cp = DamageRecipientPredicate::ChosenPlayerOrControlledPermanent;
+        assert!(!cp.matches_recipient(SeatId(0), SeatId(1), true, &[]));
+        let cp_json = serde_json::to_value(cp).unwrap();
+        assert_eq!(
+            serde_json::from_value::<DamageRecipientPredicate>(cp_json).unwrap(),
+            cp
+        );
     }
 }

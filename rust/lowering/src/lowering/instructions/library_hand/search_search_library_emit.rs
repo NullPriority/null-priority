@@ -174,7 +174,8 @@ pub(crate) fn lower_search_library(
         LibrarySearchDestination::Hand
         | LibrarySearchDestination::Battlefield
         | LibrarySearchDestination::BattlefieldTapped
-        | LibrarySearchDestination::Graveyard => {
+        | LibrarySearchDestination::Graveyard
+        | LibrarySearchDestination::Exile => {
             if shuffle_after != Some(true) || shuffle_before_placement {
                 return Ok(None);
             }

@@ -6,6 +6,11 @@ pub(crate) mod damage_dies_combat;
 
 pub(crate) mod damage;
 pub(crate) mod attack;
+pub(crate) mod becomes_blocked;
+pub(crate) mod blocks;
+pub(crate) mod player_attacked;
+pub(crate) mod renown;
+pub(crate) mod unblocked;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
@@ -42,19 +47,26 @@ fn lower_combat_public_fact_intervening(
     if amount <= 0 {
         return None;
     }
-    let (card_type, exclude_lands) = match raw.get("fact")?.as_str()? {
-        "controller_nonland_permanents_entered_this_turn" => (None, true),
-        "controller_artifacts_entered_this_turn" => (Some(CardType::Artifact), false),
+    let metric = match raw.get("fact")?.as_str()? {
+        "controller_nonland_permanents_entered_this_turn" => TurnMetric::PermanentsEntered {
+            scope: ZoneScope::Controller,
+            card_type: None,
+            exclude_lands: true,
+        },
+        "controller_artifacts_entered_this_turn" => TurnMetric::PermanentsEntered {
+            scope: ZoneScope::Controller,
+            card_type: Some(CardType::Artifact),
+            exclude_lands: false,
+        },
+        "controller_committed_crime_this_turn" => TurnMetric::CommittedCrime {
+            scope: ZoneScope::Controller,
+        },
         _ => return None,
     };
     let condition = PublicCondition::QuantityAtLeast {
         subject: ConditionSubject::Source,
         quantity: QueryQuantity {
-            domain: QueryDomain::TurnHistory(TurnMetric::PermanentsEntered {
-                scope: ZoneScope::Controller,
-                card_type,
-                exclude_lands,
-            }),
+            domain: QueryDomain::TurnHistory(metric),
             predicate: ObjectPredicate::default(),
             reduction: QueryReduction::Count,
         },
@@ -1071,11 +1083,17 @@ pub(super) fn lower_combat_trigger_extension(
     {
         return build_subscription(SourceRoster::Battlefield, timing, false, None, None).map(Some);
     }
+    if let Some(kind) = becomes_blocked::lower_becomes_blocked_trigger(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
     if !has_limit
         && !has_targets
         && let Some(timing) = classify_v6_block(schema_version, ability)?
     {
         return build_subscription(SourceRoster::Battlefield, timing, false, None, None).map(Some);
+    }
+    if let Some(kind) = blocks::lower_block_trigger_leaf(schema_version, ability)? {
+        return Ok(Some(kind));
     }
     let aggregate = ability.has_coverage(COVERAGE_BATCH);
     let equipped_blocked = json!({
@@ -1442,7 +1460,33 @@ mod tests {
                 COVERAGE_PUBLIC_STATE_INTERVENING,
             ],
         );
-        assert_eq!(lower_combat_trigger_extension(6, &crime).unwrap(), None);
+        assert_eq!(
+            lower_combat_trigger_extension(6, &crime).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SelfCombatDamage {
+                        recipient: SelfCombatDamageRecipient::Player,
+                        opponents_only: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::QuantityAtLeast {
+                            subject: ConditionSubject::Source,
+                            quantity: QueryQuantity {
+                                domain: QueryDomain::TurnHistory(TurnMetric::CommittedCrime {
+                                    scope: ZoneScope::Controller,
+                                }),
+                                predicate: ObjectPredicate::default(),
+                                reduction: QueryReduction::Count,
+                            },
+                            minimum: 1,
+                        },
+                    }),
+                }),
+            })
+        );
     }
 
     #[test]

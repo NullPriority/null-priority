@@ -26,6 +26,67 @@ use super::support::{
     is_permanent_target_req, req_field, req_str, require_ability, require_exact_keys,
 };
 
+/// Lower CR 702.54a `offer_graft_counter_movement` into
+/// [`Operation::OfferGraftCounterMovement`].
+///
+/// Strictly validates the closed identity-pinned graft trigger envelope emitted
+/// by `graft-fixed-counter-movement-v1` (untargeted `triggered` ability on
+/// `permanent.enter` or `creature.enter`, schema v6+).
+pub(crate) fn lower_offer_graft_counter_movement(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    const OP: &str = "offer_graft_counter_movement";
+    const EXACT_KEYS: &[&str] = &[
+        "from_identity",
+        "from_ref",
+        "op",
+        "player",
+        "to_identity",
+        "to_ref",
+    ];
+    require_v6(ctx, OP)?;
+    let ability = require_ability(ctx)?;
+    if !matches!(ability.event.as_str(), "permanent.enter" | "creature.enter") {
+        return Err(err(format!(
+            "{OP} requires `permanent.enter` or `creature.enter` trigger event, got `{}`",
+            ability.event
+        )));
+    }
+    if !targets.is_empty() {
+        return Err(err(format!(
+            "{OP} is untargeted and requires 0 targets, got {}",
+            targets.len()
+        )));
+    }
+    require_exact_keys(map, EXACT_KEYS)?;
+    if req_str(map, "op")? != OP {
+        return Err(err(format!("{OP} requires `op: \"{OP}\"`")));
+    }
+    if req_str(map, "player")? != "$controller" {
+        return Err(err(format!("{OP} requires `player: \"$controller\"`")));
+    }
+    if req_str(map, "from_ref")? != "$source" {
+        return Err(err(format!("{OP} requires `from_ref: \"$source\"`")));
+    }
+    if req_str(map, "from_identity")? != "$context.source_logical_object_id" {
+        return Err(err(format!(
+            "{OP} requires `from_identity: \"$context.source_logical_object_id\"`"
+        )));
+    }
+    if req_str(map, "to_ref")? != "$context.card" {
+        return Err(err(format!("{OP} requires `to_ref: \"$context.card\"`")));
+    }
+    if req_str(map, "to_identity")? != "$context.graft_recipient_identity" {
+        return Err(err(format!(
+            "{OP} requires `to_identity: \"$context.graft_recipient_identity\"`"
+        )));
+    }
+    Ok(Operation::OfferGraftCounterMovement)
+}
+
 /// Lower `place_counters_on_set` into [`Operation::PlaceCountersOnSet`].
 ///
 /// Supports the 180/202 corpus nodes with exact keys
@@ -400,6 +461,19 @@ pub(crate) fn lower_place_player_counters(
                         ));
                     }
                     RecipientRef::ContextPlayer
+                } else if target_str == "$context.defending_player" {
+                    let is_attack_event = ctx.current_ability.is_some_and(|ab| {
+                        matches!(
+                            ab.event.as_str(),
+                            "creature.attacks" | "creature.attacks.self" | "creature.unblocked"
+                        )
+                    });
+                    if !is_attack_event || !targets.is_empty() {
+                        return Err(err(
+                            "place_player_counters `$context.defending_player` requires an attack/unblocked trigger event and no target slots",
+                        ));
+                    }
+                    RecipientRef::DeclaredAttack
                 } else if target_str == "$target.0" {
                     if !matches!(
                         targets,
@@ -2999,5 +3073,133 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn offer_graft_counter_movement_lowers_exact_envelope_and_fails_closed() {
+        let valid = json!({
+            "op": "offer_graft_counter_movement",
+            "player": "$controller",
+            "from_ref": "$source",
+            "from_identity": "$context.source_logical_object_id",
+            "to_ref": "$context.card",
+            "to_identity": "$context.graft_recipient_identity"
+        });
+        let (rec, prog) =
+            make_ctx_data("permanent.enter", "battlefield", None, vec![valid.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_offer_graft_counter_movement(&ctx, as_map(&valid), &[], &mut derivs).unwrap(),
+            Operation::OfferGraftCounterMovement
+        );
+
+        // Schema v5 fails closed.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_offer_graft_counter_movement(&ctx_v5, as_map(&valid), &[], &mut derivs).is_err()
+        );
+
+        // Non-empty targets fail closed.
+        assert!(
+            lower_offer_graft_counter_movement(
+                &ctx,
+                as_map(&valid),
+                &[TargetRequirement::Creature],
+                &mut derivs
+            )
+            .is_err()
+        );
+
+        // Non-triggered ability fails closed.
+        let (rec_res, prog_res) = make_ctx_data("resolve", "stack", None, vec![valid.clone()]);
+        let base_res = LoweringContext::new(&rec_res, &prog_res, 6);
+        let ctx_res = base_res
+            .for_ability(&prog_res.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_offer_graft_counter_movement(&ctx_res, as_map(&valid), &[], &mut derivs).is_err()
+        );
+
+        // Wrong event fails closed.
+        let (rec_dies, prog_dies) =
+            make_ctx_data("permanent.dies", "battlefield", None, vec![valid.clone()]);
+        let base_dies = LoweringContext::new(&rec_dies, &prog_dies, 6);
+        let ctx_dies = base_dies
+            .for_ability(&prog_dies.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_offer_graft_counter_movement(&ctx_dies, as_map(&valid), &[], &mut derivs)
+                .is_err()
+        );
+
+        // Extra key or mutated binding fails closed.
+        for bad in [
+            json!({
+                "op": "offer_graft_counter_movement",
+                "player": "$controller",
+                "from_ref": "$source",
+                "from_identity": "$context.source_logical_object_id",
+                "to_ref": "$context.card",
+                "to_identity": "$context.graft_recipient_identity",
+                "extra": true
+            }),
+            json!({
+                "op": "offer_graft_counter_movement",
+                "player": "$opponent",
+                "from_ref": "$source",
+                "from_identity": "$context.source_logical_object_id",
+                "to_ref": "$context.card",
+                "to_identity": "$context.graft_recipient_identity"
+            }),
+            json!({
+                "op": "offer_graft_counter_movement",
+                "player": "$controller",
+                "from_ref": "$target.0",
+                "from_identity": "$context.source_logical_object_id",
+                "to_ref": "$context.card",
+                "to_identity": "$context.graft_recipient_identity"
+            }),
+            json!({
+                "op": "offer_graft_counter_movement",
+                "player": "$controller",
+                "from_ref": "$source",
+                "from_identity": "$context.source_logical_object_id",
+                "to_ref": "$target.0",
+                "to_identity": "$context.graft_recipient_identity"
+            }),
+            json!({
+                "op": "offer_graft_counter_movement",
+                "player": "$controller",
+                "from_ref": "$source",
+                "from_identity": "$context.other",
+                "to_ref": "$context.card",
+                "to_identity": "$context.graft_recipient_identity"
+            }),
+            json!({
+                "op": "offer_graft_counter_movement",
+                "player": "$controller",
+                "from_ref": "$source",
+                "from_identity": "$context.source_logical_object_id",
+                "to_ref": "$context.card",
+                "to_identity": "$context.other"
+            }),
+        ] {
+            assert!(
+                lower_offer_graft_counter_movement(&ctx, as_map(&bad), &[], &mut derivs).is_err(),
+                "expected failure for payload: {bad}"
+            );
+        }
     }
 }

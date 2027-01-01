@@ -280,6 +280,43 @@ pub(crate) fn mana_modes(
                 .map_err(Error::from)?;
             commander.as_slice()
         }
+        ManaOutput::Combination {
+            amount: output_amount,
+            domain,
+            distinct_colors,
+        } => {
+            let domain_colors = match domain {
+                ManaColorDomain::FixedColors(colors) => colors.as_slice(),
+                ManaColorDomain::CommanderIdentity => {
+                    commander = state
+                        .commander_colors(catalog, actor)
+                        .map_err(Error::from)?;
+                    commander.as_slice()
+                }
+                ManaColorDomain::QueryColors { .. } => {
+                    return Err(Error::unsupported(
+                        "mana.color_domain.query_colors",
+                        "mana_modes",
+                        "live query mana color domain is not yet supported in mana_modes",
+                    ));
+                }
+            };
+            if domain_colors.len() < 2
+                || (*distinct_colors && (*output_amount as usize) > domain_colors.len())
+            {
+                return Ok(vec![(ManaModeId::Zero, [0; 6])]);
+            }
+            let bundles = crate::game::artifacts::mana_combination::expand_combination_bundles(
+                *output_amount,
+                domain_colors,
+                *distinct_colors,
+            )
+            .map_err(|msg| Error::new(ErrorCode::InvalidArtifact, msg))?;
+            return Ok(bundles
+                .into_iter()
+                .map(|bundle| (ManaModeId::Bundle(bundle), bundle))
+                .collect());
+        }
         ManaOutput::OneEachFromDomain { domain } => {
             let domain_colors = match domain {
                 ManaColorDomain::FixedColors(colors) => colors.as_slice(),
@@ -422,6 +459,67 @@ pub(crate) fn mana_modes(
                 })?;
             return Ok(single_bundle_mode(bundle));
         }
+        ManaOutput::Scalar {
+            amount: crate::game::artifacts::activation::ScalarManaAmount::Quantity { quantity },
+            ..
+        } => {
+            let count = eval_quantity_count(state, catalog, actor, source, quantity)?;
+            let commander_colors = match output.bound_color_domain() {
+                Some(ManaColorDomain::CommanderIdentity) => {
+                    commander = state
+                        .commander_colors(catalog, actor)
+                        .map_err(Error::from)?;
+                    commander.as_slice()
+                }
+                _ => &[],
+            };
+            return super::scalar_mana::scalar_mana_modes_for_count(
+                output,
+                count,
+                commander_colors,
+            );
+        }
+        ManaOutput::Scalar {
+            amount: crate::game::artifacts::activation::ScalarManaAmount::PaidSacrificeManaValue,
+            ..
+        } => {
+            return Err(Error::unsupported(
+                "mana.production.selected_sacrifice_mana_value",
+                "mana_modes",
+                "paid sacrifice mana value requires committed supplemental cost receipts",
+            ));
+        }
+        ManaOutput::StorageSplit {
+            domain,
+            counter: _,
+            base_amount,
+        } => {
+            if *base_amount == 0 {
+                return Ok(vec![(ManaModeId::Zero, [0; 6])]);
+            }
+            let ManaColorDomain::FixedColors(domain_colors) = domain else {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "storage split mana requires a fixed color domain",
+                ));
+            };
+            return Ok(domain_colors
+                .iter()
+                .map(|&color| {
+                    let mut bundle = [0; 6];
+                    bundle[color.index()] = *base_amount;
+                    (ManaModeId::Color(color), bundle)
+                })
+                .collect());
+        }
+        ManaOutput::LandPotential { scope } => {
+            return super::mana_potential::land_potential_modes(
+                state, catalog, actor, source, *scope,
+            );
+        }
+        ManaOutput::LandPlayThisTurn { normal, played } => {
+            return super::mana_potential::land_play_this_turn_modes(state, actor, *normal, *played);
+        }
     };
     if colors.is_empty() {
         return Ok(vec![(ManaModeId::Zero, [0; 6])]);
@@ -447,7 +545,9 @@ fn is_five_color_any_output(output: &ManaOutput) -> bool {
 fn is_admitted_sacrifice_output(output: &ManaOutput) -> bool {
     match output {
         ManaOutput::FixedBundle(bundle) => positive(bundle),
-        ManaOutput::MultipleOfOneColor { .. } => output.validate().is_ok(),
+        ManaOutput::MultipleOfOneColor { .. } | ManaOutput::Combination { .. } => {
+            output.validate().is_ok()
+        }
         _ => is_five_color_any_output(output),
     }
 }
@@ -956,8 +1056,22 @@ fn prepare_mana_production_inner(
             ));
         }
     }
-    if !mana_modes(state, catalog, proposal.actor, proposal.source, output)
+    let offered_modes = if super::scalar_mana::is_paid_sacrifice_mana_output(output) {
+        super::scalar_mana::scalar_mana_modes_with_paid(
+            state,
+            catalog,
+            proposal.actor,
+            proposal.source,
+            &proposal.ability,
+            output,
+            paid_objects,
+        )
         .map_err(EventError::Dependency)?
+    } else {
+        mana_modes(state, catalog, proposal.actor, proposal.source, output)
+            .map_err(EventError::Dependency)?
+    };
+    if !offered_modes
         .iter()
         .any(|(_, bundle)| *bundle == proposal.replaced_bundle)
     {
@@ -1990,7 +2104,7 @@ fn authenticated_optional_mana_payment(
                 .map_err(EventError::Dependency)?,
         ]
     } else {
-        crate::game::actions::bound_mode_parts(ability, selected_modes)
+        crate::game::actions::bound_mode_parts_for_entry(ability, item)
             .map_err(EventError::Dependency)?
     };
     let mut cursor = item.instruction;
