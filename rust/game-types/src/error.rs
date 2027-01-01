@@ -1,9 +1,10 @@
-//! Shared error values and context, independent of runtime error conversions.
+//! Shared error values and context for program validation and runtime boundaries.
 
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::fmt::{self, Display, Formatter};
 
-use crate::identity::{AbilityId, ObjectRef, SeatId};
+use crate::identity::{AbilityId, CardId, ObjectId, ObjectRef, SeatId};
+use crate::object::Zone;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -101,3 +102,98 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum StateError {
+    InvalidSetup(&'static str),
+    Deck(Error),
+    InvalidSnapshot(&'static str),
+    Unsupported(&'static str),
+    UnknownSeat(SeatId),
+    UnknownObject(ObjectId),
+    StaleObject(ObjectRef),
+    UnknownCard(CardId),
+    WrongZone(Zone),
+    InvalidMutation(&'static str),
+    Limit(&'static str),
+}
+
+impl Display for StateError {
+    fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidSetup(reason) => write!(out, "invalid game setup: {reason}"),
+            Self::Deck(error) => Display::fmt(error, out),
+            Self::InvalidSnapshot(reason) => write!(out, "invalid native snapshot: {reason}"),
+            Self::Unsupported(reason) => write!(out, "unsupported native state: {reason}"),
+            Self::UnknownSeat(seat) => write!(out, "unknown seat {}", seat.0),
+            Self::UnknownObject(id) => write!(out, "unknown object {}", id.0),
+            Self::StaleObject(reference) => {
+                write!(
+                    out,
+                    "stale object {}@{}",
+                    reference.id.0, reference.incarnation
+                )
+            }
+            Self::UnknownCard(definition) => write!(out, "unknown card definition {definition}"),
+            Self::WrongZone(zone) => write!(out, "object cannot move from or to {zone:?}"),
+            Self::InvalidMutation(reason) => write!(out, "invalid state mutation: {reason}"),
+            Self::Limit(resource) => write!(out, "{resource} limit exhausted"),
+        }
+    }
+}
+
+impl std::error::Error for StateError {}
+
+#[derive(Debug)]
+pub enum EventError {
+    Invalid(&'static str),
+    Unsupported(&'static str),
+    State(StateError),
+    Dependency(Error),
+}
+
+impl Display for EventError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(message) => write!(formatter, "invalid event transaction: {message}"),
+            Self::Unsupported(message) => {
+                write!(formatter, "unsupported event capability: {message}")
+            }
+            Self::State(error) => write!(formatter, "{error}"),
+            Self::Dependency(error) => write!(formatter, "event dependency: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for EventError {}
+
+impl From<StateError> for EventError {
+    fn from(error: StateError) -> Self {
+        Self::State(error)
+    }
+}
+
+impl From<StateError> for Error {
+    fn from(error: StateError) -> Self {
+        match error {
+            StateError::Deck(error) => error,
+            original @ StateError::Unsupported(capability) => {
+                Self::unsupported(capability, "state", original.to_string())
+            }
+            other => Self::new(ErrorCode::InvalidState, other.to_string()),
+        }
+    }
+}
+
+impl From<EventError> for Error {
+    fn from(error: EventError) -> Self {
+        match error {
+            EventError::State(error) => error.into(),
+            EventError::Dependency(error) => error,
+            original @ EventError::Unsupported(capability) => {
+                Self::unsupported(capability, "events", original.to_string())
+            }
+            other => Self::new(ErrorCode::InvalidState, other.to_string()),
+        }
+    }
+}

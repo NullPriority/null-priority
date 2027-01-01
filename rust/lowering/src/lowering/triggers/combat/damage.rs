@@ -81,6 +81,8 @@
 
 use serde_json::{Map, Value};
 
+use super::super::common::json_exact_eq;
+
 use _np_rules_native::game::artifacts::damage_filter::{
     DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
 };
@@ -111,37 +113,6 @@ fn is_one_or_more_batch(ability: &AbilityIR) -> bool {
 
 /// Hard guard against pathological nesting in `{"all": [...]}` envelopes.
 const MAX_ALL_FLATTEN_DEPTH: usize = 8;
-
-/// Strict helper for constructing a native lowering failure.
-/// Strictly compare two JSON values without conflating `1`/`0` with `true`/`false`
-/// or integers with floats.
-fn json_exact_eq(actual: &Value, expected: &Value) -> bool {
-    match (actual, expected) {
-        (Value::Null, Value::Null) => true,
-        (Value::Bool(a), Value::Bool(b)) => a == b,
-        (Value::Number(a), Value::Number(b)) => {
-            if let (Some(ai), Some(bi)) = (a.as_i64(), b.as_i64()) {
-                ai == bi
-            } else if let (Some(au), Some(bu)) = (a.as_u64(), b.as_u64()) {
-                au == bu
-            } else if let (Some(af), Some(bf)) = (a.as_f64(), b.as_f64()) {
-                a.is_f64() && b.is_f64() && af == bf
-            } else {
-                false
-            }
-        }
-        (Value::String(a), Value::String(b)) => a == b,
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(l, r)| json_exact_eq(l, r))
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && b.iter()
-                    .all(|(k, v)| a.get(k).is_some_and(|av| json_exact_eq(av, v)))
-        }
-        _ => false,
-    }
-}
 
 /// Recursively flatten nested `{"all": [...]}` conjuncts into a flat list of
 /// leaf clauses, failing closed on empty `all`, non-array `all`, extra sibling

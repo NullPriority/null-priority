@@ -56,10 +56,7 @@ pub use rng::StockOpeningProof;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt::{self, Display, Formatter},
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -745,46 +742,7 @@ pub enum GameResult {
     Draw,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum StateError {
-    InvalidSetup(&'static str),
-    Deck(super::wire::Error),
-    InvalidSnapshot(&'static str),
-    Unsupported(&'static str),
-    UnknownSeat(SeatId),
-    UnknownObject(ObjectId),
-    StaleObject(ObjectRef),
-    UnknownCard(CardId),
-    WrongZone(Zone),
-    InvalidMutation(&'static str),
-    Limit(&'static str),
-}
-
-impl Display for StateError {
-    fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidSetup(reason) => write!(out, "invalid game setup: {reason}"),
-            Self::Deck(error) => Display::fmt(error, out),
-            Self::InvalidSnapshot(reason) => write!(out, "invalid native snapshot: {reason}"),
-            Self::Unsupported(reason) => write!(out, "unsupported native state: {reason}"),
-            Self::UnknownSeat(seat) => write!(out, "unknown seat {}", seat.0),
-            Self::UnknownObject(id) => write!(out, "unknown object {}", id.0),
-            Self::StaleObject(reference) => {
-                write!(
-                    out,
-                    "stale object {}@{}",
-                    reference.id.0, reference.incarnation
-                )
-            }
-            Self::UnknownCard(definition) => write!(out, "unknown card definition {definition}"),
-            Self::WrongZone(zone) => write!(out, "object cannot move from or to {zone:?}"),
-            Self::InvalidMutation(reason) => write!(out, "invalid state mutation: {reason}"),
-            Self::Limit(resource) => write!(out, "{resource} limit exhausted"),
-        }
-    }
-}
-
-impl std::error::Error for StateError {}
+pub use np_game_types::error::StateError;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

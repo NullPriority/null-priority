@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod card;
+pub mod counter;
 pub mod error;
 pub mod identity;
 pub mod object;

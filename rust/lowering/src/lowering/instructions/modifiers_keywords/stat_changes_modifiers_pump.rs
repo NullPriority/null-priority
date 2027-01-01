@@ -32,6 +32,8 @@ use crate::lowering::quantities::{
     lower_amount_with_bindings, lower_modifier_keywords, lower_paired_stat_aggregate,
 };
 
+use super::optional_modifier_keywords;
+
 fn exact_i32(value: &Value, label: &str) -> LoweringResult<i32> {
     let raw = value
         .as_i64()
@@ -51,20 +53,6 @@ pub(crate) fn require_exact_keys(map: &Map<String, Value>, allowed: &[&str]) -> 
         }
     }
     Ok(())
-}
-
-fn optional_modifier_keywords(
-    map: &Map<String, Value>,
-    schema_version: u16,
-) -> LoweringResult<Vec<Keyword>> {
-    match map.get("keywords") {
-        Some(Value::Null) if schema_version >= 6 => Ok(Vec::new()),
-        Some(value) => lower_modifier_keywords(value, schema_version),
-        None if schema_version >= 6 => Ok(Vec::new()),
-        None => Err(err(
-            "modifier requires `keywords` field prior to schema version 6",
-        )),
-    }
 }
 
 fn optional_remove_keywords(

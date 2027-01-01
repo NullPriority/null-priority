@@ -27,8 +27,10 @@ use crate::lowering::instructions::modifiers_keywords::type_grants::{
 };
 use crate::lowering::predicates::lower_object_predicate_ext;
 use crate::lowering::quantities::{
-    lower_amount_with_bindings, lower_modifier_keywords, lower_paired_stat_aggregate,
+    lower_amount_with_bindings, lower_paired_stat_aggregate,
 };
+
+use super::optional_modifier_keywords;
 
 pub(crate) fn lower_attackers_with_food_entry_bonus(
     ctx: &LoweringContext<'_>, map: &Map<String, Value>, targets: &[TargetRequirement],
@@ -264,20 +266,6 @@ fn extract_protection_ability_fragments(
         protection.push(quality);
     }
     Ok(protection)
-}
-
-fn optional_modifier_keywords(
-    map: &Map<String, Value>,
-    schema_version: u16,
-) -> LoweringResult<Vec<Keyword>> {
-    match map.get("keywords") {
-        Some(Value::Null) if schema_version >= 6 => Ok(Vec::new()),
-        Some(value) => lower_modifier_keywords(value, schema_version),
-        None if schema_version >= 6 => Ok(Vec::new()),
-        None => Err(err(
-            "modifier requires `keywords` field prior to schema version 6",
-        )),
-    }
 }
 
 /// Reject dynamic `power`/`toughness` operands on `Operation::ModifySource` / `Operation::ModifyTarget`

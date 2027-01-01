@@ -1223,6 +1223,44 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
     };
     assert!(valid_restricted.validate(None).is_ok());
 
+    // Ordinary restricted output and priced filtering are admitted independently
+    // of the narrower self-damage contract exercised by the negative cases below.
+    let ordinary_restricted_specs = [
+        (
+            "fixed restricted output",
+            ActivationSpec {
+                spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+                ..v5_tap_mana.clone()
+            },
+        ),
+        (
+            "priced restricted output",
+            ActivationSpec {
+                spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    },
+                    ..base_cost.clone()
+                },
+                result: ActivationResult::Mana(five_color_domain.clone()),
+                ..v5_tap_mana.clone()
+            },
+        ),
+    ];
+    for (label, spec) in ordinary_restricted_specs {
+        assert!(!spec.requires_v6(), "{label}");
+        assert!(!spec.is_mana_self_damage(), "{label}");
+        assert!(spec.validate(None).is_ok(), "{label}");
+        for version in [5, 6] {
+            assert!(
+                spec.validate_for_version(None, version).is_ok(),
+                "{label} descriptor at schema-v{version}"
+            );
+        }
+    }
+
     let invalid_specs = [
         ActivationSpec {
             requirements: ActivationRequirements {
@@ -1295,24 +1333,8 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
             result: ActivationResult::Mana(five_color_domain.clone()),
             ..v6_pain_mana.clone()
         },
-        ActivationSpec {
-            spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
-            ..v5_tap_mana.clone()
-        },
-        ActivationSpec {
-            spend_restriction: Some(ManaSpendRestriction::CreatureSpellOnly),
-            cost: ActivationCost {
-                mana: ManaCost {
-                    generic: 1,
-                    colored: [0; 6],
-                },
-                ..base_cost
-            },
-            result: ActivationResult::Mana(five_color_domain),
-            ..v5_tap_mana
-        },
     ];
-    for spec in invalid_specs {
-        assert!(spec.validate(None).is_err());
+    for (index, spec) in invalid_specs.into_iter().enumerate() {
+        assert!(spec.validate(None).is_err(), "invalid self-damage spec {index}");
     }
 }

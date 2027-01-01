@@ -27,7 +27,9 @@ use crate::game::layers::{
     CharacteristicFacts, CharacteristicRead, MatchContext, active_source_abilities,
     has_active_activated_tap_ability, matches,
 };
-use crate::game::layers::predicates::{matches_live_combat_state, matches_with_source_power};
+use crate::game::layers::predicates::{
+    attachment_flags, matches_live_combat_state, matches_with_source_power,
+};
 use crate::game::scheduler::{StackEntry, StackKind, stack};
 use crate::game::state::{
     AttachmentTarget, Card, ObjectKind, ObjectRef, SeatId, StackId, State, Zone,
@@ -522,49 +524,6 @@ fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
             .iter()
             .any(|s| s.eq_ignore_ascii_case("basic"))
         || predicate.any_of.iter().any(predicate_needs_live_fields)
-}
-
-/// Determine whether a permanent has live Equipment / Aura attachments and
-/// whether any attached Aura is controlled by the permanent's controller (CR 700.9).
-/// Mirrors `layers::predicates::attachment_flags` (private to that module).
-fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, bool, bool) {
-    let mut equipped = false;
-    let mut enchanted = false;
-    let mut enchanted_by_controller_aura = false;
-    for &att_ref in &card.attachments {
-        let Ok(att_card) = state.object(att_ref) else {
-            continue;
-        };
-        if att_card.zone != Zone::Battlefield || att_card.phased_out || att_card.face_down {
-            continue;
-        }
-        let Some(def) = catalog.card(&att_card.definition) else {
-            continue;
-        };
-        if def.has_type(CardType::Artifact)
-            && def
-                .subtypes
-                .iter()
-                .any(|subtype| subtype.eq_ignore_ascii_case("equipment"))
-        {
-            equipped = true;
-        }
-        if def.has_type(CardType::Enchantment)
-            && def
-                .subtypes
-                .iter()
-                .any(|subtype| subtype.eq_ignore_ascii_case("aura"))
-        {
-            enchanted = true;
-            if att_card.controller == card.controller {
-                enchanted_by_controller_aura = true;
-            }
-        }
-        if equipped && enchanted && enchanted_by_controller_aura {
-            break;
-        }
-    }
-    (equipped, enchanted, enchanted_by_controller_aura)
 }
 
 fn matches_damage_history(

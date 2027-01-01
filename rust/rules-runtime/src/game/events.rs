@@ -4,7 +4,6 @@ use super::scheduler::SchedulerEvent;
 use super::state::{ObjectRef, SeatId, State, StateError, Zone};
 use super::wire::Target;
 use serde::{Deserialize, Serialize};
-use std::fmt::{self, Display, Formatter};
 
 mod board_mana;
 mod combat_observers;
@@ -249,34 +248,7 @@ pub(crate) fn historical_battlefield_control(
     history::crime_object_at(state, event, object) == Some((Zone::Battlefield, controller))
 }
 
-#[derive(Debug)]
-pub enum EventError {
-    Invalid(&'static str),
-    Unsupported(&'static str),
-    State(StateError),
-    Dependency(super::wire::Error),
-}
-
-impl Display for EventError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(message) => write!(formatter, "invalid event transaction: {message}"),
-            Self::Unsupported(message) => {
-                write!(formatter, "unsupported event capability: {message}")
-            }
-            Self::State(error) => write!(formatter, "{error}"),
-            Self::Dependency(error) => write!(formatter, "event dependency: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for EventError {}
-
-impl From<StateError> for EventError {
-    fn from(error: StateError) -> Self {
-        Self::State(error)
-    }
-}
+pub use np_game_types::error::EventError;
 
 pub use np_game_types::identity::EventId;
 

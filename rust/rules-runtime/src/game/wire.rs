@@ -1,8 +1,8 @@
 //! Typed values crossing the authoritative game boundary.
 
 use super::artifacts::{AbilityId, ArtifactError, ManaBundle, ManaColor};
-use super::events::{Event, EventError};
-use super::state::{ObjectRef, SeatId, StateError};
+use super::events::Event;
+use super::state::{ObjectRef, SeatId};
 use serde::{Deserialize, Serialize};
 
 pub use np_game_types::identity::{DecisionId, OfferId};
@@ -305,31 +305,6 @@ pub struct Transition {
 
 pub use np_game_types::error::{Error, ErrorCode, ErrorContext, UnsupportedContext};
 
-impl From<StateError> for Error {
-    fn from(error: StateError) -> Self {
-        match error {
-            StateError::Deck(error) => error,
-            original @ StateError::Unsupported(capability) => {
-                Self::unsupported(capability, "state", original.to_string())
-            }
-            other => Self::new(ErrorCode::InvalidState, other.to_string()),
-        }
-    }
-}
-
-impl From<EventError> for Error {
-    fn from(error: EventError) -> Self {
-        match error {
-            EventError::State(error) => error.into(),
-            EventError::Dependency(error) => error,
-            original @ EventError::Unsupported(capability) => {
-                Self::unsupported(capability, "events", original.to_string())
-            }
-            other => Self::new(ErrorCode::InvalidState, other.to_string()),
-        }
-    }
-}
-
 impl From<ArtifactError> for Error {
     fn from(error: ArtifactError) -> Self {
         Self::new(ErrorCode::InvalidArtifact, error.to_string())
@@ -339,7 +314,8 @@ impl From<ArtifactError> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::state::ObjectId;
+    use crate::game::events::EventError;
+    use crate::game::state::{ObjectId, StateError};
 
     #[test]
     fn bounded_choice_accepts_submitted_numbers_and_rejects_ranges() {

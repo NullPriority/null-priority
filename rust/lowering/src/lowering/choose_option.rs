@@ -58,6 +58,7 @@ use _np_rules_native::game::state::Zone;
 
 use super::context::{
     LoweringContext, LoweringResult, card_type_from_name, err, keyword_from_name,
+    require_exact_fields_labeled as require_exact_keys_in_map,
 };
 use super::instructions::lower_instruction_with_derivatives;
 use super::predicates::lower_object_predicate_ext;
@@ -102,24 +103,6 @@ fn exact_positive_u32(value: &Value, label: &str) -> LoweringResult<u32> {
         return Err(err(format!("{label} must be positive")));
     }
     Ok(val)
-}
-
-fn require_exact_keys_in_map(
-    map: &Map<String, Value>,
-    expected: &[&str],
-    label: &str,
-) -> LoweringResult<()> {
-    for key in map.keys() {
-        if !expected.contains(&key.as_str()) {
-            return Err(err(format!("{label} has unsupported field `{key}`")));
-        }
-    }
-    for key in expected {
-        if !map.contains_key(*key) {
-            return Err(err(format!("{label} missing required field `{key}`")));
-        }
-    }
-    Ok(())
 }
 
 fn is_permanent_card_type(card_type: CardType) -> bool {
