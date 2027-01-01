@@ -7,9 +7,7 @@ use super::{activation, definition, payment::MANA_SOURCES, reject};
 use crate::game::artifacts::{
     AbilityId, AbilityKind, ActivationResult, Catalog, ManaBundle, ManaColor, ManaSpendRestriction,
 };
-use crate::game::events::{
-    ManaLotSpec, ManaProductionProposal, mana_modes, prepare_mana_production,
-};
+use crate::game::events::{ManaLotSpec, ManaProductionProposal, mana_modes};
 use crate::game::layers::CharacteristicRead;
 use crate::game::state::{ObjectRef, Player, SeatId, State, Zone};
 use crate::game::wire::{ChoiceValue, Error, ErrorCode, ErrorContext, ManaModeId};
@@ -207,7 +205,16 @@ pub(super) fn discover(
     catalog: &Catalog,
     player: &Player,
 ) -> Result<Vec<FundingGroup>, Error> {
-    let frame = CharacteristicRead::new(state, catalog);
+    discover_in(&CharacteristicRead::new(state, catalog), player)
+}
+
+/// Share immutable source facts with the other offers in this priority window.
+pub(super) fn discover_in(
+    frame: &CharacteristicRead<'_>,
+    player: &Player,
+) -> Result<Vec<FundingGroup>, Error> {
+    let state = frame.state();
+    let catalog = frame.catalog();
     let mut groups = Vec::new();
     for &id in state.objects_in(player.id, Zone::Battlefield) {
         let card = state
@@ -219,7 +226,7 @@ pub(super) fn discover(
         let definition = definition(catalog, card)?;
         let source = card.reference();
         let mut modes = Vec::new();
-        let intrinsic = activation::synthesized_intrinsic_mana_abilities(&frame, card)?;
+        let intrinsic = activation::synthesized_intrinsic_mana_abilities(frame, card)?;
         for ability in definition.live_programs(card).iter().chain(intrinsic.iter()) {
             let AbilityKind::Activated { activation: spec } = &ability.kind else {
                 continue;
@@ -287,14 +294,8 @@ pub(super) fn discover(
         }
         if catalog.schema_version() >= 4 {
             for step in &mut modes {
-                let production = prepare_mana_production(
-                    state,
-                    catalog,
-                    &step.proposal_for_catalog(state, catalog, player.id, None)?,
-                    &BTreeSet::new(),
-                )
-                .map_err(Error::from)?;
-                step.quoted_lots = Some(production.lots().to_vec());
+                let proposal = step.proposal_for_catalog(state, catalog, player.id, None)?;
+                step.quoted_lots = Some(proposal.quote_lots(frame).map_err(Error::from)?);
             }
         }
         groups.push(FundingGroup { source, modes });

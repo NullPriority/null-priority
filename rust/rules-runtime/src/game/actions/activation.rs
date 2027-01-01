@@ -260,7 +260,7 @@ pub(crate) fn synthesized_intrinsic_mana_abilities(
     else {
         return Ok(synthesized);
     };
-    let Some(facts) = frame.current(card.reference())? else {
+    let Some(facts) = frame.target_facts(card.reference())? else {
         return Ok(synthesized);
     };
     if !facts.has_type(CardType::Land) {

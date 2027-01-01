@@ -1346,7 +1346,7 @@ fn target_is_legal_in(
             {
                 return Ok(false);
             }
-            let Some(facts) = frame.current(*object)? else {
+            let Some(facts) = frame.target_facts(*object)? else {
                 return Ok(false);
             };
             if blocked_by_battlefield_abilities(state, frame, context, card, &facts)? {

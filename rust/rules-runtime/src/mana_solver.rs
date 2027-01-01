@@ -513,6 +513,36 @@ pub fn can_cover_fixed_deficits_flow(deficit: Pool, buckets: &[(u8, i64)]) -> bo
         }
         return (0..6).all(|i| deficit[i] == 0 || (mask & (1 << i)) != 0);
     }
+    // A single missing color only needs a count. For two, the per-color
+    // capacities and the union capacity are the three possible bottlenecks.
+    // Keep the original approximation above for oversized inputs.
+    let mut required = 0u8;
+    for (i, &n) in deficit.iter().enumerate() {
+        if n > 0 {
+            required |= 1 << i;
+        }
+    }
+    if required.count_ones() <= 2 {
+        let first = required.trailing_zeros() as usize;
+        let second = (7 - required.leading_zeros()) as usize;
+        let (mut a, mut b, mut either) = (0i128, 0i128, 0i128);
+        for &(mask, count) in buckets {
+            if count <= 0 || mask & required == 0 {
+                continue;
+            }
+            let n = i128::from(count);
+            either += n;
+            if mask & (1 << first) != 0 {
+                a += n;
+            }
+            if mask & (1 << second) != 0 {
+                b += n;
+            }
+        }
+        return a >= i128::from(deficit[first])
+            && b >= i128::from(deficit[second])
+            && either >= total_need;
+    }
     let src = 0usize;
     let sink = 7 + buckets.len();
     let mut dinic = StackDinic::new(sink + 1);
@@ -810,6 +840,7 @@ struct SolverCtx<'a> {
     buckets: &'a [CollapsedBucket],
     priced_indices: Vec<usize>,
     unpriced_indices: Vec<usize>,
+    unique_unpriced_paths: bool,
     primary: SolverDemand,
     required: Pool,
     snow_required: i64,
@@ -841,6 +872,17 @@ impl SolverCtx<'_> {
             + pool_sum_i128(self.primary.reserve)
             + i128::from(self.primary.generic)
             + i128::from(self.snow_required);
+        // With fixed colors already covered, no flow instance is needed.
+        if total_deficit == 0 && self.snow_required == 0 {
+            let mut capacity = total_pool;
+            for (bucket, &count) in self.buckets.iter().zip(counts) {
+                capacity += i128::from(count) * i128::from(bucket.max_net_gain);
+                if capacity >= need_total {
+                    return true;
+                }
+            }
+            return capacity >= need_total;
+        }
         let mut max_extra_total = 0i128;
         let mut max_extra_snow = 0i128;
         let mut max_color_gain = [0i128; 6];
@@ -1061,13 +1103,19 @@ impl SolverCtx<'_> {
     }
 
     fn record_visit(&mut self, key: VisitKey, score: PlanScore) -> bool {
-        if let Some(&prev) = self.visited.get(&key) {
-            if prev <= score {
-                return false;
+        use std::collections::hash_map::Entry;
+        let can_insert = self.visited.len() < MAX_VISITED;
+        match self.visited.entry(key) {
+            Entry::Occupied(mut entry) => {
+                if *entry.get() <= score {
+                    return false;
+                }
+                entry.insert(score);
             }
-        }
-        if self.visited.contains_key(&key) || self.visited.len() < MAX_VISITED {
-            self.visited.insert(key, score);
+            Entry::Vacant(entry) if can_insert => {
+                entry.insert(score);
+            }
+            Entry::Vacant(_) => {}
         }
         true
     }
@@ -1516,18 +1564,24 @@ impl SolverCtx<'_> {
         if !self.optimistic_reachable(pool, snow_pool, counts) {
             return;
         }
-        let key = VisitKey {
-            phase: 2,
-            bucket_idx: u_pos,
-            min_feeder: 0,
-            counts: counts.to_vec(),
-            pool,
-            snow_pool: self.key_snow(snow_pool),
-            life_loss: score.life_loss,
-            life_paid,
-        };
-        if !self.record_visit(key, score) {
-            return;
+        // With no feeder phase and one mode in every bucket, the usage
+        // count of each bucket uniquely determines the prefix at u_pos.
+        // No two paths can reach the same key. Avoid allocating and hashing
+        // it, without changing traversal order, visit counts or caps.
+        if !self.unique_unpriced_paths {
+            let key = VisitKey {
+                phase: 2,
+                bucket_idx: u_pos,
+                min_feeder: 0,
+                counts: counts.to_vec(),
+                pool,
+                snow_pool: self.key_snow(snow_pool),
+                life_loss: score.life_loss,
+                life_paid,
+            };
+            if !self.record_visit(key, score) {
+                return;
+            }
         }
 
         let bi = self.unpriced_indices[u_pos];
@@ -1538,22 +1592,30 @@ impl SolverCtx<'_> {
         }
 
         let bucket = &self.buckets[bi];
-        let needed_now = self.remaining_fixed_deficit(pool);
-        // Order modes best-first: lowest life, covers needed fixed pips, lowest flex/waste.
-        let mut mode_order: Vec<(usize, i64, bool, u32, u32)> = bucket
-            .modes
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.price.is_none())
-            .map(|(mi, m)| {
-                let covers = (0..6).any(|c| m.gain[c] > 0 && needed_now[c] > 0);
-                let (w, f) = color_waste_and_flex(m, needed_now, self.scarcity);
-                (mi, m.life_loss, covers, w, f)
-            })
-            .collect();
-        mode_order.sort_by_key(|&(mi, life, covers, w, f)| (life, !covers, f, w, mi));
-
-        for (mi, _, _, _, _) in mode_order {
+        // A singleton is already ordered. Avoid allocating a one-element
+        // vector for each search node in an ordinary land payment.
+        let mut ordered = Vec::new();
+        if bucket.modes.len() > 1 {
+            let needed_now = self.remaining_fixed_deficit(pool);
+            ordered.extend(
+                bucket
+                    .modes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| m.price.is_none())
+                    .map(|(mi, m)| {
+                        let covers = (0..6).any(|c| m.gain[c] > 0 && needed_now[c] > 0);
+                        let (w, f) = color_waste_and_flex(m, needed_now, self.scarcity);
+                        (m.life_loss, !covers, f, w, mi)
+                    }),
+            );
+            ordered.sort_unstable();
+        }
+        let singleton = (bucket.modes.len() == 1 && bucket.modes[0].price.is_none()).then_some(0);
+        for mi in singleton
+            .into_iter()
+            .chain(ordered.into_iter().map(|v| v.4))
+        {
             let mode = &bucket.modes[mi];
             let Some((next_score, next_life_paid)) =
                 self.advance_score(pool, score, life_paid, mode)
@@ -1668,6 +1730,8 @@ fn solve_inner_report(
         .map(|b| b.source_ids.len().min(u16::MAX as usize) as u16)
         .collect();
     let mut ctx = SolverCtx {
+        unique_unpriced_paths: priced_indices.is_empty()
+            && buckets.iter().all(|bucket| bucket.modes.len() == 1),
         buckets: &buckets,
         priced_indices,
         unpriced_indices,
@@ -2328,6 +2392,49 @@ mod tests {
     }
 
     #[test]
+    fn one_or_two_color_demands_match_all_assignments_of_three_sources() {
+        // Each source can supply the first color, the second, both as
+        // alternatives, or neither. Enumerate all assignments including idle.
+        for first in 0..6 {
+            for second in first + 1..6 {
+                let a = 1u8 << first;
+                let b = 1u8 << second;
+                for masks in 0..64 {
+                    let sources: [u8; 3] =
+                        std::array::from_fn(|i| [0, a, b, a | b][(masks >> (2 * i)) & 3]);
+                    let supply = sources.map(|m| (m, 1));
+                    for left in 0..=3 {
+                        for right in 0..=3 {
+                            let mut demand = [0; 6];
+                            demand[first] = left;
+                            demand[second] = right;
+                            let possible = (0..27).any(|mut assignment| {
+                                let mut paid = [0i64; 2];
+                                for source in sources {
+                                    match assignment % 3 {
+                                        1 if source & a != 0 => paid[0] += 1,
+                                        2 if source & b != 0 => paid[1] += 1,
+                                        _ => {}
+                                    }
+                                    assignment /= 3;
+                                }
+                                paid[0] >= left && paid[1] >= right
+                            });
+                            assert_eq!(can_cover_fixed_deficits_flow(demand, &supply), possible);
+                        }
+                    }
+                }
+            }
+        }
+        let mut demand = [0; 6];
+        demand[2] = 2;
+        demand[5] = 1;
+        assert!(!can_cover_fixed_deficits_flow(demand, &[(36, 2)]));
+        assert!(can_cover_fixed_deficits_flow(demand, &[(36, 2), (4, 1)]));
+        assert!(!can_cover_fixed_deficits_flow(demand, &[(36, -1), (4, 3)]));
+    }
+
+    #[test]
     fn flow_feasibility_detects_hall_violation() {
         // Need {W}{W}{U}, only two W/U duals available.
         let buckets = vec![(0b000011u8, 2)];
@@ -2797,6 +2904,37 @@ mod tests {
         assert_eq!(sol.score.followup_life_loss, 0);
         assert_eq!(sol.score.life_loss, 1);
         assert_eq!(sol.score.total_life_loss, 1);
+    }
+
+    #[test]
+    fn fixed_source_search_keeps_the_first_witness_and_honors_its_budget() {
+        // One colorless source followed by identically colored lands. In
+        // this fixture each source has only one mode and no input payment.
+        let mut sources = vec![basic_land(0, 0, 5)];
+        sources.extend((1..16).map(|id| basic_land(id, 0, 4)));
+        let demand = SolverDemand {
+            fixed: [0, 0, 0, 0, 2, 0],
+            generic: 6,
+            reserve: [0; 6],
+        };
+        let solve = |limit| {
+            solve_mana_plan_with_visit_limit(
+                [0; 6], &sources, demand, &[], [2, 2, 2, 2, 2, 0], None, None, limit,
+            )
+        };
+        let short = solve(1);
+        assert_eq!(short.status, SolverStatus::BudgetExceeded);
+        assert!(short.solution.is_none());
+        let capped = solve(32);
+        assert_eq!(capped.status, SolverStatus::BoundedIncumbent);
+        assert!(capped.budget_exceeded);
+        let first = capped.solution.as_ref().unwrap();
+        assert_eq!(
+            first.steps.iter().map(|step| step.source_id).collect::<Vec<_>>(),
+            (0..8).collect::<Vec<u16>>()
+        );
+        assert_eq!(first.final_pool, [0, 0, 0, 0, 7, 1]);
+        assert_eq!(capped.into_outcome(), SolverOutcome::BudgetExceeded);
     }
 
     #[test]

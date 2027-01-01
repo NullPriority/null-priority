@@ -734,7 +734,7 @@ pub(super) fn apply_nonbattlefield_types(
                     || !super::modifiers::station_ability_active(source, owner, &ability.id)
                     || !super::modifiers::component_ability_active(state, source, owner, &ability.id)
                     || (!source.attachments.is_empty()
-                        && early_facts_inner(state, catalog, source, false)?.ability_loss_at.is_some())
+                        && early_facts_inner(state, catalog, source, None)?.ability_loss_at.is_some())
                 {
                     continue;
                 }
@@ -990,7 +990,7 @@ pub(super) fn early_facts<'a>(
     catalog: &'a Catalog,
     card: &Card,
 ) -> Result<EarlyFacts<'a>, Error> {
-    early_facts_inner(state, catalog, card, true)
+    early_facts_inner(state, catalog, card, Some(&GlobalForms::default()))
 }
 
 fn copiable_facts<'a>(
@@ -1225,20 +1225,37 @@ pub(super) fn apply_bestow(facts: &mut EarlyFacts<'_>) {
     apply_subtype_add(facts.subtypes.to_mut(), &["Aura".to_owned()]);
 }
 
+
+/// Shared only by a single immutable CharacteristicRead. The edits describe
+/// sources, never the result of a predicate for a particular recipient.
+#[derive(Default)]
+pub(super) struct GlobalForms<'a>(
+    std::cell::OnceCell<Vec<(u64, FormEdit<'a>)>>,
+);
+
+pub(super) fn early_in_read<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    card: &Card,
+    globals: &GlobalForms<'a>,
+) -> Result<EarlyFacts<'a>, Error> {
+    early_facts_inner(state, catalog, card, Some(globals))
+}
+
 fn early_facts_inner<'a>(
     state: &State,
     catalog: &'a Catalog,
     card: &Card,
-    apply_global_forms: bool,
+    global_forms: Option<&GlobalForms<'a>>,
 ) -> Result<EarlyFacts<'a>, Error> {
-    early_facts_with_animation(state, catalog, card, apply_global_forms, true)
+    early_facts_with_animation(state, catalog, card, global_forms, true)
 }
 
 fn early_facts_with_animation<'a>(
     state: &State,
     catalog: &'a Catalog,
     card: &Card,
-    apply_global_forms: bool,
+    global_forms: Option<&GlobalForms<'a>>,
     animate: bool,
 ) -> Result<EarlyFacts<'a>, Error> {
     let reference = card.reference();
@@ -1247,7 +1264,7 @@ fn early_facts_with_animation<'a>(
         apply_bestow(&mut facts);
     }
     if card.zone != Zone::Battlefield || catalog.schema_version() < 6 {
-        if apply_global_forms && card.zone != Zone::Battlefield {
+        if global_forms.is_some() && card.zone != Zone::Battlefield {
             apply_nonbattlefield_types(state, catalog, card,
                 (card.zone == Zone::Stack).then_some(card.controller), &mut facts)?;
         }
@@ -1462,7 +1479,16 @@ fn early_facts_with_animation<'a>(
             }
         }
     }
-    if apply_global_forms {
+    // The global loop enumerates only the catalog-defined qualified form
+    // changes. Timed and attached edits stay on their own paths below.
+    let global_forms = global_forms.filter(|_| catalog.has_form_sources());
+    if let Some(shared) = global_forms.and_then(|cache| cache.0.get()) {
+        edits.extend_from_slice(shared);
+    } else if let Some(cache) = global_forms {
+        #[cfg(feature = "native-profile")]
+        let _scope = crate::game::profile::scope("layers.global_form_sources");
+        let first_global = edits.len();
+        let mut shareable = true;
         for source in state
             .battlefield()
             .filter(|source| !source.phased_out && !source.face_down)
@@ -1470,7 +1496,7 @@ fn early_facts_with_animation<'a>(
             if (!source.attachments.is_empty() || state.continuous_effects.iter().any(|effect|
                 effect.target == source.reference()
                     && (effect.remove_all_abilities || effect.replaced_basic_land_type.is_some())))
-                && early_facts_inner(state, catalog, source, false)?
+                && early_facts_inner(state, catalog, source, None)?
                     .ability_loss_at
                     .is_some()
             {
@@ -1480,6 +1506,21 @@ fn early_facts_with_animation<'a>(
             let timestamp = source.timestamp;
             let controller = source.controller;
             let source_ref = source.reference();
+            // Animation and attachment-based recipients depend on the
+            // particular card being read, even when it does not match.
+            let local_binding = |m: &QualifiedContinuousModifier| matches!(
+                m.base.recipients,
+                RecipientBinding::SourceControlledAuraRecipient { .. }
+                    | RecipientBinding::EnchantedPlayerCreatures { .. }
+            );
+            if owner.live_programs(source).iter().any(|ab| match &ab.kind {
+                AbilityKind::ControlledEnchantmentAnimation => true,
+                AbilityKind::QualifiedContinuous { modifier } => local_binding(modifier),
+                AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.iter().any(local_binding),
+                _ => false,
+            }) {
+                shareable = false;
+            }
             // A controlled Aura must still be attached to this exact host.
             let mut controlled_aura = false;
             if source_ref != reference && card.controller == controller
@@ -1491,7 +1532,7 @@ fn early_facts_with_animation<'a>(
                     if !current_object_attachment(state, aura_ref)?.is_some_and(|link| link.recipient == reference) { continue; }
                     let aura = state.object(aura_ref)?;
                     if aura.controller != controller { continue; }
-                    let form = early_facts_inner(state, catalog, aura, false)?;
+                    let form = early_facts_inner(state, catalog, aura, None)?;
                     if form.has_type(CardType::Enchantment) && form.has_subtype("aura") {
                         controlled_aura = true;
                         break;
@@ -1558,7 +1599,7 @@ fn early_facts_with_animation<'a>(
                         {
                             // This effect does not change enchantment membership.
                             // Read all other Layer 4 edits without recursive animation.
-                            if early_facts_with_animation(state, catalog, candidate, true, false)?
+                            if early_facts_with_animation(state, catalog, candidate, Some(&GlobalForms::default()), false)?
                                 .has_type(CardType::Enchantment)
                             {
                                 count += 1;
@@ -1578,6 +1619,11 @@ fn early_facts_with_animation<'a>(
                     _ => {}
                 }
             }
+        }
+        // Only the shared suffix is reusable. Never reuse the recipient's
+        // attachments, timestamps of local edits, or predicate matches.
+        if shareable {
+            cache.0.get_or_init(|| edits[first_global..].to_vec());
         }
     }
     let order_timed_types = state.continuous_effects.iter().any(|effect| {
@@ -3558,6 +3604,7 @@ mod tests {
         let _ = insert_bf_card(&mut state,other,seat);
         let get = |state: &State, object| current_characteristics(state,&catalog,object).unwrap().unwrap();
         assert!(!get(&state,creature).has_type(CardType::Creature));
+        assert!(catalog.has_form_sources());
         let fifth = insert_bf_card(&mut state,aura,seat);
         state.attach_to_object(fifth, creature).unwrap();
         assert!(!get(&state,provider).has_type(CardType::Creature));
@@ -3565,6 +3612,15 @@ mod tests {
         let facts = get(&state,creature);
         assert!(facts.has_type(CardType::Creature) && facts.has_type(CardType::Enchantment));
         assert_eq!((facts.power,facts.toughness),(Some(2),Some(2)));
+        // A shared read must not reuse the provider's self-exclusion
+        // or the animated recipient's result on another permanent.
+        for order in [[provider, creature, fifth], [creature, fifth, provider]] {
+            let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+            for object in order {
+                let cached = read.target_facts(object).unwrap().unwrap();
+                assert_eq!(*cached, get(&state, object));
+            }
+        }
         state.change_control(fifth, SeatId(1)).unwrap();
         assert!(!get(&state,creature).has_type(CardType::Creature));
     }
@@ -4401,6 +4457,7 @@ mod tests {
         );
 
         let catalog = fixture_catalog_v6(vec![enchant_creatures, compleation, bear]).unwrap();
+        assert!(catalog.has_form_sources());
         let mut state = State::empty(
             "forms-global-suppress".into(),
             1,
@@ -4412,17 +4469,36 @@ mod tests {
         let source = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000030", SeatId(0));
         let bear_ref = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000032", SeatId(0));
 
-        // Active baseline.
+        // Shared sources must still evaluate the recipient's own predicates.
+        let verify_read = |state: &State, expect_enchantment: bool| {
+            let read = crate::game::layers::CharacteristicRead::new(state, &catalog);
+            for _ in 0..2 {
+                let active = crate::game::layers::active_source_abilities(&read, source).unwrap();
+                assert_eq!(active.is_some(), expect_enchantment);
+            }
+            let bear = read.current(bear_ref).unwrap().unwrap();
+            assert_eq!(bear.types.contains(&CardType::Enchantment), expect_enchantment);
+            assert_eq!(bear.colors.is_empty(), expect_enchantment);
+            if !state.object(source).unwrap().phased_out {
+                let global = read.current(source).unwrap().unwrap();
+                assert!(!global.types.contains(&CardType::Creature));
+                assert!(global.types.contains(&CardType::Enchantment));
+                assert_eq!(read.current(bear_ref).unwrap().unwrap(), bear);
+            }
+        };
+        verify_read(&state, true);
         let active = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
         assert!(active.has_type(CardType::Enchantment));
         assert!(active.colors.is_empty());
 
         // Phasing out the global source stops its form changes; phasing back in restores them.
         state.object_mut(source).unwrap().phased_out = true;
+        verify_read(&state, false);
         let phased = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
         assert!(!phased.has_type(CardType::Enchantment));
         assert_eq!(phased.colors.as_ref(), &[ManaColor::Green][..]);
         state.object_mut(source).unwrap().phased_out = false;
+        verify_read(&state, true);
         let restored = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
         assert!(restored.has_type(CardType::Enchantment));
         assert!(restored.colors.is_empty());
@@ -4430,6 +4506,7 @@ mod tests {
         // Attaching RemoveAllAbilities suppresses the global source's form changes.
         let aura = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000031", SeatId(1));
         state.attach_to_object(aura, source).unwrap();
+        verify_read(&state, false);
         let silenced = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
         assert!(!silenced.has_type(CardType::Enchantment));
         assert_eq!(silenced.colors.as_ref(), &[ManaColor::Green][..]);

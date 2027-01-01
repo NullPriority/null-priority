@@ -536,6 +536,60 @@ fn characteristic_batch_profiles_one_lazy_static_source_collection() {
 }
 
 #[test]
+fn attachment_only_read_never_skips_a_recipient_or_invalid_link() {
+    let (catalog, mut state) = set_fixture();
+    let bears = permanent(&state, BEARS);
+    let drake = permanent(&state, DRAKE);
+    let blade = permanent(&state, BONESPLITTER);
+    for name in [ANTHEM, SKYHUNTER] {
+        let source = permanent(&state, name);
+        state.move_object(source, Zone::Graveyard, None).unwrap();
+    }
+    state.attach_to_object(blade, bears).unwrap();
+    assert_eq!(stats(&state, &catalog, bears), (4, 2));
+    let plain = CharacteristicRead::new(&state, &catalog).current(drake).unwrap().unwrap();
+    assert_eq!((plain.power, plain.toughness), (Some(2), Some(2)));
+    assert!(plain.keywords.contains(&Keyword::Flying));
+    state.add_counters(drake, "+1/+1", 1).unwrap();
+    assert_eq!(stats(&state, &catalog, drake), (3, 3));
+    state.object_mut(bears).unwrap().attachments.clear();
+    assert!(CharacteristicRead::new(&state, &catalog).current(bears).is_err());
+}
+
+#[test]
+fn ordinary_read_preserves_temporary_effects_without_static_sources() {
+    let (catalog, mut state) = setup();
+    let anthem = permanent(&state, ANTHEM);
+    let bears = permanent(&state, BEARS);
+    state.move_object(anthem, Zone::Graveyard, None).unwrap();
+    assert_eq!(stats(&state, &catalog, bears), (2, 2));
+    add_until_end_of_turn(&mut state, &catalog, bears, growth(&catalog)).unwrap();
+    assert_eq!(stats(&state, &catalog, bears), (5, 5));
+}
+
+#[test]
+fn target_reads_share_only_facts_at_one_immutable_state() {
+    let (catalog, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    let first = {
+        let read = CharacteristicRead::new(&state, &catalog);
+        let a = read.target_facts(bears).unwrap().unwrap();
+        let b = read.target_facts(bears).unwrap().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&a, &b));
+        assert_eq!(a.as_ref(), &read.current(bears).unwrap().unwrap());
+        a
+    };
+    add_until_end_of_turn(&mut state, &catalog, bears, growth(&catalog)).unwrap();
+    let updated = CharacteristicRead::new(&state, &catalog).target_facts(bears).unwrap().unwrap();
+    assert_eq!((first.power, updated.power), (Some(3), Some(6)));
+    state.move_object(bears, Zone::Exile, None).unwrap();
+    let arrived = state.card(bears.id).unwrap().reference();
+    let next = CharacteristicRead::new(&state, &catalog);
+    assert!(next.target_facts(bears).unwrap().is_none());
+    assert_eq!(next.target_facts(arrived).unwrap().unwrap().zone, Zone::Exile);
+}
+
+#[test]
 fn giant_growth_locks_only_the_resolving_incarnation_and_expires_in_cleanup() {
     let (catalog, mut state) = setup();
     let bears = permanent(&state, BEARS);

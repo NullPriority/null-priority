@@ -2424,6 +2424,11 @@ pub(super) fn active_granted_trigger_programs<'a>(
         .continuous_effects
         .iter()
         .any(|effect| effect.grants_trigger_body_to(target));
+    // Timed effects above are recipient-specific. Only the absence of
+    // battlefield, graveyard and emblem grants is common to this read.
+    if !may_have_granted_trigger && read.no_static_trigger_grants.get() {
+        return Ok(Vec::new());
+    }
     if !may_have_granted_trigger {
         for source in state.battlefield() {
             if let Some((_, programs)) = active_programs(read, catalog, source)?
@@ -2474,6 +2479,7 @@ pub(super) fn active_granted_trigger_programs<'a>(
         }
     }
     if !may_have_granted_trigger {
+        read.no_static_trigger_grants.set(true);
         return Ok(Vec::new());
     }
     crate::game::layers::active_granted_triggers(read, target).map_err(facts_error)

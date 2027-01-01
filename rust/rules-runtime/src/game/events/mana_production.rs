@@ -646,17 +646,16 @@ pub(crate) fn exact_mana_cost_payment(spent: &ManaBundle, price: &crate::game::a
 }
 
 fn multiply_tap_mana_bundle(
-    state: &State,
-    catalog: &Catalog,
+    frame: &crate::game::layers::CharacteristicRead<'_>,
     actor: SeatId,
     is_basic_land: bool,
     bundle: ManaBundle,
     excluded: &BTreeSet<ObjectRef>,
 ) -> Result<ManaBundle, EventError> {
-    if catalog.schema_version() < 6 {
+    let state = frame.state();
+    if frame.catalog().schema_version() < 6 || frame.no_mana_multiplier_for.get() == Some(actor) {
         return Ok(bundle);
     }
-    let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
     let mut sources = Vec::new();
     for card in state.battlefield() {
         let reference = card.reference();
@@ -667,7 +666,7 @@ fn multiply_tap_mana_bundle(
         {
             continue;
         }
-        let Some(active) = crate::game::layers::active_source_abilities(&frame, reference)
+        let Some(active) = crate::game::layers::active_source_abilities(frame, reference)
             .map_err(EventError::Dependency)?
         else {
             continue;
@@ -690,6 +689,9 @@ fn multiply_tap_mana_bundle(
         }
     }
     if sources.is_empty() {
+        if excluded.is_empty() {
+            frame.no_mana_multiplier_for.set(Some(actor));
+        }
         return Ok(bundle);
     }
     let factor = crate::game::effects::static_permissions::effective_tap_mana_multiplier(
@@ -901,7 +903,17 @@ impl ManaProductionProposal {
         excluded: &BTreeSet<ObjectRef>,
         paid_objects: &[PaidObjectCost],
     ) -> Result<PreparedManaProduction, EventError> {
-        prepare_mana_production_inner(state, catalog, self, excluded, paid_objects)
+        let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+        prepare_mana_production_inner(&frame, self, excluded, paid_objects)
+    }
+
+    /// Discover all payments in the same immutable read. Return only quoted
+    /// lots. Committing an action always prepares it again against live state.
+    pub(crate) fn quote_lots(
+        &self,
+        frame: &crate::game::layers::CharacteristicRead<'_>,
+    ) -> Result<Vec<ManaLotSpec>, EventError> {
+        Ok(prepare_mana_production_inner(frame, self, &BTreeSet::new(), &[])?.lots)
     }
 }
 
@@ -919,12 +931,13 @@ pub fn prepare_mana_production(
 }
 
 fn prepare_mana_production_inner(
-    state: &State,
-    catalog: &Catalog,
+    frame: &crate::game::layers::CharacteristicRead<'_>,
     proposal: &ManaProductionProposal,
     excluded: &BTreeSet<ObjectRef>,
     paid_objects: &[PaidObjectCost],
 ) -> Result<PreparedManaProduction, EventError> {
+    let state = frame.state();
+    let catalog = frame.catalog();
     if excluded.contains(&proposal.source) || !state.player(proposal.actor)?.in_game {
         return Err(EventError::Invalid(
             "mana production lacks its active exact source",
@@ -1017,10 +1030,9 @@ fn prepare_mana_production_inner(
                     "mana producer lacks the exact activated ability",
                 ));
             };
-            let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
             synthesized_ability =
                 crate::game::actions::activation::synthesized_intrinsic_mana_ability(
-                    &frame,
+                    frame,
                     card,
                     &proposal.ability,
                 )
@@ -1311,7 +1323,7 @@ fn prepare_mana_production_inner(
 
     let tap = if proposal.paid_tap {
         Some(
-            TapPlan::prepare(state, catalog, proposal.source, true)?.ok_or(EventError::Invalid(
+            TapPlan::prepare_in(frame, proposal.source, true)?.ok_or(EventError::Invalid(
                 "the paid mana source is already tapped",
             ))?,
         )
@@ -1354,8 +1366,7 @@ fn prepare_mana_production_inner(
                 && definition.basic
                 && definition.card_types.contains(&CardType::Land));
         multiply_tap_mana_bundle(
-            state,
-            catalog,
+            frame,
             proposal.actor,
             is_basic_land,
             proposal.replaced_bundle,
@@ -1398,8 +1409,7 @@ fn prepare_mana_production_inner(
         });
         if let Some(tap) = &tap {
             gather_paid_tap_riders(
-                state,
-                catalog,
+                frame,
                 proposal.source,
                 tap.facts().has_type(CardType::Land),
                 &base_bundle,
@@ -1448,8 +1458,7 @@ fn prepare_mana_production_inner(
             ) && matches!(output, ManaOutput::FixedBundle(_)) =>
         {
             !has_tap_observers(
-                state,
-                catalog,
+                frame,
                 plan,
                 CommittedTapCause::ManaCost {
                     positive_output: true,
@@ -1546,14 +1555,15 @@ fn resolve_triggered_mana_output(
 }
 
 fn gather_paid_tap_riders(
-    state: &State,
-    catalog: &Catalog,
+    frame: &crate::game::layers::CharacteristicRead<'_>,
     source: ObjectRef,
     paid_land_tap: bool,
     produced_bundle: &ManaBundle,
     excluded: &BTreeSet<ObjectRef>,
     lots: &mut Vec<ManaLotSpec>,
 ) -> Result<(), EventError> {
+    let state = frame.state();
+    let catalog = frame.catalog();
     let land = state.object(source)?;
     let mut cached_land_facts: Option<Option<CharacteristicFacts>> = None;
     let mut cached_land_basic: Option<bool> = None;
@@ -1690,6 +1700,11 @@ fn gather_paid_tap_riders(
             }
         }
     }
+    // Attached riders above are always checked against the specific land.
+    if frame.no_land_choice_riders.get() {
+        return Ok(());
+    }
+    let mut saw_global_rider = false;
     for player in state.players() {
         if !player.in_game {
             continue;
@@ -1722,6 +1737,7 @@ fn gather_paid_tap_riders(
             if !has_global_choice_rider {
                 continue;
             }
+            saw_global_rider = true;
             let Some(facts) = current_characteristics(state, catalog, provider)
                 .map_err(EventError::Dependency)?
             else {
@@ -1807,6 +1823,9 @@ fn gather_paid_tap_riders(
                 }
             }
         }
+    }
+    if excluded.is_empty() && !saw_global_rider {
+        frame.no_land_choice_riders.set(true);
     }
     Ok(())
 }
@@ -5265,6 +5284,25 @@ mod tests {
         let p0_reflection = find_ref(&state, SeatId(0), MANA_REFLECTION_ID);
         let p0_virtue = find_ref(&state, SeatId(0), VIRTUE_OF_STRENGTH_ID);
         let p1_forest = find_ref(&state, SeatId(1), FOREST_ID);
+
+        // A negative lookup for another player, or with both multipliers
+        // excluded from a quote, cannot suppress the real actor's effects.
+        let frame = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        let green = [0, 0, 0, 0, 1, 0];
+        let excluded = BTreeSet::from([p0_reflection, p0_virtue]);
+        assert_eq!(
+            multiply_tap_mana_bundle(&frame, SeatId(1), true, green, &BTreeSet::new()).unwrap(),
+            green
+        );
+        assert_eq!(
+            multiply_tap_mana_bundle(&frame, SeatId(0), true, green, &excluded).unwrap(),
+            green
+        );
+        assert_eq!(
+            multiply_tap_mana_bundle(&frame, SeatId(0), true, green, &BTreeSet::new()).unwrap(),
+            [0, 0, 0, 0, 6, 0]
+        );
+        drop(frame);
 
         // Basic land: 2 * 3 = 6x green mana.
         let forest_prep = prepare_mana_production(

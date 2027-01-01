@@ -931,8 +931,8 @@ pub(crate) fn priority_offers(
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("actions.offers");
     let player = live_player(state, *actor)?;
-    let funding = funding::discover(state, catalog, player)?;
     let frame = CharacteristicRead::new(state, catalog);
+    let funding = funding::discover_in(&frame, player)?;
     let mut offers = Vec::new();
     if let Some(source) = activation::undo_source(state, catalog, *actor)? {
         add_offer(&mut offers, Action::UndoMana { source }, Vec::new())?;

@@ -6,7 +6,7 @@ use super::subscriptions::{Observer, Timing};
 use super::{EventError, EventId, EventKind, TriggerContext, emit, tail};
 use crate::game::artifacts::{AbilityId, CardType, Catalog, cost::CostSlotId, object_predicate::ObjectPredicate};
 use crate::game::layers::{
-    CharacteristicFacts, MatchContext, current_characteristics, matches,
+    CharacteristicFacts, MatchContext, matches,
     predicates::matches_with_state,
 };
 use crate::game::state::{AttachmentTarget, ObjectRef, SeatId, State, Zone};
@@ -67,7 +67,7 @@ impl TapManaScope {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TapPlan {
-    subject: CharacteristicFacts,
+    subject: std::sync::Arc<CharacteristicFacts>,
     tapped: bool,
 }
 
@@ -117,6 +117,26 @@ impl TapPlan {
     fn prepare_with_face_down(
         state: &State, catalog: &Catalog, reference: ObjectRef, tapped: bool, represented_face_down: bool,
     ) -> Result<Option<Self>, EventError> {
+        let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+        Self::prepare_scoped(&frame, reference, tapped, represented_face_down)
+    }
+
+    pub(super) fn prepare_in(
+        frame: &crate::game::layers::CharacteristicRead<'_>,
+        reference: ObjectRef,
+        tapped: bool,
+    ) -> Result<Option<Self>, EventError> {
+        Self::prepare_scoped(frame, reference, tapped, false)
+    }
+
+    fn prepare_scoped(
+        frame: &crate::game::layers::CharacteristicRead<'_>,
+        reference: ObjectRef,
+        tapped: bool,
+        represented_face_down: bool,
+    ) -> Result<Option<Self>, EventError> {
+        let state = frame.state();
+        let catalog = frame.catalog();
         let card = state.object(reference)?;
         if card.zone != Zone::Battlefield || card.phased_out
             || (card.face_down && !(represented_face_down && state.face_down_form(reference).is_some()))
@@ -131,7 +151,7 @@ impl TapPlan {
         {
             return Ok(None);
         }
-        let subject = current_characteristics(state, catalog, reference)
+        let subject = frame.target_facts(reference)
             .map_err(EventError::Dependency)?
             .ok_or(EventError::Invalid(
                 "tap has no exact current characteristics",
@@ -172,7 +192,7 @@ fn append_tap_with_payment(
         ));
     }
     let event = EventKind::TapChanged {
-        before: plan.subject.clone(),
+        before: plan.facts().clone(),
         tapped: plan.tapped,
         cause,
         payment,
@@ -396,13 +416,17 @@ pub(crate) fn is_exact_attachment_damage_subscription(sub: &super::Subscription)
 }
 
 pub(super) fn has_tap_observers(
-    state: &State,
-    catalog: &Catalog,
+    frame: &crate::game::layers::CharacteristicRead<'_>,
     plan: &TapPlan,
     cause: CommittedTapCause,
 ) -> Result<bool, EventError> {
+    if frame.no_tap_subscriptions.get() {
+        return Ok(false);
+    }
+    let mut saw_tap = false;
+    let state = frame.state();
+    let catalog = frame.catalog();
     use crate::game::artifacts::AbilityKind;
-    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
     for seat in state.live_seats() {
         for &id in state.objects_in(seat, Zone::Battlefield) {
             let card = state
@@ -415,7 +439,7 @@ pub(super) fn has_tap_observers(
                 .card(&card.definition)
                 .ok_or(EventError::Invalid("tap observer has no loaded definition"))?;
             let granted =
-                super::occurrences::active_granted_trigger_programs(&read, catalog, card)?;
+                super::occurrences::active_granted_trigger_programs(frame, catalog, card)?;
             let observer = Observer {
                 source: card.reference(),
                 owner: card.owner,
@@ -427,6 +451,7 @@ pub(super) fn has_tap_observers(
                     &ability.kind,
                     AbilityKind::Triggered { event }
                         if event.subscriptions().iter().any(|subscription| {
+                            saw_tap |= matches!(&subscription.timing, Timing::Tap { .. });
                             matches_tap(
                                 state,
                                 Some(catalog),
@@ -442,6 +467,11 @@ pub(super) fn has_tap_observers(
                 return Ok(true);
             }
         }
+    }
+    // A nonmatching observer on this source can still match another.
+    // Only a complete, successful scan with no tap timing proves absence.
+    if !saw_tap {
+        frame.no_tap_subscriptions.set(true);
     }
     Ok(false)
 }

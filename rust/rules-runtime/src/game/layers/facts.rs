@@ -1,4 +1,6 @@
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -191,6 +193,20 @@ pub(crate) struct CharacteristicRead<'a> {
     catalog: &'a Catalog,
     sources: OnceCell<Result<modifiers::StaticSources<'a>, Error>>,
     announcing_bestow: Option<CastingSubject>,
+
+    global_forms: super::forms::GlobalForms<'a>,
+    // Repeated battlefield scans may ask about each grantor for every
+    // legal candidate. The active programs depend only on this read.
+    active: RefCell<BTreeMap<ObjectRef, Option<ActiveAbilities<'a>>>>,
+    // Negative inventory only. Never reuse the answer to a particular
+    // tap, a recipient predicate, an excluded provider or a payment.
+    pub(crate) no_static_trigger_grants: std::cell::Cell<bool>,
+    pub(crate) no_tap_subscriptions: std::cell::Cell<bool>,
+    pub(crate) no_land_choice_riders: std::cell::Cell<bool>,
+    pub(crate) no_mana_multiplier_for: std::cell::Cell<Option<SeatId>>,
+    // Several spells may query the same object during one immutable priority
+    // decision. Do not cache legal targets or any source/actor-dependent answer.
+    targets: RefCell<BTreeMap<ObjectRef, Arc<CharacteristicFacts>>>,
 }
 
 impl<'a> CharacteristicRead<'a> {
@@ -200,12 +216,26 @@ impl<'a> CharacteristicRead<'a> {
             catalog,
             sources: OnceCell::new(),
             announcing_bestow: None,
+
+            global_forms: Default::default(),
+            active: RefCell::new(BTreeMap::new()),
+            no_static_trigger_grants: Default::default(),
+            no_tap_subscriptions: Default::default(),
+            no_land_choice_riders: Default::default(),
+            no_mana_multiplier_for: Default::default(),
+            targets: RefCell::new(BTreeMap::new()),
         }
     }
 
     pub(crate) fn with_bestow_announcement(mut self, subject: CastingSubject) -> Self {
+        self.targets.get_mut().remove(&subject.source);
         self.announcing_bestow = Some(subject);
         self
+    }
+
+
+    fn early(&self, card: &Card) -> Result<EarlyFacts<'a>, Error> {
+        super::forms::early_in_read(self.state, self.catalog, card, &self.global_forms)
     }
 
     pub(crate) fn state(&self) -> &'a State {
@@ -227,6 +257,19 @@ impl<'a> CharacteristicRead<'a> {
             .map_err(Clone::clone)
     }
 
+    /// Reuse only a successful read for this exact incarnation. A mutation
+    /// requires ending the State borrow and starting a fresh read. Infrequent
+    /// callers keep using current() without paying for the map.
+    pub(crate) fn target_facts(&self, target: ObjectRef) -> Result<Option<Arc<CharacteristicFacts>>, Error> {
+        if let Some(facts) = self.targets.borrow().get(&target) {
+            return Ok(Some(Arc::clone(facts)));
+        }
+        let Some(facts) = self.current(target)? else { return Ok(None) };
+        let facts = Arc::new(facts);
+        self.targets.borrow_mut().insert(target, Arc::clone(&facts));
+        Ok(Some(facts))
+    }
+
     /// Derive rules facts. The caller establishes scope before exposing them.
     pub(crate) fn current(&self, target: ObjectRef) -> Result<Option<CharacteristicFacts>, Error> {
         #[cfg(feature = "native-profile")]
@@ -237,8 +280,10 @@ impl<'a> CharacteristicRead<'a> {
         let Some(card) = available_card(self.state, target)? else {
             return Ok(None);
         };
-        let early = early_facts(self.state, self.catalog, card)?;
+        let early = self.early(card)?;
         let mut values = if card.zone == Zone::Battlefield {
+            // Keep the complete modifier path: copied keywords and
+            // conditional Flash can change even on an unattached card.
             modifiers::current_values(self.state, card, &early, self.static_sources()?)?
         } else {
             let controller = if card.zone == Zone::Stack {
@@ -329,7 +374,7 @@ pub(crate) fn granted_equips<'a>(
     let Some(card) = battlefield_card(read.state, equipment)? else {
         return Ok(Vec::new());
     };
-    let early = early_facts(read.state, read.catalog, card)?;
+    let early = read.early(card)?;
     if !early.has_type(CardType::Artifact) || !early.has_subtype("equipment") {
         return Ok(Vec::new());
     }
@@ -372,6 +417,8 @@ pub(crate) fn owned_creature_flash(state: &State, catalog: &Catalog, card: &Card
     Ok(false)
 }
 
+
+#[derive(Clone, Copy)]
 pub(crate) struct ActiveAbilities<'a> {
     pub registry_owner: &'a CardDefinition,
     pub programs: crate::game::artifacts::LiveAbilityPrograms<'a>,
@@ -389,10 +436,22 @@ pub(crate) fn active_source_abilities<'a>(
     read: &CharacteristicRead<'a>,
     source: ObjectRef,
 ) -> Result<Option<ActiveAbilities<'a>>, Error> {
+    if let Some(cached) = read.active.borrow().get(&source) {
+        return Ok(*cached);
+    }
     let Some(card) = battlefield_card(read.state, source)? else {
         return Ok(None);
     };
-    let early = early_facts(read.state, read.catalog, card)?;
+    let active = active_programs(read, card)?;
+    read.active.borrow_mut().insert(source, active);
+    Ok(active)
+}
+
+fn active_programs<'a>(
+    read: &CharacteristicRead<'a>,
+    card: &Card,
+) -> Result<Option<ActiveAbilities<'a>>, Error> {
+    let early = read.early(card)?;
     Ok(early
         .printed
         .filter(|_| early.ability_loss_at.is_none())
