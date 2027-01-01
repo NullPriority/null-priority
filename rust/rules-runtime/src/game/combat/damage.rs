@@ -646,13 +646,12 @@ fn can_assign_damage_as_unblocked(
     source: ObjectRef,
 ) -> Result<bool, CombatError> {
     let read = CharacteristicRead::new(state, catalog);
-    let Some(abilities) = active_source_abilities(&read, source)? else {
-        return Ok(false);
-    };
-    Ok(abilities
-        .programs
-        .iter()
-        .any(|ability| matches!(ability.kind, AbilityKind::AssignCombatDamageAsUnblocked)))
+    let printed = active_source_abilities(&read, source)?.is_some_and(|abilities| {
+        abilities.programs.iter().any(|ability| {
+            matches!(ability.kind, AbilityKind::AssignCombatDamageAsUnblocked)
+        })
+    });
+    Ok(printed || crate::game::layers::granted_as_unblocked(&read, source)?)
 }
 
 /// CR 510.1a: Compute a creature's combat damage assignment amount without
@@ -1577,6 +1576,19 @@ mod tests {
         let trampler = find_ref(trampler_id);
 
         assert!(can_assign_damage_as_unblocked(&catalog, &state, wurm).unwrap());
+        assert!(!can_assign_damage_as_unblocked(&catalog, &state, blocker).unwrap());
+
+        // An acquired permission follows the current recipient, and expires.
+        crate::game::layers::add_until_end_of_turn(&mut state, &catalog, blocker,
+            crate::game::layers::Modifier {
+                power: 0, toughness: 0, keywords: vec![], remove_keywords: vec![],
+                protection: vec![],
+                granted_abilities: vec![
+                    crate::game::artifacts::continuous::GrantedAbility::AssignCombatDamageAsUnblocked
+                ],
+            }).unwrap();
+        assert!(can_assign_damage_as_unblocked(&catalog, &state, blocker).unwrap());
+        crate::game::layers::expire_end_of_turn(&mut state);
         assert!(!can_assign_damage_as_unblocked(&catalog, &state, blocker).unwrap());
 
         // Set up blocked Deathcoil Wurm while preserving blocked status.

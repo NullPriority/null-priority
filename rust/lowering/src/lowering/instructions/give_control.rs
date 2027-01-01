@@ -18,9 +18,10 @@
 //!   `controller`: `{"kind": "target_controller_information", "index": <slot>, "schema_version": 1}`,
 //!   `source`: `"$source"`.
 //!
+//! - **schema_version 3**: source transfer at controller upkeep, using
+//!   the same unique player metric as the intervening condition.
+//!
 //! Deferred shapes fail closed with explicit diagnostics:
-//! - `schema_version: 3` (`unique_player_maximum`: Wild Mammoth, Sokenzan Renegade,
-//!   Wild Dogs, Thoughtbound Primoc, Ghazban Ogre)
 //! - `schema_version: 4` (`damage_dealer_controller_information`: Contested War Zone)
 //! - `schema_version: 5` (`source_control_reflexive`: Yes Man, Personal Securitron)
 //! - `"$context.attacking_player"` (Coveted Jewel)
@@ -176,7 +177,7 @@ fn parse_recipient(
                     Ok(RecipientRef::TargetController { slot })
                 }
                 (_, "unique_player_maximum") => Err(err(
-                    "give_control `unique_player_maximum` controller selector is deferred (requires unique-max player selector)",
+                    "give_control unique_player_maximum requires a guarded source transfer",
                 )),
                 (_, "damage_dealer_controller_information") => Err(err(
                     "give_control `damage_dealer_controller_information` controller selector is deferred (requires damage-dealer controller context)",
@@ -190,6 +191,49 @@ fn parse_recipient(
             "give_control field `controller` must be a string or selector object",
         )),
     }
+}
+
+fn unique_upkeep_recipient(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<RecipientRef> {
+    use _np_rules_native::game::artifacts::quantity::{PlayerMaximumMetric, is_valid_player_maximum_subtype};
+    use serde_json::json;
+    let bad = || err("unique_player_maximum requires a matching controller upkeep condition");
+    let ability = ctx.current_ability.ok_or_else(bad)?;
+    let selector = map.get("controller").and_then(Value::as_object).ok_or_else(bad)?;
+    let name = str_field(selector, "metric").ok_or_else(bad)?;
+    if ability.event != "step.begin" || ability.active_zone != "battlefield"
+        || !ability.has_capability("condition.player.unique_maximum")
+        || !ability.has_coverage("intervening_condition")
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || map.get("controller") != Some(&json!({
+            "kind":"unique_player_maximum", "metric":name, "schema_version":1
+        }))
+        || ability.event_condition.as_ref() != Some(&json!({"all":[
+            {"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"step","op":"eq","value":"upkeep"}
+            ]},
+            {"field":"fixed_public_state_condition","op":"truthy","value":true,"condition":{
+                "amount":1,"counter_name":null,"fact":"unique_player_maximum","fact_parameter":name,
+                "kind":"public_fact_at_least","predicate":null,"quantity":null,"schema_version":4
+            }}
+        ]}))
+    {
+        return Err(bad());
+    }
+    let metric = match name {
+        "life" => PlayerMaximumMetric::Life,
+        "hand_count" => PlayerMaximumMetric::HandCount,
+        "creature_count" => PlayerMaximumMetric::CreatureCount,
+        other => {
+            let subtype = other.strip_prefix("subtype:").filter(|s| is_valid_player_maximum_subtype(s))
+                .ok_or_else(bad)?;
+            PlayerMaximumMetric::Subtype { subtype: subtype.to_owned() }
+        }
+    };
+    Ok(RecipientRef::UniquePlayerMaximum { metric })
 }
 
 /// Lower a `give_control` effect JSON node into [`Operation::GiveControl`].
@@ -232,7 +276,14 @@ pub(crate) fn lower_give_control(
     }
 
     let target = parse_control_target(map, targets)?;
-    let recipient = parse_recipient(map, node_schema, targets)?;
+    let recipient = if node_schema == 3 {
+        if target != ControlTarget::Source || !targets.is_empty() {
+            return Err(err("unique_player_maximum requires the untargeted source"));
+        }
+        unique_upkeep_recipient(ctx, map)?
+    } else {
+        parse_recipient(map, node_schema, targets)?
+    };
 
     if node_schema == 2 && !matches!(recipient, RecipientRef::TargetController { .. }) {
         return Err(err(
@@ -414,6 +465,43 @@ mod tests {
                 duration: Duration::ZoneObject,
             }
         );
+    }
+
+    #[test]
+    fn unique_control_requires_matching_upkeep_metric() {
+        for name in ["life", "hand_count", "creature_count", "subtype:wizard"] {
+            let (record, mut program) = make_ctx_data("step.begin", "battlefield");
+            let effect = json!({
+                "op":"give_control","card":"$source.zone_object","source":"$source","schema_version":3,
+                "controller":{"kind":"unique_player_maximum","metric":name,"schema_version":1}
+            });
+            let ab = &mut program.abilities[0];
+            ab.capability_dependencies.push("condition.player.unique_maximum".into());
+            ab.coverage.push("intervening_condition".into());
+            ab.effects.push(effect.clone());
+            ab.event_condition = Some(json!({"all":[
+                {"all":[
+                    {"field":"player","op":"eq","value":"$source.controller"},
+                    {"field":"step","op":"eq","value":"upkeep"}
+                ]},
+                {"field":"fixed_public_state_condition","op":"truthy","value":true,"condition":{
+                    "amount":1,"counter_name":null,"fact":"unique_player_maximum","fact_parameter":name,
+                    "kind":"public_fact_at_least","predicate":null,"quantity":null,"schema_version":4
+                }}
+            ]}));
+            let check = |program: &CardProgram| {
+                let mut ctx = LoweringContext::new(&record, program, 6);
+                ctx.current_ability = Some(&program.abilities[0]);
+                lower_give_control(&ctx, effect.as_object().unwrap(), &[], &mut Vec::new())
+            };
+            assert!(matches!(check(&program), Ok(Operation::GiveControl {
+                target: ControlTarget::Source, recipient: RecipientRef::UniquePlayerMaximum { .. },
+                duration: Duration::ZoneObject,
+            })));
+            program.abilities[0].event_condition.as_mut().unwrap()["all"][1]["condition"]["fact_parameter"]
+                = json!("subtype:rogue");
+            assert!(check(&program).is_err());
+        }
     }
 
     #[test]

@@ -221,6 +221,8 @@ pub(crate) fn try_lower_characteristics_override_v6(
             )?;
             Operation::ModifySelectionCharacteristics {
                 predicate,
+                target_player: None,
+                until_controller_next_turn: false,
                 base_power,
                 base_toughness,
                 card_types,
@@ -272,7 +274,10 @@ pub(crate) fn try_lower_characteristics_override_v6(
                 ));
             }
             Operation::ModifyTargetCharacteristics {
+                until_controller_next_turn: false,
                 target: 0,
+                derived_base: None,
+                persistent: false,
                 base_power,
                 base_toughness,
                 card_types,
@@ -443,10 +448,8 @@ pub(crate) fn try_lower_target_subtype_characteristics_v6(
 /// - `card_type` with `duration: "zone_object"`, nonzero P/T delta, or
 ///   replacement (`$source.zone_object` / `retain_types: false`) validates its
 ///   closed field set and fails closed with an exact capability diagnostic.
-/// - `basic_type` validates its closed field set (`basic_type`,
-///   `controller_relation`, `duration`, `retain_other_land_types`) and fails
-///   closed with an explicit CR 305.7 diagnostic until land-subtype replacement
-///   and duration support are wired in `TimedModifier`/`forms.rs`.
+/// - The fixed basic land type form uses the singleton target route. No
+///   player choice is opened for a fixed setting.
 ///
 /// Returns `Ok(None)` when `characteristics` contains neither `card_type` nor
 /// `basic_type` so callers preserve existing behavior unchanged.
@@ -548,6 +551,28 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
                 "basic land type override requires at least one declared battlefield target",
             ));
         }
+        if map.len() == 4
+            && str_field(map, "op") == Some("apply_source_characteristics_until_end_of_turn")
+            && str_field(map, "card") == Some("$target.0")
+            && map.get("schema_version").and_then(Value::as_u64) == Some(24)
+            && map.get("characteristics") == Some(char_val)
+            && char_obj.len() == 4
+            && str_field(char_obj, "controller_relation") == Some("any")
+            && str_field(char_obj, "duration") == Some("until_end_of_turn")
+            && char_obj.get("retain_other_land_types") == Some(&Value::Bool(false))
+            && raw_basic == "island"
+            && targets.len() == 1
+            && target_slot_is_battlefield_land(targets, false)
+            && ctx.current_ability.is_some_and(|a| a.event == "activate" && a.active_zone == "battlefield")
+            && ctx.has_capability("continuous.basic_land_type.fixed_setting")
+            && ctx.has_capability("continuous.resolution.fixed_target_basic_land_type")
+            && ctx.has_capability("target.revalidate_resolution")
+        {
+            return Ok(Some(Operation::ChooseBasicLandType {
+                choices: vec![BasicLandType::Island],
+                targets: BasicLandTypeTargetSet::Target0,
+            }));
+        }
         return Err(err(format!(
             "target basic land type override (`{basic_type}`, duration `{duration}`, retain_other_land_types={retain_other}) requires CR 305.7 land-subtype replacement and duration support on TimedModifier"
         )));
@@ -643,10 +668,18 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
                 "single `card_type` modifier with nonzero power/toughness delta requires combined stat+type support on ModifyTargetCharacteristics",
             ));
         }
-        if duration == "zone_object" {
-            return Err(err(
-                "single `card_type` modifier with duration `zone_object` requires duration support on ModifyTargetCharacteristics",
-            ));
+        if duration == "zone_object"
+            && !(targets.len() == 1 && ctx.has_capability("target.revalidate_resolution")
+                && ctx.has_capability("continuous.resolution.fixed_target_card_type_addition")
+                && ctx.current_ability.is_some_and(|a| a.event == "activate" && a.active_zone == "battlefield")
+                && map.len() == 4 && str_field(map, "card") == Some("$target.0")
+                && str_field(map, "op") == Some("apply_source_characteristics_until_end_of_turn")
+                && map.get("schema_version").and_then(Value::as_u64) == Some(20)
+                && map.get("characteristics") == Some(&serde_json::json!({
+                    "card_type":"Artifact", "duration":"zone_object", "power":0, "toughness":0
+                })))
+        {
+            return Err(err("zone_object addition requires the exact persistent artifact activation"));
         }
         if !retain_types {
             return Err(err(
@@ -654,7 +687,10 @@ pub(crate) fn try_lower_single_type_characteristics_v6(
             ));
         }
         let op = Operation::ModifyTargetCharacteristics {
+            until_controller_next_turn: false,
             target: 0,
+            derived_base: None,
+            persistent: duration == "zone_object",
             base_power: None,
             base_toughness: None,
             card_types: Some(vec![card_type]),

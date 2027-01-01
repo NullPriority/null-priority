@@ -37,7 +37,7 @@ pub(super) fn departure_demands(
         && child.slot == 0
         && let Some(next) = super::next_operation(catalog, entry)?
     {
-        if is_creature_exile_body(next) {
+        if is_creature_exile_body(next) || graveyard_creature_exile_token(next).is_some() {
             let Some(Target::Object { object }) = entry.object.targets.first() else {
                 return Err(invalid_state("graveyard result lost its exact target"));
             };
@@ -87,6 +87,31 @@ pub(super) fn departure_demands(
 fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDemand>)> {
     let (target, quantities) = match body {
         [
+            Operation::DestructionBatch { batch },
+            Operation::ModifySourceDynamic {
+                power: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                    slot: 0, characteristic: crate::game::artifacts::quantity::PaidObjectCharacteristic::ManaValue,
+                }),
+                toughness: AmountExpr::Fixed(0), keywords,
+            },
+        ] if keywords.is_empty() && batch.recipients == (RecipientRef::AnnouncedTarget { slot: 0 }) => {
+            (0, vec![QuantityDemand::DestroyedTargetManaValue])
+        }
+        [Operation::Exile { target: 0 }, Operation::CreateToken {
+            recipient: Some(RecipientRef::TargetOwner { slot: 0 }), ..
+        }] => (0, Vec::new()),
+        [
+            Operation::DestructionBatch { batch },
+            Operation::CreateTokenAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                    slot, characteristic: crate::game::artifacts::quantity::PaidObjectCharacteristic::ManaValue,
+                }),
+                recipient: None | Some(RecipientRef::Controller), ..
+            },
+        ] if batch.recipients == (RecipientRef::AnnouncedTarget { slot: *slot }) => {
+            (*slot, vec![QuantityDemand::DestroyedTargetManaValue])
+        }
+        [
             Operation::Exile { target }
             | Operation::Destroy { target }
             | Operation::MoveToOwnerLibrary { target, .. },
@@ -113,7 +138,9 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
             ..,
         ] if target == slot => (*target, Vec::new()),
         [
-            Operation::Exile { target },
+            Operation::Exile { target }
+            | Operation::Destroy { target }
+            | Operation::ReturnToHand { target },
             Operation::DrawFor {
                 recipient: RecipientRef::TargetController { slot },
                 ..
@@ -131,6 +158,10 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
         [
             Operation::ShuffleTargetIntoOwnerLibrary { target },
             Operation::RevealLibraryTopFor {
+                recipient: RecipientRef::TargetOwner { slot },
+            }
+            | Operation::DrawFor {
+                amount: 2,
                 recipient: RecipientRef::TargetOwner { slot },
             },
             ..,
@@ -242,6 +273,18 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
     Some((target, quantities))
 }
 
+pub(super) fn is_shuffle_owner_draw_body(
+    targets: &[TargetRequirement],
+    instructions: &[Operation],
+) -> bool {
+    matches!(targets, [TargetRequirement::Object { predicate }]
+        if predicate.zones == [Zone::Battlefield] && predicate.types_none == [CardType::Land])
+        && matches!(instructions, [
+            Operation::ShuffleTargetIntoOwnerLibrary { target: 0 },
+            Operation::DrawFor { amount: 2, recipient: RecipientRef::TargetOwner { slot: 0 } }
+        ])
+}
+
 pub(super) fn is_retained_draw_body(
     targets: &[TargetRequirement],
     instructions: &[Operation],
@@ -260,6 +303,57 @@ pub(super) fn is_retained_draw_body(
         )
 }
 
+pub(super) fn exile_opponent_top_for_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    owner: SeatId,
+) -> Result<bool, Error> {
+    exile_foreign_top(state, catalog, entry, owner, false)
+}
+
+pub(super) fn exile_attacking_opponent_top(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, owner: SeatId,
+) -> Result<bool, Error> {
+    exile_foreign_top(state, catalog, entry, owner, true)
+}
+
+fn exile_foreign_top(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, owner: SeatId, attacking: bool,
+) -> Result<bool, Error> {
+    let actor = entry.object.controller;
+    if owner == actor || !state.player(owner).is_ok_and(|seat| seat.in_game) {
+        return Err(invalid_state("exile permission lost its opponent target"));
+    }
+    let Some(top) = state.top_of_library(owner) else {
+        return Ok(false);
+    };
+    let proposal = ZoneProposal::for_object(state, top, Zone::Exile, None)
+        .map_err(|error| effect_error(entry, error))?;
+    let events::ZoneProgress::Complete(draft) =
+        events::prepare_zone_change(state, catalog, vec![proposal])
+            .map_err(|error| effect_error(entry, error))?
+    else {
+        return Err(invalid_state("opponent top exile requires a destination continuation"));
+    };
+    let arrivals = events::commit_zone_change_with_demands(
+        state, catalog, draft, std::collections::BTreeMap::from([(top, DepartureDemand::default())]),
+    ).map_err(|error| effect_error(entry, error))?;
+    if !matches!(arrivals.as_slice(), [arrival] if arrival.previous == top) {
+        return Err(invalid_state("opponent top departure changed before permission issuance"));
+    }
+    let proof = if attacking {
+        events::publish_attacking_opponent_top(state, actor, owner, &arrivals, super::cause(entry))
+    } else {
+        events::publish_opponent_top_for_turn(state, actor, owner, &arrivals, super::cause(entry))
+    }
+        .map_err(|error| effect_error(entry, error))?;
+    if !proof.arrivals().is_empty() {
+        state.bank_play_permissions(&proof).map_err(|error| effect_error(entry, error))?;
+    }
+    Ok(true)
+}
+
 pub(super) fn exile_top_and_permit(
     state: &mut State,
     catalog: &Catalog,
@@ -267,13 +361,13 @@ pub(super) fn exile_top_and_permit(
     count: usize,
     graveyard_free: bool,
     duration: crate::game::artifacts::library::ImpulseDuration,
-) -> Result<(), Error> {
+) -> Result<Vec<ObjectRef>, Error> {
     let actor = entry.object.controller;
     let cards = state
         .scry_candidates(actor, count)
         .map_err(|error| effect_error(entry, error))?;
     if cards.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let price = if graveyard_free {
         let event = entry
@@ -345,7 +439,7 @@ pub(super) fn exile_top_and_permit(
             .bank_play_permissions(&proof)
             .map_err(|error| effect_error(entry, error))?;
     }
-    Ok(())
+    Ok(proof.arrivals().to_vec())
 }
 
 pub(super) fn is_creature_exile_body(operation: &Operation) -> bool {
@@ -364,6 +458,30 @@ pub(super) fn is_creature_exile_body(operation: &Operation) -> bool {
     ]))
 }
 
+/// The result must use the type of the exact card exiled by the first child.
+pub(super) fn graveyard_creature_exile_token(operation: &Operation) -> Option<&str> {
+    let Operation::Sequence { body } = operation else {
+        return None;
+    };
+    let [
+        Operation::Exile { target: 0 },
+        Operation::Conditional {
+            condition: EffectCondition::PriorZoneCardType {
+                slot: 0, origin: Zone::Graveyard, card_type: CardType::Creature,
+            },
+            then_body, else_body,
+        },
+    ] = body.as_slice() else {
+        return None;
+    };
+    match then_body.as_slice() {
+        [Operation::CreateToken {
+            token, count: 1, recipient: None, tapped: false, attacking: false, cleanup: None,
+        }] if else_body.is_empty() => Some(token.as_str()),
+        _ => None,
+    }
+}
+
 /// Select the printed public scope once and send every exact proposal through
 /// the ordinary replacement batch. There is no per-recipient mutation loop.
 pub(super) fn public_moves(
@@ -378,6 +496,54 @@ pub(super) fn public_moves(
     use crate::game::artifacts::object_predicate::ControllerRelation;
     let actor = entry.object.controller;
     let (objects, destination, resolved_controller) = match selection {
+        PublicZoneSelection::CurrentTurnGraveyard { scope } => {
+            use crate::game::artifacts::instruction::CurrentTurnGraveyardReturn as Return;
+            if !events::has_event_time(state) {
+                return Err(invalid_state("graveyard arrivals require a timed journal"));
+            }
+            // Use the exact arrival incarnation. A later move out and back is a new object.
+            let mut arrivals = std::collections::BTreeSet::new();
+            for row in events::journal(state).iter().rev() {
+                let stamp = events::event_time(state, row.id)
+                    .ok_or_else(|| invalid_state("graveyard arrival lost its turn stamp"))?;
+                if stamp.turn_sequence != state.turn_sequence() {
+                    break;
+                }
+                if let events::EventKind::ZoneChanged {
+                    origin: Zone::Battlefield, destination: Zone::Graveyard,
+                    from: Some(previous), to: Some(arrival), ..
+                } = &row.kind {
+                    if previous.id != arrival.id
+                        || previous.incarnation.checked_add(1) != Some(arrival.incarnation)
+                    {
+                        return Err(invalid_state("graveyard arrival changed object identity"));
+                    }
+                    arrivals.insert(*arrival);
+                }
+            }
+            let reanimate = *scope == Return::AllCreaturesToBattlefield;
+            let mut objects = Vec::new();
+            for seat in crate::game::scheduler::apnap_order(state) {
+                if !reanimate && seat != actor {
+                    continue;
+                }
+                for &id in state.objects_in(seat, Zone::Graveyard) {
+                    let card = state.card(id)
+                        .ok_or_else(|| invalid_state("graveyard return lost a card"))?;
+                    let object = card.reference();
+                    if !card.kind.is_card() || !arrivals.contains(&object) {
+                        continue;
+                    }
+                    if *scope == Return::OwnCardsToHand
+                        || current_characteristics(state, catalog, object)?
+                            .is_some_and(|facts| facts.has_type(CardType::Creature))
+                    {
+                        objects.push(object);
+                    }
+                }
+            }
+            (objects, selection.destination(), reanimate.then_some(Some(actor)))
+        }
         PublicZoneSelection::BattlefieldCreaturesToHand => {
             let predicate = ObjectPredicate {
                 zones: vec![Zone::Battlefield],
@@ -1939,6 +2105,32 @@ mod tests {
     }
 
     #[test]
+    fn opponent_top_permission_is_bound_to_one_actor_and_ends_this_turn() {
+        let actor = SeatId(0);
+        let opponent = SeatId(1);
+        let (catalog, mut state) = fixture_two_player(vec![FixtureCard {
+            definition: "30000000-0000-0000-0000-000000000001".into(),
+            owner: opponent, controller: opponent, zone: Zone::Library,
+            tapped: false, commander: false,
+        }]);
+        if !events::has_event_time(&state) {
+            events::enable_event_time(&mut state).unwrap();
+        }
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = actor;
+        state.scheduler.turn.step = crate::game::scheduler::Step::PrecombatMain;
+        let entry = test_entry(actor, None, vec![Target::Player { seat: opponent }]);
+        assert!(exile_opponent_top_for_turn(&mut state, &catalog, &entry, actor).is_err());
+        assert!(exile_opponent_top_for_turn(&mut state, &catalog, &entry, opponent).unwrap());
+        assert!(!exile_opponent_top_for_turn(&mut state, &catalog, &entry, opponent).unwrap());
+        assert_eq!(state.play_permission_sources(actor).count(), 1);
+        assert_eq!(state.play_permission_sources(opponent).count(), 0);
+        assert_eq!(state.objects_in(opponent, Zone::Exile).len(), 1);
+        state.expire_play_permissions_at_cleanup(actor, 0);
+        assert_eq!(state.play_permission_sources(actor).count(), 0);
+    }
+
+    #[test]
     fn public_moves_filtered_battlefield_controller_and_exclude_source() {
         let creature_id = "30000000-0000-0000-0000-000000000001";
         let land_id = "30000000-0000-0000-0000-000000000003";
@@ -2060,6 +2252,44 @@ mod tests {
         let proposals = public_moves(&state, &catalog, &entry, &selection).unwrap();
         assert_eq!(proposals.len(), 1);
         assert_eq!(proposals[0].object, stolen_ref);
+    }
+
+    #[test]
+    fn current_turn_returns_only_the_live_graveyard_incarnation() {
+        use crate::game::artifacts::instruction::CurrentTurnGraveyardReturn as Return;
+        let creature = "30000000-0000-0000-0000-000000000001";
+        let artifact = "30000000-0000-0000-0000-000000000002";
+        let fixture = |id: &str, owner| FixtureCard {
+            definition: id.into(), owner, controller: owner, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        };
+        let (catalog, mut state) = fixture_two_player(vec![
+            fixture(creature, SeatId(0)), fixture(artifact, SeatId(0)),
+            fixture(creature, SeatId(1)), fixture(creature, SeatId(1)),
+        ]);
+        let entry = test_entry(SeatId(0), None, Vec::new());
+        let moves = |state: &State, scope| public_moves(state, &catalog, &entry,
+            &PublicZoneSelection::CurrentTurnGraveyard { scope });
+        assert!(moves(&state, Return::OwnCardsToHand).is_err());
+        events::enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.step_occurrence = 1;
+        let proposals = state.battlefield().map(|card|
+            ZoneProposal::for_object(&state, card.reference(), Zone::Graveyard, None).unwrap()
+        ).collect();
+        let arrivals = events::move_zones(&mut state, &catalog, proposals).unwrap();
+        let stale = arrivals.iter().find(|row| row.departure.owner == SeatId(1)).unwrap().object;
+        let out = ZoneProposal::for_object(&state, stale, Zone::Hand, None).unwrap();
+        let hand = events::move_zone(&mut state, &catalog, out).unwrap().object;
+        let back = ZoneProposal::for_object(&state, hand, Zone::Graveyard, None).unwrap();
+        events::move_zone(&mut state, &catalog, back).unwrap();
+        assert_eq!(moves(&state, Return::OwnCardsToHand).unwrap().len(), 2);
+        assert_eq!(moves(&state, Return::OwnCreaturesToHand).unwrap().len(), 1);
+        let all = moves(&state, Return::AllCreaturesToBattlefield).unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().all(|p| p.destination == Zone::Battlefield && p.controller == Some(SeatId(0))));
+        state.scheduler.turn.number = 2;
+        assert!(moves(&state, Return::OwnCardsToHand).unwrap().is_empty());
     }
 
     #[test]
@@ -2786,6 +3016,37 @@ mod tests {
             },
         ];
         assert_eq!(departure_demands_for_body(&wrong_move), None);
+    }
+
+    #[test]
+    fn mana_value_token_demand_requires_same_destroyed_slot() {
+        use crate::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
+        use crate::game::artifacts::quantity::PaidObjectCharacteristic;
+        let tokens = Operation::CreateTokenAmount {
+            token: "token".into(),
+            recipient: None, tapped: false, attacking: false, cleanup: None,
+            amount: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                slot: 0, characteristic: PaidObjectCharacteristic::ManaValue,
+            }),
+        };
+        for regeneration in [RegenerationPolicy::Allowed, RegenerationPolicy::Prohibited] {
+            let destroy = |slot| Operation::DestructionBatch {
+                batch: DestructionBatch { recipients: RecipientRef::AnnouncedTarget { slot }, regeneration }
+            };
+            let pump = Operation::ModifySourceDynamic {
+                power: AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                    slot: 0, characteristic: PaidObjectCharacteristic::ManaValue,
+                }),
+                toughness: AmountExpr::Fixed(0), keywords: vec![],
+            };
+            assert_eq!(departure_demands_for_body(&[destroy(0), pump.clone()]),
+                Some((0, vec![QuantityDemand::DestroyedTargetManaValue])));
+            assert_eq!(departure_demands_for_body(&[destroy(1), pump]), None);
+            assert_eq!(departure_demands_for_body(&[destroy(0), tokens.clone()]),
+                Some((0, vec![QuantityDemand::DestroyedTargetManaValue])));
+            assert_eq!(departure_demands_for_body(&[destroy(1), tokens.clone()]), None);
+        }
+        assert_eq!(departure_demands_for_body(&[Operation::Exile {target:0}, tokens]), None);
     }
 
     #[test]

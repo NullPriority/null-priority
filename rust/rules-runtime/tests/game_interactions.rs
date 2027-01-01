@@ -2932,6 +2932,7 @@ mod v6_interaction_witnesses {
                     id: format!("{SYNTH_GEAR_SMITH}:cost"),
                     kind: AbilityKind::CastCost {
                         modifier: CastCostModifier {
+                            rule: None,
                             predicate: equip_predicate.clone(),
                             generic_reduction: 1,
                             generic_increase: 0,

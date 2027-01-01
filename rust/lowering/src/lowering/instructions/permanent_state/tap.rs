@@ -42,8 +42,8 @@ fn require_exact_keys(op: &str, map: &Map<String, Value>, expected: &[&str]) -> 
 ///   - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 1, "prohibit_next_untap": true}` (1: Tamiyo, Compleated Sage)
 ///   - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 2, "prohibit_next_untap": true}` (11: Snow Day, Sudden Storm, Frost Breath, Chilling Grasp, Will of the Naga, Frostveil Ambush, Said // Done, Decision Paralysis, Adverse Conditions, Tamiyo, Field Researcher, Saiba Trespassers)
 ///
-/// Riders that fail closed explicitly:
-/// - `announced_target_count` (8 nodes, e.g. `cast_x_effect_amount` / `selected_target_count`)
+/// Announced cardinalities use `lower_announced_tap` with a validated target group.
+/// Other riders that fail closed explicitly:
 /// - `grouped_controller_tap_state_version` (1 node)
 /// - `$target_group.*` bindings (1 node)
 /// - non-boolean `prohibit_next_untap` or extra unsupported keys
@@ -125,6 +125,77 @@ pub(crate) fn lower_tap_targets(
         .map(|slot| Operation::TapTarget { target: slot })
         .collect();
     Ok(Operation::Sequence { body })
+}
+
+/// Dynamic cardinality belongs to the target group. Never synthesize a fixed
+/// number of slots from X or from the current battlefield.
+pub(crate) fn lower_announced_tap(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+    use serde_json::json;
+    require_exact_keys("tap_targets", map,
+        &["op", "cards", "announced_target_count", "maximum_targets"])?;
+    let [group] = groups else {
+        return Err(err("announced tap requires exactly one group"));
+    };
+    let ability = ctx.current_ability.ok_or_else(|| err("announced tap requires an ability"))?;
+    if ctx.schema_version < 6
+        || ctx.instruction_child_depth != 0
+        || ctx.current_instruction_index != Some(0)
+        || ability.effects.first().and_then(Value::as_object) != Some(map)
+        || !targets.is_empty()
+        || group.id != TargetGroupId(0)
+        || group.division.is_some()
+        || group.division_spec.is_some()
+        || !group.requirement.is_battlefield_object()
+        || str_field(map, "op") != Some("tap_targets")
+        || str_field(map, "cards") != Some("$targets")
+        || map["announced_target_count"].as_bool() != Some(true)
+        || !["permanent.tap.effect", "target.revalidate_resolution",
+            "resolution.effect.fixed_homogeneous_target_set"]
+            .iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("announced tap requires an undivided battlefield target group"));
+    }
+    let spell = (ability.event.as_str(), ability.active_zone.as_str()) == ("resolve", "stack")
+        && match ability.effects.as_slice() {
+            [_] => true,
+            [_, follow] if ctx.has_capability("resolution.effect_sequence.fixed_clauses") => {
+                (ctx.has_capability("library.scry.fixed_controller")
+                    && follow == &json!({"op":"scry","count":1,"player":"$controller"}))
+                    || (ctx.has_capability("life.change.effect")
+                        && follow == &json!({"op":"lose_life","player":"$controller",
+                            "amount":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}}))
+            }
+            _ => false,
+        };
+    let activation = ability.effects.len() == 1
+        && (ability.event.as_str(), ability.active_zone.as_str()) == ("activate", "battlefield")
+        && ctx.has_capability("activation.mana_cost.announced_x");
+    let exact_x = matches!(group.count, TargetCount::AnnouncedX {
+        minimum: 0, coefficient: 1, up_to: false
+    }) && !group.distinct_controllers
+        && (activation || spell)
+        && ctx.has_capability("target.cardinality.mana_announced_x")
+        && ctx.has_capability("quantity_expression.declared_effect_amount")
+        && map["maximum_targets"] == json!({
+            "kind":"cast_x_effect_amount","schema_version":1,"coefficient":1
+        });
+    let selected = matches!(group.count, TargetCount::AnyNumber { minimum: 0 })
+        && group.distinct_controllers
+        && ability.effects.len() == 1
+        && (ability.event.as_str(), ability.active_zone.as_str()) == ("creature.attacks", "battlefield")
+        && ctx.has_capability("target.cardinality.any_number")
+        && ctx.has_capability("target.set.one_per_player")
+        && map["maximum_targets"] == json!({"kind":"selected_target_count","schema_version":1});
+    if !exact_x && !selected {
+        return Err(err("announced tap count does not match its target group"));
+    }
+    Ok(Operation::SetAnnouncedTargetsTapped { tapped: true })
 }
 
 fn is_battlefield_permanent_target(targets: &[TargetRequirement]) -> bool {
@@ -386,6 +457,46 @@ mod tests {
         match value {
             Value::Object(map) => map,
             other => panic!("expected JSON object, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn announced_tap_keeps_exact_x_and_distinct_controller_counts_separate() {
+        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        let (record, program) = make_ctx_data();
+        for x in [true, false] {
+            let mut group = TargetGroup::new(TargetGroupId(0), creature_target(), if x {
+                TargetCount::AnnouncedX { minimum: 0, coefficient: 1, up_to: false }
+            } else {
+                TargetCount::AnyNumber { minimum: 0 }
+            });
+            group.distinct_controllers = !x;
+            let mut map = as_map(json!({"op":"tap_targets", "cards":"$targets",
+                "announced_target_count":true, "maximum_targets":{"schema_version":1,"kind":"selected_target_count"}}));
+            if x {
+                map.insert("maximum_targets".into(), json!({"schema_version":1,"kind":"cast_x_effect_amount","coefficient":1}));
+            }
+            let mut ab = AbilityIR::default();
+            ab.active_zone = "battlefield".into();
+            ab.event = if x { "activate" } else { "creature.attacks" }.into();
+            ab.effects = vec![Value::Object(map.clone())];
+            ab.capability_dependencies = ["permanent.tap.effect", "target.revalidate_resolution",
+                "resolution.effect.fixed_homogeneous_target_set", "target.cardinality.any_number",
+                "target.set.one_per_player", "activation.mana_cost.announced_x",
+                "target.cardinality.mana_announced_x", "quantity_expression.declared_effect_amount"]
+                .into_iter().map(String::from).collect();
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_instruction_index = Some(0);
+            ctx.current_ability = Some(&ab);
+            let lower = |map: &Map<String, Value>, group: &TargetGroup| {
+                lower_announced_tap(&ctx, map, &[], std::slice::from_ref(group))
+            };
+            assert_eq!(lower(&map, &group).unwrap(), Operation::SetAnnouncedTargetsTapped { tapped: true });
+            group.distinct_controllers = x;
+            assert!(lower(&map, &group).is_err());
+            group.distinct_controllers = !x;
+            map.insert("prohibit_next_untap".into(), json!(true));
+            assert!(lower(&map, &group).is_err());
         }
     }
 

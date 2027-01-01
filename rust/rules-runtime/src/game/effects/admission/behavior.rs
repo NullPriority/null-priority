@@ -32,8 +32,29 @@ pub(super) fn validate_behavior(
         )));
     }
     match operation {
+        Operation::CounterAbilityAndDestroySource => {
+            if !matches!(ability.kind, AbilityKind::Triggered {
+                event: crate::game::artifacts::TriggerEvent::SelfEnteredBattlefield
+            }) || !matches!(targets, [target] if target.is_artifact_or_enchantment_ability())
+                || !matches!(ability.instructions.as_slice(), [Operation::CounterAbilityAndDestroySource])
+                || !ability.modes.is_empty()
+            {
+                return Err(invalid_artifact("countered-source destruction requires a single entry trigger"));
+            }
+        }
+        Operation::CounterSpellIfColor { .. } => {
+            operation.validate()?;
+            if targets.len() != 1 || !matches!(ability.kind, AbilityKind::Spell) {
+                return Err(invalid_artifact("conditional counter needs one resolving spell target"));
+            }
+        }
         Operation::CounterStackTarget { target, .. }
         | Operation::CounterStackFollowup { target, .. } => {
+            if matches!(operation, Operation::CounterStackFollowup { follow_if_uncounterable: true, .. })
+                && !matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
+            {
+                return Err(invalid_artifact("counter followup needs one other spell on the stack"));
+            }
             let allowed_kind = matches!(ability.kind, AbilityKind::Spell)
                 || (catalog.schema_version() >= 6
                     && (matches!(ability.kind, AbilityKind::Triggered { .. })
@@ -114,7 +135,7 @@ pub(super) fn validate_behavior(
                         | RecipientRef::AllPlayers
                         | RecipientRef::Opponents
                 ) && !(catalog.schema_version() >= 6
-                    && matches!(value, RecipientRef::AnnouncedTarget { .. }))
+                    && matches!(value, RecipientRef::AnnouncedTarget { .. } | RecipientRef::TargetOwner { slot: 0 }))
             }) {
                 return Err(invalid_artifact(
                     "token creation has an unsupported controller binding",
@@ -184,6 +205,34 @@ pub(super) fn validate_behavior(
             return Err(invalid_artifact(
                 "madness cast choice requires a triggered exile frame",
             ));
+        }
+        Operation::OptionalControlled { optional }
+            if matches!(optional.body.as_slice(), [Operation::PlaceCountersOnSet { .. } | Operation::AddEventObjectCounters { .. }]) =>
+        {
+            use crate::game::artifacts::instruction::EventCounterBinding;
+            use crate::game::events::{Timing, ZoneTiming};
+            let AbilityKind::Triggered { event } = &ability.kind else {
+                return Err(invalid_artifact("optional event counters need a triggered ability"));
+            };
+            let timing_ok = match optional.body.as_slice() {
+                [Operation::AddEventObjectCounters { binding:EventCounterBinding::CounterObject,.. }] =>
+                    matches!(event.subscriptions(),[sub] if matches!(&sub.timing,
+                        Timing::Tap { subject:events::SubjectRelation::Source, becomes_tapped:true, .. })),
+                _ => matches!(event,TriggerEvent::EnteredBattlefield { .. })
+                    || (!event.subscriptions().is_empty() && event.subscriptions().iter().all(|s|
+                        matches!(&s.timing, Timing::Zone { transition:ZoneTiming::Enter,.. }
+                            | Timing::ZoneFiltered { transition:ZoneTiming::Enter,.. }))),
+            };
+            if catalog.schema_version() < 6 || !targets.is_empty() || !target_groups.is_empty()
+                || !optional.has_controller_trigger_body() || !timing_ok
+            {
+                return Err(invalid_artifact("optional counter event does not match its subject"));
+            }
+        }
+        Operation::CreateTokenWithTemporaryHaste { token, .. } => {
+            if !is_resolving_kind(&ability.kind) || !catalog.token(token).is_some_and(is_creature_token) {
+                return Err(invalid_artifact("temporary haste requires a resolving creature token effect"));
+            }
         }
         Operation::CreateTokenAttackThisCombat { token } => {
             let creature = catalog.token(token).is_some_and(is_creature_token);
@@ -264,6 +313,22 @@ pub(super) fn validate_behavior(
                     ability.id
                 )));
             }
+            if batch.losers == RecipientRef::OccurrenceOwner {
+                let bound = matches!(&ability.kind,
+                    AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }
+                        if sub.source == events::SourceRoster::Battlefield
+                        && sub.cardinality == events::Cardinality::EachMember
+                        && matches!(sub.timing, events::Timing::Zone {
+                            transition: events::ZoneTiming::PutIntoGraveyard, ..
+                        }));
+                if !bound || !targets.is_empty() || !target_groups.is_empty()
+                    || ability.instructions.len() != 1
+                    || !matches!(batch.amount, crate::game::artifacts::quantity::AmountExpr::Fixed(1..))
+                    || !matches!(batch.gain, crate::game::artifacts::recipient::CompanionGain::None)
+                {
+                    return Err(invalid_artifact("owner loss requires a single permanent graveyard trigger"));
+                }
+            }
             if batch.losers == RecipientRef::OccurrenceController
                 && !is_occurrence_controller_binding(catalog.schema_version(), &ability.kind)
             {
@@ -287,12 +352,156 @@ pub(super) fn validate_behavior(
                 && !(catalog.schema_version() >= 6
                     && matches!(
                         targets.get(usize::from(slot)),
-                        Some(TargetRequirement::OpponentPlayer)
+                        Some(TargetRequirement::OpponentPlayer
+                        | TargetRequirement::PlayerLostLifeThisTurn
+                        | TargetRequirement::PlayerDamagedBySourceThisTurn)
                     ))
             {
                 return Err(invalid_artifact(
                     "scoped life target must name a declared player slot",
                 ));
+            }
+        }
+        Operation::ChooseCardsApnap { selection }
+            if selection.players == RecipientRef::DeclaredAttack
+                && matches!(&ability.kind, AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(sub),
+                } if matches!(sub.timing, events::Timing::Unblocked { .. })) =>
+        {
+            use crate::game::artifacts::instruction::OptionalPaymentCost;
+            use crate::game::artifacts::{ApnapAction, ApnapZone};
+            let exact_frame = matches!(&ability.kind, AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(events::Subscription {
+                    source: events::SourceRoster::Battlefield,
+                    timing: events::Timing::Unblocked { subject: events::AttackSubject::Source },
+                    cardinality: events::Cardinality::EachMember,
+                    limit: None, intervening: None,
+                }),
+            });
+            let exact_body = match (selection.count, ability.instructions.as_slice()) {
+                (1, [discard]) => discard == operation,
+                (3, [Operation::OfferOptionalPayment {
+                    payer: RecipientRef::Controller,
+                    cost: OptionalPaymentCost::SacrificeSource,
+                    mandatory: false, then_body, else_body,
+                }]) => then_body.as_slice() == std::slice::from_ref(operation) && else_body.is_empty(),
+                _ => false,
+            };
+            if catalog.schema_version() < 6 || !exact_frame || !exact_body
+                || !targets.is_empty() || !target_groups.is_empty() || ability.has_mode_shape()
+                || !selection.hidden || selection.zone != ApnapZone::Hand
+                || selection.action != ApnapAction::Discard
+                || selection.count_expr.is_some() || selection.minimum.is_some()
+                || selection.alternative_discard.is_some()
+                || selection.predicate != (ObjectPredicate {
+                    zones: vec![Zone::Hand], ..ObjectPredicate::default()
+                })
+            {
+                return Err(invalid_artifact("unblocked discard requires its exact private discard body"));
+            }
+        }
+        Operation::ChooseCardsApnap { selection }
+            if selection.players == RecipientRef::DeclaredAttack
+                && !super::predicates::is_attack_occurrence_binding(catalog.schema_version(), &ability.kind) =>
+        {
+            use crate::game::artifacts::{ApnapAction, ApnapZone, CardType};
+            let mut expected = ObjectPredicate::default();
+            match (selection.zone, selection.action, selection.hidden) {
+                (ApnapZone::Hand, ApnapAction::Discard, true) => expected.zones.push(Zone::Hand),
+                (ApnapZone::Battlefield, ApnapAction::Sacrifice, false) => {
+                    expected.zones.push(Zone::Battlefield);
+                    expected.types_all.push(CardType::Land);
+                }
+                _ => return Err(invalid_artifact("unsupported blocked-attacker selection")),
+            }
+            if !is_defending_player_occurrence_binding(catalog.schema_version(), &ability.kind)
+                || !targets.is_empty() || !target_groups.is_empty() || selection.predicate != expected
+                || selection.count != 1 || selection.minimum.is_some() || selection.count_expr.is_some()
+                || selection.alternative_discard.is_some()
+            {
+                return Err(invalid_artifact("defending-player selection lacks its blocked-attacker frame"));
+            }
+        }
+        Operation::CommittedSacrifice { spec } => {
+            use crate::game::artifacts::private_selection::SacrificeFollowup;
+            let admitted = match &spec.followup {
+                SacrificeFollowup::PowerLifeDraw { .. } => matches!(ability.kind, AbilityKind::Triggered { .. }),
+                SacrificeFollowup::TokenPerSacrifice { .. } =>
+                    matches!(ability.kind, AbilityKind::Triggered { .. } | AbilityKind::Spell),
+                _ => return Ok(()),
+            };
+            if !admitted || !targets.is_empty() || !target_groups.is_empty() || catalog.schema_version() < 6 {
+                return Err(invalid_artifact("committed creature result requires its untargeted frame"));
+            }
+            spec.validate()?;
+        }
+        Operation::ChooseCardsApnap { selection } => {
+            use crate::game::artifacts::{ApnapAction, ApnapZone, CardType};
+            use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+            if matches!(selection.action, ApnapAction::DiscardDrawCount | ApnapAction::DiscardGreatestLifeLoss) {
+                let timing = match (&ability.kind, selection.action) {
+                    (AbilityKind::Spell, ApnapAction::DiscardDrawCount) => true,
+                    (AbilityKind::Triggered { event }, ApnapAction::DiscardGreatestLifeLoss) =>
+                        matches!(event, TriggerEvent::DamageDealt { combat: Some(true), .. })
+                            || (event.subscriptions().len() == 1 && matches!(&event.subscriptions()[0].timing,
+                                events::Timing::SelfCombatDamage { recipient: events::SelfCombatDamageRecipient::Player, .. })),
+                    _ => false,
+                };
+                if !timing || !targets.is_empty() || !target_groups.is_empty() || ability.instructions.len() != 1
+                    || !ability.modes.is_empty()
+                {
+                    return Err(invalid_artifact("committed discard result requires one exact untargeted instruction"));
+                }
+            }
+            if let ApnapAction::CounterAttackChoice { goad } = selection.action {
+                use crate::game::artifacts::trigger::PlayerRelation;
+                use crate::game::scheduler::Step;
+                let AbilityKind::Triggered { event } = &ability.kind else {
+                    return Err(invalid_artifact("counter choice needs a step trigger"));
+                };
+                let subscriptions = event.subscriptions();
+                let required = if goad { Step::End } else { Step::Upkeep };
+                if !targets.is_empty() || !target_groups.is_empty() || subscriptions.len() != 1
+                    || !matches!(subscriptions[0].timing, events::Timing::Step {
+                        step, player: events::StepPlayer::Controller(PlayerRelation::Controller), ..
+                    } if step == required)
+                {
+                    return Err(invalid_artifact("counter choice lost its controller step"));
+                }
+            }
+            if selection.action == ApnapAction::ExileGreatestManaValue
+                && (!matches!(ability.kind, AbilityKind::Spell)
+                    || !matches!(targets, [TargetRequirement::OpponentPlayer]) || !target_groups.is_empty())
+            {
+                return Err(invalid_artifact("greatest mana exile needs an opponent target"));
+            }
+            if selection.action == ApnapAction::KeepThreeSacrificeRest {
+                let lands = selection.predicate.types_all == [CardType::Land];
+                if !targets.is_empty() || !target_groups.is_empty()
+                    || !(matches!(ability.kind, AbilityKind::Spell) && !lands
+                        || matches!(ability.kind, AbilityKind::Triggered { .. }) && lands)
+                {
+                    return Err(invalid_artifact("keep-three selection differs from its source"));
+                }
+            }
+            if selection.action == ApnapAction::Discard && matches!(
+                selection.count_expr, Some(AmountExpr::Captured(BoundAmountRef::CommittedEventAmount))
+            ) {
+                let AbilityKind::Triggered { event } = &ability.kind else {
+                    return Err(invalid_artifact("damage discard requires a combat trigger"));
+                };
+                let subs = event.subscriptions();
+                if !targets.is_empty() || !target_groups.is_empty()
+                    || selection.players != RecipientRef::ContextPlayer
+                    || selection.zone != ApnapZone::Hand || !selection.hidden
+                    || selection.predicate != (ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() })
+                    || !(matches!(event, TriggerEvent::DamageDealt { combat: Some(true), .. })
+                        || (subs.len() == 1 && matches!(&subs[0].timing, events::Timing::SelfCombatDamage {
+                            recipient: events::SelfCombatDamageRecipient::Player, ..
+                        })))
+                {
+                    return Err(invalid_artifact("damage discard requires the damaged player's own hand"));
+                }
             }
         }
         Operation::DestructionBatch { batch } if !batch.has_closed_recipients() => {
@@ -301,8 +510,9 @@ pub(super) fn validate_behavior(
         Operation::OptionalControlled { optional }
             if matches!(optional.actor, RecipientRef::TargetController { .. }) =>
         {
+            // Result validation also checks the exact destruction, source and search.
             if !optional.has_closed_body()
-                || !matches!(ability.kind, AbilityKind::Spell)
+                || !is_resolving_kind(&ability.kind)
                 || targets.len() != 1
                 || catalog.schema_version() < 6
             {
@@ -343,6 +553,49 @@ pub(super) fn validate_behavior(
             return Err(invalid_artifact(
                 "optional instruction lacks its proved controller or closed free body",
             ));
+        }
+        Operation::OptionalControlled { optional }
+            if matches!(optional.body.as_slice(),
+                [Operation::SetLifeTotal {
+                    value: crate::game::artifacts::instruction::SetLifeTotalValue::SourceChargeCounters,
+                    ..
+                }] | [Operation::GrantDeclarationRestriction {
+                    restriction: crate::game::combat::declaration_rules::DeclarationRestriction::SourceBlockPair { .. },
+                    ..
+                }]) =>
+        {
+            if !super::predicates::is_controlled_land_entry(&ability.kind)
+                || ability.has_mode_shape()
+                || ability.costs.is_some()
+                || ability.instructions.as_slice() != std::slice::from_ref(operation)
+            {
+                return Err(invalid_artifact("optional result requires one controlled land entry"));
+            }
+        }
+        Operation::OptionalControlled { optional }
+            if matches!(optional.body.as_slice(), [Operation::AddSourceCountersAmount { .. }]) =>
+        {
+            use crate::game::artifacts::{CounterKind, DamageRecipientFilter};
+            let AbilityKind::Triggered { event } = &ability.kind else {
+                return Err(invalid_artifact("optional dynamic source counters need a trigger"));
+            };
+            let valid_event = match optional.body.as_slice() {
+                [Operation::AddSourceCountersAmount { kind: CounterKind::Charge, .. }] =>
+                    matches!(event, TriggerEvent::DamageDealtFiltered { filter, batch: false, .. }
+                        if matches!(filter.recipient, DamageRecipientFilter::SourceController)),
+                [Operation::AddSourceCountersAmount { kind: CounterKind::PlusOnePlusOne, .. }] =>
+                    matches!(event, TriggerEvent::EnteredBattlefield { .. } | TriggerEvent::DiesObserverFiltered { .. })
+                    || matches!(event.subscriptions(), [subscription]
+                        if matches!(&subscription.timing,
+                            events::Timing::Zone { transition: events::ZoneTiming::Enter | events::ZoneTiming::Dies, .. }
+                            | events::Timing::ZoneFiltered { transition: events::ZoneTiming::Enter | events::ZoneTiming::Dies, .. })),
+                _ => false,
+            };
+            if catalog.schema_version() < 6 || !targets.is_empty() || !target_groups.is_empty()
+                || !optional.has_closed_body() || !valid_event
+            {
+                return Err(invalid_artifact("optional dynamic counters require the matching event subject"));
+            }
         }
         Operation::AddSourceCounters { .. } | Operation::AddSourceCountersAmount { .. }
             if !matches!(ability.kind, AbilityKind::Triggered { .. })
@@ -436,7 +689,8 @@ pub(super) fn validate_modifiers(
                 ));
             }
         }
-        Operation::ModifySelectionDynamic {
+        Operation::ModifySelectionAsymmetric { predicate, keywords, .. }
+        | Operation::ModifySelectionDynamic {
             predicate,
             keywords,
             ..
@@ -445,6 +699,20 @@ pub(super) fn validate_modifiers(
                 predicate,
                 "dynamic selection modifier predicate is outside the battlefield",
             )?;
+            if let Operation::ModifySelectionAsymmetric { power, .. } = operation {
+                use crate::game::artifacts::quantity::AmountExpr;
+                operation.validate()?;
+                if version < 6
+                    || !is_resolving_kind(&ability.kind)
+                    || (matches!(power, AmountExpr::SourceStat { .. })
+                        && !matches!(ability.kind,
+                            AbilityKind::Triggered { .. } | AbilityKind::Activated { .. }))
+                    || (matches!(power, AmountExpr::Adjusted { .. })
+                        && !matches!(ability.kind, AbilityKind::Spell))
+                {
+                    return Err(invalid_artifact("asymmetric selection requires v6 and cast colors require a spell"));
+                }
+            }
             if (!battlefield_creature(predicate)
                 && !subtype_only_selection_v6(version, predicate))
                 || !super::modifiers::keywords_unique(keywords)
@@ -474,7 +742,38 @@ pub(super) fn validate_modifiers(
             let untargeted = targets.is_empty()
                 && (stack_activation(&ability.kind)
                     || matches!(ability.kind, AbilityKind::Triggered { .. }));
-            if !super::modifiers::keywords_unique(keywords) || !untargeted {
+            use crate::game::artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+            let paired = version >= 6 && stack_activation(&ability.kind)
+                && targets.len() == 1
+                && matches!(instructions, [
+                    Operation::ModifyTargetDynamic {
+                        target: 0, power: AmountExpr::Fixed(0),
+                        toughness: AmountExpr::Adjusted { expr, arithmetic },
+                        keywords: first_keywords, condition: None, up_to: None,
+                    },
+                    Operation::ModifySourceDynamic {
+                        power: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                        toughness: AmountExpr::Fixed(0), keywords: second_keywords,
+                    },
+                ] if matches!(expr.as_ref(), AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                    && *arithmetic == (AmountArithmetic { multiplier: -1, ..AmountArithmetic::default() })
+                    && first_keywords.is_empty() && second_keywords.is_empty());
+            let destroyed_artifact = version >= 6 && stack_activation(&ability.kind)
+                && ability.target_groups.is_empty() && !ability.has_mode_shape()
+                && matches!(targets, [TargetRequirement::Object { predicate }]
+                    if predicate.zones == [crate::game::state::Zone::Battlefield]
+                        && predicate.types_any == [crate::game::artifacts::CardType::Artifact])
+                && matches!(instructions, [
+                    Operation::DestructionBatch { batch },
+                    Operation::ModifySourceDynamic {
+                        power: crate::game::artifacts::quantity::AmountExpr::Captured(
+                            crate::game::artifacts::quantity::BoundAmountRef::TargetCharacteristic {
+                                slot: 0, characteristic: crate::game::artifacts::quantity::PaidObjectCharacteristic::ManaValue,
+                            }),
+                        toughness: crate::game::artifacts::quantity::AmountExpr::Fixed(0), keywords,
+                    }
+                ] if keywords.is_empty() && batch.recipients == (RecipientRef::AnnouncedTarget { slot: 0 }));
+            if !super::modifiers::keywords_unique(keywords) || !(untargeted || paired || destroyed_artifact) {
                 return Err(invalid_artifact(
                     "dynamic source modifier lacks a supported source frame",
                 ));
@@ -595,8 +894,9 @@ pub(super) fn validate_modifiers(
                 ));
             }
         }
-        Operation::ModifyBoundAttackerDynamic { keywords, .. } => {
+        Operation::ModifyBoundAttackerDynamic { keywords, per, .. } => {
             if version < 6
+                || (per.is_some() && !super::predicates::is_attack_occurrence_binding(version, &ability.kind))
                 || !matches!(ability.kind, AbilityKind::Triggered { .. })
                 || !targets.is_empty()
                 || !super::modifiers::keywords_unique(keywords)
@@ -615,7 +915,12 @@ pub(super) fn validate_modifiers(
                 && admits_return_then_indestructible(targets, instructions);
             if !modifier.is_valid()
                 || (version < 6 && !modifier.granted_abilities.is_empty())
-                || !(untargeted || targeted_return)
+                || !(untargeted || targeted_return || (version >= 6
+                    && stack_activation(&ability.kind)
+                    && targets == [TargetRequirement::Creature]
+                    && ability.target_groups.is_empty() && !ability.has_mode_shape()
+                    && matches!(instructions, [Operation::ModifySource { .. },
+                        Operation::ModifyTarget { target: 0, condition: None, .. }])))
             {
                 return Err(invalid_artifact(
                     "fixed source modifier lacks a supported source frame",

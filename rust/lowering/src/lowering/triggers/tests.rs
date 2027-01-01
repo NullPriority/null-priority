@@ -38,6 +38,65 @@ fn run_lower(schema_version: u16, ability: &AbilityIR) -> LoweringResult<Option<
 }
 
 #[test]
+fn permanent_activation_matches_public_types_and_exact_effect() {
+    let mut ability = make_ability("ability.nonmana.activated", "battlefield",
+        Some(json!({"all":[
+            {"field":"player","op":"ne","value":"$source.controller"},
+            {"field":"source_types","op":"contains_any","value":["creature","land"]}
+        ]})), &["current_ability_fragment_required","trigger-event-normalized-public-action"]);
+    ability.effects = vec![json!({"op":"offer_optional_effect","player":"$controller",
+        "effects":[{"op":"draw","player":"$controller","private":true,"count":1}]})];
+    ability.capability_dependencies = [
+        "trigger.effect.fixed_event", "trigger.event.normalized_public_action",
+        "trigger.placement.apnap", "trigger.event.opponent_creature_or_land_nonmana_activation_draw",
+        "effect.choice.optional_fixed","zone.draw.library_to_hand",
+    ].into_iter().map(str::to_string).collect();
+    assert!(run_lower(5, &ability).is_err());
+    let Some(AbilityKind::Triggered { event }) = run_lower(6, &ability).unwrap() else { panic!() };
+    assert!(event.is_closed() && event.requires_v6());
+    assert!(matches!(event.subscriptions()[0].timing,
+        Timing::PermanentAbilityActivated { player: PlayerRelation::Opponent, .. }));
+    ability.effects[0]["effects"][0]["count"] = json!(2);
+    assert!(run_lower(6, &ability).is_err());
+    ability.effects[0]["effects"][0]["count"] = json!(1);
+    ability.event_condition.as_mut().unwrap()["all"][0]["op"] = json!("eq");
+    assert!(run_lower(6, &ability).is_err());
+}
+
+#[test]
+fn monstrous_trigger_consumes_only_exact_source_identity() {
+    let mut ability = make_ability("permanent.designated_monstrous.self", "battlefield", None, &[]);
+    for condition in [None, Some(json!({"field":"card","op":"eq","value":"$source.ref"}))] {
+        ability.event_condition = condition;
+        assert!(matches!(
+            run_lower(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::SelfBecameMonstrous,
+                    cardinality: Cardinality::EachMember,
+                    intervening: None,
+                    limit: None,
+                }),
+            })
+        ));
+        assert!(run_lower(5, &ability).is_err());
+    }
+    for clause in [
+        json!({"field":"card","op":"neq","value":"$source.ref"}),
+        json!({"field":"card","op":"eq","value":"$target.0"}),
+        json!({"field":"card","op":"eq","value":"$source.ref","extra":false}),
+        json!({"all":[source_object_clause(), controller_clause()]}),
+    ] {
+        ability.event_condition = Some(clause);
+        assert!(run_lower(6, &ability).is_err());
+    }
+    ability.event_condition = Some(source_object_clause());
+    ability.trigger_limit = Some(json!({"per_turn":1}));
+    assert!(run_lower(6, &ability).is_err());
+}
+
+#[test]
 fn spell_cast_covers_prowess_caster_relations_and_predicates() {
     let prowess = make_ability(
         "spell.cast",

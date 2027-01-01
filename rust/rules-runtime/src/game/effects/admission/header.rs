@@ -17,6 +17,50 @@ pub(super) fn validate_header(
     instructions: &[Operation],
     target_groups: &[crate::game::artifacts::action_targets::TargetGroup],
 ) -> Result<(), Error> {
+    // A cohort representative carries evidence, not an effect subject.
+    if let AbilityKind::Triggered { event } = &ability.kind
+        && event.subscriptions().iter().any(|sub| matches!(&sub.timing,
+            crate::game::events::Timing::Attack {
+                subject: crate::game::events::AttackSubject::TwoLegendaryAttackers
+                    | crate::game::events::AttackSubject::TwoFlyingAttackers,
+            }
+        ))
+        && (catalog.schema_version() < 6 || ability.has_mode_shape() || event.subscriptions().len() != 1
+            || ability.costs.is_some()
+            || !matches!(instructions, [Operation::Draw { amount: 1 }]
+                | [Operation::AddCountersToTargets { .. }]))
+    {
+        return Err(invalid_artifact("a qualified attack pair requires an independent draw or counter placement"));
+    }
+    if let AbilityKind::Triggered { event } = &ability.kind
+        && event.subscriptions().iter().any(|sub| matches!(
+            &sub.timing,
+            crate::game::events::Timing::Attack {
+                subject: crate::game::events::AttackSubject::QualifiedPlayerBatch { .. },
+            }
+        ))
+        && (catalog.schema_version() < 6
+            || event.subscriptions().len() != 1
+            || ability.costs.is_some()
+            || ability.has_mode_shape()
+            || !target_groups.is_empty()
+            || !targets.is_empty()
+            || !matches!(instructions,
+                [Operation::Draw { amount: 1 }]
+                | [Operation::CreateToken {
+                    count: 1,
+                    recipient: None,
+                    tapped: false,
+                    attacking: false,
+                    cleanup: None,
+                    ..
+                }]
+            ))
+    {
+        return Err(invalid_artifact(
+            "per-player attack batches cannot bind their representative attacker",
+        ));
+    }
     if matches!(ability.kind, AbilityKind::GrantedEquip { .. }) {
         if catalog.schema_version() < 6 {
             return Err(invalid_artifact(
@@ -36,6 +80,48 @@ pub(super) fn validate_header(
             )));
         }
         return Ok(());
+    }
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    if target_groups.iter().any(|group| group.count == TargetCount::UpToSourceVerse) {
+        use crate::game::artifacts::{ActivationAccess, ActivationResult, CardType, ManaColor, ObjectPredicate};
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+        use crate::game::state::Zone;
+        let bad = || invalid_artifact("invalid verse activation source, price, or destruction domain");
+        let AbilityKind::Activated { activation } = &ability.kind else { return Err(bad()) };
+        let [group] = target_groups else { return Err(bad()) };
+        let [Operation::DestroyTargets { targets: slots, regeneration, announced_target_count:true }] =
+            instructions else { return Err(bad()) };
+        let TargetRequirement::Object { predicate } = &group.requirement else { return Err(bad()) };
+        let (generic, color, expected) = match predicate.types_any.as_slice() {
+            [CardType::Land] => (0, ManaColor::Red, RegenerationPolicy::Allowed),
+            [CardType::Artifact, CardType::Enchantment] => (0, ManaColor::White, RegenerationPolicy::Allowed),
+            [CardType::Creature] => (1, ManaColor::Black, RegenerationPolicy::Prohibited),
+            _ => return Err(bad()),
+        };
+        let mut price = [0; 6];
+        price[color.index()] = 1;
+        let expected_group = TargetGroup::new(TargetGroupId(0), TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones:vec![Zone::Battlefield], types_any:predicate.types_any.clone(),
+                colors_none:if expected == RegenerationPolicy::Prohibited { vec![ManaColor::Black] } else { vec![] },
+                ..Default::default()
+            }
+        }, TargetCount::UpToSourceVerse);
+        if group != &expected_group || !slots.is_empty() || *regeneration != expected
+            || ability.has_mode_shape() || ability.costs.is_some()
+            || activation.access != ActivationAccess::BattlefieldController
+            || activation.timing != crate::game::artifacts::ActivationTiming::Priority
+            || !activation.requirements.is_empty() || activation.spend_restriction.is_some()
+            || activation.result != ActivationResult::Stack || !activation.cost.sacrifice_source
+            || activation.cost.exile_source || activation.cost.discard_source
+            || activation.cost.life_payment != 0 || activation.cost.energy_payment != 0
+            || activation.cost.loyalty_delta.is_some() || activation.cost.crew_power.is_some()
+            || activation.cost.selected_cost.is_some() || activation.cost.station.is_some()
+            || activation.cost.tap_source || activation.cost.untap_source
+            || activation.cost.mana.generic != generic || activation.cost.mana.colored != price
+        {
+            return Err(bad());
+        }
     }
     if !target_groups.is_empty() {
         if catalog.schema_version() < 6 {
@@ -63,6 +149,12 @@ pub(super) fn validate_header(
                 )));
             }
             group.validate().map_err(invalid_artifact)?;
+            if group.division_spec.as_ref().is_some_and(|division|
+                division.kind == crate::game::artifacts::action_targets::TargetDivisionKind::Counters)
+                && !matches!(instructions, [Operation::DistributeCounters { .. }])
+            {
+                return Err(invalid_artifact("counter division must consume its actual declared shares"));
+            }
             if let crate::game::artifacts::action_targets::TargetCount::PaidAddon { slot, .. } =
                 group.count
                 && !ability
@@ -161,6 +253,16 @@ pub(super) fn validate_header(
             ability.id
         )));
     }
+    if targets.iter().any(TargetRequirement::requires_creature_partner)
+        && (catalog.schema_version() < 6 || !matches!(ability.kind, AbilityKind::Spell)
+            || ability.effective_mode_bounds() != Some((1, 1))
+            || !target_groups.is_empty() || targets.len() != 2
+            || targets.iter().any(|target| *target != TargetRequirement::shared_creature_return())
+            || !matches!(instructions, [Operation::ReturnToHandTargets { targets: slots }]
+                if slots.as_slice() == [0, 1]))
+    {
+        return Err(invalid_artifact("shared creature type requires the exact two-card return mode"));
+    }
     let opening_hand_reveal = catalog.schema_version() >= 6
         && matches!(ability.kind, AbilityKind::OpeningHandReveal { .. });
     if !is_resolving_kind(&ability.kind)
@@ -212,6 +314,61 @@ pub(super) fn validate_root(
     previous: Option<&Operation>,
     enclosing_choose_target: Option<usize>,
 ) -> Result<bool, Error> {
+    use crate::game::artifacts::{CardType, TriggerEvent};
+    if matches!(operation, Operation::ReanimateAfterMill) && !(catalog.schema_version() >= 6
+        && matches!(ability.kind, AbilityKind::Spell) && targets.is_empty() && target_groups.is_empty()
+        && matches!(instructions, [Operation::Library { instruction: LibraryInstruction::Mill {
+            count: 2, player: crate::game::artifacts::MillPlayer::AllActive
+        }}, Operation::ReanimateAfterMill]))
+    {
+        return Err(invalid_artifact("A single graveyard return requires the all-player mill prefix"));
+    }
+    let exact_choice = match operation {
+        Operation::BounceForPowerCounters => Some(targets.is_empty() && matches!(&ability.kind,
+            AbilityKind::Triggered { event } if matches!(event.subscriptions(),
+                [sub] if matches!(&sub.timing, crate::game::events::Timing::Step {
+                    step: crate::game::scheduler::Step::End,
+                    player: crate::game::events::StepPlayer::Controller(
+                        crate::game::artifacts::trigger::PlayerRelation::Controller),
+                    only_first_postcombat_main: false
+                })))),
+        Operation::ReanimateAttacking => Some(matches!(ability.kind,
+            AbilityKind::Triggered { event: TriggerEvent::SelfAttacked })
+            && matches!(targets, [TargetRequirement::OwnGraveyard { predicate, .. }]
+                if predicate.types_any == [CardType::Creature] || predicate.types_all == [CardType::Creature])),
+        Operation::OfferLifeToCounterCast { .. } => Some(matches!(ability.kind,
+            AbilityKind::Triggered { event: TriggerEvent::SelfSpellCast }) && targets.is_empty()),
+        Operation::DrawOpponentHandSurplus => Some(matches!(ability.kind,
+            AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield }) && targets.is_empty()),
+        Operation::SpareBeforeDestruction { .. } => Some(matches!(ability.kind, AbilityKind::Spell)
+            && targets.is_empty()),
+        _ => None,
+    };
+    if let Some(supported) = exact_choice
+        && (!supported || catalog.schema_version() < 6 || !target_groups.is_empty()
+            || !matches!(instructions, [only] if only == operation))
+    {
+        return Err(invalid_artifact("Resolution choice lost its exact source or target contract"));
+    }
+    if let Operation::CollectiveSourceDamage { opponents_only, result, .. } = operation {
+        let proper_kind = if *opponents_only {
+            matches!(ability.kind, AbilityKind::Triggered {
+                event: crate::game::artifacts::TriggerEvent::SelfEnteredBattlefield,
+            })
+        } else {
+            matches!(ability.kind, AbilityKind::Spell)
+        };
+        if !proper_kind || catalog.schema_version() < 6 || !target_groups.is_empty()
+            || !matches!(instructions, [Operation::CollectiveSourceDamage { .. }])
+            || !match result.as_slice() {
+                [Operation::DrawFor { .. } | Operation::Library { .. }] =>
+                    matches!(targets, [TargetRequirement::Player]),
+                _ => targets.is_empty(),
+            }
+        {
+            return Err(invalid_artifact("Collective damage requires its exact source and targets"));
+        }
+    }
     validate_result_operands(
         catalog,
         ability,
@@ -319,7 +476,11 @@ pub(super) fn validate_root(
     );
     let uses_amount_target = operation.amount_operands().any(amount_uses_target);
     Ok(operation.target_slot().is_some()
+        || matches!(operation, Operation::TapWhileSourceControlled { .. })
+        || matches!(operation, Operation::PlaceCounterGroup { .. })
+        || matches!(operation, Operation::AttachTargetEquipment { .. })
         || uses_life_target
+        || matches!(operation, Operation::PlaceCounterGroups { .. })
         || uses_draw_target_group
         || uses_token_recipient_target
         || uses_mill_target
@@ -331,7 +492,8 @@ pub(super) fn validate_root(
             Operation::DoubleCountersOnTargets {
                 announced_target_count: true,
                 ..
-            } | Operation::DestroyTargets {
+            } | Operation::DestroyForControllerTokens { .. }
+            | Operation::DestroyTargets {
                 announced_target_count: true,
                 ..
             } | Operation::AddCountersToTargets {
@@ -339,6 +501,9 @@ pub(super) fn validate_root(
                 ..
             } | Operation::PutGraveyardTargetsInLibrary { .. }
             | Operation::ReanimateGraveyardTargetsWithSelfDamage
+            | Operation::ProhibitDamageGroupBlocking
+            | Operation::PhaseOutTargets {}
+            | Operation::SetTargetGroupColorUntilEndOfTurn { .. }
         )
         || matches!(operation, Operation::CreaturePowerDamage { .. })
         || super::zone_results::is_creature_exile_body(operation)

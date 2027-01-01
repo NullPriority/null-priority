@@ -44,6 +44,8 @@ pub enum SubjectRelation {
     Source,
     Other,
     OwnedCommander,
+    SourceNotBlocking,
+    ControlledByEnchantedPlayer,
 }
 
 impl SubjectRelation {
@@ -52,7 +54,7 @@ impl SubjectRelation {
             Self::Any => true,
             Self::Source => source == subject,
             Self::Other => source != subject,
-            Self::OwnedCommander => false,
+            Self::OwnedCommander | Self::SourceNotBlocking | Self::ControlledByEnchantedPlayer => false,
         }
     }
 }
@@ -165,6 +167,7 @@ pub enum Timing {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         only_first_postcombat_main: bool,
     },
+    AttachedPlayerDraw,
     Draw {
         player: PlayerRelation,
         ordinal: Option<u32>,
@@ -207,6 +210,7 @@ pub enum Timing {
     },
     EquippedCombatDamageToPlayer,
     EquippedBlockedByCreature,
+    GoadedCombatDamageToOpponent,
     ControlledCombatDamageToPlayer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         excluded_subtype: Option<String>,
@@ -315,6 +319,10 @@ pub enum Timing {
     },
     Discard {
         player: PlayerRelation,
+    },
+    PermanentAbilityActivated {
+        player: PlayerRelation,
+        types_any: Vec<CardType>,
     },
     /// CR 702.29a: Triggered when this card is cycled (distinct from `Discard`).
     Cycled,
@@ -426,6 +434,8 @@ pub enum PlayerAttackedAttacker {
 #[serde(rename_all = "snake_case")]
 pub enum PlayerAttackedDefender {
     AnyPlayer,
+    ControllerOrPlaneswalker,
+    OpponentWithMoreLife,
     Controller,
     Opponent,
     AttachedPlayer,
@@ -438,6 +448,7 @@ pub enum AttackSubject {
     OwnedCommander,
     EquippedCreature,
     AttachedCreature,
+    SourceOrAttachedCreature,
     Controlled,
     ControlledAlone,
     SelfWithMinAttackers { minimum: u32 },
@@ -449,9 +460,19 @@ pub enum AttackSubject {
     SourceAttackingOpponentWithMostLife,
     AttachedAttackingAlone,
     DefendingRecipient { opponent_only: bool },
+    DirectPlayerAttack {
+        opponent_only: bool,
+        minimum_power: Option<i32>,
+        has_counter: bool,
+    },
+    SourceAttackingBattle,
+    TwoLegendaryAttackers,
+    TwoFlyingAttackers,
     DefendingPlayerOrPlaneswalker,
     QualifiedControlled { predicate: ObjectPredicate },
     QualifiedControlledAlone { predicate: ObjectPredicate },
+    /// One representative per attacked player among matching controlled attackers.
+    QualifiedPlayerBatch { predicate: ObjectPredicate },
     QualifiedBatch { predicate: ObjectPredicate, controller_only: bool },
     SourceSaddled,
     ControlledFirstCombat { minimum: u8 },
@@ -606,6 +627,9 @@ pub enum AttachmentTargetKind {
 #[serde(rename_all = "snake_case")]
 pub enum LibraryTiming {
     ScryPlayer,
+    SurveilPlayer,
+    ScryOrSurveilPlayer,
+    ExploringCreatureController,
     Searcher,
     SearchedOwner,
 }
@@ -618,12 +642,32 @@ impl LibraryTiming {
         action: LibraryActionKind,
     ) -> Option<SeatId> {
         match (self, action) {
-            (Self::ScryPlayer, LibraryActionKind::Scry { .. }) => Some(owner),
+            (Self::ScryPlayer | Self::ScryOrSurveilPlayer, LibraryActionKind::Scry { .. })
+            | (Self::SurveilPlayer | Self::ScryOrSurveilPlayer, LibraryActionKind::Surveil { .. }) => {
+                Some(owner)
+            }
+            (Self::ExploringCreatureController, LibraryActionKind::Explore { creature: true, .. }) => Some(actor),
             (Self::Searcher, LibraryActionKind::Search { searched: true, .. }) => Some(actor),
             (Self::SearchedOwner, LibraryActionKind::Search { searched: true, .. }) => Some(owner),
             _ => None,
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn library_action_timing_separates_surveil_from_scry_and_mill() {
+    let seat = SeatId(1);
+    let scry = LibraryActionKind::Scry { requested: 2, looked: 0, bottom: 0 };
+    let surveil = LibraryActionKind::Surveil { requested: 2, looked: 2, graveyard: 0 };
+    let mill = LibraryActionKind::Mill { requested: 2, milled: 2 };
+    assert_eq!(LibraryTiming::SurveilPlayer.actor(seat, seat, scry), None);
+    assert_eq!(LibraryTiming::ScryPlayer.actor(seat, seat, surveil), None);
+    assert_eq!(LibraryTiming::SurveilPlayer.actor(seat, seat, surveil), Some(seat));
+    for action in [scry, surveil] {
+        assert_eq!(LibraryTiming::ScryOrSurveilPlayer.actor(seat, seat, action), Some(seat));
+    }
+    assert_eq!(LibraryTiming::ScryOrSurveilPlayer.actor(seat, seat, mill), None);
 }
 
 /// Common subscription for the new entry/departure and actual-step forms.
@@ -661,14 +705,62 @@ impl CasterScope {
     }
 }
 
+/// Conditions whose subject is one committed zone member. Mutable
+/// comparisons are evaluated again when the corresponding trigger resolves.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryComparison {
+    OtherGreaterPower,
+    ControlledOneOne,
+    TwoOtherCreatures,
+    SelfOrControlledHigherToughness,
+    SelfOrControlledNonhandCast,
+    OtherUncastNontoken,
+}
+
+impl EntryComparison {
+    pub fn subscription(self) -> Subscription {
+        use crate::game::artifacts::ControllerRelation;
+        let mut predicate = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+        let mut subject = SubjectRelation::Any;
+        let mut token = None;
+        match self {
+            Self::ControlledOneOne | Self::OtherGreaterPower | Self::OtherUncastNontoken => {
+                predicate.types_all.push(CardType::Creature);
+                predicate.controller = ControllerRelation::ContextController;
+                if self != Self::ControlledOneOne { subject = SubjectRelation::Other; }
+                if self == Self::OtherUncastNontoken { token = Some(false); }
+            }
+            Self::TwoOtherCreatures => predicate.types_all.push(CardType::Creature),
+            Self::SelfOrControlledHigherToughness | Self::SelfOrControlledNonhandCast => {}
+        }
+        Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter, subject, predicate, token, mana_value_at_most: None, equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::EntryComparison { comparison: self }),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum InterveningCondition {
     OpponentHasMoreLands,
+    EnteringOpponentHasMoreLands,
+    EnteringOpponentHadOtherLand,
+    ControllerHasMoreCardsThanEachOpponent,
+    AnyOpponentHasEmptyHand,
+    ControllerPutCounterOnCreatureThisTurn,
     SoulbondOwnEntry,
     SoulbondOtherEntry,
     EntrantNameAbsent,
     EvolveEntrantLarger,
+    EntryComparison { comparison: EntryComparison },
+    ControllerOwnMainPhase,
     SourceNotRenowned,
     SourceRenowned,
     SourceInZone {
@@ -688,6 +780,12 @@ pub enum InterveningCondition {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         paid_treasure: bool,
     },
+    /// Read X from the exact cast that became this permanent.
+    RavenousEntry,
+    /// The canonical "tribute" link was declined on this arrival.
+    TributeUnpaid,
+    SourceMadnessPaid,
+    SourceGiftPromised,
     SourceEntryDeclaredCastCost {
         instance_ids: Vec<String>,
     },
@@ -767,6 +865,9 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
             }
             Ok(())
         }
+        PublicCondition::AttachedControllerHasOtherCreature { .. } => Err(EventError::Unsupported(
+            "attached-controller count is not a trigger condition",
+        )),
         PublicCondition::ControllerCreatedTokenThisTurn
         | PublicCondition::ControllerControlsOwnCommander
         | PublicCondition::ControllerTurn
@@ -774,6 +875,7 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
         | PublicCondition::OpponentPoisonAtLeast { .. }
         | PublicCondition::ControllerHasCitysBlessing
         | PublicCondition::ControllerMaxSpeed
+        | PublicCondition::SourceRenowned
         | PublicCondition::SourceEnteredThisTurn
         | PublicCondition::ControllerIsMonarch
         | PublicCondition::ControllerLifeAtLeast { .. }
@@ -789,6 +891,7 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
         | PublicCondition::ControllerMoreLifeThanOpponent
         | PublicCondition::UniquePlayerMaximum { .. }
         | PublicCondition::AbilityResolutionOrdinal { .. }
+        | PublicCondition::ControllerLostLifePreviousTurn
         | PublicCondition::PreviousTurnSpellCondition { .. }
         | PublicCondition::IsNight
         | PublicCondition::ControllerDevotionAtLeastLibrarySize { .. }
@@ -804,9 +907,18 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
         | PublicCondition::ControllerBelowStartingLife
         | PublicCondition::OpponentHasGreaterMetric { .. }
         | PublicCondition::AttachedCreatureHasGreatestPower
+        | PublicCondition::ControllerLacksRingBearer
         | PublicCondition::NoCurrentMonarch
         | PublicCondition::ControllerHasTheInitiative
         | PublicCondition::SourceSiegeModeEquals { .. }
+        | PublicCondition::ControllerCompletedDungeon
+        | PublicCondition::ControllerAttackedWithTwoDistinctCreatures
+        | PublicCondition::OpponentHasLargerHand
+        | PublicCondition::AnyLibraryCountAtMost { .. }
+        | PublicCondition::AnyGraveyardCountAtLeast { .. }
+        | PublicCondition::ControllerHasLargestHand
+        | PublicCondition::ControllerPutPlusOneOnSourceThisTurn
+        | PublicCondition::ControllerPutPlusOneOnCreatureThisTurn
         | PublicCondition::ActivePlayerControlsMoreOfTypeThanController { .. } => Ok(()),
         PublicCondition::ControllerLargestCreatureTypeGroup { minimum } => {
             if *minimum == 0 {
@@ -816,6 +928,9 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
             }
             Ok(())
         }
+        PublicCondition::NamedEquipmentOnControlledCreature { .. } => Err(EventError::Unsupported(
+            "named Equipment condition is limited to continuous effects",
+        )),
         PublicCondition::ControllerHasOtherNamedCreature { name } => {
             if !crate::game::artifacts::quantity::is_valid_card_name(name) {
                 return Err(EventError::Unsupported(
@@ -824,7 +939,8 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
             }
             Ok(())
         }
-        PublicCondition::OtherPermanentSubtypeEnteredThisTurn { subtype }
+        PublicCondition::ControlledSubtypeEnteredThisTurn { subtype }
+        | PublicCondition::OtherPermanentSubtypeEnteredThisTurn { subtype }
         | PublicCondition::OtherPermanentSubtypeDiedThisTurn { subtype }
         | PublicCondition::ArtifactSubtypeSacrificedThisTurn { subtype } => {
             if !is_valid_subtype_name(subtype) {
@@ -892,24 +1008,38 @@ impl InterveningCondition {
     pub(super) fn needs_entry_member(&self) -> bool {
         matches!(
             self,
-            Self::SoulbondOwnEntry
+            Self::EnteringOpponentHadOtherLand
+                | Self::EnteringOpponentHasMoreLands
+                | Self::SoulbondOwnEntry
                 | Self::SoulbondOtherEntry
                 | Self::EntrantNameAbsent
                 | Self::EvolveEntrantLarger
+            | Self::EntryComparison { .. }
                 | Self::SourceEntryCast { .. }
                 | Self::SourceEntryDeclaredCastCost { .. }
+                | Self::RavenousEntry
+                | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceGiftPromised
         )
     }
 
     pub(crate) fn validate(&self) -> Result<(), EventError> {
         let (quantity, bound) = match self {
-            Self::OpponentHasMoreLands
+            Self::EnteringOpponentHasMoreLands
+            | Self::EnteringOpponentHadOtherLand
+            | Self::OpponentHasMoreLands
             | Self::SoulbondOwnEntry
             | Self::SoulbondOtherEntry
             | Self::EntrantNameAbsent
             | Self::EvolveEntrantLarger
+            | Self::EntryComparison { .. }
+            | Self::ControllerOwnMainPhase
             | Self::SourceNotRenowned
             | Self::SourceRenowned
+            | Self::ControllerHasMoreCardsThanEachOpponent
+            | Self::AnyOpponentHasEmptyHand
+            | Self::ControllerPutCounterOnCreatureThisTurn
+            | Self::RavenousEntry
+            | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceGiftPromised
             | Self::SourceInZone { .. } => return Ok(()),
             Self::SourceHasTypes { types_all, .. } => {
                 if types_all.is_empty() {
@@ -981,8 +1111,29 @@ impl InterveningCondition {
         context: MatchContext,
     ) -> Result<bool, EventError> {
         let quantity = match self {
+            Self::ControllerPutCounterOnCreatureThisTurn => {
+                return super::turn_occurrences::put_counter_on_creature_this_turn(state, context.controller);
+            }
+            Self::ControllerHasMoreCardsThanEachOpponent | Self::AnyOpponentHasEmptyHand => {
+                let own = state.objects_in(context.controller, Zone::Hand).len();
+                let mut opponents = state.live_seats().filter(|&seat| seat != context.controller).peekable();
+                return Ok(if matches!(self, Self::AnyOpponentHasEmptyHand) {
+                    opponents.any(|seat| state.objects_in(seat, Zone::Hand).is_empty())
+                } else {
+                    opponents.peek().is_some()
+                        && opponents.all(|seat| state.objects_in(seat, Zone::Hand).len() < own)
+                });
+            }
+            Self::EnteringOpponentHasMoreLands | Self::EnteringOpponentHadOtherLand => {
+                return Err(EventError::Invalid("land entry guard needs the committed entering land"));
+            }
             Self::OpponentHasMoreLands => {
                 return opponent_has_more_lands(state, catalog, context.controller);
+            }
+            Self::ControllerOwnMainPhase => {
+                let turn = crate::game::scheduler::turn(state);
+                return Ok(turn.active == context.controller
+                    && matches!(turn.step, Step::PrecombatMain | Step::PostcombatMain));
             }
             Self::SourceNotRenowned => {
                 return Ok(context
@@ -1036,13 +1187,17 @@ impl InterveningCondition {
             Self::SoulbondOwnEntry
             | Self::SoulbondOtherEntry
             | Self::EntrantNameAbsent
-            | Self::EvolveEntrantLarger => {
+            | Self::EvolveEntrantLarger
+            | Self::EntryComparison { .. } => {
                 return Err(EventError::Invalid("intervening entry condition needs its exact subject"));
             }
             Self::SourceEntryCast { .. } => {
                 return Err(EventError::Invalid(
                     "intervening entry-cast condition needs its originating cast facts",
                 ));
+            }
+            Self::RavenousEntry | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceGiftPromised => {
+                return Err(EventError::Invalid("entry condition needs its committed arrival"));
             }
             Self::SourceEntryDeclaredCastCost { .. } => {
                 return Err(EventError::Invalid(
@@ -1058,17 +1213,26 @@ impl InterveningCondition {
                 "intervening count has no authorized public facts",
             ))?;
         Ok(match self {
-            Self::OpponentHasMoreLands
+            Self::EnteringOpponentHasMoreLands
+            | Self::EnteringOpponentHadOtherLand
+            | Self::OpponentHasMoreLands
             | Self::SoulbondOwnEntry
             | Self::SoulbondOtherEntry
             | Self::EntrantNameAbsent
             | Self::EvolveEntrantLarger
+            | Self::EntryComparison { .. }
+            | Self::ControllerOwnMainPhase
             | Self::SourceNotRenowned
             | Self::SourceRenowned
+            | Self::ControllerHasMoreCardsThanEachOpponent
+            | Self::AnyOpponentHasEmptyHand
+            | Self::ControllerPutCounterOnCreatureThisTurn
             | Self::SourceInZone { .. }
             | Self::SourceHasTypes { .. }
             | Self::SourceEntryCast { .. }
             | Self::SourceEntryDeclaredCastCost { .. }
+            | Self::RavenousEntry
+            | Self::TributeUnpaid | Self::SourceMadnessPaid | Self::SourceGiftPromised
             | Self::SourceCounterAtLeast { .. }
             | Self::SourceCounterAbsent { .. }
             | Self::Public { .. } => {
@@ -1079,7 +1243,7 @@ impl InterveningCondition {
         })
     }
 }
-fn opponent_has_more_lands(
+pub(crate) fn opponent_has_more_lands(
     state: &State,
     catalog: &Catalog,
     controller: SeatId,
@@ -1104,12 +1268,98 @@ fn opponent_has_more_lands(
         .any(|seat| seat != controller && counts.get(&seat).copied().unwrap_or(0) > own))
 }
 
+impl Timing {
+    /// Intervening condition uses the committed payment and both live stats.
+    pub fn increment_cast() -> Self {
+        Self::controller_cast(SubjectRelation::Any, Vec::new(), true)
+    }
+
+    pub fn other_subtype_spell_by_controller(subtype: &str) -> Self {
+        Self::controller_cast(SubjectRelation::Other, vec![subtype.to_owned()], false)
+    }
+
+    fn controller_cast(
+        subject: SubjectRelation, subtypes_any: Vec<String>, increment_paid_mana_exceeds_source_size: bool,
+    ) -> Self {
+        Timing::SpellCast {
+                subject,
+                predicate: ObjectPredicate {
+                    subtypes_any,
+                    zones: vec![Zone::Stack],
+                    controller: crate::game::artifacts::object_predicate::ControllerRelation::ContextController,
+                    ..Default::default()
+                },
+                from_zone: None,
+                exclude_from_zone: None,
+                qualified_spell_cast_number: None,
+                creature_target_controllers: false,
+                kicked: false,
+                matches_source_chosen_color: false,
+                creature_target_controlled_by_source: false,
+                increment_paid_mana_exceeds_source_size,
+                zero_mana_spent: false,
+                no_colored_mana_spent: false,
+                paid_with_treasure_mana: false,
+                own_turn: false,
+                off_turn: false,
+                phases: Vec::new(),
+                matches_source_chosen_creature_type: false,
+                has_adventure: false,
+                min_mana_spent: None,
+                qualified_spell_cast_number_ne: None,
+                cast_mana_value_matches_source_counter: None,
+                cast_mana_value_exceeds_source_controller_experience: false,
+                opposing_noncreature_cast_below_source_power: false,
+                cast_paid_mana_exceeds_source_power: false,
+                source_attacking_at_controller_cast: false,
+                controller_cast_creature_spell_power_min: None,
+                has_x_cost: false,
+                caster_x_cost_spell_number: None,
+            }
+    }
+}
+
 impl Subscription {
+    fn valid_graveyard_step(&self, step: Step) -> bool {
+        use crate::game::artifacts::quantity::{TurnMetric, ZoneScope};
+        if step == Step::Upkeep {
+            return true;
+        }
+        let Some(InterveningCondition::Public {
+            condition: PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(metric), reduction: QueryReduction::Count, ..
+                }, minimum,
+            }
+        }) = &self.intervening else { return false };
+        matches!((step, metric, *minimum),
+            (Step::End, TurnMetric::LifeGained { scope: ZoneScope::Controller }, 3)
+            | (Step::BeginningCombat, TurnMetric::CreaturesDied { scope: ZoneScope::AllPlayers }, 2))
+    }
+
     pub fn requires_v6(&self) -> bool {
         self.source == SourceRoster::Command
+            || matches!(self.timing, Timing::Zone {
+                subject: SubjectRelation::SourceNotBlocking | SubjectRelation::ControlledByEnchantedPlayer, ..
+            })
+            || matches!(self.timing, Timing::AttachedPlayerDraw)
+            || (matches!(self.timing, Timing::Draw { .. })
+                && (self.source == SourceRoster::Graveyard || self.intervening.is_some()))
+            || (self.source == SourceRoster::Graveyard
+                && matches!(self.timing, Timing::Step { step: Step::End | Step::BeginningCombat, .. }))
             || matches!(
             self.timing,
-            Timing::EquippedBlockedByCreature
+            Timing::Library {
+                action: LibraryTiming::SurveilPlayer | LibraryTiming::ScryOrSurveilPlayer
+                    | LibraryTiming::ExploringCreatureController,
+                ..
+            }
+                | Timing::Tap {
+                    mana_scope: TapManaScope::ExceptAttackDeclaration,
+                    ..
+                }
+                | Timing::EquippedBlockedByCreature
                 | Timing::BlockPair { .. }
                 | Timing::BlockCounterpartPair { .. }
                 | Timing::Block {
@@ -1123,7 +1373,7 @@ impl Subscription {
                 }
                 | Timing::BecomesBlocked { .. }
                 | Timing::BecomesBlockedBy { .. }
-                | Timing::ControlledCombatDamageToPlayer { .. }
+                | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. }
                 | Timing::SelfCombatDamage { .. }
                 | Timing::SpellCast { .. }
                 | Timing::SpellCastOrCopy { .. }
@@ -1134,6 +1384,7 @@ impl Subscription {
                 | Timing::DamageDealtToSelf { .. }
                 | Timing::Discard { .. }
                 | Timing::Cycled
+                | Timing::PermanentAbilityActivated { .. }
                 | Timing::CardCycled { .. }
                 | Timing::SelfExploited
                 | Timing::SelfBecameMonstrous
@@ -1158,6 +1409,7 @@ impl Subscription {
                 }
                 | Timing::Attack {
                     subject: AttackSubject::AttachedCreature
+                        | AttackSubject::SourceOrAttachedCreature
                         | AttackSubject::Controlled
                         | AttackSubject::ControlledAlone
                         | AttackSubject::SelfWithMinAttackers { .. }
@@ -1169,10 +1421,14 @@ impl Subscription {
                         | AttackSubject::SourceAttackingOpponentWithMostLife
                         | AttackSubject::AttachedAttackingAlone
                         | AttackSubject::DefendingRecipient { .. }
+                        | AttackSubject::DirectPlayerAttack { .. }
+                        | AttackSubject::SourceAttackingBattle
+                        | AttackSubject::TwoLegendaryAttackers | AttackSubject::TwoFlyingAttackers
                         | AttackSubject::DefendingPlayerOrPlaneswalker
                         | AttackSubject::QualifiedControlled { .. }
                         | AttackSubject::QualifiedControlledAlone { .. }
                         | AttackSubject::QualifiedBatch { .. }
+                        | AttackSubject::QualifiedPlayerBatch { .. }
                         | AttackSubject::SourceSaddled
                         | AttackSubject::ControlledFirstCombat { .. }
                         | AttackSubject::AttachedFirstCombat
@@ -1203,10 +1459,16 @@ impl Subscription {
                 Some(
                     InterveningCondition::SourceEntryCast { .. }
                         | InterveningCondition::SourceEntryDeclaredCastCost { .. }
+                        | InterveningCondition::RavenousEntry
+                        | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceGiftPromised
                         | InterveningCondition::SourceCounterAtLeast { .. }
                         | InterveningCondition::SourceCounterAbsent { .. }
+                        | InterveningCondition::ControllerOwnMainPhase
                         | InterveningCondition::SourceNotRenowned
                         | InterveningCondition::SourceRenowned
+                        | InterveningCondition::ControllerHasMoreCardsThanEachOpponent
+                        | InterveningCondition::AnyOpponentHasEmptyHand
+                        | InterveningCondition::ControllerPutCounterOnCreatureThisTurn
                         | InterveningCondition::SourceInZone { .. }
                         | InterveningCondition::SourceHasTypes { .. }
                 )
@@ -1256,7 +1518,7 @@ impl Subscription {
 
     pub fn requires_v4(&self) -> bool {
         let timing = match &self.timing {
-            Timing::Tap { .. } | Timing::Library { .. } => true,
+            Timing::AttachedPlayerDraw | Timing::Tap { .. } | Timing::Library { .. } => true,
             Timing::Zone {
                 transition,
                 predicate,
@@ -1279,7 +1541,7 @@ impl Subscription {
             | Timing::BecomesBlockedBy { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
-            | Timing::ControlledCombatDamageToPlayer { .. }
+            | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. }
             | Timing::SelfCombatDamage { .. }
             | Timing::SpellCast { .. }
             | Timing::SpellCastOrCopy { .. }
@@ -1290,6 +1552,7 @@ impl Subscription {
             | Timing::DamageDealtToSelf { .. }
             | Timing::Discard { .. }
             | Timing::Cycled
+            | Timing::PermanentAbilityActivated { .. }
             | Timing::CardCycled { .. }
             | Timing::SelfExploited
             | Timing::SelfBecameMonstrous
@@ -1313,17 +1576,26 @@ impl Subscription {
                 .intervening
                 .as_ref()
                 .is_some_and(|condition| match condition {
-                    InterveningCondition::OpponentHasMoreLands
+                    InterveningCondition::EnteringOpponentHadOtherLand
+                    | InterveningCondition::EnteringOpponentHasMoreLands
+                    | InterveningCondition::OpponentHasMoreLands
                     | InterveningCondition::SoulbondOwnEntry
                     | InterveningCondition::SoulbondOtherEntry
                     | InterveningCondition::EntrantNameAbsent
                     | InterveningCondition::EvolveEntrantLarger
+                    | InterveningCondition::EntryComparison { .. }
                     | InterveningCondition::SourceEntryCast { .. }
                     | InterveningCondition::SourceEntryDeclaredCastCost { .. }
+                    | InterveningCondition::RavenousEntry
+                    | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceGiftPromised
                     | InterveningCondition::SourceCounterAtLeast { .. }
                     | InterveningCondition::SourceCounterAbsent { .. }
+                    | InterveningCondition::ControllerOwnMainPhase
                     | InterveningCondition::SourceNotRenowned
                     | InterveningCondition::SourceRenowned
+                    | InterveningCondition::ControllerHasMoreCardsThanEachOpponent
+                    | InterveningCondition::AnyOpponentHasEmptyHand
+                    | InterveningCondition::ControllerPutCounterOnCreatureThisTurn
                     | InterveningCondition::SourceInZone { .. }
                     | InterveningCondition::SourceHasTypes { .. } => true,
                     InterveningCondition::BattlefieldCountAtMost { quantity, .. }
@@ -1335,12 +1607,48 @@ impl Subscription {
     }
 
     pub fn validate(&self) -> Result<(), EventError> {
+        if matches!(self.timing, Timing::SpellCast { increment_paid_mana_exceeds_source_size: true, .. })
+            && (self.source != SourceRoster::Battlefield
+                || self.timing != Timing::increment_cast()
+                || self.limit.is_some()
+                || self.intervening.is_some())
+        {
+            return Err(EventError::Unsupported("invalid Increment cast subscription"));
+        }
         if let Some(condition) = &self.intervening {
             let valid_timing = match condition {
                 InterveningCondition::EntrantNameAbsent => self.valid_distinct_named_creature_entry(),
                 InterveningCondition::EvolveEntrantLarger => self.valid_evolve_timing(),
+                InterveningCondition::EntryComparison { comparison } => self == &comparison.subscription(),
                 InterveningCondition::SoulbondOwnEntry | InterveningCondition::SoulbondOtherEntry => {
                     self.valid_soulbond_timing(condition.soulbond_other_entry() == Some(true))
+                }
+                InterveningCondition::EnteringOpponentHadOtherLand
+                | InterveningCondition::EnteringOpponentHasMoreLands => {
+                    let land = ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: crate::game::artifacts::ControllerRelation::Opponent,
+                        types_all: vec![CardType::Land],
+                        ..Default::default()
+                    };
+                    self.source == SourceRoster::Battlefield && self.cardinality == Cardinality::EachMember
+                        && self.limit.is_none() && matches!(&self.timing, Timing::Zone {
+                            transition: ZoneTiming::Enter, subject: SubjectRelation::Any,
+                            predicate, token: None, mana_value_at_most: None, equipped: None,
+                        } if predicate == &land)
+                }
+                InterveningCondition::ControllerPutCounterOnCreatureThisTurn => {
+                    self.source == SourceRoster::Battlefield && self.limit.is_none()
+                        && matches!(self.timing, Timing::Step {
+                            step: Step::End, player: StepPlayer::Controller(PlayerRelation::Any), ..
+                        })
+                }
+                InterveningCondition::ControllerHasMoreCardsThanEachOpponent
+                | InterveningCondition::AnyOpponentHasEmptyHand => {
+                    self.source == SourceRoster::Graveyard
+                        && matches!(self.timing, Timing::Step {
+                            step: Step::Upkeep, player: StepPlayer::Owner, ..
+                        })
                 }
                 InterveningCondition::OpponentHasMoreLands => matches!(
                     self.timing,
@@ -1357,6 +1665,13 @@ impl Subscription {
                         ..
                     }
                 ),
+                InterveningCondition::RavenousEntry | InterveningCondition::TributeUnpaid | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceGiftPromised =>
+                    self.source == SourceRoster::Battlefield
+                        && self.cardinality == Cardinality::EachMember
+                        && self.limit.is_none()
+                        && matches!(self.timing, Timing::Zone {
+                            transition: ZoneTiming::Enter, subject: SubjectRelation::Source, ..
+                        }),
                 InterveningCondition::SourceEntryCast { .. }
                 | InterveningCondition::SourceEntryDeclaredCastCost { .. } => matches!(
                     self.timing,
@@ -1370,6 +1685,12 @@ impl Subscription {
                         ..
                     }
                 ),
+                InterveningCondition::ControllerOwnMainPhase =>
+                    self.source == SourceRoster::Battlefield && self.cardinality == Cardinality::EachMember
+                    && self.limit.is_none() && matches!(&self.timing, Timing::Zone {
+                        transition: ZoneTiming::Enter, subject: SubjectRelation::Source,
+                        predicate, token: None, mana_value_at_most: None, equipped: None,
+                    } if *predicate == ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }),
                 InterveningCondition::SourceNotRenowned => matches!(
                     self.timing,
                     Timing::SelfCombatDamage {
@@ -1384,6 +1705,14 @@ impl Subscription {
                             | AttackSubject::SelfWithMinAttackers { .. },
                     } | Timing::SpellCast { .. }
                 ),
+                InterveningCondition::SourceInZone { zone: Zone::Command } => {
+                    self.source == SourceRoster::Command
+                        && self.limit.is_none()
+                        && matches!(&self.timing, Timing::SpellCast {
+                            subject: SubjectRelation::Other, predicate, ..
+                        } if matches!(predicate.subtypes_any.as_slice(), [name] if !name.is_empty()
+                            && self.timing == Timing::other_subtype_spell_by_controller(name)))
+                }
                 InterveningCondition::SourceInZone { .. }
                 | InterveningCondition::SourceHasTypes { .. } => false,
                 InterveningCondition::SourceCounterAtLeast { .. }
@@ -1443,6 +1772,10 @@ impl Subscription {
                         }
                     ))
                 }
+                InterveningCondition::BattlefieldCountAtLeast { minimum: 1, .. }
+                    if matches!(self.timing, Timing::Draw {
+                        player: PlayerRelation::Opponent, ordinal: None,
+                    }) => self.source == SourceRoster::Battlefield && self.limit.is_none(),
                 InterveningCondition::BattlefieldCountAtMost { .. }
                 | InterveningCondition::BattlefieldCountAtLeast { .. } => matches!(
                     self.timing,
@@ -1603,7 +1936,8 @@ impl Subscription {
                     || self.cardinality != Cardinality::EachMember
                     || !valid_limit
                     || (self.source == SourceRoster::Graveyard
-                        && (*step != Step::Upkeep || !matches!(player, StepPlayer::Owner)))
+                        && (!matches!(player, StepPlayer::Owner)
+                            || !self.valid_graveyard_step(*step)))
                     || (self.source == SourceRoster::Command
                         && matches!(
                             player,
@@ -1629,7 +1963,8 @@ impl Subscription {
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Battlefield]
                     || (!*becomes_tapped && *mana_scope != TapManaScope::AnyTap)
-                    || *subject == SubjectRelation::OwnedCommander
+                    || matches!(subject, SubjectRelation::OwnedCommander
+                        | SubjectRelation::ControlledByEnchantedPlayer | SubjectRelation::SourceNotBlocking)
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented committed tap subscription",
@@ -1647,13 +1982,32 @@ impl Subscription {
                     ));
                 }
             }
-            Timing::Draw { ordinal, .. } => {
-                if self.source != SourceRoster::Battlefield
+            Timing::AttachedPlayerDraw => {
+                if self.source != SourceRoster::Battlefield || self.intervening.is_some()
+                    || self.limit.is_some() || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported("unrepresented attached-player draw"));
+                }
+            }
+            Timing::Draw { player, ordinal } => {
+                let owner_draw = self.source == SourceRoster::Graveyard
+                    && *player == PlayerRelation::Controller && *ordinal == Some(3)
+                    && self.limit.is_none() && self.intervening.is_none();
+                if (self.source != SourceRoster::Battlefield && !owner_draw)
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
                     || *ordinal == Some(0)
                 {
                     return Err(EventError::Unsupported("unrepresented draw subscription"));
+                }
+            }
+            Timing::GoadedCombatDamageToOpponent => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.intervening.is_some()
+                    || self.cardinality != Cardinality::OneOrMore
+                {
+                    return Err(EventError::Unsupported("invalid goaded damage cohort"));
                 }
             }
             Timing::ControlledCombatDamageToPlayer {
@@ -1718,7 +2072,8 @@ impl Subscription {
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Stack]
-                    || *subject == SubjectRelation::OwnedCommander
+                    || matches!(subject, SubjectRelation::OwnedCommander
+                        | SubjectRelation::ControlledByEnchantedPlayer | SubjectRelation::SourceNotBlocking)
                     || *qualified_spell_cast_number == Some(0)
                     || *qualified_spell_cast_number_ne == Some(0)
                     || (qualified_spell_cast_number.is_some()
@@ -1749,7 +2104,8 @@ impl Subscription {
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Stack]
-                    || *subject == SubjectRelation::OwnedCommander
+                    || matches!(subject, SubjectRelation::OwnedCommander
+                        | SubjectRelation::ControlledByEnchantedPlayer | SubjectRelation::SourceNotBlocking)
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented spell-cast-or-copy subscription",
@@ -1764,7 +2120,8 @@ impl Subscription {
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Battlefield]
-                    || *subject == SubjectRelation::OwnedCommander
+                    || matches!(subject, SubjectRelation::OwnedCommander
+                        | SubjectRelation::ControlledByEnchantedPlayer | SubjectRelation::SourceNotBlocking)
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented turned-face-up subscription",
@@ -1781,7 +2138,8 @@ impl Subscription {
                         .is_some_and(|limit| limit != UsageLimit::OncePerTurnEventIncarnation)
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Battlefield]
-                    || *subject == SubjectRelation::OwnedCommander
+                    || matches!(subject, SubjectRelation::OwnedCommander
+                        | SubjectRelation::ControlledByEnchantedPlayer | SubjectRelation::SourceNotBlocking)
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented sacrificed subscription",
@@ -1804,6 +2162,16 @@ impl Subscription {
                 }
                 predicate.validate().map_err(EventError::Dependency)?;
             }
+            Timing::Discard { player: PlayerRelation::Controller }
+                if self.cardinality == Cardinality::OneOrMore =>
+            {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.intervening.is_some()
+                {
+                    return Err(EventError::Unsupported("invalid controller discard batch"));
+                }
+            }
             Timing::SelfDamageDealt { .. }
             | Timing::DamageDealtToSelf { .. }
             | Timing::Discard { .. }
@@ -1825,6 +2193,18 @@ impl Subscription {
                     return Err(EventError::Unsupported(
                         "unrepresented cycling subscription",
                     ));
+                }
+            }
+            Timing::PermanentAbilityActivated { player, types_any } => {
+                let recognized = matches!((*player, types_any.as_slice()),
+                    (PlayerRelation::Opponent, [CardType::Artifact, CardType::Creature, CardType::Land])
+                    | (PlayerRelation::Opponent, [CardType::Creature, CardType::Land])
+                    | (PlayerRelation::Controller, [CardType::Artifact, CardType::Creature]));
+                if !recognized || self.source != SourceRoster::Battlefield
+                    || self.cardinality != Cardinality::EachMember
+                    || self.limit.is_some() || self.intervening.is_some()
+                {
+                    return Err(EventError::Unsupported("unsupported permanent activation timing"));
                 }
             }
             Timing::CardCycled { .. } => {
@@ -1924,15 +2304,17 @@ impl Subscription {
                 subject,
                 predicate,
                 counter,
-                per_counter: _,
+                per_counter,
                 threshold,
                 actor_controller: _,
             } => {
-                if self.source != SourceRoster::Battlefield
+                if (*per_counter && threshold.is_some())
+                    || self.source != SourceRoster::Battlefield
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Battlefield]
-                    || *subject == SubjectRelation::OwnedCommander
+                    || matches!(subject, SubjectRelation::OwnedCommander
+                        | SubjectRelation::ControlledByEnchantedPlayer | SubjectRelation::SourceNotBlocking)
                     || *threshold == Some(0)
                     || counter
                         .as_deref()
@@ -1962,7 +2344,8 @@ impl Subscription {
                 if !valid_zone
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
-                    || *subject == SubjectRelation::OwnedCommander
+                    || matches!(subject, SubjectRelation::OwnedCommander
+                        | SubjectRelation::ControlledByEnchantedPlayer | SubjectRelation::SourceNotBlocking)
                     || counter
                         .as_deref()
                         .is_some_and(|name| !is_valid_counter_name(name))
@@ -1980,7 +2363,8 @@ impl Subscription {
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Battlefield]
-                    || *subject == SubjectRelation::OwnedCommander
+                    || matches!(subject, SubjectRelation::OwnedCommander
+                        | SubjectRelation::ControlledByEnchantedPlayer | SubjectRelation::SourceNotBlocking)
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented attachment-changed subscription",
@@ -1989,6 +2373,25 @@ impl Subscription {
                 predicate.validate().map_err(EventError::Dependency)?;
             }
             Timing::Attack { subject } => {
+                if let AttackSubject::PlayerAttacked {
+                    attacker, defender: PlayerAttackedDefender::ControllerOrPlaneswalker,
+                    min_attackers, per_player,
+                } = subject
+                    && (!matches!(attacker, PlayerAttackedAttacker::Opponent)
+                        || !matches!(*min_attackers, 1 | 2)
+                        || *per_player || self.limit.is_some() || self.intervening.is_some())
+                {
+                    return Err(EventError::Unsupported("unsupported defended attack grouping"));
+                }
+                if let AttackSubject::PlayerAttacked {
+                    attacker, defender: PlayerAttackedDefender::OpponentWithMoreLife,
+                    min_attackers, per_player,
+                } = subject
+                    && (!matches!(attacker, PlayerAttackedAttacker::Any) || *min_attackers != 1
+                        || !*per_player || self.limit.is_some() || self.intervening.is_some())
+                {
+                    return Err(EventError::Unsupported("unsupported opponent life grouping"));
+                }
                 let valid_min = !matches!(
                     subject,
                     AttackSubject::SelfWithMinAttackers { minimum: 0 }
@@ -2030,7 +2433,12 @@ impl Subscription {
                 let battlefield_only = matches!(
                     subject,
                     AttackSubject::SourceSaddled
+                        | AttackSubject::DirectPlayerAttack { .. }
+                        | AttackSubject::SourceAttackingBattle
+                        | AttackSubject::TwoLegendaryAttackers | AttackSubject::TwoFlyingAttackers
                         | AttackSubject::DefendingPlayerOrPlaneswalker
+                        | AttackSubject::SourceOrAttachedCreature
+                        | AttackSubject::QualifiedPlayerBatch { .. }
                         | AttackSubject::PlayerAttacked { .. }
                         | AttackSubject::PlayerAttacks { .. }
                         | AttackSubject::ControlledFirstCombat { .. }
@@ -2056,7 +2464,27 @@ impl Subscription {
                 match subject {
                     AttackSubject::QualifiedControlled { predicate }
                     | AttackSubject::QualifiedControlledAlone { predicate }
+                    | AttackSubject::QualifiedPlayerBatch { predicate }
                     | AttackSubject::QualifiedBatch { predicate, .. } => {
+                        if matches!(subject, AttackSubject::QualifiedPlayerBatch { .. }) {
+                            // Only facts sealed on the declaration may influence grouping.
+                            let allowed = ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                types_all: vec![CardType::Creature],
+                                subtypes_all: predicate.subtypes_all.clone(),
+                                token: predicate.token,
+                                power: predicate.power,
+                                ..ObjectPredicate::default()
+                            };
+                            if predicate != &allowed
+                                || predicate.subtypes_all.len() > 1
+                                || !matches!(predicate.power, None | Some(crate::game::artifacts::object_predicate::PowerBound::AtLeast(_)))
+                                || self.limit.is_some()
+                                || self.intervening.is_some()
+                            {
+                                return Err(EventError::Unsupported("unsupported per-player attack filter"));
+                            }
+                        }
                         if predicate.zones.as_slice() != [Zone::Battlefield] {
                             return Err(EventError::Unsupported(
                                 "attack subject predicate must target battlefield",
@@ -2184,6 +2612,30 @@ impl Subscription {
                 "equipped filter requires a departure or death timing",
             ));
         }
+        if matches!(subject, SubjectRelation::SourceNotBlocking | SubjectRelation::ControlledByEnchantedPlayer) {
+            let exact = match subject {
+                SubjectRelation::SourceNotBlocking => {
+                    transition == ZoneTiming::Dies && *predicate == ObjectPredicate {
+                        zones: vec![Zone::Battlefield], ..Default::default()
+                    }
+                }
+                SubjectRelation::ControlledByEnchantedPlayer => {
+                    transition == ZoneTiming::Enter && [CardType::Land, CardType::Creature].into_iter()
+                        .any(|kind| *predicate == ObjectPredicate {
+                            zones: vec![Zone::Battlefield], types_all: vec![kind], ..Default::default()
+                        })
+                }
+                _ => false,
+            };
+            if !exact || self.cardinality != Cardinality::EachMember || self.source != SourceRoster::Battlefield
+                || self.intervening.is_some() || self.limit.is_some()
+                || !matches!(self.timing, Timing::Zone {
+                    token: None, mana_value_at_most: None, equipped: None, ..
+                })
+            {
+                return Err(EventError::Unsupported("zone fact requires its exact battlefield subscription"));
+            }
+        }
         if subject == SubjectRelation::OwnedCommander && transition != ZoneTiming::Enter {
             return Err(EventError::Unsupported(
                 "commander relation requires actual arrival",
@@ -2285,6 +2737,7 @@ impl Subscription {
             }
             Timing::Step { .. }
             | Timing::Draw { .. }
+            | Timing::AttachedPlayerDraw
             | Timing::Tap { .. }
             | Timing::Library { .. }
             | Timing::Attack { .. }
@@ -2296,7 +2749,7 @@ impl Subscription {
             | Timing::BecomesBlockedBy { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
-            | Timing::ControlledCombatDamageToPlayer { .. }
+            | Timing::GoadedCombatDamageToOpponent | Timing::ControlledCombatDamageToPlayer { .. }
             | Timing::SelfCombatDamage { .. }
             | Timing::SpellCast { .. }
             | Timing::SpellCastOrCopy { .. }
@@ -2305,6 +2758,7 @@ impl Subscription {
             | Timing::DamageDealtToSelf { .. }
             | Timing::Discard { .. }
             | Timing::Cycled
+            | Timing::PermanentAbilityActivated { .. }
             | Timing::CardCycled { .. }
             | Timing::RoomFullyUnlocked { .. }
             | Timing::BecameTarget { .. }
@@ -2397,7 +2851,17 @@ pub struct ZoneDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paid_entry_copy: Option<PaidEntryCopyReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unpaid_tribute_link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub madness_cast: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promised_gift: Option<(EventId, SeatId)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equipped: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocking_before: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controller_attachments: Vec<ObjectRef>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sacrificed: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -2420,7 +2884,12 @@ impl ZoneDetails {
             commander: None,
             kicked_entry: None,
             paid_entry_copy: None,
+            unpaid_tribute_link: None,
+            madness_cast: None,
+            promised_gift: None,
             equipped,
+            blocking_before: None,
+            controller_attachments: Vec::new(),
             sacrificed: false,
             milled: false,
             participants,
@@ -2470,6 +2939,16 @@ pub fn match_zone_batch(
     observer: Observer,
     window: ObservationWindow,
     members: &[ZoneMember<'_>],
+) -> Result<Vec<SubscriptionContext>, EventError> {
+    match_zone_batch_with_counters(subscription, observer, window, members, |_, _| None)
+}
+
+pub(super) fn match_zone_batch_with_counters<'a>(
+    subscription: &Subscription,
+    observer: Observer,
+    window: ObservationWindow,
+    members: &[ZoneMember<'_>],
+    counters_before: impl Fn(EventId, ObjectRef) -> Option<&'a std::collections::BTreeMap<String, u32>>,
 ) -> Result<Vec<SubscriptionContext>, EventError> {
     if !matches!(
         subscription.timing,
@@ -2564,10 +3043,9 @@ pub fn match_zone_batch(
                 if *transition == ZoneTiming::Dies && !facts.has_type(CardType::Creature) {
                     continue;
                 }
-                let owner_ok = if matches!(
-                    *transition,
-                    ZoneTiming::EnterGraveyard | ZoneTiming::Enter | ZoneTiming::Leave
-                ) {
+                let owner_meta = matches!(*transition, ZoneTiming::EnterGraveyard
+                    | ZoneTiming::Enter | ZoneTiming::Leave | ZoneTiming::PutIntoGraveyard);
+                let owner_ok = if owner_meta {
                     predicate.owner.is_none_or(|relation| {
                         member
                             .participants
@@ -2595,15 +3073,29 @@ pub fn match_zone_batch(
                 } else {
                     true
                 };
-                let predicate_ok =
-                    if zone_has_meta && (predicate.owner.is_some() || predicate.commander.is_some()) {
-                        let mut stripped = predicate.clone();
-                        stripped.owner = None;
-                        stripped.commander = None;
-                        matches(facts, &stripped, relative)
-                    } else {
-                        matches(facts, predicate, relative)
-                    };
+                let uses_counters = matches!(transition, ZoneTiming::Leave | ZoneTiming::Dies)
+                    && predicate.state_predicate.as_ref().is_some_and(|filter|
+                        filter.has_any_counter.is_some() || filter.counter_minimum.is_some());
+                let predicate_ok = if uses_counters
+                    || (owner_meta && predicate.owner.is_some())
+                    || (zone_has_meta && predicate.commander.is_some())
+                {
+                    let mut stripped = predicate.clone();
+                    if owner_meta { stripped.owner = None; }
+                    if zone_has_meta { stripped.commander = None; }
+                    if uses_counters && let Some(filter) = stripped.state_predicate.take() {
+                        use crate::game::artifacts::object_predicate::ObjectStateFacts;
+                        if !filter.matches(ObjectStateFacts {
+                            counters: counters_before(member.event, facts.reference),
+                            ..Default::default()
+                        }) {
+                            continue;
+                        }
+                    }
+                    matches(facts, &stripped, relative)
+                } else {
+                    matches(facts, predicate, relative)
+                };
                 let ok = from_zone.is_none_or(|expected| member.origin == expected)
                     && exclude_from_zone.is_none_or(|excluded| member.origin != excluded)
                     && (to_zones.is_empty() || to_zones.contains(&member.destination))
@@ -3006,7 +3498,11 @@ pub fn matches_draw(
         return false;
     };
     subscription.source.zone() == observer.zone
-        && player.matches(observer.controller, seat)
+        && (if observer.zone == Zone::Graveyard {
+            seat == observer.owner && seat == observer.controller
+        } else {
+            player.matches(observer.controller, seat)
+        })
         && ordinal.is_none_or(|expected| expected == facts.ordinal)
 }
 
@@ -3381,6 +3877,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn owner_draw_checks_live_zone_and_ordinal() {
+        let owner = SeatId(0);
+        let observer = Observer { source: reference(1, 2), owner, controller: owner, zone: Zone::Graveyard };
+        let facts = DrawFacts { turn: 1, ordinal: 3, own_step_ordinal: None };
+        let mut sub = Subscription {
+            source: SourceRoster::Graveyard,
+            timing: Timing::Draw { player: PlayerRelation::Controller, ordinal: Some(3) },
+            cardinality: Cardinality::EachMember, limit: None, intervening: None,
+        };
+        assert!(sub.requires_v6() && sub.validate().is_ok());
+        assert!(matches_draw(&sub, observer, owner, facts));
+        assert!(!matches_draw(&sub, observer, SeatId(1), facts));
+        assert!(!matches_draw(&sub, observer, owner, DrawFacts { ordinal: 2, ..facts }));
+        assert!(!matches_draw(&sub, Observer { zone: Zone::Battlefield, ..observer }, owner, facts));
+        sub.timing = Timing::Draw { player: PlayerRelation::Any, ordinal: None };
+        assert!(sub.validate().is_err());
+        sub.timing = Timing::AttachedPlayerDraw;
+        assert!(sub.validate().is_err());
+        sub.source = SourceRoster::Battlefield;
+        assert!(sub.validate().is_ok() && sub.requires_v6());
+        assert!(!matches_draw(&sub, observer, owner, facts));
+    }
+
     fn creature(id: u64, controller: SeatId) -> CharacteristicFacts {
         CharacteristicFacts {
             reference: reference(id, 2),
@@ -3405,6 +3925,59 @@ mod tests {
             hexproof_from_qualities: Vec::new(),
             toxic_value: 0,
             mana_value: None,
+        }
+    }
+
+    #[test]
+    fn departure_counter_snapshot_is_member_specific_and_missing_is_not_empty() {
+        use crate::game::artifacts::object_predicate::{CounterMinimumFilter, ObjectStatePredicate};
+        use std::collections::BTreeMap;
+        let observer = Observer {
+            source: reference(1, 2), controller: SeatId(0), owner: SeatId(0), zone: Zone::Battlefield,
+        };
+        let rows = [creature(2, SeatId(0)), creature(3, SeatId(0)), creature(4, SeatId(0))];
+        let members: Vec<_> = rows.iter().enumerate().map(|(i, facts)| ZoneMember {
+            event: EventId(10 + i as u64), origin: Zone::Battlefield, destination: Zone::Graveyard,
+            before: Some(facts), arrival: None, token: false, mana_value: None, commander_owner: None,
+            kicked_entry: false, paid_entry_copy: None, equipped: None, sacrificed: false,
+            participants: None, active_player: None,
+        }).collect();
+        let coin = BTreeMap::from([("coin".to_owned(), 1u32)]);
+        let empty = BTreeMap::new();
+        for (filter, expected) in [
+            (ObjectStatePredicate { has_any_counter: Some(true), ..Default::default() }, Some(10)),
+            (ObjectStatePredicate { has_any_counter: Some(false), ..Default::default() }, Some(11)),
+            (ObjectStatePredicate { counter_minimum: Some(CounterMinimumFilter {
+                counter_name: "coin".into(), minimum: 1,
+            }), ..Default::default() }, Some(10)),
+            (ObjectStatePredicate { counter_minimum: Some(CounterMinimumFilter {
+                counter_name: "+1/+1".into(), minimum: 1,
+            }), ..Default::default() }, None),
+        ] {
+            let subscription = Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Zone {
+                    transition: ZoneTiming::Leave, subject: SubjectRelation::Other,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield], state_predicate: Some(filter), ..Default::default()
+                    },
+                    token: None, mana_value_at_most: None, equipped: None,
+                },
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            };
+            subscription.validate().unwrap();
+            let window = ObservationWindow::BeforeDeparture;
+            let result = match_zone_batch_with_counters(&subscription, observer, window, &members,
+                |event, prior| match event.0 {
+                    10 if prior == rows[0].reference => Some(&coin),
+                    11 if prior == rows[1].reference => Some(&empty),
+                    _ => None,
+                }).unwrap();
+            let expected: Vec<_> = expected.into_iter().map(|id| SubscriptionContext::Zone {
+                members: vec![BoundMember { event: EventId(id), subject: rows[(id - 10) as usize].reference }],
+            }).collect();
+            assert_eq!(result, expected);
+            assert!(match_zone_batch(&subscription, observer, window, &members).unwrap().is_empty());
         }
     }
 
@@ -4216,6 +4789,10 @@ mod tests {
         for subject in [
             AttackSubject::SourceAttackingMostLife,
             AttackSubject::SourceWithStrongerCoAttacker,
+            AttackSubject::SourceAttackingBattle,
+            AttackSubject::DirectPlayerAttack { opponent_only: false, minimum_power: Some(4), has_counter: false },
+            AttackSubject::TwoLegendaryAttackers,
+            AttackSubject::TwoFlyingAttackers,
             AttackSubject::DefendingPlayerOrPlaneswalker,
         ] {
             let sub = Subscription {
@@ -4863,6 +5440,7 @@ mod tests {
             AttackSubject::Source,
             AttackSubject::ControlledAlone,
             AttackSubject::AttachedCreature,
+            AttackSubject::SourceOrAttachedCreature,
             AttackSubject::SelfWithMinAttackers { minimum: 2 },
         ] {
             let invalid = Subscription {
@@ -5310,6 +5888,42 @@ mod tests {
         step_sub.source = SourceRoster::Command;
         assert!(step_sub.requires_v6());
         assert!(step_sub.validate().is_ok());
+    }
+
+    #[test]
+    fn guarded_graveyard_steps_require_owner_and_matching_history() {
+        use crate::game::artifacts::quantity::{TurnMetric, ZoneScope};
+        let mut sub = Subscription {
+            source: SourceRoster::Graveyard,
+            timing: Timing::Step {
+                step: Step::End, player: StepPlayer::Owner, only_first_postcombat_main: false,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::Public {
+                condition: PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source, minimum: 3,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::LifeGained { scope: ZoneScope::Controller }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                },
+            }),
+        };
+        assert!(sub.requires_v6());
+        assert!(sub.validate().is_ok());
+        sub.timing = Timing::Step {
+            step: Step::End, player: StepPlayer::Controller(PlayerRelation::Any),
+            only_first_postcombat_main: false,
+        };
+        assert!(sub.validate().is_err());
+        sub.timing = Timing::Step {
+            step: Step::BeginningCombat, player: StepPlayer::Owner, only_first_postcombat_main: false,
+        };
+        assert!(sub.validate().is_err());
+        sub.intervening = None;
+        assert!(sub.validate().is_err());
     }
 
     #[test]
@@ -6672,6 +7286,14 @@ mod tests {
             intervening: None,
         };
         assert!(required_combat.validate().is_ok());
+        let mut goaded = Subscription {
+            timing: Timing::GoadedCombatDamageToOpponent,
+            ..required_combat.clone()
+        };
+        assert!(goaded.requires_v6());
+        assert!(goaded.validate().is_ok());
+        goaded.cardinality = Cardinality::EachMember;
+        assert!(goaded.validate().is_err());
 
         let invalid_required = Subscription {
             timing: Timing::ControlledCombatDamageToPlayer {
@@ -6905,6 +7527,17 @@ mod tests {
     #[test]
     fn w8_attack_subjects_and_source_renowned_validate_and_roundtrip() {
         let valid_cases = vec![
+            (
+                AttackSubject::QualifiedPlayerBatch {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        token: Some(false),
+                        ..ObjectPredicate::default()
+                    },
+                },
+                Cardinality::EachMember,
+            ),
             (
                 AttackSubject::ControlledFirstCombat { minimum: 1 },
                 Cardinality::OneOrMore,

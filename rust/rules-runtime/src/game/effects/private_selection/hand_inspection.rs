@@ -799,9 +799,47 @@ pub(crate) struct HandInspectionRequest {
     subset_only: bool,
     revealed: RevealedHand,
     eligible: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verse_limit: Option<u16>,
+}
+
+use crate::game::effects::paid_verse_limit;
+
+fn authored_linked_choice(
+    state: &State, catalog: &Catalog, entry: &StackEntry, path: &InstructionPath,
+    held: HandInspectionAction,
+) -> Result<Option<HandInspectionRequest>, Error> {
+    let crate::game::artifacts::Operation::InspectHandAndAct {
+        target, visibility, action, predicate, ..
+    } = crate::game::effects::path::operation_at(catalog, entry, path)? else {
+        return Err(invalid_state("hand choice has a different authored instruction"));
+    };
+    if *action != held { return Err(invalid_state("hand choice changed its action")); }
+    if !matches!(action, HandInspectionAction::ExileLinked { .. }) { return Ok(None); }
+    let owner = resolve_target(state, entry, *target)?
+        .ok_or_else(|| invalid_state("linked hand choice lost its target"))?;
+    let actor = entry.object.controller;
+    let source = entry.object.source;
+    let revealed = reveal_hand(state, actor, owner, source, true)?;
+    Ok(Some(choose_from_hand(
+        state, catalog, entry.id, path.clone(), source, actor, owner, *visibility,
+        *action, predicate.clone(), None, revealed,
+    )?))
 }
 
 impl HandInspectionRequest {
+    pub(crate) fn action(&self) -> HandInspectionAction { self.action }
+
+    pub(crate) fn validate_authored(&self, state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<(), Error> {
+        self.validate(state, catalog, entry)?;
+        if let Some(expected) = authored_linked_choice(state, catalog, entry, &self.path, self.action)?
+            && (self != &expected || self.eligible.is_empty())
+        {
+            return Err(invalid_state("linked hand offer changed its authorized domain"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn actor(&self) -> SeatId {
         self.actor
     }
@@ -882,6 +920,10 @@ impl HandInspectionRequest {
             HandInspectionStage::TargetSelectsReveal => {
                 let count = u16::try_from(eligible.len().min(3)).unwrap_or(3);
                 (count, count)
+            }
+            HandInspectionStage::ChooseFromRevealed if self.action == HandInspectionAction::DiscardUpToVerse => {
+                let limit = self.verse_limit.ok_or_else(|| invalid_state("verse offer lacks count"))?;
+                (0, limit.min(u16::try_from(eligible.len()).unwrap_or(u16::MAX)))
             }
             HandInspectionStage::ChooseFromRevealed => {
                 let count = u16::from(!eligible.is_empty());
@@ -992,6 +1034,24 @@ impl HandInspectionRequest {
                 "held hand inspection request no longer matches its active stack entry",
             ));
         }
+        if self.action == HandInspectionAction::DiscardUpToVerse {
+            if self.verse_limit != Some(paid_verse_limit(state, entry)?)
+                || self.actor != self.controller || self.target_owner == self.actor
+                || self.visibility != HandVisibility::Look || self.subset_only
+                || self.stage != HandInspectionStage::ChooseFromRevealed
+                || self.optional_owner_play_tax.is_some() || self.source != entry.object.source
+                || self.predicate.as_ref() != Some(&ObjectPredicate {
+                    zones: vec![Zone::Hand], ..Default::default()
+                })
+                || resolve_target(state, entry, HandInspectionTarget::TargetSlot { slot: 0 })? != Some(self.target_owner)
+                || self.revealed != reveal_hand(state, self.actor, self.target_owner, self.source, false)?
+                || self.eligible != self.revealed.objects_for_viewer(self.actor)?
+            {
+                return Err(invalid_state("verse offer changed its payment, controller, or inspected hand"));
+            }
+        } else if self.verse_limit.is_some() {
+            return Err(invalid_state("ordinary inspection cannot carry a verse count"));
+        }
         self.validate_live(state, catalog)
     }
 
@@ -1017,6 +1077,33 @@ impl HandInspectionRequest {
             ));
         }
         self.validate(state, catalog, entry)?;
+        if self.action == HandInspectionAction::DiscardUpToVerse {
+            let values: &[ChoiceValue] = match selection.choices.as_slice() {
+                [] => &[],
+                [choice] if choice.slot == slot_id => &choice.values,
+                _ => return Err(slot_error_for_slot("unexpected verse selection", slot_id, self.source, Some(actor))),
+            };
+            let mut chosen = BTreeSet::new();
+            for value in values {
+                let ChoiceValue::Target { target: Target::Object { object } } = value else {
+                    return Err(slot_error_for_slot("expected a hand card", slot_id, self.source, Some(actor)));
+                };
+                if !chosen.insert(*object) || !self.eligible.contains(object) {
+                    return Err(slot_error_for_slot("ineligible or repeated hand card", slot_id, self.source, Some(actor)));
+                }
+            }
+            if chosen.len() > usize::from(paid_verse_limit(state, entry)?) {
+                return Err(slot_error_for_slot("too many verse discards", slot_id, self.source, Some(actor)));
+            }
+            if chosen.is_empty() {
+                return Ok(HandInspectionProgress::Complete {
+                    applied:true, disclosure:None, private_knowledge:None, exile_grant:None,
+                });
+            }
+            let objects = self.eligible.into_iter().filter(|object| chosen.contains(object)).collect();
+            return begin_hand_move(state, catalog, entry, self.path, self.controller,
+                self.target_owner, self.action, None, objects, None, None);
+        }
         let values = match selection.choices.as_slice() {
             [choice] if choice.slot == slot_id => choice.values.as_slice(),
             _ => {
@@ -1104,6 +1191,7 @@ impl HandInspectionRequest {
                 }
                 Ok(HandInspectionProgress::PendingRequest {
                     request: HandInspectionRequest {
+                    verse_limit: None,
                         stack: self.stack,
                         path: self.path,
                         source: self.source,
@@ -1194,6 +1282,19 @@ pub(crate) struct HandInspectionMove {
 }
 
 impl HandInspectionMove {
+    pub(crate) fn action(&self) -> HandInspectionAction { self.action }
+
+    pub(crate) fn validate_authored(&self, state: &State, catalog: &Catalog, entry: &StackEntry) -> Result<(), Error> {
+        self.validate(state, catalog, entry)?;
+        if let Some(expected) = authored_linked_choice(state, catalog, entry, &self.path, self.action)?
+            && (self.target_owner != expected.target_owner || self.optional_owner_play_tax.is_some()
+                || self.objects.len() != 1 || !expected.eligible.contains(&self.objects[0]))
+        {
+            return Err(invalid_state("held linked exile changed its selected hand card"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn actor(&self) -> SeatId {
         self.continuation.choice().actor
     }
@@ -1226,6 +1327,17 @@ impl HandInspectionMove {
             return Err(invalid_state(
                 "held hand inspection move has invalid action or empty objects",
             ));
+        }
+        if self.action == HandInspectionAction::DiscardUpToVerse {
+            let hand = state.hand_objects(self.target_owner).map_err(Error::from)?;
+            if self.target_owner == self.controller || self.optional_owner_play_tax.is_some()
+                || resolve_target(state, entry, HandInspectionTarget::TargetSlot { slot: 0 })? != Some(self.target_owner)
+                || self.objects.len() > usize::from(paid_verse_limit(state, entry)?)
+                || self.objects.iter().collect::<BTreeSet<_>>().len() != self.objects.len()
+                || !self.objects.iter().all(|item| hand.contains(item))
+            {
+                return Err(invalid_state("verse discard differs from inspected hand or payment"));
+            }
         }
         let (proposals, options, _) =
             build_hand_move_batch(state, entry, self.controller, self.action, &self.objects)?;
@@ -1308,6 +1420,7 @@ pub(crate) fn choose_from_hand(
         }
     }
     Ok(HandInspectionRequest {
+        verse_limit: None,
         stack,
         path,
         source,
@@ -1389,6 +1502,7 @@ pub(crate) fn begin(
             }
             Ok(HandInspectionProgress::PendingRequest {
                 request: HandInspectionRequest {
+                    verse_limit: None,
                     stack: entry.id,
                     path,
                     source,
@@ -1441,7 +1555,7 @@ pub(crate) fn begin(
                 });
             }
 
-            let request = choose_from_hand(
+            let mut request = choose_from_hand(
                 state,
                 catalog,
                 entry.id,
@@ -1455,6 +1569,10 @@ pub(crate) fn begin(
                 tax_generic,
                 revealed,
             )?;
+            if action == HandInspectionAction::DiscardUpToVerse {
+                request.verse_limit = Some(paid_verse_limit(state, entry)?);
+                request.validate(state, catalog, entry)?;
+            }
             if request.eligible.is_empty() {
                 return Ok(HandInspectionProgress::Complete {
                     applied: true,
@@ -1525,13 +1643,13 @@ fn build_hand_move_batch(
     let mut demands = BTreeMap::new();
     for &object in objects {
         let proposal = match action {
-            HandInspectionAction::Discard | HandInspectionAction::DiscardAll => {
+            HandInspectionAction::DiscardUpToVerse | HandInspectionAction::Discard | HandInspectionAction::DiscardAll => {
                 ZoneProposal::for_object(state, object, Zone::Graveyard, None)
                     .map_err(|error| effect_error(entry, error))?
                     .with_discard_actor(controller)
                     .map_err(|error| effect_error(entry, error))?
             }
-            HandInspectionAction::Exile => {
+            HandInspectionAction::Exile | HandInspectionAction::ExileLinked { .. } => {
                 ZoneProposal::for_object(state, object, Zone::Exile, None)
                     .map_err(|error| effect_error(entry, error))?
             }
@@ -1600,6 +1718,19 @@ fn finish_hand_move_commit(
     disclosure: Option<HandDisclosure>,
     private_knowledge: Option<HandKnowledgeEntry>,
 ) -> Result<HandInspectionProgress, Error> {
+    if let HandInspectionAction::ExileLinked { lifetime } = action {
+        let source = entry.object.source.ok_or_else(|| invalid_state("linked hand exile lost its source"))?;
+        if objects.len() != 1 || controller == target_owner || optional_owner_play_tax.is_some() {
+            return Err(invalid_state("invalid linked hand choice"));
+        }
+        if lifetime == ExileLinkLifetime::ReturnOnSourceDeparture
+            && !state.object(source).is_ok_and(|card| card.zone == Zone::Battlefield)
+        {
+            return Ok(HandInspectionProgress::Complete {
+                applied: false, disclosure, private_knowledge, exile_grant: None,
+            });
+        }
+    }
     let draft = match progress {
         ZoneProgress::Complete(draft) => draft,
         ZoneProgress::Awaiting(continuation) => {
@@ -1627,7 +1758,7 @@ fn finish_hand_move_commit(
         .map_err(|error| effect_error(entry, error))?;
     let cause = crate::game::effects::cause(entry);
     match action {
-        HandInspectionAction::Discard | HandInspectionAction::DiscardAll => {
+        HandInspectionAction::DiscardUpToVerse | HandInspectionAction::Discard | HandInspectionAction::DiscardAll => {
             events::publish_effect_discard(
                 state,
                 catalog,
@@ -1642,6 +1773,22 @@ fn finish_hand_move_commit(
                 disclosure,
                 private_knowledge,
                 exile_grant: None,
+            })
+        }
+        HandInspectionAction::ExileLinked { lifetime } => {
+            let source = entry.object.source.ok_or_else(|| invalid_state("linked hand exile lost its source"))?;
+            let [arrival] = arrivals.as_slice() else {
+                return Err(invalid_state("linked hand exile needs one committed arrival"));
+            };
+            if arrival.previous != objects[0] || arrival.departure.origin != Zone::Hand
+                || arrival.departure.owner != target_owner
+            {
+                return Err(invalid_state("linked exile moved a different hand card"));
+            }
+            state.bind_card_exile_links(source, lifetime, &arrivals)
+                .map_err(|e| effect_error(entry, e))?;
+            Ok(HandInspectionProgress::Complete {
+                applied: true, disclosure, private_knowledge, exile_grant: None,
             })
         }
         HandInspectionAction::Exile => {
@@ -2207,6 +2354,30 @@ mod tests {
     }
 
     #[test]
+    fn linked_hand_exile_returns_to_the_original_zone_on_departure() {
+        let (catalog, mut state) = fixture(2, vec![
+            fc(SCULLER, ALICE, Zone::Battlefield), fc(INSTANT_CARD, BOB, Zone::Hand),
+        ]);
+        let source = find_ref(&state, ALICE, Zone::Battlefield, SCULLER);
+        let object = find_ref(&state, BOB, Zone::Hand, INSTANT_CARD);
+        exile_hand_card_until_source_leaves(
+            &mut state, &catalog, None, source, ALICE, ALICE, BOB, object, None,
+        ).unwrap();
+        let mut replay = state.clone();
+        let run = |state: &mut State| {
+            let movement = ZoneProposal::for_object(state, source, Zone::Graveyard, None).unwrap();
+            events::move_zone(state, &catalog, movement).unwrap();
+            crate::game::effects::linked_exile::reconcile_linked_exile_departures(
+                &catalog, state, None,
+            ).unwrap();
+            assert_eq!(state.card(object.id).unwrap().zone, Zone::Hand);
+            assert!(state.all_exile_links().is_empty());
+            serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap()
+        };
+        assert_eq!(run(&mut state), run(&mut replay));
+    }
+
+    #[test]
     fn offer_and_reveal_survive_save_reopen_round_trip() {
         let (catalog, state) = fixture(
             3,
@@ -2421,6 +2592,67 @@ mod tests {
         };
         assert!(!predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_supertype, land).unwrap());
         assert!(predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_supertype, creature).unwrap());
+    }
+
+    #[test]
+    fn verse_discard_uses_paid_incarnation_private_choices_and_restore() {
+        use crate::game::artifacts::cost::{CostDeclaration, CostSlotId, PaidCostReceipt, PaidObjectCost};
+        let (catalog, mut state) = fixture(3, vec![
+            fc(SCULLER, ALICE, Zone::Battlefield), fc(LAND_CARD, BOB, Zone::Hand),
+            fc(CREATURE_CARD, BOB, Zone::Hand), fc(INSTANT_CARD, BOB, Zone::Hand),
+        ]);
+        let source = state.battlefield().next().unwrap().reference();
+        state.add_counters(source, "verse", 2).unwrap();
+        let mut entry = test_entry(SCULLER, ALICE, vec![Target::Player { seat: BOB }]);
+        entry.object.kind = crate::game::scheduler::StackKind::ActivatedAbility;
+        entry.object.source = Some(source);
+        let ability = entry.object.program.ability.clone().unwrap();
+        let proposal = ZoneProposal::for_object(&state, source, Zone::Graveyard, None).unwrap();
+        let movement = events::move_zone_for_cost(&mut state, &catalog, proposal,
+            events::DepartureCause::PaidCost {
+                payer: ALICE, ability: ability.clone(), cost_slot: CostSlotId::SOURCE,
+                operation: events::PaidDepartureKind::Sacrifice,
+            }, DepartureDemand { counters:true, ..Default::default() }).unwrap();
+        entry.paid_cost = Some(PaidCostReceipt {
+            payer:ALICE, announced_source:source, ability, declaration:CostDeclaration::default(),
+            mana_spent:[0,0,1,0,0,0], spent_sources:vec![], default_destination:None,
+            intrinsic_counter_prohibition:false, objects:vec![], source_damage:None,
+            source_payment:Some(PaidObjectCost {slot:CostSlotId::SOURCE,occurrence:0,object:source,
+                departure_event:movement.event,tap_paid:false}),
+            counter:None, activation_price:None, granted_play:None,
+        });
+        let progress = begin(&mut state, &catalog, &entry, InstructionPath::flat(0).unwrap(),
+            HandInspectionTarget::TargetSlot {slot:0}, HandVisibility::Look, HandChooser::Controller,
+            HandInspectionAction::DiscardUpToVerse, Some(&hand_predicate_any()), None).unwrap();
+        let HandInspectionProgress::PendingRequest {request, ..} = progress
+            else { panic!("expected private discard choice") };
+        let slot = request.slot_for_viewer(ALICE).unwrap();
+        assert_eq!((slot.min,slot.max), (0,2));
+        assert!(request.authorized_prompt(CAROL).is_err());
+        assert!(request.public_metadata().revealed_subset.is_none());
+        let saved = serde_json::to_vec(&request).unwrap();
+        let restored: HandInspectionRequest = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(request,restored);
+        let mut forged = request.clone();
+        forged.verse_limit = Some(3);
+        assert!(forged.validate(&state,&catalog,&entry).is_err());
+        let hand = state.hand_objects(BOB).unwrap();
+        let before = state.clone();
+        for objects in [hand.clone(),vec![hand[1],hand[1]]] {
+            assert!(request.clone().resume_step(&mut state,&catalog,&entry,ALICE,
+                &select_slot(HAND_INSPECTION_SLOT,objects)).is_err());
+            assert_eq!(state,before);
+        }
+        request.clone().resume_step(&mut state,&catalog,&entry,ALICE,
+            &select_slot(HAND_INSPECTION_SLOT,vec![])).unwrap();
+        assert_eq!(state,before);
+        let pick = select_slot(HAND_INSPECTION_SLOT,vec![hand[2],hand[0]]);
+        let mut replay = before.clone();
+        request.resume_step(&mut state,&catalog,&entry,ALICE,&pick).unwrap();
+        restored.resume_step(&mut replay,&catalog,&entry,ALICE,&pick).unwrap();
+        assert_eq!(state,replay);
+        assert_eq!(state.hand_objects(BOB).unwrap(), vec![hand[1]]);
+        assert_eq!(state.objects_in(BOB,Zone::Graveyard).len(),2);
     }
 
     #[test]

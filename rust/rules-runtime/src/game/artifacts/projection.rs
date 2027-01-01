@@ -42,6 +42,8 @@
 //! - `artifacts::token::{PredefinedTokenKind, PredefinedTokenSpec, predefined_token_by_profile,
 //!   blood_discard_cost}` — read-only predefined token specs and canonical Blood discard cost
 
+pub use super::source_slots::{DerivativeAbilityKind, PrintedCombatKeyword, StaticComposition};
+
 use super::{
     AbilityDefinition, AbilityId, CapabilityProfile, CardDefinition, CardId, Catalog,
     DeckDefinition, InstructionPath, Keyword, ManaCost, PACK_SCHEMA_VERSION, PackProvenance,
@@ -572,13 +574,37 @@ pub enum ProjectionSlotRepresentation {
         amount: i32,
         wire_sha256: String,
     },
+    DerivativeAbility {
+        parent: String,
+        token: String,
+        child: DerivativeAbilityKind,
+        wire_sha256: String,
+    },
     SpellGrantedTrigger {
         parent: String,
+        wire_sha256: String,
+    },
+    PrintedCombatTrigger {
+        keyword: PrintedCombatKeyword,
         wire_sha256: String,
     },
     CastCost {
         ability: String,
         price: ManaCost,
+    },
+    RepeatableCastPrice {
+        ability: String,
+        price: ManaCost,
+        spell_wire_sha256: String,
+    },
+    DiscardSquadPrice {
+        wire_sha256: String,
+        spell_wire_sha256: String,
+    },
+    NonlegendaryPartnerWith {
+        companion: String,
+        partner: String,
+        wire_sha256: String,
     },
     DerivedStat {
         power_sha256: Option<String>,
@@ -589,9 +615,26 @@ pub enum ProjectionSlotRepresentation {
         color_sha256: String,
         excluded: Option<super::ManaColor>,
     },
+    /// A checked source line whose static components have distinct native owners.
+    StaticComposition {
+        composition: StaticComposition,
+        wire_sha256: Vec<String>,
+    },
     CyclingCatalog {
         ability: String,
     },
+}
+
+/// Resolve only the admitted, face-local bodies contributed by this static source.
+pub fn static_composition_members<'a>(
+    card: &'a CardDefinition,
+    key: &str,
+    face: &str,
+    line: u32,
+    composition: StaticComposition,
+    version: u16,
+) -> Option<Vec<&'a super::AbilityDefinition>> {
+    source_slots::static_composition_members(card, key, face, line, composition, version)
 }
 
 /// Opaque validated per-card source-slot entry constructed by [`build_card_source_slots`].
@@ -692,16 +735,30 @@ pub fn build_card_source_slots(
                 ProjectionSlotRepresentation::TokenGrantedTrigger { parent, token, amount, wire_sha256 } => {
                     source_slots::SlotRepresentation::TokenGrantedTrigger { parent, token, amount, wire_sha256 }
                 }
+                ProjectionSlotRepresentation::DerivativeAbility { parent, token, child, wire_sha256 } => {
+                    source_slots::SlotRepresentation::DerivativeAbility { parent, token, child, wire_sha256 }
+                }
                 ProjectionSlotRepresentation::SpellGrantedTrigger { parent, wire_sha256 } => {
                     source_slots::SlotRepresentation::SpellGrantedTrigger { parent, wire_sha256 }
+                }
+                ProjectionSlotRepresentation::PrintedCombatTrigger { keyword, wire_sha256 } => {
+                    source_slots::SlotRepresentation::PrintedCombatTrigger { keyword, wire_sha256 }
                 }
                 ProjectionSlotRepresentation::CastCost { ability, price } => {
                     source_slots::SlotRepresentation::CastCost { ability, price }
                 }
+                ProjectionSlotRepresentation::RepeatableCastPrice { ability, price, spell_wire_sha256 } =>
+                    source_slots::SlotRepresentation::RepeatableCastPrice { ability, price, spell_wire_sha256 },
+                ProjectionSlotRepresentation::DiscardSquadPrice { wire_sha256, spell_wire_sha256 } =>
+                    source_slots::SlotRepresentation::DiscardSquadPrice { wire_sha256, spell_wire_sha256 },
+                ProjectionSlotRepresentation::NonlegendaryPartnerWith { companion, partner, wire_sha256 } =>
+                    source_slots::SlotRepresentation::NonlegendaryPartnerWith { companion, partner, wire_sha256 },
                 ProjectionSlotRepresentation::DerivedStat { power_sha256, toughness_sha256 } =>
                     source_slots::SlotRepresentation::DerivedStat { power_sha256, toughness_sha256 },
                 ProjectionSlotRepresentation::TappedColorEntry { tapped_sha256, color_sha256, excluded } =>
                     source_slots::SlotRepresentation::TappedColorEntry { tapped_sha256, color_sha256, excluded },
+                ProjectionSlotRepresentation::StaticComposition { composition, wire_sha256 } =>
+                    source_slots::SlotRepresentation::StaticComposition { composition, wire_sha256 },
                 ProjectionSlotRepresentation::CyclingCatalog { ability } => {
                     source_slots::SlotRepresentation::CyclingCatalog { ability }
                 }

@@ -1,7 +1,7 @@
 //! Wave 7M (`w7_inst_modifiers_pump`) modifier, pump, and characteristic-override
 //! lowering helpers.
 //!
-//! Zero new runtime primitives, zero card-name dispatch, zero silent fallbacks.
+//! No card-name dispatch or silent fallbacks.
 //! Every `Ok(...)` return maps losslessly onto existing `Operation`, `Modifier`,
 //! `ObjectPredicate`, or `AmountExpr` types.
 
@@ -293,6 +293,14 @@ fn require_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
         return Err(err(
             "announced X amount on non-spell ability requires activated X runtime support",
         ));
+    }
+    if ctx.schema_version >= 6
+        && let Some(ability) = ctx.current_ability
+        && ability.has_capability("casting.additional_cost.announced_x_graveyard_exile")
+        && crate::lowering::costs::lower_spell_cost(ctx, ability)?
+            .is_some_and(|cost| cost.announced_x_objects)
+    {
+        return Ok(());
     }
     if !ctx
         .record
@@ -620,7 +628,7 @@ impl SourceCharacteristicOverride {
         })
     }
 
-    fn into_modify_target_characteristics(self, target: u8) -> LoweringResult<Operation> {
+    fn into_modify_target_characteristics(self, target: u8, derived_base: Option<AmountExpr>) -> LoweringResult<Operation> {
         let mut seen = BTreeSet::new();
         for kw in &self.keywords {
             if !seen.insert(*kw) {
@@ -628,7 +636,10 @@ impl SourceCharacteristicOverride {
             }
         }
         Ok(Operation::ModifyTargetCharacteristics {
+            until_controller_next_turn: false,
             target,
+            derived_base,
+            persistent: self.persistent,
             base_power: self.base_power,
             base_toughness: self.base_toughness,
             card_types: self.card_types,
@@ -653,6 +664,8 @@ impl SourceCharacteristicOverride {
         }
         Ok(Operation::ModifySelectionCharacteristics {
             predicate,
+            target_player: None,
+            until_controller_next_turn: false,
             base_power: self.base_power,
             base_toughness: self.base_toughness,
             card_types: self.card_types,
@@ -1745,6 +1758,103 @@ fn parse_bound_entry_object_modifier_w7(
 
 /// Strictly validates dynamic `apply_source_characteristics_until_end_of_turn`
 /// targeting `$event.permanent_object` on a V6 battlefield `creature.attacks` trigger.
+fn lower_counted_attacker(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::AttackerCount;
+    use serde_json::json;
+    require_exact_keys(
+        map,
+        &[
+            "op",
+            "card",
+            "power",
+            "toughness",
+            "keywords",
+            "base_power",
+            "base_toughness",
+            "set_card_types",
+            "set_colors",
+            "set_subtypes",
+        ],
+    )?;
+    validate_bound_modifier_envelope(map, "relative attacker growth")?;
+    if !targets.is_empty()
+        || !is_event_zone(ctx, "creature.attacks", "battlefield")
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+        || map.get("keywords") != Some(&json!([]))
+        || !has_all_caps(
+            ctx,
+            &[
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "resolution.event_object.attack_characteristics",
+                "quantity_expression.public_query_effect_amount",
+            ],
+        )
+    {
+        return Err(err(
+            "relative creature count requires an untargeted attack trigger",
+        ));
+    }
+    let power = req_field(map, "power")?;
+    let toughness = req_field(map, "toughness")?;
+    let query = json!({
+        "zones":["battlefield"],"types_all":["creature"],"types_any":[],"colors_all":[],
+        "colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],
+        "include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,
+        "subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null
+    });
+    let mut attackers = query.clone();
+    attackers["colorless"] = Value::Null;
+    attackers["excluded_subtypes"] = json!([]);
+    attackers["subtypes_any"] = json!([]);
+    attackers["state_predicate"] = json!({
+        "attacking":true,"blocking":null,"counter_name":null,"enchanted":null,
+        "entered_this_turn":false,"equipped":null,"minimum_counter_count":null,
+        "modified":null,"monstrous":null,"tapped":null
+    });
+    let per = if ctx.has_capability("quantity_expression.source_relative_effect_count")
+        && power == toughness
+        && power
+            == &json!({
+                "kind":"public_query_effect_amount","schema_version":3,"coefficient":1,
+                "quantity":{"schema_version":1,"scope":"controller_zone","query":query,
+                    "counter_name":null,"exclude_attached_object":false,"exclude_source":true}
+            }) {
+        AttackerCount::OtherControlledCreatures
+    } else if has_all_caps(
+        ctx,
+        &[
+            "quantity_expression.attack_shared_creature_type_count",
+            "state_query.permanent.shared_creature_type",
+            "quantity_expression.live_battlefield_count",
+        ],
+    ) && toughness.as_i64() == Some(0)
+        && power
+            == &json!({
+                "kind":"public_query_effect_amount","schema_version":4,"coefficient":1,
+                "quantity":{"schema_version":1,"kind":"live_battlefield_quantity",
+                    "controller_relation":"any","exclude_source":true,"query":attackers}
+            })
+    {
+        AttackerCount::OtherAttackersSharingCreatureType
+    } else {
+        return Err(err("unsupported attacker-relative count or payload"));
+    };
+    Ok(Operation::ModifyBoundAttackerDynamic {
+        per: Some(per),
+        power: AmountExpr::Fixed(1),
+        toughness: AmountExpr::Fixed(if per == AttackerCount::OtherControlledCreatures {
+            1
+        } else {
+            0
+        }),
+        keywords: vec![],
+    })
+}
+
 fn parse_bound_attacker_dynamic_modifier_w7(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1810,6 +1920,429 @@ fn parse_bound_attacker_dynamic_modifier_w7(
     Ok(Some((power, toughness, keywords)))
 }
 
+/// A base-setting effect snapshots one value for both stats at resolution.
+/// A dynamic +N/+N modifier cannot represent this layer 7b operation.
+pub(crate) fn lower_optional_artifact_animation(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    let expected = TargetGroup::new(TargetGroupId(0), TargetRequirement::Object {
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_any: vec![CardType::Artifact],
+            types_none: vec![CardType::Creature],
+            ..Default::default()
+        },
+    }, TargetCount::up_to(1));
+    if ctx.schema_version != 6 || !is_event_zone(ctx, "activate", "battlefield")
+        || groups != std::slice::from_ref(&expected)
+        || map.get("schema_version").and_then(Value::as_u64) != Some(16)
+        || map.get("until_controller_next_turn").and_then(Value::as_bool) != Some(true)
+        || !has_all_caps(ctx, &[
+            "continuous.resolution.optional_artifact_mana_value_next_turn",
+            "continuous.resolution.until_controller_next_turn",
+        ])
+    {
+        return Err(err("expected one optional noncreature artifact and controller-turn duration"));
+    }
+    let mut fixed = map.clone();
+    fixed.remove("until_controller_next_turn");
+    let mut op = lower_target_animation(ctx, &fixed, &[expected.requirement])?;
+    let Operation::ModifyTargetCharacteristics { until_controller_next_turn, .. } = &mut op else {
+        return Err(err("unsupported optional artifact animation"));
+    };
+    *until_controller_next_turn = true;
+    op.validate().map_err(|e| err(e.detail))?;
+    Ok(op)
+}
+
+fn lower_target_animation(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+    use _np_rules_native::game::artifacts::quantity::{
+        AmountArithmetic, ObjectRead, PaidObjectCharacteristic, QueryDomain, QueryReduction,
+    };
+    use serde_json::json;
+
+    let creature = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_any: vec![CardType::Creature],
+        ..Default::default()
+    };
+    let predicate = match targets {
+        [TargetRequirement::Object { predicate }] => predicate,
+        [TargetRequirement::Creature] => &creature,
+        _ => return Err(err("animation requires one permanent target")),
+    };
+    if predicate.zones != [Zone::Battlefield]
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+        || str_field(map, "card") != Some("$target.0")
+        || !ctx.has_capability("target.revalidate_resolution")
+    {
+        return Err(err("animation requires a revalidated battlefield target"));
+    }
+    let mana_value = AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+        slot: 0,
+        characteristic: PaidObjectCharacteristic::ManaValue,
+    });
+    let mut change = SourceCharacteristicOverride {
+        base_power: None,
+        base_toughness: None,
+        card_types: Some(vec![CardType::Creature]),
+        colors: None,
+        subtypes: None,
+        keywords: Vec::new(),
+        retain_types: true,
+        retain_creature_subtypes: true,
+        remove_all_abilities: false,
+        persistent: false,
+    };
+    let controlled = predicate.controller == ControllerRelation::ContextController;
+    let artifact = predicate.types_any == [CardType::Artifact]
+        && predicate.types_none.contains(&CardType::Creature);
+    let base = if let Some(stage) = map.get("target_artifact_animation") {
+        require_exact_keys(map, &["op", "card", "target_artifact_animation"])?;
+        if !controlled || !ctx.has_capability("continuous.resolution.target_artifact_animation") {
+            return Err(err(
+                "animation requires a controlled permanent and animation capability",
+            ));
+        }
+        if matches!(
+            stage.as_str(),
+            Some("temporary_flying" | "temporary_nonvehicle_base")
+        ) {
+            use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+            use _np_rules_native::game::artifacts::quantity::PublicCondition;
+            let step = |name: &str| {
+                json!({
+                    "op": "apply_source_characteristics_until_end_of_turn",
+                    "card": "$target.0", "target_artifact_animation": name
+                })
+            };
+            let stages = [step("temporary_flying"), step("temporary_nonvehicle_base")];
+            if !artifact
+                || !ctx.has_capability("combat.block.flying")
+                || ctx.has_instruction_children()
+                || !ctx
+                    .current_ability
+                    .is_some_and(|a| a.effects.as_slice() == stages)
+                || ctx
+                    .current_instruction_index
+                    .and_then(|i| stages.get(i))
+                    .and_then(Value::as_object)
+                    != Some(map)
+            {
+                return Err(err(
+                    "temporary animation requires the complete ordered pair",
+                ));
+            }
+            if stage.as_str() == Some("temporary_flying") {
+                change.card_types = Some(vec![CardType::Artifact, CardType::Creature]);
+                change.keywords = vec![Keyword::Flying];
+                return change.into_modify_target_characteristics(0, None);
+            }
+            // Check the current subtype after the first instruction. The base
+            // setting applies only to non-Vehicles, while all gain flying.
+            change.card_types = None;
+            change.base_power = Some(1);
+            change.base_toughness = Some(1);
+            return Ok(Operation::Conditional {
+                condition: EffectCondition::PublicCondition(PublicCondition::TargetMatches {
+                    slot: 0,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        subtypes_none: vec!["vehicle".into()],
+                        ..Default::default()
+                    },
+                }),
+                then_body: vec![change.into_modify_target_characteristics(0, None)?],
+                else_body: Vec::new(),
+            });
+        }
+        change.persistent = true;
+        match stage.as_str() {
+            Some("indefinite_enchantment_mana_value")
+                if predicate.types_any == [CardType::Enchantment]
+                    && predicate.subtypes_none.iter().any(|s| s == "aura")
+                    && ctx.has_capability(
+                        "continuous.resolution.target_mana_value_enchantment_animation",
+                    ) =>
+            {
+                Some(mana_value)
+            }
+            Some("indefinite_zero") if artifact => {
+                change.card_types = Some(vec![CardType::Artifact, CardType::Creature]);
+                change.base_power = Some(0);
+                change.base_toughness = Some(0);
+                None
+            }
+            _ => {
+                return Err(err(
+                    "unsupported target animation stage or target predicate",
+                ));
+            }
+        }
+    } else {
+        require_exact_keys(map, &["op", "card", "schema_version", "characteristics"])?;
+        let spec = &map["characteristics"];
+        match map["schema_version"].as_u64() {
+            Some(16)
+                if ctx.has_capability("continuous.resolution.derived_base_power_toughness") =>
+            {
+                if artifact
+                    && spec
+                        == &json!({
+                            "quantity": "recipient_mana_value", "offset": 0,
+                            "settings": {
+                                "schema_version": 2, "card_types": ["Artifact", "Creature"],
+                                "colors": null, "creature_subtypes": null, "keywords": [],
+                                "remove_all_abilities": false, "retain_creature_subtypes": true,
+                                "retain_types": true
+                            }
+                        })
+                {
+                    change.card_types = Some(vec![CardType::Artifact, CardType::Creature]);
+                    Some(mana_value)
+                } else if predicate.types_any == [CardType::Creature]
+                    && ctx.has_capability("quantity_expression.declared_effect_amount")
+                    && spec
+                        == &json!({
+                            "quantity": {"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1},
+                            "offset": 1,
+                            "settings": {
+                                "schema_version": 2, "card_types": ["Creature"],
+                                "colors": ["U", "G"], "creature_subtypes": ["Fractal"], "keywords": [],
+                                "remove_all_abilities": false, "retain_creature_subtypes": false,
+                                "retain_types": true
+                            }
+                        })
+                {
+                    require_announced_x(ctx)?;
+                    change.colors = Some(vec![ManaColor::Blue, ManaColor::Green]);
+                    change.subtypes = Some(vec!["fractal".into()]);
+                    change.retain_creature_subtypes = false;
+                    Some(AmountExpr::Adjusted {
+                        expr: Box::new(AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
+                        arithmetic: AmountArithmetic {
+                            offset: 1,
+                            ..Default::default()
+                        },
+                    })
+                } else {
+                    return Err(err("unsupported derived target base settings"));
+                }
+            }
+            Some(35)
+                if controlled
+                    && predicate.types_any == [CardType::Land]
+                    && has_all_caps(
+                        ctx,
+                        &[
+                            "continuous.resolution.enchantment_count_land_animation",
+                            "quantity_expression.live_battlefield_count",
+                            "combat.attack.haste",
+                            "combat.damage.assignment.trample",
+                        ],
+                    ) =>
+            {
+                let settings = spec
+                    .as_object()
+                    .ok_or_else(|| err("missing land animation settings"))?;
+                require_exact_keys(settings, &["quantity"])?;
+                let raw = &settings["quantity"];
+                let quantity =
+                    crate::lowering::quantities::lower_public_query(raw, ctx.schema_version)?;
+                if raw.get("kind").and_then(Value::as_str) != Some("live_battlefield_quantity")
+                    || raw.get("schema_version").and_then(Value::as_u64) != Some(1)
+                    || quantity.domain != QueryDomain::Battlefield
+                    || quantity.reduction != QueryReduction::Count
+                    || quantity.predicate
+                        != (ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Enchantment],
+                            ..Default::default()
+                        })
+                {
+                    return Err(err(
+                        "land animation requires a controlled enchantment count",
+                    ));
+                }
+                change.subtypes = Some(vec!["elemental".into()]);
+                change.keywords = vec![Keyword::Trample, Keyword::Haste];
+                Some(AmountExpr::PublicQuery {
+                    quantity,
+                    read: ObjectRead::Current,
+                })
+            }
+            _ => return Err(err("unsupported target animation version or capabilities")),
+        }
+    };
+    change.into_modify_target_characteristics(0, base)
+}
+
+fn lower_persistent_land_form(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    require_exact_keys(map, &["op", "card", "schema_version", "characteristics"])?;
+    let [TargetRequirement::Object { predicate }] = targets else {
+        return Err(err("land animation requires one object target"));
+    };
+    if !is_event_zone(ctx, "activate", "battlefield")
+        || !has_all_caps(
+            ctx,
+            &[
+                "continuous.resolution.indefinite_target_land_animation",
+                "target.revalidate_resolution",
+            ],
+        )
+        || predicate.zones != [Zone::Battlefield]
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+        || str_field(map, "card") != Some("$target.0")
+        || map["schema_version"].as_u64() != Some(21)
+    {
+        return Err(err("unsupported persistent land animation frame"));
+    }
+    let form = map["characteristics"]
+        .as_object()
+        .ok_or_else(|| err("missing land form"))?;
+    require_exact_keys(form, &["land_form", "settings"])?;
+    let land = predicate.types_any == [CardType::Land];
+    let (size, colors, subtypes, keywords) = match str_field(form, "land_form") {
+        Some("green_land") if land => (2, json!(["G"]), Value::Null, json!([])),
+        Some("blue_snow_land")
+            if land
+                && predicate.supertypes_all == ["snow"]
+                && ctx.has_capability("combat.block.flying") =>
+        {
+            (2, json!(["U"]), json!(["Elemental"]), json!(["Flying"]))
+        }
+        Some("black_green_forest") if predicate.subtypes_any == ["forest"] => (
+            4,
+            json!(["B", "G"]),
+            json!(["Elemental", "Horror"]),
+            json!([]),
+        ),
+        _ => return Err(err("land form does not match target restrictions")),
+    };
+    let settings = &form["settings"];
+    if settings
+        != &json!({
+            "schema_version": 2, "card_types": ["Creature"], "base_power": size,
+            "base_toughness": size, "colors": colors, "creature_subtypes": subtypes,
+            "keywords": keywords, "remove_all_abilities": false, "retain_types": true,
+            "retain_creature_subtypes": true
+        })
+    {
+        return Err(err("unexpected persistent land form settings"));
+    }
+    let mut change = parse_source_characteristic_override(settings, ctx.schema_version)?;
+    change.persistent = true;
+    change.into_modify_target_characteristics(0, None)
+}
+
+fn lower_target_player_creature_form(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+    use serde_json::json;
+    if !is_spell_source(ctx)
+        || !matches!(targets, [TargetRequirement::Player])
+        || !ctx.has_capability("target.revalidate_resolution")
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+    {
+        return Err(err("creature form needs one revalidated player target"));
+    }
+    let mut query = req_field(map, "predicate")?.clone();
+    if query.get("controller").and_then(Value::as_str) != Some("$target.0") {
+        return Err(err("creature form must bind the targeted player"));
+    }
+    query["controller"] = Value::Null;
+    let predicate = lower_object_predicate_ext(
+        &query,
+        Some(&[Zone::Battlefield]),
+        Some(ControllerRelation::ContextController),
+        None,
+        ctx.schema_version,
+        false,
+        true,
+        false,
+    )?;
+    if predicate
+        != (ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            ..Default::default()
+        })
+    {
+        return Err(err("expected all creatures of the targeted player"));
+    }
+    let settings = req_field(map, "characteristics")?;
+    let next_turn = map.get("schema_version").and_then(Value::as_u64) == Some(2);
+    let (power, toughness, frog) = if next_turn {
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "schema_version",
+                "predicate",
+                "characteristics",
+                "until_controller_next_turn",
+            ],
+        )?;
+        if map["until_controller_next_turn"] != Value::Bool(true)
+            || !ctx.has_capability("continuous.resolution.until_controller_next_turn")
+            || settings
+                != &json!({"schema_version":2, "base_power":1,"base_toughness":1,
+                "card_types":null,"colors":null,"creature_subtypes":null,"keywords":[],
+                "remove_all_abilities":false,"retain_creature_subtypes":false,"retain_types":false})
+        {
+            return Err(err("unsupported next-turn creature form"));
+        }
+        (1, 1, false)
+    } else {
+        require_exact_keys(
+            map,
+            &["op", "schema_version", "predicate", "characteristics"],
+        )?;
+        if map["schema_version"].as_u64() != Some(31) {
+            return Err(err("unsupported player creature form version"));
+        }
+        if settings == &json!({"form":"blue_frog"}) {
+            (1, 1, true)
+        } else if settings == &json!({"form":"zero_two"}) {
+            (0, 2, false)
+        } else {
+            return Err(err("unsupported player creature form settings"));
+        }
+    };
+    Ok(Operation::ModifySelectionCharacteristics {
+        predicate,
+        target_player: Some(0),
+        until_controller_next_turn: next_turn,
+        base_power: Some(power),
+        base_toughness: Some(toughness),
+        card_types: None,
+        colors: frog.then(|| vec![ManaColor::Blue]),
+        subtypes: frog.then(|| vec!["frog".into()]),
+        keywords: Vec::new(),
+        retain_types: false,
+        retain_creature_subtypes: false,
+        remove_all_abilities: !next_turn,
+    })
+}
+
 pub(crate) fn lower_source_or_target_modifier_w7(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1820,6 +2353,23 @@ pub(crate) fn lower_source_or_target_modifier_w7(
         return Err(err(
             "w7 source/target modifier handler requires schema version 6+",
         ));
+    }
+
+    if map.get("characteristics").is_some_and(|c| c.get("land_form").is_some()) {
+        return lower_persistent_land_form(ctx, map, targets);
+    }
+    if map.get("predicate").and_then(|p| p.get("controller")).and_then(Value::as_str)
+        == Some("$target.0") && map.contains_key("characteristics")
+    {
+        return lower_target_player_creature_form(ctx, map, targets);
+    }
+
+    if map.contains_key("target_artifact_animation")
+        || (str_field(map, "op") == Some("apply_source_characteristics_until_end_of_turn")
+            && matches!(map.get("schema_version").and_then(Value::as_u64), Some(16 | 35))
+            && map.get("characteristics").is_some_and(|s| s.get("quantity").is_some()))
+    {
+        return lower_target_animation(ctx, map, targets);
     }
 
     // Closed V6 handler for `apply_source_characteristics_until_end_of_turn` with
@@ -1901,10 +2451,59 @@ pub(crate) fn lower_source_or_target_modifier_w7(
         return lower_selection_protection_w7(ctx, map, targets);
     }
 
+    if is_event_zone(ctx, "activate", "battlefield")
+        && ctx.has_capability("target.revalidate_resolution")
+        && let [TargetRequirement::Object { predicate }] = targets
+        && predicate.zones == [Zone::Battlefield]
+        && str_field(map, "card") == Some("$target.0")
+        && str_field(map, "op") == Some("apply_source_characteristics_until_end_of_turn")
+        && map.len() == 4
+    {
+        use serde_json::json;
+        if map.get("schema_version").and_then(Value::as_u64) == Some(24)
+            && predicate.types_any == [CardType::Land]
+            && has_all_caps(ctx, &["continuous.basic_land_type.fixed_setting",
+                "continuous.resolution.fixed_target_basic_land_type"])
+            && map.get("characteristics") == Some(&json!({
+                "basic_type": "swamp","controller_relation":"any",
+                "duration":"until_end_of_turn","retain_other_land_types":false
+            }))
+        {
+            use _np_rules_native::game::artifacts::entry::BasicLandType;
+            use _np_rules_native::game::artifacts::instruction::BasicLandTypeTargetSet;
+            return Ok(Operation::ChooseBasicLandType {
+                choices: vec![BasicLandType::Swamp],
+                targets: BasicLandTypeTargetSet::Target0,
+            });
+        }
+        if map.get("schema_version").and_then(Value::as_u64) == Some(2)
+            && map.get("characteristics") == Some(&json!({"schema_version":3, "base_power":0}))
+            && ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+            && (predicate.types_any == [CardType::Creature] || predicate.types_all == [CardType::Creature])
+            && (predicate.combat_state == Some(_np_rules_native::game::artifacts::CombatStateFilter::Attacking)
+                || predicate.keywords_all == [Keyword::Flying])
+        {
+            return Ok(Operation::ModifyTargetCharacteristics {
+                until_controller_next_turn:false, target:0, derived_base:None, persistent:false,
+                base_power:Some(0), base_toughness:None, card_types:None, colors:None,
+                subtypes:None, keywords:Vec::new(), retain_types:false,
+                retain_creature_subtypes:false, remove_all_abilities:false,
+            });
+        }
+    }
+
     let card = str_field(map, "card")
         .ok_or_else(|| err("source modifier requires string `card` binding"))?;
     if let Some(modifier) = parse_bound_entry_object_modifier_w7(ctx, map, targets, card)? {
         return Ok(Operation::ModifyBoundEntryObject { modifier });
+    }
+    if card == "$event.permanent_object"
+        && map.get("power").is_some_and(|value| {
+            value.get("kind").and_then(Value::as_str) == Some("public_query_effect_amount")
+                && matches!(value.get("schema_version").and_then(Value::as_u64),Some(3 | 4))
+        })
+    {
+        return lower_counted_attacker(ctx,map,targets);
     }
     if let Some((power, toughness, keywords)) =
         parse_bound_attacker_dynamic_modifier_w7(ctx, map, targets, card)?
@@ -1912,6 +2511,7 @@ pub(crate) fn lower_source_or_target_modifier_w7(
         power.validate().map_err(|e| err(e.to_string()))?;
         toughness.validate().map_err(|e| err(e.to_string()))?;
         return Ok(Operation::ModifyBoundAttackerDynamic {
+            per: None,
             power,
             toughness,
             keywords,
@@ -2049,7 +2649,10 @@ pub(crate) fn lower_source_or_target_modifier_w7(
         let colors = parse_optional_colors(map, "colors")?
             .ok_or_else(|| err("color_mode target modifier requires non-null `colors` array"))?;
         return Ok(Operation::ModifyTargetCharacteristics {
+            until_controller_next_turn: false,
             target: 0,
+            derived_base: None,
+            persistent: false,
             base_power: None,
             base_toughness: None,
             card_types: None,
@@ -2188,7 +2791,7 @@ pub(crate) fn lower_source_or_target_modifier_w7(
                     "target characteristic override with `until_controller_next_turn` duration is unsupported",
                 ));
             }
-            return parsed.into_modify_target_characteristics(0);
+            return parsed.into_modify_target_characteristics(0, None);
         }
         if !matches!(card, "$source.zone_object" | "$source") {
             return Err(err(format!(
@@ -3086,6 +3689,8 @@ mod tests {
         match op {
             Operation::ModifySelectionCharacteristics {
                 predicate,
+                target_player: None,
+                until_controller_next_turn: false,
                 base_power,
                 base_toughness,
                 card_types,
@@ -3141,6 +3746,8 @@ mod tests {
         match op {
             Operation::ModifySelectionCharacteristics {
                 predicate,
+                target_player: None,
+                until_controller_next_turn: false,
                 base_power,
                 base_toughness,
                 card_types,
@@ -3221,7 +3828,10 @@ mod tests {
             assert_eq!(
                 op,
                 Operation::ModifyTargetCharacteristics {
+                    until_controller_next_turn: false,
                     target: 0,
+                    derived_base: None,
+                    persistent: false,
                     base_power: None,
                     base_toughness: None,
                     card_types: None,
@@ -4053,6 +4663,569 @@ mod tests {
     }
 
     #[test]
+    fn temporary_artifact_animation_checks_vehicle_only_for_base_setting() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let mut ab = AbilityIR {
+            capability_dependencies: vec![
+                "target.revalidate_resolution".into(),
+                "continuous.resolution.target_artifact_animation".into(),
+                "combat.block.flying".into(),
+            ],
+            effects: ["temporary_flying", "temporary_nonvehicle_base"]
+                .into_iter()
+                .map(|name| {
+                    json!({"op":"apply_source_characteristics_until_end_of_turn",
+                    "card":"$target.0","target_artifact_animation":name})
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let lower = |ab: &AbilityIR, index: usize| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ab);
+            let target = TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Artifact],
+                    types_none: vec![CardType::Creature],
+                    controller: ControllerRelation::ContextController,
+                    ..Default::default()
+                },
+            };
+            lower_source_or_target_modifier_w7(
+                &ctx.for_instruction(index),
+                ab.effects[index].as_object().unwrap(),
+                &[target],
+                &mut vec![],
+            )
+        };
+        assert!(matches!(lower(&ab, 0).unwrap(),
+            Operation::ModifyTargetCharacteristics { keywords, base_power: None, persistent: false, .. }
+            if keywords == [Keyword::Flying]));
+        let second = lower(&ab, 1).unwrap();
+        second.validate().unwrap();
+        assert!(matches!(second, Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::TargetMatches { slot: 0, predicate }),
+            then_body, else_body
+        } if predicate.subtypes_none == ["vehicle"] && else_body.is_empty()
+            && matches!(then_body.as_slice(), [Operation::ModifyTargetCharacteristics {
+                base_power: Some(1), base_toughness: Some(1), card_types: None, ..
+            }])));
+        ab.effects.swap(0, 1);
+        assert!(lower(&ab, 0).is_err());
+        ab.effects.remove(0);
+        assert!(lower(&ab, 0).is_err());
+    }
+
+    #[test]
+    fn optional_artifact_animation_preserves_target_and_controller_duration() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = AbilityIR {
+            event: "activate".into(), active_zone: "battlefield".into(),
+            capability_dependencies: [
+                "target.revalidate_resolution", "continuous.resolution.derived_base_power_toughness",
+                "continuous.resolution.optional_artifact_mana_value_next_turn",
+                "continuous.resolution.until_controller_next_turn",
+            ].into_iter().map(str::to_owned).collect(),
+            ..Default::default()
+        };
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let schema = json!({"categories":["permanent"],"types_any":["artifact"],
+            "types_none":["creature"],"up_to":1,"zones":["battlefield"]});
+        let mut groups = crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap();
+        let node = json!({"card": "$target.0", "characteristics": {"offset": 0, "quantity": "recipient_mana_value", "settings": {"card_types": ["Artifact", "Creature"], "colors": null, "creature_subtypes": null, "keywords": [], "remove_all_abilities": false, "retain_creature_subtypes": true, "retain_types": true, "schema_version": 2}}, "op": "apply_source_characteristics_until_end_of_turn", "schema_version": 16, "until_controller_next_turn": true});
+        let map = node.as_object().unwrap();
+        let op = lower_optional_artifact_animation(&ctx, map, &groups).unwrap();
+        let wire = serde_json::to_value(&op).unwrap();
+        assert_eq!(wire["until_controller_next_turn"], true);
+        assert_eq!(serde_json::from_value::<Operation>(wire).unwrap(), op);
+        groups[0].count = _np_rules_native::game::artifacts::action_targets::TargetCount::Fixed(1);
+        assert!(lower_optional_artifact_animation(&ctx, map, &groups).is_err());
+    }
+
+    #[test]
+    fn target_animation_snapshots_exact_base_and_duration() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+        use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+        let record = CardRecord {
+            mana_cost: Some("{X}{U}".into()),
+            ..Default::default()
+        };
+        let program = CardProgram::default();
+        let ability = AbilityIR {
+            event: "resolve".into(),
+            active_zone: "stack".into(),
+            capability_dependencies: [
+                "target.revalidate_resolution",
+                "continuous.resolution.derived_base_power_toughness",
+                "quantity_expression.declared_effect_amount",
+                "continuous.resolution.enchantment_count_land_animation",
+                "quantity_expression.live_battlefield_count",
+                "combat.attack.haste",
+                "combat.damage.assignment.trample",
+                "continuous.resolution.target_artifact_animation",
+                "continuous.resolution.target_mana_value_enchantment_animation",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            ..Default::default()
+        };
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let lower = |node: &Value, ty: CardType| {
+            let target = TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_any: vec![ty],
+                    types_none: if ty == CardType::Artifact {
+                        vec![CardType::Creature]
+                    } else {
+                        vec![]
+                    },
+                    subtypes_none: if ty == CardType::Enchantment {
+                        vec!["aura".into()]
+                    } else {
+                        vec![]
+                    },
+                    ..Default::default()
+                },
+            };
+            let target = if ty == CardType::Creature {
+                TargetRequirement::Creature
+            } else {
+                target
+            };
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                node.as_object().unwrap(),
+                &[target],
+                &mut vec![],
+            )
+        };
+        let mut node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn", "card": "$target.0",
+            "schema_version": 16,
+            "characteristics": {"quantity": "recipient_mana_value", "offset": 0,
+                "settings": {"schema_version": 2, "card_types": ["Artifact", "Creature"],
+                    "colors": null, "creature_subtypes": null, "keywords": [],
+                    "remove_all_abilities": false, "retain_creature_subtypes": true, "retain_types": true}}
+        });
+        let mut op = lower(&node, CardType::Artifact).unwrap();
+        op.validate().unwrap();
+        assert!(matches!(
+            &op,
+            Operation::ModifyTargetCharacteristics {
+                derived_base: Some(AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                    slot: 0,
+                    characteristic: PaidObjectCharacteristic::ManaValue
+                })),
+                persistent: false,
+                retain_types: true,
+                ..
+            }
+        ));
+        if let Operation::ModifyTargetCharacteristics {
+            base_power,
+            base_toughness,
+            ..
+        } = &mut op
+        {
+            *base_power = Some(0);
+            *base_toughness = Some(0);
+        }
+        assert!(op.validate().is_err());
+        assert!(lower(&node, CardType::Land).is_err());
+        node["characteristics"]["offset"] = json!(1);
+        assert!(lower(&node, CardType::Artifact).is_err());
+        node["characteristics"]["quantity"] =
+            json!({"schema_version": 1, "coefficient": 1, "kind": "cast_x_effect_amount"});
+        node["characteristics"]["settings"] = json!({"schema_version": 2, "card_types": ["Creature"],
+            "colors": ["U", "G"], "creature_subtypes": ["Fractal"], "keywords": [],
+            "remove_all_abilities": false, "retain_creature_subtypes": false, "retain_types": true});
+        let x = lower(&node, CardType::Creature).unwrap();
+        x.validate().unwrap();
+        assert!(matches!(x, Operation::ModifyTargetCharacteristics {
+            derived_base: Some(AmountExpr::Adjusted { arithmetic, .. }),
+            retain_creature_subtypes: false, ..
+        } if arithmetic.offset == 1));
+        node["characteristics"]["settings"]["unhandled"] = json!(true);
+        assert!(lower(&node, CardType::Creature).is_err());
+        node["schema_version"] = json!(35);
+        node["characteristics"] = json!({"quantity": {
+            "schema_version": 1, "kind": "live_battlefield_quantity",
+            "controller_relation": "source_controller", "exclude_source": false,
+            "query": {"zones": ["battlefield"], "types_all": ["enchantment"]}
+        }});
+        let land = lower(&node, CardType::Land).unwrap();
+        land.validate().unwrap();
+        assert!(matches!(land, Operation::ModifyTargetCharacteristics {
+            derived_base: Some(AmountExpr::PublicQuery { .. }), keywords, retain_types: true, ..
+        } if keywords == [Keyword::Trample, Keyword::Haste]));
+        node["characteristics"]["quantity"]["exclude_source"] = json!(true);
+        assert!(lower(&node, CardType::Land).is_err());
+        let mut stage = json!({"op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$target.0", "target_artifact_animation": "indefinite_zero"});
+        assert!(matches!(
+            lower(&stage, CardType::Artifact).unwrap(),
+            Operation::ModifyTargetCharacteristics {
+                persistent: true,
+                base_power: Some(0),
+                base_toughness: Some(0),
+                derived_base: None,
+                ..
+            }
+        ));
+        stage["target_artifact_animation"] = json!("indefinite_enchantment_mana_value");
+        assert!(matches!(
+            lower(&stage, CardType::Enchantment).unwrap(),
+            Operation::ModifyTargetCharacteristics {
+                persistent: true,
+                derived_base: Some(_),
+                ..
+            }
+        ));
+        assert!(lower(&stage, CardType::Artifact).is_err());
+        stage["duration"] = json!("until_end_of_turn");
+        assert!(lower(&stage, CardType::Enchantment).is_err());
+    }
+
+    #[test]
+    fn land_forms_preserve_target_kind_and_duration() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::entry::BasicLandType;
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = AbilityIR {
+            event: "activate".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: [
+                "continuous.resolution.indefinite_target_land_animation",
+                "continuous.basic_land_type.fixed_setting",
+                "continuous.resolution.fixed_target_basic_land_type",
+                "combat.block.flying",
+                "target.revalidate_resolution",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            ..Default::default()
+        };
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let lower = |node: &Value, pred: &ObjectPredicate| {
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                node.as_object().unwrap(),
+                &[TargetRequirement::Object {
+                    predicate: pred.clone(),
+                }],
+                &mut vec![],
+            )
+        };
+        let land = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_any: vec![CardType::Land],
+            ..Default::default()
+        };
+        let mut fixed = json!({"op":"apply_source_characteristics_until_end_of_turn",
+            "card":"$target.0", "schema_version":24, "characteristics":{
+                "basic_type":"island","controller_relation":"any",
+                "duration":"until_end_of_turn", "retain_other_land_types":false}});
+        assert!(matches!(lower(&fixed,&land).unwrap(),
+            Operation::ChooseBasicLandType {choices, ..} if choices == [BasicLandType::Island]));
+        fixed["characteristics"]["retain_other_land_types"] = json!(true);
+        assert!(lower(&fixed, &land).is_err());
+        fixed["characteristics"]["retain_other_land_types"] = json!(false);
+        fixed["duration"] = json!("zone_object");
+        assert!(lower(&fixed, &land).is_err());
+        for (form, size, colors, subtypes, keywords, expected) in [
+            (
+                "green_land",
+                2,
+                json!(["G"]),
+                Value::Null,
+                json!([]),
+                land.clone(),
+            ),
+            (
+                "blue_snow_land",
+                2,
+                json!(["U"]),
+                json!(["Elemental"]),
+                json!(["Flying"]),
+                ObjectPredicate {
+                    supertypes_all: vec!["snow".into()],
+                    ..land.clone()
+                },
+            ),
+            (
+                "black_green_forest",
+                4,
+                json!(["B", "G"]),
+                json!(["Elemental", "Horror"]),
+                json!([]),
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_any: vec!["forest".into()],
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let mut node = json!({"op":"apply_source_characteristics_until_end_of_turn",
+                "card":"$target.0","schema_version":21,"characteristics":{"land_form":form,
+                "settings":{"schema_version":2,"card_types":["Creature"],"base_power":size,
+                    "base_toughness":size,"colors":colors,"creature_subtypes":subtypes,
+                    "keywords":keywords,"remove_all_abilities":false,"retain_types":true,
+                    "retain_creature_subtypes":true}}});
+            let op = lower(&node, &expected).unwrap();
+            op.validate().unwrap();
+            assert!(matches!(op,Operation::ModifyTargetCharacteristics {
+                persistent:true,retain_types:true,base_power:Some(p),base_toughness:Some(t),..
+            } if p == size && t == size));
+            if form != "green_land" {
+                assert!(lower(&node, &land).is_err());
+            }
+            node["characteristics"]["settings"]["base_toughness"] = json!(5);
+            assert!(lower(&node, &expected).is_err());
+        }
+    }
+
+    #[test]
+    fn targeted_creature_forms_bind_player_and_caster_duration() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = AbilityIR {
+            event: "resolve".into(),
+            active_zone: "stack".into(),
+            capability_dependencies: vec![
+                "target.revalidate_resolution".into(),
+                "continuous.resolution.until_controller_next_turn".into(),
+            ],
+            ..Default::default()
+        };
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let lower = |node: &Value| {
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                node.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut vec![],
+            )
+        };
+        let mut node = json!({"op":"apply_source_characteristics_until_end_of_turn",
+            "schema_version":31,"predicate":{"zones":["battlefield"],"types_all":["creature"],
+            "controller":"$target.0"},"characteristics":{"form":"blue_frog"}});
+        for (name, p, t) in [("blue_frog", 1, 1), ("zero_two", 0, 2)] {
+            node["characteristics"]["form"] = json!(name);
+            let op = lower(&node).unwrap();
+            op.validate().unwrap();
+            assert_eq!(op.target_slot(), Some(0));
+            assert!(matches!(op,Operation::ModifySelectionCharacteristics {
+                remove_all_abilities:true,until_controller_next_turn:false,
+                base_power:Some(power),base_toughness:Some(toughness),..
+            } if (power,toughness)==(p,t)));
+        }
+        node["characteristics"]["unknown"] = json!(true);
+        assert!(lower(&node).is_err());
+        node["schema_version"] = json!(2);
+        node["until_controller_next_turn"] = json!(true);
+        node["characteristics"] = json!({"schema_version":2,"base_power":1,"base_toughness":1,
+            "card_types":null,"colors":null,"creature_subtypes":null,"keywords":[],
+            "remove_all_abilities":false,"retain_creature_subtypes":false,"retain_types":false});
+        let op = lower(&node).unwrap();
+        op.validate().unwrap();
+        assert!(matches!(
+            op,
+            Operation::ModifySelectionCharacteristics {
+                target_player: Some(0),
+                until_controller_next_turn: true,
+                remove_all_abilities: false,
+                ..
+            }
+        ));
+        node["predicate"]["types_all"] = json!(["artifact"]);
+        assert!(lower(&node).is_err());
+    }
+
+    #[test]
+    fn zero_power_persistent_type_and_fixed_land_type_are_distinct() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::entry::BasicLandType;
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let activation = AbilityIR {
+            event: "activate".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: [
+                "target.revalidate_resolution",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "continuous.resolution.fixed_target_card_type_addition",
+                "continuous.basic_land_type.fixed_setting",
+                "continuous.resolution.fixed_target_basic_land_type",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            ..Default::default()
+        };
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&activation);
+        let lower = |node: &Value, predicate: ObjectPredicate| {
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                node.as_object().unwrap(),
+                &[TargetRequirement::Object { predicate }],
+                &mut vec![],
+            )
+        };
+        let permanent = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..Default::default()
+        };
+        let flying = ObjectPredicate {
+            types_all: vec![CardType::Creature],
+            keywords_all: vec![Keyword::Flying],
+            ..permanent.clone()
+        };
+        let mut power = json!({"card":"$target.0","characteristics":{"base_power":0,"schema_version":3},"op":"apply_source_characteristics_until_end_of_turn","schema_version":2});
+        let op = lower(&power, flying.clone()).unwrap();
+        op.validate().unwrap();
+        assert!(matches!(
+            op,
+            Operation::ModifyTargetCharacteristics {
+                base_power: Some(0),
+                base_toughness: None,
+                persistent: false,
+                ..
+            }
+        ));
+        assert!(lower(&power, permanent.clone()).is_err());
+        power["characteristics"]["base_power"] = json!(2);
+        assert!(lower(&power, flying).is_err());
+        let mut artifact = json!({"card":"$target.0","characteristics":{"card_type":"Artifact","duration":"zone_object","power":0,"toughness":0},"op":"apply_source_characteristics_until_end_of_turn","schema_version":20});
+        assert!(matches!(lower(&artifact,permanent.clone()).unwrap(),
+            Operation::ModifyTargetCharacteristics{persistent:true,retain_types:true,card_types:Some(types),..}
+                if types==[CardType::Artifact]));
+        artifact["characteristics"]["extra"] = json!(true);
+        assert!(lower(&artifact, permanent.clone()).is_err());
+        let land = ObjectPredicate {
+            types_any: vec![CardType::Land],
+            ..permanent.clone()
+        };
+        let mut swamp = json!({"card":"$target.0","characteristics":{"basic_type":"swamp","controller_relation":"any","duration":"until_end_of_turn","retain_other_land_types":false},"op":"apply_source_characteristics_until_end_of_turn","schema_version":24});
+        assert!(matches!(lower(&swamp,land.clone()).unwrap(),
+            Operation::ChooseBasicLandType{choices,..} if choices==[BasicLandType::Swamp]));
+        assert!(lower(&swamp, permanent).is_err());
+        swamp["characteristics"]["retain_other_land_types"] = json!(true);
+        assert!(lower(&swamp, land).is_err());
+    }
+
+    #[test]
+    fn relative_attack_queries_require_exact_binding_and_coefficient() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::instruction::AttackerCount;
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = AbilityIR {
+            event: "creature.attacks".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: [
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "resolution.event_object.attack_characteristics",
+                "quantity_expression.public_query_effect_amount",
+                "quantity_expression.source_relative_effect_count",
+                "quantity_expression.attack_shared_creature_type_count",
+                "state_query.permanent.shared_creature_type",
+                "quantity_expression.live_battlefield_count",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            ..Default::default()
+        };
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let lower = |node: &Value| {
+            lower_source_or_target_modifier_w7(&ctx, node.as_object().unwrap(), &[], &mut vec![])
+        };
+        for (mut node, expected) in [
+            (
+                json!({"base_power":null,"base_toughness":null,"card":"$event.permanent_object","keywords":[],"op":"apply_source_characteristics_until_end_of_turn","power":{"coefficient":1,"kind":"public_query_effect_amount","quantity":{"controller_relation":"any","exclude_source":true,"kind":"live_battlefield_quantity","query":{"colorless":null,"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_subtypes":[],"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"state_predicate":{"attacking":true,"blocking":null,"counter_name":null,"enchanted":null,"entered_this_turn":false,"equipped":null,"minimum_counter_count":null,"modified":null,"monstrous":null,"tapped":null},"subtypes_all":[],"subtypes_any":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"schema_version":1},"schema_version":4},"set_card_types":null,"set_colors":null,"set_subtypes":null,"toughness":0}),
+                AttackerCount::OtherAttackersSharingCreatureType,
+            ),
+            (
+                json!({"base_power":null,"base_toughness":null,"card":"$event.permanent_object","keywords":[],"op":"apply_source_characteristics_until_end_of_turn","power":{"coefficient":1,"kind":"public_query_effect_amount","quantity":{"counter_name":null,"exclude_attached_object":false,"exclude_source":true,"query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"schema_version":1,"scope":"controller_zone"},"schema_version":3},"set_card_types":null,"set_colors":null,"set_subtypes":null,"toughness":{"coefficient":1,"kind":"public_query_effect_amount","quantity":{"counter_name":null,"exclude_attached_object":false,"exclude_source":true,"query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"schema_version":1,"scope":"controller_zone"},"schema_version":3}}),
+                AttackerCount::OtherControlledCreatures,
+            ),
+        ] {
+            let op = lower(&node).unwrap();
+            op.validate().unwrap();
+            let restored: Operation =
+                serde_json::from_value(serde_json::to_value(&op).unwrap()).unwrap();
+            assert!(
+                matches!(restored,Operation::ModifyBoundAttackerDynamic{per:Some(kind),..} if kind==expected)
+            );
+            node["power"]["coefficient"] = json!(2);
+            assert!(lower(&node).is_err());
+            node["power"]["coefficient"] = json!(1);
+            node["power"]["quantity"]["exclude_source"] = json!(false);
+            assert!(lower(&node).is_err());
+        }
+        let unsupported = json!({"base_power":null,"base_toughness":null,"card":"$event.permanent_object","equipped_attack_die_growth_version":1,"keywords":[],"op":"apply_source_characteristics_until_end_of_turn","power":0,"set_card_types":null,"set_colors":null,"set_subtypes":null,"toughness":0});
+        assert!(lower(&unsupported).is_err());
+    }
+
+    #[test]
+    fn unsupported_stack_color_and_attached_block_forms_cannot_be_truncated() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = AbilityIR {
+            event: "creature.blocks".into(),
+            active_zone: "battlefield".into(),
+            ..Default::default()
+        };
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let block = json!({"base_power":null,"base_toughness":null,"card":"$event.permanent_object","keywords":[],"op":"apply_source_characteristics_until_end_of_turn","power":0,"set_card_types":null,"set_colors":null,"set_subtypes":null,"toughness":3});
+        assert!(
+            lower_source_or_target_modifier_w7(&ctx, block.as_object().unwrap(), &[], &mut vec![])
+                .is_err()
+        );
+        let color = json!({"op":"apply_source_characteristics_until_end_of_turn",
+            "card":"$target.0","color_mode":"set","colors":["W"],"duration":"until_end_of_turn",
+            "schema_version":22});
+        let target = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Stack, Zone::Battlefield],
+                ..Default::default()
+            },
+        };
+        assert!(
+            lower_source_or_target_modifier_w7(
+                &ctx,
+                color.as_object().unwrap(),
+                &[target],
+                &mut vec![]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn single_type_and_basic_land_type_characteristics_validation() {
         use crate::lowering::input::{CardProgram, CardRecord};
         let record = CardRecord::default();
@@ -4119,7 +5292,7 @@ mod tests {
         .unwrap_err();
         assert!(thran_err.message.contains("power/toughness"));
 
-        // Memnarch / Ashnod's Transmogrant shape (`zone_object`) fails closed with duration diagnostic.
+        // Reject an indefinite grant without the authenticated activation capabilities.
         let memnarch_node = json!({
             "op": "apply_source_characteristics_until_end_of_turn",
             "card": "$target.0",
@@ -4160,7 +5333,7 @@ mod tests {
         .unwrap_err();
         assert!(opal_err.message.contains("replacement"));
 
-        // Slimy Kavu / Streambed Aquitects shape fails closed with explicit CR 305.7 diagnostic.
+        // An unrestricted permanent target cannot stand in for a land target.
         let kavu_node = json!({
             "op": "apply_source_characteristics_until_end_of_turn",
             "card": "$target.0",

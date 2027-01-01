@@ -1180,7 +1180,7 @@ fn lower_hand_exile_mana(
         || flags.sorcery_speed
         || !flags.mana_ability
         || raw.get("color_set_mana_output") != Some(&Value::Null)
-        || raw.get("builtin_semantic_key").is_some_and(|v| !v.is_null())
+        || raw.get("builtin_semantic_key").is_some_and(|v| !v.is_null() && v.as_str() != Some(ability.key.as_str()))
         || raw.get("target_schema").is_some_and(|v| !v.is_null())
         || raw.get("mana_spend_restriction").is_some_and(|v| !v.is_null())
         || !catalog_matches(catalog, Value::Object(expected))
@@ -1272,7 +1272,7 @@ fn lower_hand_exile_mana(
         spend_restriction: None,
         requirements: ActivationRequirements::default(),
     };
-    activation.validate(None).map_err(LoweringError::native)?;
+    activation.validate_for_version(None, ctx.schema_version).map_err(LoweringError::native)?;
     Ok(AbilityKind::Activated { activation })
 }
 
@@ -1671,6 +1671,157 @@ mod tests {
     }
 
     #[test]
+    fn hand_discard_damage_keeps_activation_price_and_combat_target() {
+        use crate::lowering::instructions::lower_instruction;
+        use crate::lowering::targets::lower_targets;
+        use _np_rules_native::game::artifacts::instruction::Operation;
+        let mana = ManaCost { generic: 2, colored: [1, 0, 0, 0, 0, 0] };
+        let mana_json = mana_cost_to_json(mana);
+        // Eiganjo, Seat of the Empire's captured Channel descriptor.
+        let key = "7edb3d15-4f70-4ebe-8c5e-caf6a225076d:ability:ab2";
+        let meta = SourceMeta {
+            ability_id: "ab2".to_string(),
+            line_index: 1,
+            oracle_line: "Channel — {2}{W}, Discard this card: It deals 4 damage to target attacking or blocking creature. This ability costs {1} less to activate for each legendary creature you control.".into(),
+            cost_text: "{2}{W}, Discard this card".into(),
+            effect_text: "It deals 4 damage to target attacking or blocking creature.".into(),
+        };
+        let flags = ActivationFlags {
+            tap_source: false, sacrifice_source: false, mana_ability: false, sorcery_speed: false,
+        };
+        let target = json!({
+            "categories": ["permanent"], "count": 1, "zones": ["battlefield"],
+            "types_any": ["creature"], "combat_state": "attacking_or_blocking"
+        });
+        let seed = json!({
+            "builtin_semantic_key": key, "fixed_mana_outputs": [], "target_schema": target
+        });
+        let mut payload = expected_catalog_map(&meta, &mana_json, flags, seed.as_object().unwrap());
+        payload.insert("zones".into(), json!(["hand"]));
+        payload.insert("discard_source".into(), json!(true));
+        let reduction = json!({
+            "schema_version": 1, "scope": "controller_zone", "counter_name": null,
+            "exclude_source": false, "exclude_attached_object": false,
+            "query": {
+                "colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null,
+                "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+                "known_to_actor": null, "owner": null, "subtypes_all": [],
+                "supertypes_all": ["legendary"], "tapped": null, "token": null,
+                "types_all": ["creature"], "types_any": [], "zones": ["battlefield"]
+            }
+        });
+        payload.insert("ability_local_mana_reduction".into(), reduction.clone());
+        let mut cost = expected_cost_schema(
+            &mana_json, &meta.cost_text, false, false, true, false, 0,
+            None, None, None, None, None, None,
+        );
+        cost["ability_local_mana_reduction"] = reduction;
+        let ability = AbilityIR {
+            key: key.into(),
+            ability_id: "ability:ab2".into(),
+            face_id: Some("front".into()),
+            event: "activate".into(),
+            active_zone: "hand".into(),
+            trust_level: "trusted".into(),
+            capability_dependencies: [
+                "activation.mana_cost.ability_local_public_value",
+                "activation.source_zone_change.fixed", "damage.source.stack_current_or_lki",
+                "damage.amount.positive", "state_query.permanent.public_state_predicate",
+                "damage.result.multitype_permanent", "target.revalidate_resolution",
+            ].into_iter().map(str::to_owned).collect(),
+            target_schema: Some(target.clone()),
+            cost_schema: Some(cost),
+            effects: vec![json!({
+                "op": "damage", "amount": 4, "source": "$source", "target": "$target.0"
+            })],
+            handlers: vec![json!({
+                "handler_id": CATALOG, "schema_version": 1, "event": "activate", "ability": payload
+            })],
+            ..AbilityIR::default()
+        };
+        let (record, mut program) = test_ctx("Legendary Land", vec![ability]);
+        let ab = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(ab).unwrap();
+        let Some(AbilityKind::Activated { activation }) = try_non_battlefield_access(&ctx, ab).unwrap()
+        else {
+            panic!("expected a channel activation");
+        };
+        assert_eq!(activation.access, ActivationAccess::HandOwner);
+        assert!(activation.cost.discard_source);
+        assert_eq!(activation.cost.mana, mana);
+        assert!(activation.requirements.local_mana_adjustment.is_some());
+        let targets = lower_targets(&ctx, &target).unwrap();
+        assert!(matches!(targets.as_slice(), [_np_rules_native::game::artifacts::TargetRequirement::Object { predicate }]
+            if predicate.combat_state
+                == Some(CombatStateFilter::AttackingOrBlocking)));
+        assert_eq!(
+            lower_instruction(&ctx, &ab.effects[0], &targets).unwrap(),
+            Operation::Damage { target: 0, amount: 4 }
+        );
+        let mut wrong = target;
+        wrong["combat_state"] = json!("attacking");
+        assert!(lower_instruction(&ctx, &ab.effects[0], &lower_targets(&ctx, &wrong).unwrap()).is_err());
+        wrong.as_object_mut().unwrap().remove("combat_state");
+        assert!(lower_instruction(&ctx, &ab.effects[0], &lower_targets(&ctx, &wrong).unwrap()).is_err());
+        program.abilities[0].cost_schema.as_mut().unwrap()["discard_source"] = json!(false);
+        let ab = &program.abilities[0];
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(ab).unwrap();
+        assert!(try_non_battlefield_access(&ctx, ab).is_err());
+        assert!(lower_instruction(&ctx, &ab.effects[0], &targets).is_err());
+    }
+
+    #[test]
+    fn hand_exile_mana_matches_the_pinned_key_and_output() {
+        for (symbol, index) in [("R", 3), ("G", 4)] {
+            let key = "test:ability:ab1";
+            let text = "Exile this card from your hand";
+            let mana = json!({"B":0,"C":0,"G":0,"GENERIC":0,"R":0,"U":0,"W":0});
+            let mut bundle = json!({"B":0,"C":0,"G":0,"R":0,"U":0,"W":0});
+            bundle[symbol] = json!(1);
+            let modes = json!([{"bundle":bundle}]);
+            let effect = format!("Add {{{symbol}}}.");
+            let meta = SourceMeta {
+                ability_id:"ab1".into(), line_index:0, cost_text:text.into(),
+                oracle_line:format!("{text}: {effect}"), effect_text:effect,
+            };
+            let flags = ActivationFlags {
+                tap_source:false, sacrifice_source:false, sorcery_speed:false, mana_ability:true,
+            };
+            let seed = json!({"builtin_semantic_key":key,"fixed_mana_outputs":modes});
+            let mut raw = expected_catalog_map(&meta, &mana, flags, seed.as_object().unwrap());
+            raw.insert("zones".into(),json!(["hand"]));
+            raw.insert("exile_source".into(),json!(true));
+            let mut ab = AbilityIR {
+                key:key.into(), ability_id:"ability:ab1".into(), face_id:Some("front".into()),
+                event:"activate".into(), active_zone:"hand".into(), trust_level:"trusted".into(),
+                capability_dependencies:vec![FIXED_MANA_OUTPUT_CAPABILITY.into(), HAND_EXILE_MANA_CAPABILITY.into()],
+                cost_schema:Some(expected_cost_schema(&mana,text,false,false,false,true,0,None,None,None,None,None,None)),
+                handlers:vec![
+                    json!({"handler_id":CATALOG,"schema_version":1,"event":"activate","ability":raw}),
+                    json!({"handler_id":HAND_EXILE_MANA,"schema_version":6,"event":"activate","ability":{
+                        "ability_id":"ab1","line_index":0,"oracle_line":meta.oracle_line,
+                        "cost_text":text,"effect_text":meta.effect_text,"mana_cost":mana,
+                        "tap_source":false,"sacrifice_source":false,"life_payment":0,
+                        "modes":modes,"exile_source_from_hand":true
+                    }})
+                ],
+                ..Default::default()
+            };
+            let (rec, prog) = test_ctx("Creature", vec![ab.clone()]);
+            let ctx = LoweringContext::new(&rec,&prog,6);
+            let AbilityKind::Activated { activation } = lower_hand_exile_mana(&ctx,&ab).unwrap() else { panic!() };
+            let mut expected = [0;6];
+            expected[index] = 1;
+            assert_eq!(activation.result, ActivationResult::Mana(ManaOutput::FixedBundle(expected)));
+            ab.handlers[0]["ability"]["builtin_semantic_key"] = json!("unrelated");
+            assert!(lower_hand_exile_mana(&ctx,&ab).is_err());
+            ab.handlers[0]["ability"]["builtin_semantic_key"] = json!(key);
+            ab.handlers[1]["ability"]["modes"] = json!([]);
+            assert!(lower_hand_exile_mana(&ctx,&ab).is_err());
+        }
+    }
+
+    #[test]
     fn reinforce_lowers_to_hand_owner_stack_activation() {
         let mana = ManaCost {
             generic: 1,
@@ -1705,6 +1856,34 @@ mod tests {
         let (record, program) = test_ctx("Creature — Elemental Shaman", vec![ab]);
         let ctx = LoweringContext::new(&record, &program, 6);
         assert!(try_non_battlefield_access(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn variable_reinforce_requires_matched_catalog_price_and_counter_operand() {
+        let mana = ManaCost { generic:0, colored:[2,0,0,0,0,0] };
+        let mut ab = reinforce_fixture(1,mana,"{X}{W}{W}",1);
+        ab.handlers.remove(0);
+        ab.handlers[0]["ability"]["announced_x_symbols"] = json!(1);
+        ab.cost_schema.as_mut().unwrap()["announced_x_symbols"] = json!(1);
+        ab.effects[0]["amount"] = json!({"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1});
+        ab.capability_dependencies = [
+            "activation.mana_cost.announced_x","activation.mana_cost.announced_x_source_discard",
+            "activation.source_zone_change.fixed","quantity_expression.declared_effect_amount",
+            "counter.producer.fixed_effect","target.revalidate_resolution",
+        ].into_iter().map(str::to_owned).collect();
+        let (record,prog) = test_ctx("Creature",vec![ab.clone()]);
+        let ctx = LoweringContext::new(&record,&prog,6);
+        let lower = |ab: &AbilityIR| crate::lowering::activations::lower_object_costs(&ctx,ab);
+        assert_eq!(lower(&ab).unwrap().unwrap().x_units,1);
+        let bound = ctx.for_ability(&prog.abilities[0]).unwrap();
+        let op = crate::lowering::instructions::lower_instruction(&bound,&ab.effects[0],
+            &[_np_rules_native::game::artifacts::TargetRequirement::Creature]).unwrap();
+        assert!(matches!(op,_np_rules_native::game::artifacts::Operation::AddCountersAmount { target:0,.. }));
+        ab.effects[0]["amount"]["coefficient"] = json!(2);
+        assert!(lower(&ab).is_err());
+        ab.effects[0]["amount"]["coefficient"] = json!(1);
+        ab.handlers[0]["ability"]["discard_source"] = json!(false);
+        assert!(lower(&ab).is_err());
     }
 
     #[test]

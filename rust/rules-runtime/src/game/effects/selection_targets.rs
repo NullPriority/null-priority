@@ -79,7 +79,7 @@ fn select_same_name_recipients(
     Ok(recipients)
 }
 
-fn select_controlled_by_target_player_recipients(
+pub(super) fn select_controlled_by_target_player_recipients(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
@@ -116,6 +116,32 @@ fn select_matching_for_controller(
             })
         })
         .collect())
+}
+
+pub(super) fn modify_controller_then_untap(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    power: i32,
+    toughness: i32,
+) -> Result<bool, Error> {
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![crate::game::artifacts::CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    // Both parts refer to the same objects selected on resolution.
+    let recipients = select_matching_for_controller(
+        state, catalog, entry, entry.object.controller, &predicate,
+    )?;
+    if recipients.is_empty() {
+        return Ok(false);
+    }
+    layers::add_until_end_of_turn_set(state, catalog, &recipients, Modifier {
+        power, toughness, ..Modifier::default()
+    })?;
+    events::commit_ordinary_taps(state, catalog, &recipients, false, CommittedTapCause::Effect)?;
+    Ok(true)
 }
 
 /// Apply a target-bound until-end-of-turn modifier to every matching
@@ -508,6 +534,36 @@ mod tests {
         assert!(!f0.has_keyword(Keyword::Trample));
         assert_eq!((f1.power, f1.toughness), (Some(0), Some(0)));
         assert!(f1.has_keyword(Keyword::Trample));
+    }
+
+    #[test]
+    fn controller_stats_then_untap_locks_recipients_and_respects_stun() {
+        let spell = make_def(SPELL, "Rally", CardType::Instant, None, None, vec![],
+            vec![Operation::ModifyControllerCreaturesThenUntap { power: 2, toughness: 1 }]);
+        let bear = make_def(BEAR, "Bear", CardType::Creature, Some(2), Some(2), vec![], vec![]);
+        let catalog = fixture_catalog_v6_with_tokens(vec![spell, bear], vec![]).unwrap();
+        let mut state = make_state(&catalog, vec![
+            fcard(SPELL, CASTER, CASTER, Zone::Hand, false),
+            fcard(BEAR, CASTER, CASTER, Zone::Battlefield, true),
+            fcard(BEAR, CASTER, CASTER, Zone::Battlefield, true),
+            fcard(BEAR, OPPONENT, OPPONENT, Zone::Battlefield, true),
+        ]);
+        let ours = state.objects_in(CASTER, Zone::Battlefield);
+        let free = state.card(ours[0]).unwrap().reference();
+        let stunned = state.card(ours[1]).unwrap().reference();
+        let other = state.card(state.objects_in(OPPONENT, Zone::Battlefield)[0]).unwrap().reference();
+        let stun = events::counter_name(CounterKind::Stun);
+        state.object_mut(stunned).unwrap().counters.insert(stun.to_string(), 1);
+        let entry = make_entry(&mut state, vec![]);
+        assert!(modify_controller_then_untap(&mut state, &catalog, &entry, 2, 1).unwrap());
+        assert!(!state.card(free.id).unwrap().tapped);
+        assert!(state.card(stunned.id).unwrap().tapped);
+        assert_eq!(state.card(stunned.id).unwrap().counters.get(stun).copied().unwrap_or(0), 0);
+        assert!(state.card(other.id).unwrap().tapped);
+        for (obj, stats) in [(free, (4, 3)), (stunned, (4, 3)), (other, (2, 2))] {
+            let facts = layers::current_characteristics(&state, &catalog, obj).unwrap().unwrap();
+            assert_eq!((facts.power, facts.toughness), (Some(stats.0), Some(stats.1)));
+        }
     }
 
     #[test]

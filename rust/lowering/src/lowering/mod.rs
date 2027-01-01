@@ -73,6 +73,7 @@ pub fn lower_card_record(
 ) -> CardProjection {
     let mut findings = Vec::new();
     let mut derivatives: Vec<TokenDefinition> = Vec::new();
+    let mut equipment_parents = std::collections::BTreeSet::new();
 
     let blocked =
         |status: CardStatus, issue: String, findings: Vec<AbilityFinding>| CardProjection {
@@ -158,6 +159,7 @@ pub fn lower_card_record(
         .as_ref()
         .map(|sec| secondary_header_view(&header, sec));
     let mut primary_out = LoweredFaceOutputs::default();
+    let mut role_parents = BTreeSet::new();
     let mut secondary_out = LoweredFaceOutputs::default();
 
     let mut granted_token_ids: BTreeSet<(Option<&str>, &str)> = BTreeSet::new();
@@ -470,6 +472,16 @@ pub fn lower_card_record(
 
         let ability_upstream =
             program_upstream || ability.requires_arbiter || ability.trust_level != "trusted";
+        if schema_version >= 6 && !ability_upstream
+            && let Some(parent) = tokens::equipment_child_parent(program, ability)
+        {
+            equipment_parents.insert(parent.key.as_str());
+            finding.status = CardStatus::Lowered;
+            finding.native_kind = Some("equipment_token_child".into());
+            findings.push(finding);
+            continue;
+        }
+
 
         if face_header.is_spell_form
             && !ability_upstream
@@ -515,6 +527,15 @@ pub fn lower_card_record(
             continue;
         }
 
+        if !ability_upstream && schema_version >= 6
+            && let Some(parent) = tokens::roles::role_child_parent(program, ability)
+        {
+            role_parents.insert(parent.key.as_str());
+            finding.status = CardStatus::Lowered;
+            finding.native_kind = Some("role_token_modifier".into());
+            findings.push(finding);
+            continue;
+        }
         if !ability_upstream
             && base_ctx.schema_version >= 6
             && ability.event == "cast.cost"
@@ -600,6 +621,25 @@ pub fn lower_card_record(
                         .iter()
                         .filter_map(operation_name)
                         .collect();
+                    // A typed token trigger must match the independently lowered
+                    // sibling, including its subscription, targets and instructions.
+                    let mut owners = derivatives.iter().flat_map(|token| {
+                        let id = format!("{}:granted:{}", token.id, ability.key);
+                        token.abilities.iter().filter(move |a| a.id == id)
+                    });
+                    if let Some(embedded) = owners.next() {
+                        let mut expected = ability_def.clone();
+                        expected.id.clone_from(&embedded.id);
+                        if owners.next().is_some() || embedded != &expected
+                            || !granted_token_ids.contains(&(ability.resolved_face_id(), ability.ability_id.as_str()))
+                        {
+                            return blocked(
+                                CardStatus::BlockedNative,
+                                format!("token grant does not uniquely bind companion {}", ability.key),
+                                findings,
+                            );
+                        }
+                    }
                     let subsumed_by_token = granted_token_ids
                         .contains(&(ability.resolved_face_id(), ability.ability_id.as_str()))
                         && derivatives.iter().any(|token| {
@@ -697,6 +737,17 @@ pub fn lower_card_record(
         return blocked(CardStatus::BlockedNative, reason, findings);
     }
 
+    for parent in equipment_parents {
+        if !derivatives.iter().any(|token| {
+            token.parent_ability == parent && token.subtypes == ["equipment"]
+        }) {
+            return blocked(
+                CardStatus::BlockedNative,
+                format!("Equipment token children lack a validated derivative for {parent}"),
+                findings,
+            );
+        }
+    }
     for &(face_id, ability_id) in &spell_granted_activated_ids {
         if !granted_activated_seen.contains(&(face_id, ability_id)) {
             return blocked(
@@ -704,6 +755,17 @@ pub fn lower_card_record(
                 format!(
                     "spell create_token references missing or unadmitted granted_activated child {ability_id:?}"
                 ),
+                findings,
+            );
+        }
+    }
+    for parent in role_parents {
+        if !derivatives.iter().any(|token| {
+            token.parent_ability == parent && token.subtypes == ["aura", "role"]
+        }) {
+            return blocked(
+                CardStatus::BlockedNative,
+                format!("Role modifier has no attached token derivative for {parent}"),
                 findings,
             );
         }
@@ -1545,6 +1607,248 @@ impl AbilityOutcome {
     }
 }
 
+/// Public library actions are observed once per committed action. A paired
+/// trigger subscribes to either action without exposing the private partition.
+fn lower_library_action_trigger(schema: u16, ability: &AbilityIR) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+    use _np_rules_native::game::events::{Cardinality, LibraryTiming, SourceRoster, Subscription, Timing};
+    use serde_json::json;
+
+    let unsupported = || LoweringError::native("unsupported library action trigger envelope");
+    if schema < 6
+        || ability.active_zone != "battlefield"
+        || ability.destination.is_some()
+        || ability.effects.is_empty()
+        || !ability.handlers.is_empty()
+        || !ability.modes.is_empty()
+        || ability.cost_schema.is_some()
+        || ability.trigger_limit.is_some()
+        || !ability.has_coverage("current_ability_fragment_required")
+        || !ability.has_coverage("trigger-event-normalized-public-action")
+        || ability.has_coverage("one_or_more_event_batch")
+        || ability.has_coverage("intervening_condition")
+        || ability.has_coverage("fixed_public_state_intervening_condition")
+    {
+        return Err(unsupported());
+    }
+    let controller = json!({"field":"player", "op":"eq", "value":"$source.controller"});
+    let condition = ability.event_condition.as_ref().ok_or_else(unsupported)?;
+    let action = match (ability.event.as_str(), ability.has_coverage("fixed_multi_event_subscription")) {
+        ("creature.explores", false)
+            if condition == &json!({"field":"controller","op":"eq","value":"$source.controller"})
+                && ["trigger.event.creature_explores", "trigger.event.normalized_public_action",
+                    "trigger.placement.apnap"].iter().all(|cap| ability.has_capability(cap))
+                && (ability.has_capability("trigger.effect.fixed_event")
+                    || ability.has_capability("counter.producer.fixed_event_trigger")) =>
+            LibraryTiming::ExploringCreatureController,
+        ("player.scried", false) if condition == &controller => LibraryTiming::ScryPlayer,
+        ("player.surveilled", false) if condition == &controller => LibraryTiming::SurveilPlayer,
+        ("player.scried", true) if condition == &json!({"event_subscriptions":[
+            {"event":"player.scried","condition":controller},
+            {"event":"player.surveilled","condition":controller}
+        ]}) => LibraryTiming::ScryOrSurveilPlayer,
+        _ => return Err(unsupported()),
+    };
+    Ok(AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Library { action, player: PlayerRelation::Controller },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        }),
+    })
+}
+
+/// Translate the sealed v1 upkeep envelopes at the compiler boundary.
+/// The runtime sees ordinary step subscriptions and typed instructions.
+fn lower_fixed_upkeep(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<AbilityDefinition> {
+    use _np_rules_native::game::artifacts::{
+        instruction_path::EffectCondition, LibraryInstruction,
+        ApnapAction, ApnapSelection, ApnapZone,
+        quantity::{AmountExpr, PublicCondition},
+        recipient::{CompanionGain, LifeBatch, RecipientRef}, trigger::PlayerRelation,
+        ObjectPredicate,
+    };
+    use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRoster, StepPlayer, Subscription, Timing};
+    use _np_rules_native::game::scheduler::Step;
+    use _np_rules_native::game::state::Zone;
+    let invalid = || LoweringError::native("unsupported fixed upkeep contract");
+    let [effect] = ability.effects.as_slice() else { return Err(invalid()) };
+    let [capability] = ability.capability_dependencies.as_slice() else { return Err(invalid()) };
+    if ctx.schema_version < 6 || ability.event != "upkeep_start" || ability.active_zone != "battlefield"
+        || !ability.has_coverage("upkeep-trigger") || !ability.has_coverage("current_ability_fragment_required")
+        || !ability.has_coverage("triggered_ability") || !ability.handlers.is_empty() || !ability.modes.is_empty()
+        || ability.destination.is_some() || ability.event_condition.is_some() || ability.trigger_limit.is_some()
+        || ability.target_schema.is_some() || ability.cost_schema.is_some()
+    {
+        return Err(invalid());
+    }
+    let exact = |opcode: &str| effect == &serde_json::json!({
+        "op":opcode, "version":1, "player":"$controller"
+    });
+    let mut player = PlayerRelation::Controller;
+    let mut intervening = None;
+    let operation = match capability.as_str() {
+        "trigger.upkeep.if_lost_life_last_turn_soldier_token"
+            if exact("first_response_upkeep_life_lost_token")
+                && ability.has_coverage("intervening-if") && ability.has_coverage("life-loss-last-turn") =>
+        {
+            player = PlayerRelation::Any;
+            intervening = Some(InterveningCondition::Public {
+                condition: PublicCondition::ControllerLostLifePreviousTurn,
+            });
+            let token = tokens::lower_upkeep_soldier(&ctx.for_instruction(0), derivatives)?;
+            Operation::CreateToken {
+                token, count: 1, recipient: None, tapped: false, attacking: false, cleanup: None,
+            }
+        }
+        "trigger.upkeep.lose_life_unless_opponent_ten_or_less"
+            if exact("vampire_lacerator_upkeep_life_loss") && ability.has_coverage("resolution-time-check") =>
+        {
+            Operation::Conditional {
+                condition: EffectCondition::PublicCondition(PublicCondition::OpponentLifeAtMost { maximum: 10 }),
+                then_body: vec![],
+                else_body: vec![Operation::LifeBatch { batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1), losers: RecipientRef::Controller, gain: CompanionGain::None,
+                }}],
+            }
+        }
+        "trigger.upkeep_look_top_may_put_land_onto_battlefield"
+            if exact("into_the_wilds_upkeep_top_land") && ability.has_coverage("private-hidden-info")
+                && ability.has_coverage("not-a-land-play") =>
+        {
+            Operation::Library { instruction: LibraryInstruction::Selection {
+                selection: _np_rules_native::game::artifacts::LibrarySelection::TopLand,
+            } }
+        }
+        "trigger.upkeep.each_player_discards_shared_type_life_loss"
+            if exact("creeping_dread_upkeep_discard_match_life_loss")
+                && ability.has_coverage("simultaneous-choice") && ability.has_coverage("shared-card-type") =>
+        {
+            Operation::ChooseCardsApnap { selection: ApnapSelection {
+                players: RecipientRef::AllPlayers,
+                zone: ApnapZone::Hand,
+                predicate: ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() },
+                count: 1, count_expr: None, alternative_discard: None, minimum: None, hidden: true,
+                action: ApnapAction::DiscardCompareTypes { loss: 3 },
+            }}
+        }
+        _ => return Err(invalid()),
+    };
+    let subscription = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Step {
+            step: Step::Upkeep, player: StepPlayer::Controller(player), only_first_postcombat_main: false,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening,
+    };
+    subscription.validate().map_err(|_| invalid())?;
+    operation.validate().map_err(|_| invalid())?;
+    Ok(make_ability(ability.key.clone(), AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(subscription),
+    }, vec![], vec![operation], None, vec![], None))
+}
+
+fn lower_mana_step_retention(schema: u16, ability: &AbilityIR) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::ManaColor;
+    use serde_json::json;
+
+    let unsupported = || LoweringError::native("unsupported mana step retention descriptor");
+    if schema < 6
+        || ability.event != "mana.step.retention"
+        || ability.active_zone != "battlefield"
+        || !ability.has_coverage("current_ability_fragment_required")
+        || !ability.has_coverage("runtime_static_handler")
+        || ability.destination.is_some()
+        || !ability.effects.is_empty()
+        || !ability.modes.is_empty()
+        || ability.cost_schema.is_some()
+        || ability.target_schema.is_some()
+        || ability.trigger_limit.is_some()
+        || ability.event_condition.is_some()
+    {
+        return Err(unsupported());
+    }
+    let [handler] = ability.handlers.as_slice() else {
+        return Err(unsupported());
+    };
+    if handler == &json!({
+        "event":"mana.step.retention","handler_id":"rule.mana.step-color-retention.v1",
+        "schema_version":1,"mode":"all_players_keep_mana"
+    }) {
+        return Ok(AbilityKind::RetainAllPlayersMana);
+    }
+    if handler == &json!({
+        "event":"mana.step.retention","handler_id":"rule.mana.step-color-retention.v1",
+        "schema_version":1,"color":"R"
+    }) {
+        return Ok(AbilityKind::RetainControllerMana { color: ManaColor::Red });
+    }
+    Err(unsupported())
+}
+
+/// The modifier and the assignment rule have different consumers. Preserve
+/// both definitions and require the same scope on each side of the pair.
+fn lower_toughness_pair(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<(AbilityKind, AbilityKind)>> {
+    use _np_rules_native::game::artifacts::ToughnessAssignmentScope;
+    let [primary, assignment] = ability.handlers.as_slice() else { return Ok(None) };
+    if assignment["handler_id"] != "ability.static.toughness-assignment.v1" {
+        return Ok(None);
+    }
+    let invalid = || LoweringError::native("unsupported paired toughness assignment");
+    if ctx.schema_version < 6 || ability.event != "characteristics.evaluate"
+        || !ability.modes.is_empty()
+        || !ability.has_coverage("fixed_static_declaration_grant")
+        || !ability.has_coverage("runtime_static_handler")
+    {
+        return Err(invalid());
+    }
+    let lower = |handler: &Value| {
+        let mut component = ability.clone();
+        component.handlers = vec![handler.clone()];
+        continuous::lower_continuous(&ctx.for_ability(&component)?, &component)?
+            .ok_or_else(invalid)
+    };
+    let secondary = lower(assignment)?;
+    let AbilityKind::ToughnessAssignment { rule } = &secondary else { return Err(invalid()) };
+    let mut predicate = _np_rules_native::game::artifacts::ObjectPredicate {
+        zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+        types_all: vec![_np_rules_native::game::artifacts::CardType::Creature],
+        ..Default::default()
+    };
+    match (primary["handler_id"].as_str(), rule.scope) {
+        (Some(continuous::HANDLER_ATTACHED), ToughnessAssignmentScope::Attached)
+            if primary["modifier"]["power"] == 0 && primary["modifier"]["toughness"] == 2
+                && primary["modifier"]["add_ability_fragments"] == serde_json::json!([])
+                && primary["modifier"]["add_abilities"] == serde_json::json!([]) => {}
+        (Some(continuous::HANDLER_FIXED_QUERY_ABILITY_GRANT), ToughnessAssignmentScope::Controller)
+            if ability.has_capability("combat.attack.defender_permission")
+                && primary["condition"]["target_controller"] == "source_controller"
+                && primary["condition"]["exclude_source"] == false
+                && primary["condition"]["predicate"] == assignment["fragment"]["value"]["predicate"]
+                && primary["modifier"] == serde_json::json!({
+                    "add_abilities":[], "add_ability_fragments":[
+                        {"kind":"defender_attack_permission","value":{"schema_version":1}}
+                    ]
+                }) => {
+                    predicate.keywords_all = vec![_np_rules_native::game::artifacts::Keyword::Defender];
+                }
+        _ => return Err(invalid()),
+    }
+    if rule.predicate != predicate || rule.during_controller_turn || rule.toughness_greater_than_power {
+        return Err(invalid());
+    }
+    Ok(Some((lower(primary)?, secondary)))
+}
+
 fn lower_single_ability<'a>(
     base_ctx: &LoweringContext<'a>,
     ability: &'a AbilityIR,
@@ -1566,6 +1870,94 @@ fn lower_single_ability<'a>(
     let v4 = ctx.schema_version >= 4;
     let v5 = ctx.schema_version >= 5;
     let v6 = ctx.schema_version >= 6;
+
+    if ability.event == "upkeep_start" {
+        let definition = lower_fixed_upkeep(&ctx, ability, derivatives)?;
+        return Ok(AbilityOutcome::executable(face_id, definition, vec![]));
+    }
+
+    if v6 && ability.event == "permanent.enter.self"
+        && ability.has_capability("keyword.squad.fixed_mana_and_discard")
+    {
+        use _np_rules_native::game::artifacts::cost::{CostSlotId, PaidEntryCopyCostSpec, PaidEntryCopyKeyword, RepeatableAddon};
+        use _np_rules_native::game::artifacts::instruction::CopySpecOrigin;
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+        // The legacy opcode is a closed versioned wire descriptor. Neither
+        // identity nor display text is consulted to infer a price.
+        if header.is_land || header.is_spell_form || implicit_spell_cost.is_some()
+            || ability.active_zone != "battlefield" || !ability.has_coverage("current_ability_fragment_required")
+            || !ability.has_capability("casting.additional.paid_entry_copy")
+            || !ability.has_capability("choice.affected_player.fixed_discard")
+            || !ability.has_capability("token.creation.fixed_copy")
+            || ability.key.is_empty() || !ability.handlers.is_empty() || !ability.modes.is_empty()
+            || ability.target_schema.is_some() || ability.cost_schema.is_some()
+            || ability.trigger_limit.is_some() || ability.destination.is_some()
+            || ability.event_condition != Some(serde_json::json!({"field":"paid_entry_copy_count","op":"gte","value":1}))
+            || ability.effects.as_slice() != [serde_json::json!({"op":"p2_b2_35_thrill_kill_squad_etb","p2_b2_35_version":1})]
+        {
+            return Err(LoweringError::native("squad with discard requires its exact entry and price contract"));
+        }
+        let slot = CostSlotId(0);
+        let price = CostSpec {
+            addons: vec![RepeatableAddon { slot, mana: _np_rules_native::game::artifacts::ManaCost {
+                generic:1, colored:[0;6],
+            }}],
+            paid_entry_copy: Some(PaidEntryCopyCostSpec {
+                instance_id: ability.key.clone(), keyword:PaidEntryCopyKeyword::SquadWithDiscard, slot,
+            }),
+            ..Default::default()
+        };
+        price.validate().map_err(|error| LoweringError::native(error.to_string()))?;
+        let subscription = Subscription {
+            source:SourceRoster::Battlefield, cardinality:Cardinality::EachMember, limit:None, intervening:None,
+            timing:Timing::PaidEntryCopyEntry { instance_id:ability.key.clone() },
+        };
+        subscription.validate().map_err(|error| LoweringError::native(error.to_string()))?;
+        let operation = Operation::CreateTokenCopy {
+            target:0, amount:AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount),
+            recipient:None, tapped:false, attacking:false, cleanup:None, origin:CopySpecOrigin::Source,
+            copy_exception:None, temporary_keywords:vec![], keyword_duration:None,
+        };
+        operation.validate().map_err(|error| LoweringError::native(error.to_string()))?;
+        *implicit_spell_cost = Some(price);
+        return Ok(AbilityOutcome::executable(face_id, make_ability(
+            ability.key.clone(), AbilityKind::Triggered {
+                event:_np_rules_native::game::artifacts::TriggerEvent::Subscription(subscription),
+            }, vec![], vec![operation], None, vec![], None,
+        ), vec!["squad".into()]));
+    }
+
+    if ability.template_id() == Some("attached-static-untap-restraint-v1")
+        && ability.handlers.last().is_some_and(|h| h["fragment"]["value"]["mode"] == "all_untaps")
+    {
+        let (primary, rule) = continuous::lower_absolute_attached_restraint(&ctx, ability)?;
+        let Some(primary) = primary else {
+            return Ok(AbilityOutcome::static_ability(face_id, ability.key.clone(), rule));
+        };
+        let mut outcome = AbilityOutcome::static_ability(face_id, ability.key.clone(), primary);
+        outcome.extra_abilities.push(make_ability(
+            format!("{}:attached-untap-restraint", ability.key),
+            rule, vec![], vec![], None, vec![], None,
+        ));
+        return Ok(outcome);
+    }
+
+    if v6 && ability.event == "activation.permission"
+        && ability.handlers.iter().any(|h| h.get("player_restriction").is_some())
+        && activations::parse_activation_permission_rule(&ctx, ability)?
+            .is_some_and(|spec| spec.bans_opponent_permanent_activations())
+    {
+        if !ability.effects.is_empty() || !ability.modes.is_empty() || ability.destination.is_some()
+            || ability.target_schema.is_some() || ability.cost_schema.is_some()
+            || ability.trigger_limit.is_some() || ability.event_condition.is_some()
+        {
+            return Err(LoweringError::native("unsupported activation restriction operand"));
+        }
+        return Ok(AbilityOutcome::static_ability(
+            face_id, ability.key.clone(), AbilityKind::ProhibitOpponentActivationsDuringControllerTurn,
+        ));
+    }
 
     // V6 intrinsic entry counters (planeswalker loyalty, battle defense, saga lore).
     if v6 && ability.event == "intrinsic_entry" {
@@ -2223,7 +2615,17 @@ fn lower_single_ability<'a>(
                 ));
             }
         }
-        if v6 && costs::repeatable_addon(&ctx, ability)?.is_some() {
+        if v6 && let Some(addon) = costs::repeatable_addon(&ctx, ability)? {
+            if !header.is_land && !header.is_spell_form
+                && !ctx.program.abilities.iter().any(|a| ctx.is_current_face(a) && a.event == "resolve")
+                && ctx.program.abilities.iter().any(|a| ctx.is_current_face(a)
+                    && a.event == "permanent.enter.self" && a.has_capability("quantity_expression.multikicker_count"))
+            {
+                if implicit_spell_cost.is_some() || ctx.record.layout != "normal" || !ctx.record.faces.is_empty() {
+                    return Err(LoweringError::native("ambiguous implicit permanent multikicker price"));
+                }
+                *implicit_spell_cost = Some(CostSpec { addons: vec![addon], ..Default::default() });
+            }
             return Ok(AbilityOutcome::keyword_only(
                 face_id,
                 vec![],
@@ -2310,10 +2712,108 @@ fn lower_single_ability<'a>(
                 "unsupported ability envelope for event \"activation.permission\"",
             )
         })?;
-        return Err(LoweringError::native(format!(
-            "activation.permission rule parsed ({spec:?}); pending AbilityKind::ActivationPermission wiring"
-        )));
+        if !ability.effects.is_empty() || !ability.modes.is_empty()
+            || ability.destination.is_some() || ability.event_condition.is_some()
+            || ability.target_schema.is_some() || ability.cost_schema.is_some()
+            || ability.trigger_limit.is_some()
+        {
+            return Err(LoweringError::native("unexpected activation restriction operands"));
+        }
+        match activations::lower_fixed_activation_ban(&spec)? {
+            AbilityKind::AttachedActivationRule { scope } => {
+                use _np_rules_native::game::artifacts::{UntapStepRule, UntapStepRuleKind};
+                if !bestow_granted::is_attached_or_bestow_source(&ctx)?
+                    || !ctx.program.abilities.iter().any(|other| {
+                        ctx.is_current_face(other) && other.handlers.iter().any(|h| matches!(
+                            h.get("handler_id").and_then(Value::as_str),
+                            Some("ability.static.enchant.v1" | "ability.static.enchant.typed.v2")
+                        ))
+                    })
+                {
+                    return Err(LoweringError::native("enchanted activation ban requires an attachment"));
+                }
+                let mut outcome = AbilityOutcome::static_ability(
+                    face_id, ability.key.clone(), AbilityKind::AttachedActivationRule { scope },
+                );
+                outcome.extra_abilities.push(make_ability(
+                    format!("{}:attached-untap-restraint", ability.key),
+                    AbilityKind::UntapStepRule {
+                        rule: UntapStepRule::new(UntapStepRuleKind::ProhibitAttached {
+                            filter: None, source_must_be_untapped: false,
+                        }),
+                    },
+                    vec![], vec![], None, vec![], None,
+                ));
+                return Ok(outcome);
+            }
+            other => other,
+        }
     } else if ability.event == "characteristics.evaluate" {
+        if let Some((modifier, rule)) = lower_toughness_pair(&ctx, ability)? {
+            let mut outcome = AbilityOutcome::static_ability(face_id, ability.key.clone(), modifier);
+            outcome.extra_abilities.push(make_ability(
+                format!("{}:toughness-assignment", ability.key),
+                rule, vec![], vec![], None, vec![], None,
+            ));
+            return Ok(outcome);
+        }
+        if let Some((player, grants)) = continuous::lower_player_and_permanent_hexproof(&ctx, ability)? {
+            let mut outcome = AbilityOutcome::static_ability(face_id, ability.key.clone(), player);
+            for (index, grant) in grants.into_iter().enumerate() {
+                outcome.extra_abilities.push(make_ability(
+                    format!("{}:hexproof-grant:{index}", ability.key),
+                    grant, vec![], vec![], None, vec![], None,
+                ));
+            }
+            return Ok(outcome);
+        }
+        if ability.template_id() == Some("attached-static-untap-restraint-v1") {
+            let (modifier, rule) =
+                continuous::attachment::lower_attached_untap_pair(&ctx, ability)?;
+            let mut outcome =
+                AbilityOutcome::static_ability(face_id, ability.key.clone(), modifier);
+            outcome.extra_abilities.push(make_ability(
+                format!("{}:attached-untap-restraint", ability.key),
+                rule,
+                vec![],
+                vec![],
+                None,
+                vec![],
+                None,
+            ));
+            return Ok(outcome);
+        }
+        if v6 && let [primary, prohibition] = ability.handlers.as_slice()
+            && primary["handler_id"] == "continuous.attached.fixed-characteristics.v1"
+            && prohibition["handler_id"] == "ability.static.target-prohibition.v1"
+        {
+            let invalid = || LoweringError::native("unsupported paired attached spell prohibition");
+            if !ability.modes.is_empty() || !ability.has_coverage("runtime_static_handler")
+                || !ability.has_coverage("current_ability_fragment_required")
+                || prohibition["restrictions"] != serde_json::json!([{
+                    "affected":"attached_creature","controller_relation":"any",
+                    "kinds":["spell"],"types_all":[],"colors_any":[],"colors_none":[],
+                    "subtypes_all":[],"schema_version":1
+                }])
+            {
+                return Err(invalid());
+            }
+            let mut grant = ability.clone();
+            grant.handlers = vec![primary.clone()];
+            let mut restriction = ability.clone();
+            restriction.handlers = vec![prohibition.clone()];
+            let modifier = continuous::lower_continuous(&ctx, &grant)?.ok_or_else(invalid)?;
+            let rule = continuous::lower_continuous(&ctx, &restriction)?.ok_or_else(invalid)?;
+            if !matches!(rule, AbilityKind::TargetProhibition { .. }) {
+                return Err(invalid());
+            }
+            let mut outcome = AbilityOutcome::static_ability(face_id, ability.key.clone(), modifier);
+            outcome.extra_abilities.push(make_ability(
+                format!("{}:attached-target-prohibition", ability.key),
+                rule, vec![], vec![], None, vec![], None,
+            ));
+            return Ok(outcome);
+        }
         if v6
             && ability.handlers.len() == 2
             && ability.handlers[1]
@@ -2483,6 +2983,36 @@ fn lower_single_ability<'a>(
         return Err(LoweringError::native(
             "unsupported ability envelope for event \"cast.static.rule\"",
         ));
+    } else if v6 && ability.event == "permanent.enter.self"
+        && ability.has_coverage("gift") && ability.has_capability("casting.additional_cost.gift_card_spell")
+    {
+        use _np_rules_native::game::artifacts::cost::{GiftCostSpec, GiftKind};
+        if header.is_land || header.is_spell_form || implicit_spell_cost.is_some()
+            || ability.cost_schema != Some(serde_json::json!({
+                "gift_permanent_promise":{"kind":"an Octopus","schema_version":1}
+            }))
+        {
+            return Err(LoweringError::native("permanent gift requires its single authored promise price"));
+        }
+        // The optional price belongs to the implicit permanent spell.
+        // Only the effect and arrival guard belong to the triggered ability.
+        let mut trigger = ability.clone();
+        trigger.cost_schema = None;
+        let kind = triggers::lower_trigger(&ctx, &trigger)?
+            .ok_or_else(|| LoweringError::native("permanent gift lacks its exact arrival trigger"))?;
+        if !matches!(&kind, AbilityKind::Triggered {
+            event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
+                _np_rules_native::game::events::Subscription {
+                    intervening: Some(_np_rules_native::game::events::InterveningCondition::SourceGiftPromised), ..
+                }
+            ),
+        }) {
+            return Err(LoweringError::native("permanent gift requires a paid arrival condition"));
+        }
+        *implicit_spell_cost = Some(CostSpec {
+            gift: Some(GiftCostSpec { kind: GiftKind::Octopus }), ..Default::default()
+        });
+        kind
     } else if matches!(
         ability.event.as_str(),
         "spell.cast"
@@ -2506,6 +3036,8 @@ fn lower_single_ability<'a>(
         combat_restrictions::lower_combat_restriction(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported combat declaration restriction envelope")
         })?
+    } else if ability.event == "combat.attack.permission" {
+        continuous::lower_attack_permission(&ctx, ability)?
     } else if ability.event == combat_block_rules::COMBAT_BLOCK_EVENT {
         combat_block_rules::lower_combat_block_rule(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported ability envelope for event \"combat.block\"")
@@ -2546,6 +3078,14 @@ fn lower_single_ability<'a>(
             ability.key.clone(),
             AbilityKind::DeckConstructionRule { rule },
         ));
+    } else if ability.event == "mana.step.retention" {
+        return Ok(AbilityOutcome::static_ability(
+            face_id,
+            ability.key.clone(),
+            lower_mana_step_retention(ctx.schema_version, ability)?,
+        ));
+    } else if matches!(ability.event.as_str(), "player.scried" | "player.surveilled" | "creature.explores") {
+        lower_library_action_trigger(ctx.schema_version, ability)?
     } else if ability.event == "zone.change" && ability.active_zone == "battlefield" {
         if let Some(kind) = entry::lower_battlefield_zone_replacement(&ctx, ability)? {
             return Ok(AbilityOutcome::static_ability(
@@ -2697,6 +3237,11 @@ fn lower_single_ability<'a>(
                 vec![],
                 None,
             );
+            if let [Operation::AttachTargetEquipment { to_source }] = triggered.instructions.as_slice() {
+                triggered.target_groups = Operation::triggered_equipment_groups(
+                    *to_source, ability.event == "permanent.enter.self",
+                );
+            }
             // The attachment recognizer verifies the exact "up to one" group.
             // This fast path returns before the ordinary group lowering below.
             if matches!(
@@ -2720,10 +3265,19 @@ fn lower_single_ability<'a>(
         }
     }
 
+    let counter_pair = instructions::counters_tokens::counter_group_pair(&ctx, ability);
     let (target_requirements, target_groups): (
         Vec<TargetRequirement>,
         Vec<_np_rules_native::game::artifacts::action_targets::TargetGroup>,
     ) = match &ability.target_schema {
+        Some(schema) if v6 && matches!(kind, AbilityKind::Activated { .. })
+            && schema.get("count_parameter").is_some()
+            && ability.effects.iter().any(|effect| effect.get("op").and_then(Value::as_str)
+                == Some("verse_counter_sacrifice_resolve")) =>
+        {
+            let (group, _) = instructions::zone_moves::sacrifice::verse_destruction(ability)?;
+            (Vec::new(), vec![group])
+        }
         Some(schema)
             if v6
                 && is_resolving_kind_for_target_groups(&kind)
@@ -2736,8 +3290,23 @@ fn lower_single_ability<'a>(
                 targets::lower_multikicker_target_group(&ctx, ability, schema)?,
             )
         }
+        Some(schema) if v6 && matches!(kind, AbilityKind::Spell)
+            && schema.get("groups").is_some()
+            && ability.effects.iter().any(|effect| {
+                effect.get("op").and_then(Value::as_str) == Some("place_counters_on_targets")
+                    && effect.get("cards").and_then(Value::as_str)
+                        .is_some_and(|binding| binding.starts_with("$target_group."))
+            }) =>
+        {
+            let groups = instructions::counters_tokens::sets::counter_clause_groups(&ctx, schema)?;
+            (Vec::new(), groups)
+        }
         Some(schema)
-            if v6 && matches!(&kind, AbilityKind::Activated { .. })
+            if v6 && (matches!(&kind, AbilityKind::Activated { .. })
+                || (matches!(&kind, AbilityKind::Spell)
+                    && ability.has_capability("casting.additional_cost.announced_creature_sacrifice")
+                    && ability.has_capability("target.cardinality.mana_announced_x")
+                    && cost.as_ref().is_some_and(|cost| cost.announced_x_objects)))
                 && is_resolving_kind_for_target_groups(&kind)
                 && ability.effects.iter().any(|effect| {
                     effect.get("op").and_then(Value::as_str) == Some("destroy_targets")
@@ -2746,6 +3315,20 @@ fn lower_single_ability<'a>(
                 }) =>
         {
             (Vec::new(), exact_x_destroy_groups(&ctx, schema, &ability.effects, cost.as_ref())?)
+        }
+        Some(schema)
+            if v6 && matches!(kind, AbilityKind::Spell)
+                && exact_x_destruction_clause(schema, &ability.effects) =>
+        {
+            if !ability.has_capability("target.cardinality.mana_announced_x") {
+                return Err(LoweringError::native("X destruction requires declared target cardinality"));
+            }
+            (Vec::new(), exact_x_destroy_groups(
+                &ctx, schema, &ability.effects[..1], cost.as_ref(),
+            )?)
+        }
+        Some(schema) if counter_pair.is_some() => {
+            (Vec::new(), targets::lower_target_groups(&ctx, schema)?)
         }
         Some(schema)
             if should_lower_target_groups_for_ability(v6, &kind, schema, &ability.effects) =>
@@ -2757,7 +3340,55 @@ fn lower_single_ability<'a>(
     };
     let is_synthetic_crew = battles_vehicles::is_synthetic_crew_ability(&kind, ability);
     let mut lowered_instructions: Vec<Operation> = Vec::with_capacity(ability.effects.len());
-    if !is_synthetic_crew {
+    let destroy_block_pair = v6 && ability.event == "creature.blocks"
+        && ability.active_zone == "battlefield"
+        && ability.target_schema.is_none() && ability.cost_schema.is_none()
+        && ability.handlers.is_empty() && ability.modes.is_empty()
+        && ability.has_capability("trigger.event.block_pair_counterpart")
+        && ability.has_capability("permanent.destroy.effect")
+        && ability.effects == [
+            serde_json::json!({"op":"destroy","card":"$source.zone_object"}),
+            serde_json::json!({"op":"destroy","card":"$event.block_counterpart"}),
+        ]
+        && matches!(&kind, AbilityKind::Triggered {
+            event: _np_rules_native::game::artifacts::TriggerEvent::Subscription(
+                _np_rules_native::game::events::Subscription {
+                    timing: _np_rules_native::game::events::Timing::BlockPair { attacker: Some(_) },
+                    ..
+                }),
+        });
+    if matches!(&kind, AbilityKind::Activated {activation}
+        if activation.access == ActivationAccess::BattlefieldAnyPlayer)
+    {
+        if !target_requirements.is_empty() || !target_groups.is_empty() || ability.effects.len() != 2 {
+            return Err(LoweringError::native("public destruction cannot have targets or additional effects"));
+        }
+        lowered_instructions.push(Operation::DestroySource);
+        lowered_instructions.push(instructions::lower_instruction_with_derivatives(
+            &ctx.for_instruction(1), &ability.effects[1], &[], derivatives,
+        )?);
+    } else if destroy_block_pair {
+        lowered_instructions.push(Operation::DestroyBlockingPair);
+    } else if v6 && matches!(kind, AbilityKind::Spell) && untap_and_modify_creatures(&ability.effects) {
+        use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+        let [group] = target_groups.as_slice() else {
+            return Err(LoweringError::native("untap and modify needs one shared creature group"));
+        };
+        if group.id != TargetGroupId(0) || group.count != TargetCount::UpTo(2)
+            || !target_requirements.is_empty()
+            || !["permanent.untap.effect", "resolution.target_set.ordered_results",
+                "continuous.resolution.fixed_target_characteristic_set",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "resolution.effect.fixed_homogeneous_target_set", "target.revalidate_resolution"]
+                .iter().all(|cap| ability.has_capability(cap))
+        {
+            return Err(LoweringError::native("invalid shared untap and modify target contract"));
+        }
+        // One announcement and one CR 608.2b legality snapshot cover both instructions.
+        lowered_instructions.push(Operation::UntapAndModifyAnnouncedCreatures {
+            power: 2, toughness: 2,
+        });
+    } else if !is_synthetic_crew {
         for (index, effect) in ability.effects.iter().enumerate() {
             if index > 0
                 && linked_exile::is_paired_source_departure_return(
@@ -2765,6 +3396,10 @@ fn lower_single_ability<'a>(
                     effect,
                 )
             {
+                continue;
+            }
+            if let Some(pair) = &counter_pair {
+                if index == 0 { lowered_instructions.push(pair.clone()); }
                 continue;
             }
             let instr_ctx = ctx.for_instruction(index);
@@ -2845,6 +3480,21 @@ fn lower_single_ability<'a>(
         None,
     );
     ability_def.target_groups = target_groups;
+    if matches!(ability_def.instructions.as_slice(), [
+        Operation::PlaceSourceDepartureCounters { target: 0, death_only: true }
+    ]) && let Some(schema) = ability.target_schema.as_ref()
+        && schema.get("up_to").is_some()
+    {
+        let group = targets::lower_target_group(&ctx, schema)?;
+        if group.count != _np_rules_native::game::artifacts::action_targets::TargetCount::UpTo(1)
+            || !ability_def.target_groups.is_empty()
+            || ability_def.targets.as_slice() != std::slice::from_ref(&group.requirement)
+        {
+            return Err(LoweringError::native("inconsistent optional departure-counter target"));
+        }
+        ability_def.targets.clear();
+        ability_def.target_groups.push(group);
+    }
     let mut outcome = AbilityOutcome::executable(face_id, ability_def, pseudo_keywords);
     outcome.extra_abilities = extra_abilities;
     if let Some(def) = outcome.ability.as_ref() {
@@ -2886,10 +3536,11 @@ fn lower_modes(
             {
                 continue;
             }
-            let op = instructions::lower_instruction_with_derivatives(
+            let op = instructions::lower_instruction_with_groups(
                 &mode_ctx.for_instruction(index),
                 effect,
                 &branch.targets,
+                &branch.target_groups,
                 derivatives,
             )?;
             instrs.push(op);
@@ -2904,7 +3555,7 @@ fn lower_modes(
             id: ModeId(branch.mode_id),
             targets: branch.targets,
             instructions: instrs,
-            target_groups: Vec::new(),
+            target_groups: branch.target_groups,
             distinct_this_turn: mode_schema.distinct_trigger_modes_this_turn,
         });
     }
@@ -3230,6 +3881,9 @@ fn lower_printed_keywords(
         match normalized.as_str() {
             "equip" => pseudo.push("equip".to_string()),
             "cycling" if v4 => pseudo.push("cycling".to_string()),
+            "legendary landwalk" if !v6 || !ability.has_capability("combat.block.landwalk.qualified_type") => {
+                return Err(LoweringError::native("legendary landwalk requires its v6 qualified landwalk capability"));
+            }
             _ => {
                 let keyword = context::keyword_from_name(tag).ok_or_else(|| {
                     LoweringError::native(format!("unsupported compiled printed keyword {tag:?}"))
@@ -3610,7 +4264,8 @@ fn finalize_card_definition_with_secondary(
         "forestwalk",
     ];
     if expected_keywords.contains("landwalk")
-        && (printed_keywords.iter().any(|k| is_basic_landwalk(*k))
+        && (printed_keywords.contains(&Keyword::LegendaryLandwalk)
+            || printed_keywords.iter().any(|k| is_basic_landwalk(*k))
             || BASIC_LANDWALK_LABELS
                 .iter()
                 .any(|label| actual_keywords.contains(*label)))
@@ -4041,6 +4696,18 @@ fn finalize_card_definition_with_secondary(
             derivatives,
             &mut actual_keywords,
         );
+        if header.is_saga && record.layout == saga::SAGA_LAYOUT
+            && expected_keywords.contains(saga::READ_AHEAD_KEYWORD)
+            && program.abilities.iter().any(|ab| ab.has_capability(saga::SAGA_LORE_CAPABILITY)
+                && ab.has_capability(saga::SAGA_FINAL_CHAPTER_CAPABILITY)
+                && ab.handlers.iter().any(|handler|
+                    handler.get("handler_id").and_then(Value::as_str) == Some(saga::READ_AHEAD_HANDLER_ID)))
+        {
+            saga::ensure_read_ahead_lore(&mut abilities);
+            if saga::has_complete_read_ahead(&abilities) {
+                actual_keywords.insert(saga::READ_AHEAD_KEYWORD.to_owned());
+            }
+        }
         reconcile_wave7a_keywords(
             &expected_keywords,
             &abilities,
@@ -4069,6 +4736,7 @@ fn finalize_card_definition_with_secondary(
         let allowed_noncreature = if schema_version >= 6 {
             printed_keywords.iter().copied().all(|kw| {
                 is_v6_non_creature_keyword_allowed(&header.card_types, &header.subtypes, kw)
+                    || kw.allows_dormant_combat(&header.card_types, &abilities)
             })
         } else {
             schema_version >= 4
@@ -4642,6 +5310,12 @@ fn is_static_descriptor_kind(kind: &AbilityKind) -> bool {
             | AbilityKind::CastCost { .. }
             | AbilityKind::ActivationCost { .. }
             | AbilityKind::UnlimitedHandSize
+            | AbilityKind::FixedHandSize { .. }
+            | AbilityKind::ConditionalTriggerGrant { .. }
+            | AbilityKind::ControlledEnchantmentAnimation
+            | AbilityKind::LastLinkedCreature
+            | AbilityKind::OwnedCreatureFlash
+            | AbilityKind::LinkedOpponentHandSize { .. }
             | AbilityKind::HandSizeAdjustment { .. }
             | AbilityKind::TriggerMultiplier { .. }
             | AbilityKind::TriggerMultiplierV2 { .. }
@@ -4739,11 +5413,32 @@ fn effects_have_single_target_up_to_modifier(effects: &[Value]) -> bool {
     })
 }
 
+fn untap_and_modify_creatures(effects: &[Value]) -> bool {
+    let [untap, modify] = effects else { return false };
+    untap == &serde_json::json!({"op":"untap_targets","cards":"$targets","maximum_targets":2})
+        && modify == &serde_json::json!({
+            "op":"apply_source_characteristics_until_end_of_turn", "cards":"$targets",
+            "keywords":[], "maximum_targets":2, "power":2, "toughness":2, "schema_version":6
+        })
+}
+
+fn tap_then_stun_group(effects: &[Value]) -> bool {
+    let [tap, counters, ..] = effects else { return false };
+    tap == &serde_json::json!({"op": "tap_targets", "cards": "$targets", "maximum_targets": 2})
+        && counters.get("op").and_then(Value::as_str) == Some("place_counters_on_targets")
+        && counters.get("cards").and_then(Value::as_str) == Some("$targets")
+        && counters.get("counter").and_then(Value::as_str) == Some("stun")
+        && counters.get("maximum_targets").and_then(Value::as_u64) == Some(2)
+        && counters.get("schema_version").and_then(Value::as_u64) == Some(2)
+        && matches!(counters.get("amount").and_then(Value::as_u64), Some(1 | 2))
+}
+
 fn ability_effects_allow_target_count_range(effects: &[Value]) -> bool {
     if effects.is_empty() {
         return false;
     }
     let mut saw_ranged_op = false;
+    let effects = if tap_then_stun_group(effects) { &effects[1..] } else { effects };
     for effect in effects {
         let Some(map) = effect.as_object() else {
             return false;
@@ -4767,6 +5462,28 @@ fn ability_effects_allow_target_count_range(effects: &[Value]) -> bool {
 }
 
 /// A flat occurrence would require exactly one target even for X=0 or X>1.
+/// Preserve a paid X as the single target group, including when an
+/// independently lowered draw or token instruction follows destruction.
+fn exact_x_destruction_clause(schema: &Value, effects: &[Value]) -> bool {
+    let Some((destroy, rest)) = effects.split_first() else { return false };
+    let amount = serde_json::json!({
+        "schema_version": 1, "kind": "cast_x_effect_amount", "coefficient": 1
+    });
+    schema.get("count_parameter") == Some(&serde_json::json!({
+        "parameter": "x", "schema_version": 1, "selection": "exact"
+    })) && destroy == &serde_json::json!({
+        "op": "destroy_targets", "cards": "$targets",
+        "announced_target_count": true, "maximum_targets": amount
+    }) && match rest {
+        [] => true,
+        [node] if node["op"] == "draw" => node["count"] == amount && node["player"] == "$controller",
+        [node] if node["op"] == "create_token" => {
+            node["quantity"] == amount && node["controller"] == "$controller"
+        }
+        _ => false,
+    }
+}
+
 fn exact_x_destroy_groups(
     ctx: &LoweringContext<'_>,
     schema: &Value,
@@ -4774,7 +5491,13 @@ fn exact_x_destroy_groups(
     cost: Option<&CostSpec>,
 ) -> LoweringResult<Vec<_np_rules_native::game::artifacts::action_targets::TargetGroup>> {
     use _np_rules_native::game::artifacts::action_targets::TargetCount;
-    if ctx.schema_version < 6 || !cost.is_some_and(|cost| cost.x_units > 0)
+    if ctx.schema_version < 6 || !cost.is_some_and(|cost| {
+        if cost.announced_x_objects {
+            cost.validate().is_ok()
+        } else {
+            cost.x_units > 0
+        }
+    })
         || !matches!(effects, [effect]
             if effect.get("op").and_then(Value::as_str) == Some("destroy_targets")
                 && effect.get("announced_target_count").and_then(Value::as_bool) == Some(true)
@@ -4807,6 +5530,12 @@ fn is_resolving_kind_for_target_groups(kind: &AbilityKind) -> bool {
 }
 
 fn should_lower_target_groups(v6: bool, kind: &AbilityKind, schema: &Value) -> bool {
+    if v6 && matches!(kind, AbilityKind::Triggered { .. }) && schema.get("has_cycling_ability").is_some() {
+        return true;
+    }
+    if v6 && matches!(kind, AbilityKind::Triggered { .. }) && schema.get("attack_limit").is_some() {
+        return true;
+    }
     if !v6 {
         return false;
     }
@@ -4844,16 +5573,169 @@ fn schema_has_player_group_draw(schema: &Value, effects: &[Value]) -> bool {
     })
 }
 
+// One homogeneous range is announced before paying an optional resolution
+// cost. Keep its cardinality on the declaration even if zero objects are chosen.
+fn bounded_destruction_group(schema: &Value, effects: &[Value]) -> bool {
+    if !schema_has_up_to_one(schema) && !schema_has_target_count_range(schema) {
+        return false;
+    }
+    let Some(first) = effects.first() else { return false };
+    let destroy = match first.get("op").and_then(Value::as_str) {
+        Some("destroy_targets") if effects.len() == 1
+            || (effects.len() == 2 && effects[1]["op"] == "create_token"
+                && !effect_contains_target_ref(&effects[1])) => first,
+        Some("offer_optional_mana_payment") if effects.len() == 1
+            && first["player"] == "$controller" && first["cost"].is_object()
+            && first.as_object().is_some_and(|m| m.len() == 4)
+            && first["effects"].as_array().is_some_and(|items| items.len() == 1) =>
+                &first["effects"][0],
+        _ => return false,
+    };
+    destroy["op"] == "destroy_targets" && destroy["cards"] == "$targets"
+        && destroy.as_object().is_some_and(|m| m.len() == 3)
+        && matches!(destroy["maximum_targets"].as_u64(), Some(1 | 2))
+}
+
+fn announced_destruction_with_token_result(schema: &Value, effects: &[Value]) -> bool {
+    let [destroy, token] = effects else { return false };
+    *schema == serde_json::json!({
+        "categories": ["permanent"],
+        "count_parameter": { "parameter": "x", "schema_version": 1, "selection": "up_to" },
+        "types_any": ["artifact", "enchantment"],
+        "zones": ["battlefield"],
+    }) && *destroy == serde_json::json!({
+        "op": "destroy_targets",
+        "cards": "$targets",
+        "announced_target_count": true,
+        "maximum_targets": { "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 },
+    }) && token["op"] == "create_token"
+        && token["controller"] == "$controller"
+        && token["quantity"] == serde_json::json!({
+            "kind": "cast_x_effect_amount", "coefficient": 2, "schema_version": 2,
+        })
+        && !effect_contains_target_ref(token)
+}
+
 fn should_lower_target_groups_for_ability(
     v6: bool,
     kind: &AbilityKind,
     schema: &Value,
     effects: &[Value],
 ) -> bool {
+    if v6 && schema.get("graveyard_from_battlefield_this_turn").and_then(Value::as_bool) == Some(true)
+        && schema.get("up_to").is_some() && is_resolving_kind_for_target_groups(kind)
+    {
+        return true;
+    }
+    if v6 && is_resolving_kind_for_target_groups(kind)
+        && schema.get("groups").is_some()
+        && matches!(effects, [op] if op.get("op").and_then(Value::as_str) == Some("place_counters")
+            && op.get("cards").is_some_and(Value::is_array))
+    {
+        return true;
+    }
+    if v6 && matches!(kind, AbilityKind::Activated { .. })
+        && matches!(effects, [effect] if
+            (effect.get("op").and_then(Value::as_str) == Some("double_counters_on_targets")
+                && schema.get("up_to").and_then(Value::as_u64) == Some(2))
+            || (effect.get("op").and_then(Value::as_str) == Some("move_fixed_counter")
+                && effect.get("form").and_then(Value::as_str) == Some("chosen_permanent_targets")))
+    {
+        return true;
+    }
+    if v6 && matches!(kind, AbilityKind::Spell) && untap_and_modify_creatures(effects)
+        && schema == &serde_json::json!({
+            "categories":["permanent"], "types_any":["creature"], "up_to":2, "zones":["battlefield"]
+        })
+    {
+        return true;
+    }
+    if v6 && is_resolving_kind_for_target_groups(kind)
+        && matches!(effects, [node] if node.get("op").and_then(Value::as_str) == Some("phase_out_permanent")
+            && node.get("subject").and_then(Value::as_str) == Some("target_set")
+            && node.get("schema_version").and_then(Value::as_u64) == Some(3))
+        && schema.get("count_parameter") == Some(&serde_json::json!({
+            "schema_version":2, "parameter":"any_number", "selection":"up_to"
+        }))
+    {
+        return true;
+    }
+    if v6 && matches!(kind, AbilityKind::Spell)
+        && schema.get("count_parameter").is_some_and(|count| {
+            count.get("parameter").and_then(Value::as_str) == Some("x")
+                && count.get("schema_version").and_then(Value::as_u64) == Some(1)
+        })
+        && effects.first().is_some_and(|op| matches!(op.get("op").and_then(Value::as_str),
+            Some("return_graveyard_targets_to_owner_hand" | "damage_fixed_set")))
+    {
+        return true;
+    }
+    if v6 && is_resolving_kind_for_target_groups(kind)
+        && schema.get("count_parameter") == Some(&serde_json::json!({
+            "schema_version":1, "parameter":"x", "selection":"exact"
+        }))
+        && effects.first().is_some_and(|op| {
+            matches!(op.get("op").and_then(Value::as_str), Some("tap_targets" | "untap_targets"))
+                && op.get("announced_target_count").and_then(Value::as_bool) == Some(true)
+        })
+    {
+        return true;
+    }
+    if v6 && matches!(kind, AbilityKind::Spell)
+        && matches!(effects, [effect]
+            if effect.get("op").and_then(Value::as_str) == Some("apply_source_characteristics_until_end_of_turn")
+                && effect.get("cards").and_then(Value::as_str) == Some("$targets")
+                && effect.get("color_mode").and_then(Value::as_str) == Some("set"))
+        && schema.get("count_parameter") == Some(&serde_json::json!({
+            "parameter": "any_number", "selection": "one_or_more", "schema_version": 3
+        }))
+    {
+        return true;
+    }
+    if v6 && schema_has_up_to_one(schema)
+        && matches!(effects, [effect] if effect.get("op").and_then(Value::as_str)
+            == Some("apply_source_characteristics_until_end_of_turn")
+            && effect.get("schema_version").and_then(Value::as_u64) == Some(16)
+            && effect.get("until_controller_next_turn").and_then(Value::as_bool) == Some(true))
+        && matches!(kind, AbilityKind::Activated { .. })
+    {
+        return true;
+    }
+    if v6 && is_resolving_kind_for_target_groups(kind)
+        && matches!(effects,[effect] if effect["op"] == "destroy_targets" && effect.get("followup").is_some())
+    {
+        return true;
+    }
+    if v6 && matches!(kind, AbilityKind::Spell) && announced_destruction_with_token_result(schema, effects) {
+        return true;
+    }
+    if v6 && is_resolving_kind_for_target_groups(kind) && bounded_destruction_group(schema, effects) {
+        return true;
+    }
+    if v6 && matches!(kind, AbilityKind::Triggered { .. }) && schema_has_up_to_one(schema)
+        && matches!(effects, [effect] if effect == &serde_json::json!({
+            "op":"tap","card":"$target.0","controlled_source_untap_restraint_version":2
+        }))
+    {
+        return true;
+    }
+    if v6 && is_resolving_kind_for_target_groups(kind) && !matches!(kind, AbilityKind::Spell)
+        && schema.get("groups").and_then(Value::as_array).is_some_and(|groups| groups.len() == 1)
+        && schema.get("target_counter_allocation") == Some(&serde_json::json!({
+            "schema_version": 1, "total": 3
+        }))
+        && matches!(effects, [effect] if effect.get("op").and_then(Value::as_str)
+            == Some("place_counters_on_targets") && effect.get("amount") == Some(&serde_json::json!({
+                "kind": "announced_three_counter_target_allocation", "schema_version": 1
+            })))
+    {
+        return true;
+    }
     if should_lower_target_groups(v6, kind, schema)
         || (v6
             && is_resolving_kind_for_target_groups(kind)
-            && schema_has_player_group_draw(schema, effects))
+            && (schema_has_player_group_draw(schema, effects)
+                || instructions::counters_tokens::sets::nested_counter_target_group(schema, effects)))
     {
         return true;
     }
@@ -5017,6 +5899,14 @@ fn cast_permission_keyword_for_ability(
     ability: &AbilityIR,
     permission: &CastPermission,
 ) -> Option<&'static str> {
+    if permission.cast_method() == Some(_np_rules_native::game::artifacts::CastMethod::WebSlinging)
+        && ability.handlers.len() == 1
+        && ability.handlers[0].get("lifecycle")
+            .and_then(|spec| spec.get("kind"))
+            .and_then(Value::as_str) == Some("web-slinging")
+    {
+        return Some("web-slinging");
+    }
     if matches!(
         permission,
         CastPermission::AlternateCostWithObjectCost { .. }
@@ -5082,12 +5972,20 @@ fn cast_permission_keyword(permission: &CastPermission) -> Option<&'static str> 
             condition: _np_rules_native::game::artifacts::cast_permissions::AlternativeCastCondition::Freerunning,
             ..
         } => Some("freerunning"),
+        CastPermission::AlternativeFixedMana {
+            condition: _np_rules_native::game::artifacts::cast_permissions::AlternativeCastCondition::ProwlRogue,
+            ..
+        } => Some("prowl"),
         CastPermission::FlashWithCondition { .. }
         | CastPermission::CannotBeCountered
         | CastPermission::PlayFromTopOfLibrary { .. }
         | CastPermission::CastFromExile { .. }
         | CastPermission::AlternativeFixedMana { .. }
         | CastPermission::AlternateCostWithObjectCost { .. }
+        | CastPermission::FlashIf { .. }
+        | CastPermission::GraveyardIf { .. }
+        | CastPermission::GraveyardAfterDifferentNameDeath
+        | CastPermission::GraveyardDiscard { .. }
         | CastPermission::PrintedPublicZones { .. }
         | CastPermission::RestrictedWindow { .. }
         | CastPermission::Impending { .. }
@@ -5267,7 +6165,7 @@ fn collect_lowered_keyword_evidence(
                                 .insert("treasure".to_string());
                         }
                         Operation::Proliferate => evidence.has_proliferate = true,
-                        Operation::Bolster { .. } => evidence.has_bolster = true,
+                        Operation::Bolster { .. } | Operation::BolsterArtifactTokenNames => evidence.has_bolster = true,
                         Operation::CumulativeUpkeep { .. } => evidence.has_cumulative_upkeep = true,
                         Operation::OfferOptionalPayment {
                             cost: _np_rules_native::game::artifacts::instruction::OptionalPaymentCost::Blight { .. },
@@ -9236,7 +10134,7 @@ fn reconcile_wave5a_keywords(
 /// - `treasure` / `food`: `TokenCreationReplacement` adding a matching subtype or
 ///   `TokenReplacementEffect::ReplacePredefinedArtifactSet`
 ///
-/// Explicitly deferred (no witness added): `read ahead` (awaiting `SagaGapCategory::ReadAheadEntryChoice`),
+/// Read Ahead is checked separately against the complete Saga chapter and entry rules.
 /// 11 Siege `transform` cards (awaiting defeat-transform trigger), `Typhoid Mary, Fractured` (`treasure`).
 fn reconcile_wave7a_keywords(
     expected_keywords: &BTreeSet<String>,
@@ -9503,6 +10401,240 @@ mod tests {
 
     const ORACLE_ID: &str = "00000000-0000-0000-0000-000000000001";
 
+    #[test]
+    fn explore_observer_requires_controller_and_exact_occurrence() {
+        let mut ability = AbilityIR {
+            event: "creature.explores".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: ["trigger.event.creature_explores", "trigger.event.normalized_public_action",
+                "trigger.placement.apnap", "counter.producer.fixed_event_trigger"]
+                .into_iter().map(str::to_owned).collect(),
+            coverage: vec!["current_ability_fragment_required".into(),
+                "trigger-event-normalized-public-action".into()],
+            event_condition: Some(json!({"field":"controller","op":"eq","value":"$source.controller"})),
+            effects: vec![json!({"op":"place_counters","card":"$source.zone_object",
+                "source":"$source","counter":"+1/+1","amount":1})],
+            ..Default::default()
+        };
+        assert!(lower_library_action_trigger(6, &ability).is_ok());
+        assert!(lower_library_action_trigger(5, &ability).is_err());
+        ability.event_condition.as_mut().unwrap()["result"] = json!("land_revealed");
+        assert!(lower_library_action_trigger(6, &ability).is_err());
+        ability.event_condition = Some(json!({"field":"player","op":"eq","value":"$source.controller"}));
+        assert!(lower_library_action_trigger(6, &ability).is_err());
+    }
+
+    #[test]
+    fn library_action_trigger_requires_exact_controller_and_pair() {
+        use _np_rules_native::game::events::{LibraryTiming, Timing};
+
+        let controller = json!({"field":"player","op":"eq","value":"$source.controller"});
+        let mut ability = AbilityIR {
+            event: "player.scried".into(),
+            active_zone: "battlefield".into(),
+            effects: vec![json!({"op":"bounce","card":"$source"})],
+            coverage: vec!["current_ability_fragment_required".into(),
+                "trigger-event-normalized-public-action".into()],
+            event_condition: Some(controller.clone()),
+            ..Default::default()
+        };
+        let check = |ability: &AbilityIR, expected| {
+            let AbilityKind::Triggered { event } = lower_library_action_trigger(6, ability).unwrap()
+            else { panic!("library action must be triggered") };
+            assert!(event.is_closed());
+            assert!(matches!(event.subscriptions()[0].timing,
+                Timing::Library { action, .. } if action == expected));
+        };
+        check(&ability, LibraryTiming::ScryPlayer);
+        assert!(lower_library_action_trigger(5, &ability).is_err());
+        ability.event = "player.surveilled".into();
+        check(&ability, LibraryTiming::SurveilPlayer);
+        ability.active_zone = "graveyard".into();
+        assert!(lower_library_action_trigger(6, &ability).is_err());
+        ability.active_zone = "battlefield".into();
+        ability.event = "player.scried".into();
+        ability.coverage.push("fixed_multi_event_subscription".into());
+        assert!(lower_library_action_trigger(6, &ability).is_err());
+        ability.event_condition = Some(json!({"event_subscriptions":[
+            {"event":"player.scried","condition":controller},
+            {"event":"player.surveilled","condition":controller}
+        ]}));
+        check(&ability, LibraryTiming::ScryOrSurveilPlayer);
+        ability.event_condition.as_mut().unwrap()["event_subscriptions"][1]["condition"]["op"] = json!("ne");
+        assert!(lower_library_action_trigger(6, &ability).is_err());
+    }
+
+    #[test]
+    fn upkeep_components_preserve_timing_and_reject_sibling_fields() {
+        let record = base_record("Upkeep", "Enchantment", Some("{2}{W}"));
+        let mut program = base_program();
+        program.faces[0].type_line = record.type_line.clone();
+        let rows: Vec<AbilityIR> = serde_json::from_str(r#"[
+  {
+    "event": "upkeep_start",
+    "active_zone": "battlefield",
+    "ability_id": "trigger:front:n1",
+    "coverage": [
+      "generated_oracle_ir",
+      "triggered_ability",
+      "current_ability_fragment_required",
+      "upkeep-trigger",
+      "intervening-if",
+      "life-loss-last-turn",
+      "create-token",
+      "summoning-sickness",
+      "cr-111-1",
+      "cr-111-2",
+      "cr-119-3",
+      "cr-120-3",
+      "cr-302-6",
+      "cr-503-1",
+      "cr-603-2",
+      "cr-603-4"
+    ],
+    "capability_dependencies": [
+      "trigger.upkeep.if_lost_life_last_turn_soldier_token"
+    ],
+    "effects": [
+      {
+        "op": "first_response_upkeep_life_lost_token",
+        "player": "$controller",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "event": "upkeep_start",
+    "active_zone": "battlefield",
+    "ability_id": "trigger:front:n1",
+    "coverage": [
+      "generated_oracle_ir",
+      "triggered_ability",
+      "current_ability_fragment_required",
+      "upkeep-trigger",
+      "discard",
+      "simultaneous-choice",
+      "shared-card-type",
+      "life-loss",
+      "cr-101-4-apnap",
+      "cr-603-2-triggered-abilities",
+      "cr-701-8-discard"
+    ],
+    "capability_dependencies": [
+      "trigger.upkeep.each_player_discards_shared_type_life_loss"
+    ],
+    "effects": [
+      {
+        "op": "creeping_dread_upkeep_discard_match_life_loss",
+        "player": "$controller",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "event": "upkeep_start",
+    "active_zone": "battlefield",
+    "ability_id": "trigger:front:n1",
+    "coverage": [
+      "generated_oracle_ir",
+      "triggered_ability",
+      "current_ability_fragment_required",
+      "upkeep-trigger",
+      "look-top-library",
+      "private-hidden-info",
+      "optional-put-land-battlefield",
+      "not-a-land-play",
+      "cr-305-1-land-play",
+      "cr-401-1-library",
+      "cr-503-1-upkeep",
+      "cr-603-2-triggered-ability",
+      "cr-603-3-stack-trigger"
+    ],
+    "capability_dependencies": [
+      "trigger.upkeep_look_top_may_put_land_onto_battlefield"
+    ],
+    "effects": [
+      {
+        "op": "into_the_wilds_upkeep_top_land",
+        "player": "$controller",
+        "version": 1
+      }
+    ]
+  },
+  {
+    "event": "upkeep_start",
+    "active_zone": "battlefield",
+    "ability_id": "trigger:front:n1",
+    "coverage": [
+      "generated_oracle_ir",
+      "triggered_ability",
+      "current_ability_fragment_required",
+      "upkeep-trigger",
+      "life-loss",
+      "opponent-life-threshold",
+      "resolution-time-check",
+      "cr-119-3",
+      "cr-503-1",
+      "cr-603-2",
+      "cr-608-2h"
+    ],
+    "capability_dependencies": [
+      "trigger.upkeep.lose_life_unless_opponent_ten_or_less"
+    ],
+    "effects": [
+      {
+        "op": "vampire_lacerator_upkeep_life_loss",
+        "player": "$controller",
+        "version": 1
+      }
+    ]
+  }
+]"#).unwrap();
+        for (index, mut ability) in rows.into_iter().enumerate() {
+            ability.key = format!("{ORACLE_ID}:trigger:front:n1");
+            let lower = |ab: &AbilityIR, version| {
+                let ctx = LoweringContext::new(&record, &program, version).for_ability(ab).unwrap();
+                lower_fixed_upkeep(&ctx, ab, &mut Vec::new())
+            };
+            let definition = lower(&ability, 6).unwrap();
+            assert!(matches!(definition.kind, AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(ref sub)
+            } if sub.intervening.is_some() == (index == 0)));
+            assert!(lower(&ability, 5).is_err());
+            ability.effects[0]["extra"] = json!(true);
+            assert!(lower(&ability, 6).is_err());
+            ability.effects[0].as_object_mut().unwrap().remove("extra");
+            ability.capability_dependencies.clear();
+            assert!(lower(&ability, 6).is_err());
+        }
+    }
+
+    #[test]
+    fn mana_retention_rejects_conversion_mixed_modes_and_extra_effects() {
+        let mut ability = AbilityIR {
+            event: "mana.step.retention".into(),
+            active_zone: "battlefield".into(),
+            handlers: vec![json!({
+                "event":"mana.step.retention", "handler_id":"rule.mana.step-color-retention.v1",
+                "schema_version":1, "color":"R"
+            })],
+            coverage: vec!["current_ability_fragment_required".into(),"runtime_static_handler".into()],
+            ..Default::default()
+        };
+        assert!(matches!(lower_mana_step_retention(6, &ability),
+            Ok(AbilityKind::RetainControllerMana { color: _np_rules_native::game::artifacts::ManaColor::Red })));
+        assert!(lower_mana_step_retention(5, &ability).is_err());
+        ability.handlers[0]["mode"] = json!("all_players_keep_mana");
+        assert!(lower_mana_step_retention(6, &ability).is_err());
+        ability.handlers[0].as_object_mut().unwrap().remove("color");
+        assert!(matches!(lower_mana_step_retention(6, &ability), Ok(AbilityKind::RetainAllPlayersMana)));
+        ability.effects.push(json!({"op":"draw"}));
+        assert!(lower_mana_step_retention(6, &ability).is_err());
+        ability.effects.clear();
+        ability.handlers[0]["mode"] = json!("controller_replaces_loss_with_colorless");
+        assert!(lower_mana_step_retention(6, &ability).is_err());
+    }
+
     fn hash_64(ch: char) -> String {
         std::iter::repeat_n(ch, 64).collect()
     }
@@ -9545,6 +10677,43 @@ mod tests {
             oracle_source_hash: hash_64('a'),
             rulings_source_hash: hash_64('b'),
             fingerprint: hash_64('c'),
+        }
+    }
+
+
+    #[test]
+    fn paired_toughness_assignment_preserves_modifier_and_rejects_wrong_scope() {
+        {
+            let record = base_record("Assignment", "Enchantment - Aura", Some("{2}{W}"));
+            let mut program = base_program();
+            program.faces[0].type_line = record.type_line.clone();
+            let ctx = LoweringContext::new(&record, &program, 6);
+            let mut ability: AbilityIR = serde_json::from_str(r#"{"event":"characteristics.evaluate","active_zone":"battlefield","coverage":["generated_oracle_ir","runtime_static_handler","fixed_static_declaration_grant"],"capability_dependencies":["combat.damage.assignment.toughness","continuous.attached.fixed_characteristics"],"handlers":[{"condition":{"relation":"source_attached_object","types_all":["creature"]},"event":"characteristics.evaluate","handler_id":"continuous.attached.fixed-characteristics.v1","modifier":{"add_abilities":[],"add_ability_fragments":[],"add_rules_text":[],"base_power":null,"base_toughness":null,"color_operations":[],"power":0,"quantity":null,"quantity_power":0,"quantity_toughness":0,"remove_abilities":[],"remove_all_abilities":false,"toughness":2,"type_operations":[]},"schema_version":1},{"event":"characteristics.evaluate","fragment":{"kind":"toughness_assignment_rule","value":{"during_controller_turn":false,"predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"schema_version":1,"scope":"attached","toughness_greater_than_power":false}},"handler_id":"ability.static.toughness-assignment.v1","schema_version":1}]}"#).unwrap();
+            let (primary, secondary) = lower_toughness_pair(&ctx, &ability).unwrap().unwrap();
+            assert!(matches!(primary, AbilityKind::Continuous { .. } | AbilityKind::QualifiedContinuous { .. }));
+            assert!(matches!(secondary, AbilityKind::ToughnessAssignment { .. }));
+            assert!(lower_toughness_pair(&LoweringContext::new(&record, &program, 5), &ability).is_err());
+            ability.handlers[1]["fragment"]["value"]["scope"] = json!("all");
+            assert!(lower_toughness_pair(&ctx, &ability).is_err());
+            ability.handlers[1]["fragment"]["value"]["scope"] = json!("attached");
+            ability.modes.push(json!({}));
+            assert!(lower_toughness_pair(&ctx, &ability).is_err());
+        }
+        {
+            let record = base_record("Assignment", "Creature", Some("{2}{W}"));
+            let mut program = base_program();
+            program.faces[0].type_line = record.type_line.clone();
+            let ctx = LoweringContext::new(&record, &program, 6);
+            let mut ability: AbilityIR = serde_json::from_str(r#"{"event":"characteristics.evaluate","active_zone":"battlefield","coverage":["generated_oracle_ir","runtime_static_handler","fixed_static_declaration_grant"],"capability_dependencies":["combat.attack.defender_permission","combat.damage.assignment.toughness","continuous.ability.fixed_query_grant"],"handlers":[{"condition":{"exclude_source":false,"predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":["defender"],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"target_controller":"source_controller"},"event":"characteristics.evaluate","handler_id":"continuous.ability.fixed-query-grant.v1","modifier":{"add_abilities":[],"add_ability_fragments":[{"kind":"defender_attack_permission","value":{"schema_version":1}}]},"schema_version":1},{"event":"characteristics.evaluate","fragment":{"kind":"toughness_assignment_rule","value":{"during_controller_turn":false,"predicate":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":["defender"],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"schema_version":1,"scope":"controller","toughness_greater_than_power":false}},"handler_id":"ability.static.toughness-assignment.v1","schema_version":1}]}"#).unwrap();
+            let (primary, secondary) = lower_toughness_pair(&ctx, &ability).unwrap().unwrap();
+            assert!(matches!(primary, AbilityKind::Continuous { .. } | AbilityKind::QualifiedContinuous { .. }));
+            assert!(matches!(secondary, AbilityKind::ToughnessAssignment { .. }));
+            assert!(lower_toughness_pair(&LoweringContext::new(&record, &program, 5), &ability).is_err());
+            ability.handlers[1]["fragment"]["value"]["scope"] = json!("all");
+            assert!(lower_toughness_pair(&ctx, &ability).is_err());
+            ability.handlers[1]["fragment"]["value"]["scope"] = json!("controller");
+            ability.modes.push(json!({}));
+            assert!(lower_toughness_pair(&ctx, &ability).is_err());
         }
     }
 
@@ -10162,6 +11331,15 @@ mod tests {
         let ok = lower_card_record(&record, &program, 6);
         assert_eq!(ok.status, CardStatus::Lowered);
         assert_eq!(ok.card.unwrap().keywords, vec![Keyword::Swampwalk]);
+
+        let mut qualified = program.clone();
+        let mut header = record.clone();
+        header.keywords = vec!["Landwalk".into(), "Legendary landwalk".into()];
+        qualified.abilities[0].coverage[1] = "legendary landwalk".into();
+        assert!(lower_printed_keywords(&qualified.abilities[0], true, true).is_err());
+        qualified.abilities[0].capability_dependencies = vec!["combat.block.landwalk.qualified_type".into()];
+        assert_eq!(lower_card_record(&header, &qualified, 6).card.unwrap().keywords, vec![Keyword::LegendaryLandwalk]);
+        assert!(lower_printed_keywords(&qualified.abilities[0], true, false).is_err());
 
         // Bare "Landwalk" without a compiled basic landwalk fails closed.
         let mut bare = record.clone();
@@ -12150,6 +13328,76 @@ mod tests {
     }
 
     #[test]
+    fn uniform_x_damage_keeps_cardinality_and_does_not_split_the_total() {
+        use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
+        let rec = base_record("Damage", "Sorcery", Some("{X}{X}{X}{R}{R}"));
+        let prog = base_program();
+        let mut ab = AbilityIR {
+            event: "resolve".into(), active_zone: "stack".into(), destination: Some("graveyard".into()),
+            target_schema: Some(json!({"categories":["player","permanent"],"zones":["player","battlefield"],
+                "predicate":"damageable","count_parameter":{"schema_version":1,"parameter":"x","selection":"up_to"}})),
+            capability_dependencies: ["target.cardinality.mana_announced_x", "target.revalidate_resolution",
+                "damage.batch.fixed_set", "damage.source.stack_current_or_lki",
+                "damage.batch.scaled_announced_x_each_target", "quantity_expression.declared_effect_amount"]
+                .into_iter().map(String::from).collect(),
+            ..Default::default()
+        };
+        let node = json!({"op":"damage_fixed_set","source":"$source","scaled_announced_target_damage_version":1,
+            "amount":{"kind":"cast_x_effect_amount","schema_version":4,"coefficient":5}});
+        ab.effects = vec![node.clone()];
+        let read = |ab:&AbilityIR, node:&Value| {
+            let ctx = LoweringContext::new(&rec,&prog,6).for_ability(ab).unwrap().for_instruction(0);
+            let groups = targets::lower_target_groups(&ctx, ab.target_schema.as_ref().unwrap()).unwrap();
+            instructions::lower_instruction_with_groups(&ctx,node,&[],&groups,&mut vec![])
+        };
+        assert!(matches!(read(&ab,&node).unwrap(),
+            Operation::AllocatedDamage { allocation: AllocatedDamage::EachTarget { .. } }));
+        ab.target_schema.as_mut().unwrap()["count_parameter"]["selection"] = json!("exact");
+        assert!(read(&ab,&node).is_err());
+        let fixed = json!({"op":"damage_fixed_set","source":"$source",
+            "scaled_announced_target_damage_version":2,"amount":4});
+        assert!(matches!(read(&ab,&fixed).unwrap(),
+            Operation::AllocatedDamage { allocation: AllocatedDamage::EachTarget { .. } }));
+    }
+
+    #[test]
+    fn x_destruction_with_token_result_keeps_up_to_x_group() {
+        use _np_rules_native::game::artifacts::action_targets::TargetCount;
+        let schema = json!({
+            "categories": ["permanent"],
+            "count_parameter": { "parameter": "x", "schema_version": 1, "selection": "up_to" },
+            "types_any": ["artifact", "enchantment"],
+            "zones": ["battlefield"],
+        });
+        let mut effects = [
+            json!({
+                "op": "destroy_targets",
+                "cards": "$targets",
+                "announced_target_count": true,
+                "maximum_targets": { "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 },
+            }),
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": { "kind": "cast_x_effect_amount", "coefficient": 2, "schema_version": 2 },
+            }),
+        ];
+        assert!(should_lower_target_groups_for_ability(true, &AbilityKind::Spell, &schema, &effects));
+        assert!(!should_lower_target_groups_for_ability(false, &AbilityKind::Spell, &schema, &effects));
+        let record = base_record("Test source", "Sorcery", Some("{X}{X}{G}"));
+        let program = base_program();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let groups = targets::lower_target_groups(&ctx, &schema).unwrap();
+        assert!(matches!(groups.as_slice(), [group]
+            if group.count == (TargetCount::AnnouncedX { minimum: 0, coefficient: 1, up_to: true })));
+        effects[1]["quantity"]["coefficient"] = json!(3);
+        assert!(!announced_destruction_with_token_result(&schema, &effects));
+        effects[1]["quantity"]["coefficient"] = json!(2);
+        effects[1]["controller"] = json!("$target.0");
+        assert!(!announced_destruction_with_token_result(&schema, &effects));
+    }
+
+    #[test]
     fn exact_x_destroy_uses_one_group_and_never_flattens_the_count() {
         use _np_rules_native::game::artifacts::action_targets::TargetCount;
         let record = base_record("Test source", "Creature", Some("{1}{R}"));
@@ -12165,6 +13413,13 @@ mod tests {
             "op":"destroy_targets","cards":"$targets","announced_target_count":true,
             "maximum_targets":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}
         })];
+        assert!(exact_x_destruction_clause(&schema, &effects));
+        let mut pair = vec![effects[0].clone(), json!({
+            "op":"draw", "count":effects[0]["maximum_targets"], "player":"$controller"
+        })];
+        assert!(exact_x_destruction_clause(&schema, &pair));
+        pair[1]["count"]["coefficient"] = json!(2);
+        assert!(!exact_x_destruction_clause(&schema, &pair));
         let groups = exact_x_destroy_groups(&ctx, &schema, &effects, Some(&cost)).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].count, TargetCount::AnnouncedX {
@@ -12173,6 +13428,26 @@ mod tests {
         assert!(matches!(&groups[0].requirement, TargetRequirement::Object { predicate }
             if predicate.types_any == [CardType::Land]));
         assert!(exact_x_destroy_groups(&ctx, &schema, &effects, None).is_err());
+        use _np_rules_native::game::artifacts::cost::ObjectCost;
+        use _np_rules_native::game::artifacts::selected_cost::{SelectedCost, SourceRelation};
+        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+        use _np_rules_native::game::state::Zone;
+        let mut counted = CostSpec { announced_x_objects: true, ..Default::default() };
+        assert!(exact_x_destroy_groups(&ctx, &schema, &effects, Some(&counted)).is_err());
+        counted.objects.push(ObjectCost::Selected {
+            term: SelectedCost::sacrifice(1, SourceRelation::Eligible, Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            })),
+        });
+        let older = LoweringContext::new(&record, &program, 5).for_ability(&ability).unwrap();
+        assert!(exact_x_destroy_groups(&older, &schema, &effects, Some(&counted)).is_err());
+        let counted_schema = json!({
+            "categories":["permanent"], "types_any":["creature"], "zones":["battlefield"],
+            "count_parameter":{"schema_version":1,"selection":"exact","parameter":"x"}
+        });
+        let paid_groups = exact_x_destroy_groups(&ctx, &counted_schema, &effects, Some(&counted)).unwrap();
+        assert_eq!(paid_groups[0].count, groups[0].count);
         effects[0]["maximum_targets"]["coefficient"] = json!(2);
         assert!(exact_x_destroy_groups(&ctx, &schema, &effects, Some(&cost)).is_err());
         effects[0]["maximum_targets"]["coefficient"] = json!(1);
@@ -13779,6 +15054,7 @@ mod tests {
         };
         let cast_cost_kind = || AbilityKind::CastCost {
             modifier: CastCostModifier {
+                rule: None,
                 predicate: ObjectPredicate::default(),
                 generic_reduction: 1,
                 generic_increase: 0,
@@ -15175,6 +16451,7 @@ mod tests {
             &format!("{ORACLE_ID}:static:front:n1"),
             AbilityKind::CastCost {
                 modifier: CastCostModifier {
+                    rule: None,
                     predicate: ObjectPredicate::default(),
                     generic_reduction: 1,
                     generic_increase: 0,
@@ -15770,6 +17047,77 @@ mod tests {
             &mut act_sf,
         );
         assert_eq!(act_sf, set(&["hexproof"]));
+    }
+
+    #[test]
+    fn attached_stats_and_spell_prohibition_are_both_preserved() {
+        use _np_rules_native::game::artifacts::target_prohibition::{
+            TargetProhibitionAffected, TargetProhibitionSourceKind,
+        };
+
+        let record = base_record("Spectral Shield", "Enchantment - Aura", Some("{1}{W}{U}"));
+        let mut program = base_program();
+        program.faces[0].name = record.name.clone();
+        program.faces[0].type_line = record.type_line.clone();
+        let mut ability = AbilityIR {
+            event: "characteristics.evaluate".into(),
+            active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            key: format!("{ORACLE_ID}:static:front:n2"),
+            ability_id: "static:front:n2".into(),
+            face_id: Some("front".into()),
+            coverage: ["generated_oracle_ir", "runtime_static_handler", "current_ability_fragment_required"]
+                .map(str::to_owned).to_vec(),
+            capability_dependencies: [
+                "continuous.attached.fixed_characteristics", "target.prohibition.fixed_source_quality",
+            ].map(str::to_owned).to_vec(),
+            handlers: vec![
+                json!({
+                    "condition": {"relation": "source_attached_object", "types_all": ["creature"]},
+                    "event": "characteristics.evaluate",
+                    "handler_id": "continuous.attached.fixed-characteristics.v1",
+                    "modifier": {
+                        "add_abilities": [], "add_ability_fragments": [], "add_rules_text": [],
+                        "base_power": null, "base_toughness": null, "color_operations": [],
+                        "power": 0, "quantity": null, "quantity_power": 0,
+                        "quantity_toughness": 0, "remove_abilities": [], "remove_all_abilities": false,
+                        "toughness": 2, "type_operations": [],
+                    },
+                    "schema_version": 1,
+                }),
+                json!({
+                    "event": "characteristics.evaluate",
+                    "handler_id": "ability.static.target-prohibition.v1",
+                    "restrictions": [{
+                        "affected": "attached_creature", "controller_relation": "any",
+                        "kinds": ["spell"], "colors_any": [], "colors_none": [],
+                        "schema_version": 1, "subtypes_all": [], "types_all": [],
+                    }],
+                    "schema_version": 1,
+                }),
+            ],
+            ..AbilityIR::default()
+        };
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let header = validate_header(&record, &program, 6).unwrap();
+        let lower = |ability: &AbilityIR| lower_single_ability(
+            &ctx, ability, &header, &mut None, &mut None, &mut vec![],
+        );
+        let pair = lower(&ability).unwrap();
+        let modifier = match pair.ability.unwrap().kind {
+            AbilityKind::Continuous { modifier } => modifier,
+            AbilityKind::QualifiedContinuous { modifier } => modifier.base,
+            kind => panic!("expected the attached stat modifier, got {kind:?}"),
+        };
+        assert_eq!(modifier.modifier.power, 0);
+        assert_eq!(modifier.modifier.toughness, 2);
+        assert!(matches!(pair.extra_abilities.as_slice(), [ability]
+            if matches!(&ability.kind, AbilityKind::TargetProhibition { rule }
+                if matches!(rule.restrictions.as_slice(), [restriction]
+                    if restriction.affected == TargetProhibitionAffected::AttachedCreature
+                        && restriction.kinds == [TargetProhibitionSourceKind::Spell]))));
+        ability.handlers[1]["restrictions"][0]["kinds"] = json!(["ability"]);
+        assert!(lower(&ability).is_err());
     }
 
     #[test]

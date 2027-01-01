@@ -130,7 +130,7 @@ pub(super) fn selection(
                 if slot.options.len() != advice.options.len() { return None; }
                 vec![mill_followup(slot, score_candidate)?]
             }
-            LibraryInstruction::RevealUntil { .. } => {
+            LibraryInstruction::RevealThroughLand { .. } | LibraryInstruction::RevealUntil { .. } => {
                 let [slot] = offer.choices.as_slice() else {
                     return None;
                 };
@@ -177,6 +177,29 @@ pub(super) fn private_selection(
         return None;
     }
 
+    if let PrivateOperand::Hand(hand) = &operand
+        && hand.is_collection()
+    {
+        let mut values = Vec::new();
+        let mut types = Vec::new();
+        for row in observed {
+            if values.len() == usize::from(slot.max) {
+                break;
+            }
+            types.push((row.card_types.contains(&CardType::Creature), row.card_types.contains(&CardType::Land)));
+            if hand.accepts_collection(&types) {
+                values.push(row.issued.clone());
+            } else {
+                types.pop();
+            }
+        }
+        if values.len() < usize::from(slot.min) {
+            return None;
+        }
+        return Some(Selection {
+            choices: vec![ChoiceInput { slot: slot.id.clone(), values }],
+        });
+    }
     let hand_lands = super::land_count(&player.hand);
     let board_lands = super::land_count(&player.battlefield);
     let board_lands_named = |row: &LibraryCandidateView| {
@@ -191,7 +214,10 @@ pub(super) fn private_selection(
         .map(|row| {
             let land = row.card_types.contains(&CardType::Land);
             let value = match &operand {
-                PrivateOperand::Hand(HandSelection::Discard { .. }) => {
+                PrivateOperand::Hand(HandSelection::PutCreatures { .. }
+                    | HandSelection::PutUpToTwoLandsTapped | HandSelection::PutCreatureAndLand | HandSelection::PutCreatureOrSpacecraftWithLandCounters) => return None,
+                PrivateOperand::Hand(HandSelection::RecruitDiscard { .. })
+                | PrivateOperand::Hand(HandSelection::Discard { .. }) => {
                     -draw_card_value(row, hand_lands, board_lands, false)
                 }
                 PrivateOperand::Hand(
@@ -223,12 +249,13 @@ pub(super) fn private_selection(
                         | LibrarySelection::TopAllMatchingToHandAndRest { .. }
                         | LibrarySelection::TopOptionalSlotsToHandAndRest { .. }
                         | LibrarySelection::TopToHandAndTop { .. }
+                        | LibrarySelection::TopLandTapped | LibrarySelection::TopLand
                         | LibrarySelection::TopOptionalGraveyard { .. }
                         | LibrarySelection::SearchLibrary { .. }
                         | LibrarySelection::SearchTargetedLibrary { .. },
                 ) => draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::Hand(
-                    HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
+                    HandSelection::PutCardBack { .. } | HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
                 ) => -draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::VariableSelection { .. } => {
                     draw_card_value(row, hand_lands, board_lands, false)
@@ -258,8 +285,13 @@ pub(super) fn private_selection(
         | PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard { .. }) => {
             usize::from(slot.min)
         }
+        PrivateOperand::Hand(HandSelection::PutCreatures { .. }
+            | HandSelection::PutUpToTwoLandsTapped | HandSelection::PutCreatureAndLand
+            | HandSelection::PutCreatureOrSpacecraftWithLandCounters) => return None,
         PrivateOperand::Hand(HandSelection::Discard { .. })
+        | PrivateOperand::Hand(HandSelection::RecruitDiscard { .. })
         | PrivateOperand::Hand(HandSelection::DiscardAll)
+        | PrivateOperand::Hand(HandSelection::PutCardBack { .. })
         | PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { .. }) => usize::from(slot.min),
         PrivateOperand::Hand(
             HandSelection::PutLand
@@ -286,6 +318,7 @@ pub(super) fn private_selection(
                 .min(ranked.len())
                 .max(usize::from(slot.min))
         }
+        PrivateOperand::Library(LibrarySelection::TopLandTapped | LibrarySelection::TopLand) => usize::from(slot.max),
         PrivateOperand::VariableSelection { .. } => usize::from(slot.min),
     };
     if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&desired) || desired > ranked.len()

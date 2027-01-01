@@ -1251,6 +1251,59 @@ fn classify_self_blocks_or_becomes_blocked_multi(ability: &AbilityIR) -> Option<
     (saw_blocks && saw_becomes_blocked).then_some(Timing::Block { subject: subject? })
 }
 
+/// CR 603.2 and 603.10: each damage occurrence and the source's death are
+/// separate events. The death branch uses the pre-transition source roster.
+fn self_combat_damage_or_death(ability: &AbilityIR) -> Option<TriggerEvent> {
+    use _np_rules_native::game::events::{Cardinality, SubjectRelation, Subscription, ZoneTiming};
+
+    if ability.event != "damage.dealt"
+        || ability.template_id() != Some("fixed-typed-effect-public-multi-event-trigger-v1")
+        || !ability.has_coverage(COVERAGE_FRAGMENT)
+        || ability.has_coverage(COVERAGE_BATCH)
+        || ability.has_coverage(COVERAGE_INTERVENING)
+        || !ability.modes.is_empty()
+        || !ability.has_capability("trigger.subscription.fixed_multi_event")
+        || !ability.has_capability("trigger.event.normalized_damage")
+        || !ability.has_capability("trigger.event.normalized_zone_change")
+    {
+        return None;
+    }
+    let source = source_object_clause();
+    let expected = json!({"event_subscriptions": [
+        {"event": "damage.dealt", "condition": {"all": [
+            source,
+            {"field": "target_kind", "op": "eq", "value": "player"},
+            {"field": "combat", "op": "truthy", "value": true}
+        ]}},
+        {"event": "creature.dies", "condition": source}
+    ]});
+    if !json_exact_eq(condition_opt(ability)?, &expected) {
+        return None;
+    }
+    let each = |timing| Subscription {
+        source: SourceRoster::Battlefield,
+        timing,
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    let event = TriggerEvent::Subscriptions(vec![
+        each(Timing::SelfCombatDamage {
+            recipient: SelfCombatDamageRecipient::Player,
+            opponents_only: false,
+        }),
+        each(Timing::Zone {
+            transition: ZoneTiming::Dies,
+            subject: SubjectRelation::Source,
+            predicate: super::common::battlefield_predicate(),
+            token: None,
+            mana_value_at_most: None,
+            equipped: None,
+        }),
+    ]);
+    event.is_closed().then_some(event)
+}
+
 pub(super) fn lower_combat_trigger_extension(
     schema_version: u16,
     ability: &AbilityIR,
@@ -1271,6 +1324,13 @@ pub(super) fn lower_combat_trigger_extension(
     let raw_limit = non_null_opt(&ability.trigger_limit);
     let has_limit = raw_limit.is_some();
     let has_targets = non_null_opt(&ability.target_schema).is_some();
+    if schema_version >= 6
+        && !has_limit
+        && !has_targets
+        && let Some(event) = self_combat_damage_or_death(ability)
+    {
+        return Ok(Some(AbilityKind::Triggered { event }));
+    }
     if ability.has_coverage(COVERAGE_INTERVENING) {
         if schema_version < 6
             || !ability.has_coverage(COVERAGE_PUBLIC_STATE_INTERVENING)
@@ -1410,6 +1470,31 @@ pub(super) fn lower_combat_trigger_extension(
         };
         return build_subscription(SourceRoster::Battlefield, timing, false, limit, None).map(Some);
     }
+    if !has_limit && !has_targets && aggregate
+        && ability.event == "damage.dealt"
+        && ability.has_coverage(COVERAGE_FRAGMENT)
+        && ability.has_capability("trigger.combat_damage_opponent.one_or_more_goaded_create_treasure")
+        && ability.template_id() == Some("goaded-combat-damage-per-opponent-treasure-v1")
+        && ability.modes.is_empty()
+        && condition_opt(ability).is_some_and(|condition| json_exact_eq(condition, &json!({
+            "all": [
+                {"field": "combat", "op": "eq", "value": true},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "goaded_creature_hit_opponent", "op": "eq", "value": true}
+            ]
+        })))
+        && matches!(ability.effects.as_slice(), [Value::Object(effect)]
+            if has_exact_keys(effect, &["op", "controller", "quantity", "name", "characteristics"])
+                && effect["op"].as_str() == Some("create_token")
+                && effect["controller"].as_str() == Some("$controller")
+                && effect["quantity"].as_u64() == Some(1)
+                && effect["characteristics"]["activated_ability_profile"].as_str()
+                    == Some("tap_sac_any_color_mana_v1"))
+    {
+        return build_subscription(
+            SourceRoster::Battlefield, Timing::GoadedCombatDamageToOpponent, true, None, None,
+        ).map(Some);
+    }
     if !has_limit
         && !has_targets
         && let Some(timing) = classify_controlled_combat_damage_to_player(ability)
@@ -1460,6 +1545,36 @@ mod tests {
                 "schema_version": schema_version,
             },
         })
+    }
+
+    #[test]
+    fn goaded_opponent_combat_trigger_requires_exact_batch_guard() {
+        let mut ab = make_combat_ability("damage.dealt", Some(json!({
+            "all": [
+                {"field": "combat", "op": "eq", "value": true},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "goaded_creature_hit_opponent", "op": "eq", "value": true}
+            ]
+        })), &[COVERAGE_BATCH, COVERAGE_FRAGMENT]);
+        ab.provenance = json!({"template_id": "goaded-combat-damage-per-opponent-treasure-v1"});
+        ab.capability_dependencies = vec![
+            "trigger.combat_damage_opponent.one_or_more_goaded_create_treasure".into(),
+        ];
+        ab.effects = vec![json!({
+            "op": "create_token", "controller": "$controller", "quantity": 1,
+            "name": "Treasure Token", "characteristics": {
+                "type_line": "Token Artifact — Treasure", "literal_token_name_version": 1,
+                "activated_ability_profile": "tap_sac_any_color_mana_v1"
+            }
+        })];
+        assert!(matches!(lower_combat_trigger_extension(6, &ab).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::GoadedCombatDamageToOpponent,
+                cardinality: Cardinality::OneOrMore, ..
+            }) })));
+        assert!(lower_combat_trigger_extension(5, &ab).unwrap().is_none());
+        ab.event_condition.as_mut().unwrap()["all"][2]["value"] = json!(false);
+        assert!(lower_combat_trigger_extension(6, &ab).unwrap().is_none());
     }
 
     #[test]
@@ -1764,11 +1879,8 @@ mod tests {
 
     #[test]
     fn fails_closed_on_missing_wave4f_ast_variants() {
-        for (fact, amount) in [
-            ("controller_has_the_initiative", 1),
-            ("controller_other_creatures_entered_this_turn", 1),
-        ] {
-            let ab = make_combat_ability(
+        let attack_with_fact = |fact, amount| {
+            make_combat_ability(
                 "creature.attacks",
                 Some(json!({
                     "all": [source_object_clause(), public_fact_node(fact, amount, 4)]
@@ -1778,13 +1890,37 @@ mod tests {
                     COVERAGE_INTERVENING,
                     COVERAGE_PUBLIC_STATE_INTERVENING,
                 ],
-            );
-            assert_eq!(
-                lower_v6_attack_subscription(6, &ab).unwrap(),
-                None,
-                "expected fail-closed for {fact}"
-            );
-        }
+            )
+        };
+        let initiative = attack_with_fact("controller_has_the_initiative", 1);
+        assert_eq!(lower_v6_attack_subscription(6, &initiative).unwrap(), None);
+
+        // Waterspout Warden's captured self-attack condition requires one other creature.
+        let fact = "controller_other_creatures_entered_this_turn";
+        let warden = attack_with_fact(fact, 1);
+        assert_eq!(
+            lower_v6_attack_subscription(6, &warden).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::Source,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::OtherCreatureEnteredThisTurnAtLeast {
+                            minimum: 1,
+                        },
+                    }),
+                }),
+            }),
+        );
+        let unsupported_threshold = attack_with_fact(fact, 2);
+        assert_eq!(
+            lower_v6_attack_subscription(6, &unsupported_threshold).unwrap(),
+            None,
+        );
 
         let gimli = make_combat_ability(
             "creature.attacks",
@@ -1969,13 +2105,102 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
         );
-        let qbatch_err = lower_v6_attack_subscription(6, &qbatch_min2_player)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            qbatch_err.contains("qualified_attack_match_count (Player, AtLeast(2))"),
-            "unexpected qbatch error: {qbatch_err}"
+        assert!(matches!(lower_v6_attack_subscription(6, &qbatch_min2_player).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::Attack { subject: AttackSubject::PlayerAttacked {
+                    min_attackers: 2, per_player: true, ..
+                }},
+                cardinality: Cardinality::EachMember, ..
+            }) })));
+        let mut unsupported = qbatch_min2_player;
+        let clause = &mut unsupported.event_condition.as_mut().unwrap()["all"][1];
+        clause["value"] = json!(3);
+        clause["attack_batch"]["minimum"] = json!(3);
+        assert!(lower_v6_attack_subscription(6, &unsupported).is_err());
+    }
+
+    #[test]
+    fn self_combat_damage_or_death_keeps_both_source_branches() {
+        let mut ability = make_combat_ability(
+            "damage.dealt",
+            Some(json!({"event_subscriptions": [
+                {"event": "damage.dealt", "condition": {"all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                    {"field": "combat", "op": "truthy", "value": true}
+                ]}},
+                {"event": "creature.dies", "condition": source_object_clause()}
+            ]})),
+            &[COVERAGE_FRAGMENT],
         );
+        ability.provenance = json!({"template_id": "fixed-typed-effect-public-multi-event-trigger-v1"});
+        ability.effects = vec![json!({"op": "proliferate", "proliferate_order_version": 1})];
+        ability.capability_dependencies = vec![
+            "trigger.subscription.fixed_multi_event".into(),
+            "trigger.event.normalized_damage".into(),
+            "trigger.event.normalized_zone_change".into(),
+        ];
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscriptions(subs) }) =
+            lower_combat_trigger_extension(6, &ability).unwrap()
+        else {
+            panic!("expected both damage and death subscriptions");
+        };
+        assert_eq!(subs.len(), 2);
+        assert!(matches!(subs[0].timing, Timing::SelfCombatDamage {
+            recipient: SelfCombatDamageRecipient::Player, opponents_only: false
+        }));
+        assert!(matches!(subs[1].timing, Timing::Zone {
+            transition: _np_rules_native::game::events::ZoneTiming::Dies,
+            subject: _np_rules_native::game::events::SubjectRelation::Source, ..
+        }));
+        assert!(lower_combat_trigger_extension(5, &ability).unwrap().is_none());
+        let mut extra = ability.clone();
+        extra.event_condition.as_mut().unwrap()["event_subscriptions"]
+            .as_array_mut().unwrap().push(json!({"event": "step.begin"}));
+        assert!(lower_combat_trigger_extension(6, &extra).unwrap().is_none());
+        ability.event_condition.as_mut().unwrap()["event_subscriptions"][0]["condition"]["all"][2]["value"] =
+            json!(false);
+        assert!(lower_combat_trigger_extension(6, &ability).unwrap().is_none());
+    }
+
+    #[test]
+    fn qualified_player_attack_preserves_subtype_token_and_cardinality() {
+        let mut ability = make_combat_ability(
+            "creature.attacks",
+            Some(json!({"all": [
+                controller_clause(),
+                {
+                    "field": "qualified_attack_match_count", "op": "gte", "value": 1,
+                    "attack_batch": {
+                        "schema_version": 1, "minimum": 1, "exclude_source": false,
+                        "grouping": "player",
+                        "query": {
+                            "zones": ["battlefield"], "types_all": ["creature"],
+                            "subtypes_all": ["villain"], "token": false
+                        }
+                    }
+                }
+            ]})),
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
+        );
+        let Some(AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::Attack {
+                    subject: AttackSubject::QualifiedPlayerBatch { predicate },
+                },
+                cardinality: Cardinality::EachMember,
+                ..
+            }),
+        }) = lower_v6_attack_subscription(6, &ability).unwrap() else {
+            panic!("expected a separate qualifying group for each attacked player");
+        };
+        assert_eq!(predicate.token, Some(false));
+        assert_eq!(predicate.subtypes_all, vec!["villain"]);
+        assert!(lower_v6_attack_subscription(5, &ability).unwrap().is_none());
+
+        let condition = ability.event_condition.as_mut().unwrap();
+        condition["all"][1]["attack_batch"]["minimum"] = json!(2);
+        assert!(lower_v6_attack_subscription(6, &ability).is_err());
     }
 
     #[test]
@@ -2431,7 +2656,9 @@ mod tests {
                 &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING, COVERAGE_PUBLIC_STATE_INTERVENING],
                 AttackSubject::Source,
                 Cardinality::EachMember,
-                Some(InterveningCondition::SourceRenowned),
+                Some(InterveningCondition::Public {
+                    condition: PublicCondition::SourceRenowned,
+                }),
             ),
         ];
 

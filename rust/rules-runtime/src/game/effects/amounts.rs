@@ -57,6 +57,13 @@ fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
     match metric {
         TurnMetric::OpponentsAttacked
         | TurnMetric::ControlsGreatestPowerCreature
+        | TurnMetric::NontokenCreaturesDied
+        | TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard
+        | TurnMetric::PermanentsOfSubtypeDied { .. }
+        | TurnMetric::ControlledSubtypeEntries { .. }
+        | TurnMetric::ControlledNontokenCreaturesEntered
+        | TurnMetric::OpponentsWhoDrewAtLeastTwo
+        | TurnMetric::OpponentsWhoHadTwoLandsEnter
         | TurnMetric::PlayersWhoDiscarded => None,
         TurnMetric::SpellsCast { scope }
         | TurnMetric::CreatureSpellsCast { scope }
@@ -244,7 +251,7 @@ fn current_turn_events(state: &State) -> Result<Vec<&Event>, Error> {
     Ok(rows)
 }
 
-fn read_turn_history(
+pub(super) fn read_turn_history(
     state: &State,
     controller: SeatId,
     metric: &TurnMetric,
@@ -255,6 +262,10 @@ fn read_turn_history(
     let Some(active) = active_controller_seat(state, controller)? else {
         return Ok(None);
     };
+    if matches!(metric, TurnMetric::CompletedDungeon { scope: ZoneScope::Controller }) {
+        return Ok(Some(i32::from(state.dungeon_journey(active)
+            .is_some_and(|journey| journey.has_completed_any()))));
+    }
     let turn_rows = current_turn_events(state)?;
     let value: i64 = match metric {
         TurnMetric::OpponentsAttacked => {
@@ -438,6 +449,13 @@ fn read_turn_history(
         TurnMetric::CreaturesDied { .. }
         | TurnMetric::PermanentsLeft { .. }
         | TurnMetric::PermanentsEntered { .. }
+        | TurnMetric::NontokenCreaturesDied
+        | TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard
+        | TurnMetric::PermanentsOfSubtypeDied { .. }
+        | TurnMetric::ControlledSubtypeEntries { .. }
+        | TurnMetric::ControlledNontokenCreaturesEntered
+        | TurnMetric::OpponentsWhoDrewAtLeastTwo
+        | TurnMetric::OpponentsWhoHadTwoLandsEnter
         | TurnMetric::CardsArrivedGraveyard { .. } => {
             return Err(invalid_state(
                 "zone turn-history metric requires catalog via read_quantity",
@@ -682,7 +700,7 @@ fn read_turn_history(
         }
         TurnMetric::CompletedDungeon { .. } => {
             return Err(unsupported(
-                "completed dungeon turn history requires a dungeon completion ledger",
+                "dungeon completion requires the controller",
             ));
         }
     };
@@ -735,6 +753,13 @@ fn read_query_raw(
             | TurnMetric::CreatureSpellsCast { .. }
             | TurnMetric::CardsArrivedExile { .. }
             | TurnMetric::PermanentsArrivedHand { .. }
+            | TurnMetric::NontokenCreaturesDied
+            | TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard
+            | TurnMetric::PermanentsOfSubtypeDied { .. }
+            | TurnMetric::ControlledSubtypeEntries { .. }
+            | TurnMetric::ControlledNontokenCreaturesEntered
+            | TurnMetric::OpponentsWhoDrewAtLeastTwo
+            | TurnMetric::OpponentsWhoHadTwoLandsEnter
             | TurnMetric::ControlsGreatestPowerCreature,
         ) => layers::read_quantity(state, catalog, quantity, context, stage),
         QueryDomain::TurnHistory(metric) => read_turn_history(state, context.controller, metric),
@@ -823,6 +848,7 @@ fn read_query_raw(
         | QueryDomain::AttachedObjectManaValue
         | QueryDomain::OwnedCommandersMaxManaValue
         | QueryDomain::SourceLinkedExile
+        | QueryDomain::LinkedOpponentDefinition(_)
         | QueryDomain::LinkedOpponentHand
         | QueryDomain::Sum { .. } => {
             layers::read_quantity(state, catalog, quantity, context, stage)
@@ -983,12 +1009,7 @@ pub(super) fn magnitude(
             return super::bindings::paid_announced_x(catalog, entry);
         }
         AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
-            let (costs, _declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
-            let paid = entry
-                .paid_cost
-                .as_ref()
-                .ok_or_else(|| invalid_state("paid addon quantity has no paid cast receipt"))?;
-            return paid.checked_addon_count(Some(costs), *slot);
+            return paid_addon_magnitude(state, catalog, entry, *slot);
         }
         AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount) => {
             return paid_entry_copy_count(state, entry);
@@ -1003,6 +1024,26 @@ pub(super) fn magnitude(
     };
     // CR 107.1b: Damage, life magnitude, and token counts use zero for negative results.
     Ok(value.max(0) as u32)
+}
+
+/// CR 608.2h: a surviving target (e.g. indestructible) still has current
+/// characteristics. Only the exact adjacent destroy-and-create pair seals
+/// mana value for the departed incarnation. No other amount gets this fallback.
+pub(super) fn token_quantity(
+    state: &State, catalog: &Catalog, entry: &StackEntry, expr: &AmountExpr,
+) -> Result<u32, Error> {
+    if let AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+        slot, characteristic: PaidObjectCharacteristic::ManaValue,
+    }) = expr
+        && super::bindings::current_bound_target(state, entry, usize::from(*slot))?.is_none()
+    {
+        let prior = super::bindings::prior_zone_target(state, entry, usize::from(*slot))?;
+        return prior.quantity(&QuantityDemand::DestroyedTargetManaValue)
+            .and_then(|seal| seal.value)
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or_else(|| invalid_state("token amount has no authorized destroy target mana value"));
+    }
+    magnitude(state, catalog, entry, expr)
 }
 
 /// Narrowly typed attacking-token magnitude reader. For `SourceCounter`
@@ -1263,6 +1304,64 @@ fn event_object_characteristic(
     ))
 }
 
+/// Read through the exact cast -> entry -> trigger chain. A blink or
+/// reanimation is a new occurrence and does not inherit an earlier payment.
+fn entry_cast_amount(
+    state: &State,
+    entry: &StackEntry,
+    addon: Option<crate::game::artifacts::cost::CostSlotId>,
+) -> Result<u32, Error> {
+    use crate::game::events::TriggerContext;
+    if entry.object.kind != crate::game::scheduler::StackKind::TriggeredAbility {
+        return Err(unsupported("entry payment requires a self-entry trigger"));
+    }
+    let entry_id = entry.trigger_occurrence
+        .ok_or_else(|| invalid_state("entry payment lacks its occurrence"))?.cause;
+    let source = match entry.trigger_context {
+        TriggerContext::Entry { permanent } => permanent,
+        TriggerContext::SubscribedZone { event, subject } if event == entry_id => subject,
+        _ => return Err(invalid_state("entry payment has no entering object")),
+    };
+    let movement = events::event_at(state, entry_id)
+        .ok_or_else(|| invalid_state("entry payment lost its arrival"))?;
+    let EventKind::ZoneChanged {
+        origin, destination: Zone::Battlefield, from, to: Some(arrived), ..
+    } = &movement.kind else { return Err(invalid_state("payment requires battlefield entry")); };
+    if *arrived != source || entry.object.source != Some(source) || *origin == Zone::Battlefield {
+        return Err(invalid_state("entry payment names a different source"));
+    }
+    if *origin != Zone::Stack { return Ok(0); }
+    let Some(prior) = *from else { return Err(invalid_state("entry payment lost stack identity")); };
+    let cast = movement.cause.and_then(|id| events::event_at(state, id))
+        .ok_or_else(|| invalid_state("entry payment lacks its spell cast"))?;
+    let EventKind::SpellCast { source: spell, announced_x, addons, .. } = &cast.kind
+        else { return Err(invalid_state("entry payment does not refer to a cast")); };
+    if *spell != prior || prior.id != source.id || prior.incarnation.checked_add(1) != Some(source.incarnation)
+        || cast.id >= movement.id
+    {
+        return Err(invalid_state("entry payment is not for this spell incarnation"));
+    }
+    match addon {
+        Some(slot) => match addons.as_slice() {
+            [chosen] if chosen.slot == slot => Ok(chosen.repetitions),
+            _ => Err(invalid_state("multikicker does not match the paid entry slot")),
+        },
+        None => announced_x.ok_or_else(|| invalid_state("entry X was not announced")),
+    }
+}
+
+fn paid_addon_magnitude(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+    slot: crate::game::artifacts::cost::CostSlotId,
+) -> Result<u32, Error> {
+    if entry.object.kind == crate::game::scheduler::StackKind::TriggeredAbility {
+        return entry_cast_amount(state, entry, Some(slot));
+    }
+    let (costs, _) = super::bindings::paid_spell_declaration(catalog, entry)?;
+    entry.paid_cost.as_ref().ok_or_else(|| invalid_state("missing paid cast"))?
+        .checked_addon_count(Some(costs), slot)
+}
+
 fn paid_entry_copy_count(state: &State, entry: &StackEntry) -> Result<u32, Error> {
     use crate::game::events::TriggerContext;
     let TriggerContext::SubscribedZone { event, .. } = &entry.trigger_context else {
@@ -1297,6 +1396,20 @@ fn paid_entry_copy_count(state: &State, entry: &StackEntry) -> Result<u32, Error
 
 fn committed_event_amount(state: &State, entry: &StackEntry) -> Result<u32, Error> {
     use crate::game::events::TriggerContext;
+    if let TriggerContext::Discard { event } = entry.trigger_context {
+        if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event) {
+            return Err(invalid_state("discard count lost its triggering receipt"));
+        }
+        let Some(EventKind::EffectDiscarded { owner, members, .. }) =
+            events::event_at(state, event).map(|row| &row.kind)
+        else {
+            return Err(invalid_state("discard count requires a committed batch"));
+        };
+        if *owner != entry.object.controller || members.is_empty() {
+            return Err(invalid_state("discard count differs from the triggering controller"));
+        }
+        return u32::try_from(members.len()).map_err(|_| invalid_state("discard batch exceeds u32"));
+    }
     let event_id = match &entry.trigger_context {
         TriggerContext::Damage { event }
         | TriggerContext::CombatHits { event, .. }
@@ -1616,12 +1729,7 @@ fn signed_value_with_subject(
                 .ok_or_else(|| invalid_state("context player query lacks current facts"))
         }
         AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
-            let (costs, _declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
-            let paid = entry
-                .paid_cost
-                .as_ref()
-                .ok_or_else(|| invalid_state("paid addon quantity has no paid cast receipt"))?;
-            let count = paid.checked_addon_count(Some(costs), *slot)?;
+            let count = paid_addon_magnitude(state, catalog, entry, *slot)?;
             i32::try_from(count)
                 .map_err(|_| invalid_state("paid addon quantity exceeds signed i32 range"))
         }
@@ -1651,8 +1759,11 @@ fn signed_value_with_subject(
                 .map_err(|_| invalid_state("committed_cast_x_value exceeds signed i32 range"))
         }
         AmountExpr::Captured(BoundAmountRef::CounterTargetManaValue) => {
-            let snapshot = entry.counter_target_snapshot.as_ref().ok_or_else(|| {
-                invalid_state("counter_target_mana_value lacks a counter target snapshot")
+            let snapshot = entry.counter_target_snapshot.as_ref().filter(|receipt| {
+                matches!(entry.object.targets.as_slice(), [crate::game::wire::Target::Stack { stack }]
+                    if *stack == receipt.stack && *stack != entry.id)
+            }).ok_or_else(|| {
+                invalid_state("counter_target_mana_value lacks the matching stack snapshot")
             })?;
             i32::try_from(snapshot.mana_value).map_err(|_| {
                 invalid_state("counter target mana value exceeds signed i32 range")
@@ -1669,7 +1780,8 @@ fn signed_value_with_subject(
                 .map_err(|_| invalid_state("counter target paid mana exceeds signed i32 range"))
         }
         AmountExpr::Captured(BoundAmountRef::SourceEntryX) => {
-            return Err(unsupported("source_entry_x requires an entry-X receipt"));
+            i32::try_from(entry_cast_amount(state, entry, None)?)
+                .map_err(|_| invalid_state("entry X exceeds signed amount range"))
         }
         AmountExpr::FractionOfSubject { divisor, rounding } => {
             let subject = subject_value.ok_or_else(|| {
@@ -1954,6 +2066,12 @@ mod tests {
     }
 
     fn target_char_fixture() -> (Catalog, State, ObjectRef) {
+        target_char_fixture_with_animation(None)
+    }
+
+    fn target_char_fixture_with_animation(
+        animation: Option<crate::game::artifacts::Operation>,
+    ) -> (Catalog, State, ObjectRef) {
         use crate::game::artifacts::{
             AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, ManaColor, ManaCost,
             Operation,
@@ -1989,8 +2107,12 @@ mod tests {
                 abilities: vec![AbilityDefinition {
                     id: format!("{spell_id}:spell"),
                     kind: AbilityKind::Spell,
-                    targets: Vec::new(),
-                    instructions: vec![Operation::Draw { amount: 1 }],
+                    targets: if animation.is_some() {
+                        vec![crate::game::artifacts::TargetRequirement::Creature]
+                    } else {
+                        Vec::new()
+                    },
+                    instructions: vec![animation.unwrap_or(Operation::Draw { amount: 1 })],
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
@@ -2242,6 +2364,47 @@ mod tests {
     }
 
     #[test]
+    fn target_animation_sets_base_before_counters_and_obeys_cleanup() {
+        use crate::game::artifacts::{CardType, Operation};
+        use crate::game::artifacts::instruction_path::InstructionPath;
+        for persistent in [false, true] {
+            let operation = Operation::ModifyTargetCharacteristics {
+                until_controller_next_turn: false,
+                target: 0,
+                derived_base: Some(AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                    slot: 0,
+                    characteristic: PaidObjectCharacteristic::ManaValue,
+                })),
+                persistent,
+                base_power: None,
+                base_toughness: None,
+                card_types: Some(vec![CardType::Artifact, CardType::Creature]),
+                colors: None,
+                subtypes: None,
+                keywords: Vec::new(),
+                retain_types: true,
+                retain_creature_subtypes: true,
+                remove_all_abilities: false,
+            };
+            let (catalog, mut state, object) =
+                target_char_fixture_with_animation(Some(operation.clone()));
+            state.object_mut(object).unwrap().counters.insert("+1/+1".into(), 1);
+            let entry = target_char_entry(vec![Target::Object { object }]);
+            super::super::execute_instruction(
+                &mut state, &catalog, &entry, &operation, &InstructionPath::flat(0).unwrap(),
+            ).unwrap();
+            let read = |state: &State| {
+                layers::current_characteristics(state, &catalog, object).unwrap().unwrap()
+            };
+            let changed = read(&state);
+            assert_eq!((changed.power, changed.toughness), (Some(4), Some(4)));
+            layers::expire_end_of_turn(&mut state);
+            let after = read(&state);
+            assert_eq!(after.toughness, Some(if persistent { 4 } else { 5 }));
+        }
+    }
+
+    #[test]
     fn target_characteristic_reads_power_toughness_and_mana_value_of_bound_object() {
         let (catalog, mut state, target_ref) = target_char_fixture();
         let entry = target_char_entry(vec![Target::Object { object: target_ref }]);
@@ -2285,6 +2448,44 @@ mod tests {
     }
 
     #[test]
+    fn destroy_token_quantity_only_follows_a_sealed_departure() {
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+        let amount = AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+            slot: 0, characteristic: PaidObjectCharacteristic::ManaValue,
+        });
+        for sealed in [false, true] {
+            let (catalog, mut state, object) = target_char_fixture();
+            let entry = target_char_entry(vec![Target::Object { object }]);
+            assert_eq!(token_quantity(&state, &catalog, &entry, &amount).unwrap(), 3);
+            let draft = events::prepare_destructions(&state, &catalog, vec![
+                events::DestructionProposal {
+                    subject: object, cause: events::DestructionCause::Effect { event: None },
+                    regeneration: RegenerationPolicy::Prohibited,
+                }
+            ], vec![]).unwrap();
+            let mut demands = BTreeMap::new();
+            if sealed {
+                demands.insert(object, events::DepartureDemand {
+                    quantities: vec![QuantityDemand::DestroyedTargetManaValue],
+                    ..Default::default()
+                });
+            }
+            draft.commit_with_demands(&mut state, &catalog, demands).unwrap();
+            assert!(magnitude(&state, &catalog, &entry, &amount).is_err());
+            let count = token_quantity(&state, &catalog, &entry, &amount);
+            if sealed {
+                assert_eq!(count.unwrap(), 3);
+                let arrival = state.card(object.id).unwrap().reference();
+                assert_ne!(arrival, object);
+                state.move_object(arrival, Zone::Battlefield, Some(BOB)).unwrap();
+                assert_eq!(token_quantity(&state, &catalog, &entry, &amount).unwrap(), 3);
+            } else {
+                assert!(count.is_err());
+            }
+        }
+    }
+
+    #[test]
     fn target_characteristic_fails_closed_for_non_object_missing_slot_and_departed_target() {
         let (catalog, mut state, target_ref) = target_char_fixture();
         let power = AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
@@ -2317,6 +2518,81 @@ mod tests {
         entry.trigger_context = context;
         entry.trigger_occurrence = occurrence;
         entry
+    }
+
+    #[test]
+    fn entrant_power_uses_updated_stats_and_rejects_a_changed_event_subject() {
+        use crate::game::artifacts::instruction::EntrantPowerEffect;
+        use super::super::resolve_entrant_power;
+        let (catalog, mut state, subject) = target_char_fixture();
+        let facts = layers::current_characteristics(&state, &catalog, subject).unwrap().unwrap();
+        let event = events::emit(&mut state, EventKind::ZoneChanged {
+            from: None, origin: Zone::Hand, to: Some(subject), destination: Zone::Battlefield,
+            entry: Some(facts), details: None,
+        }).unwrap();
+        let mut entry = event_char_entry(events::TriggerContext::SubscribedZone { subject, event },
+            Some(events::TriggerReceiptId { id: events::TriggerId(1), cause: event, discovery: None }));
+        let initial = state.player(BOB).unwrap().life;
+        resolve_entrant_power(&mut state, &catalog, &entry,
+            EntrantPowerEffect::OpponentLosesStatDifference, Some(Target::Player { seat: BOB })).unwrap();
+        assert_eq!(state.player(BOB).unwrap().life, initial - 1);
+        state.object_mut(subject).unwrap().counters.insert("+1/+1".into(), 2);
+        resolve_entrant_power(&mut state, &catalog, &entry,
+            EntrantPowerEffect::CountersEqualPower, None).unwrap();
+        assert_eq!(state.object(subject).unwrap().counters["+1/+1"], 7);
+        entry.trigger_context = events::TriggerContext::SubscribedZone {
+            subject: ObjectRef { incarnation: subject.incarnation + 1, ..subject }, event,
+        };
+        assert!(resolve_entrant_power(&mut state, &catalog, &entry,
+            EntrantPowerEffect::CountersEqualPower, None).is_err());
+        assert_eq!(state.object(subject).unwrap().counters["+1/+1"], 7);
+    }
+
+    #[test]
+    fn entry_payment_replay_preserves_incarnation_x_and_addon_slots() {
+        use crate::game::artifacts::cost::{CostSlotId, DeclaredAddon};
+        let mut state = turn_history_state();
+        let spell = ObjectRef { id:ObjectId(201), incarnation:1 };
+        let source = ObjectRef { incarnation:2, ..spell };
+        let cast = events::emit(&mut state, EventKind::SpellCast {
+            seat:ALICE, source:spell, origin:Zone::Hand, ability:"test:spell".into(),
+            targets:vec![], spent:[0;6], spent_sources:vec![], kicker_paid:false, warped:false,
+            announced_x:Some(4), addons:vec![],
+            default_destination:None, facts:None,
+        }).unwrap();
+        let movement = events::emit_caused(&mut state, cast, EventKind::ZoneChanged {
+            from:Some(spell), origin:Zone::Stack, to:Some(source), destination:Zone::Battlefield,
+            entry:None, details:None,
+        }).unwrap();
+        let mut frame = event_char_entry(
+            events::TriggerContext::Entry { permanent:source },
+            Some(events::TriggerReceiptId { id:events::TriggerId(1), cause:movement, discovery:None }),
+        );
+        frame.object.source = Some(source);
+        let mut replay: StackEntry = serde_json::from_slice(&serde_json::to_vec(&frame).unwrap()).unwrap();
+        assert_eq!(entry_cast_amount(&state,&replay,None).unwrap(),4);
+        assert!(entry_cast_amount(&state,&replay,Some(CostSlotId(0))).is_err());
+        let paid_cast = events::emit(&mut state, EventKind::SpellCast {
+            seat:ALICE, source:spell, origin:Zone::Hand, ability:"test:spell".into(),
+            targets:vec![], spent:[0;6], spent_sources:vec![], kicker_paid:false, warped:false,
+            announced_x:None, addons:vec![DeclaredAddon { slot:CostSlotId(0), repetitions:2 }],
+            default_destination:None, facts:None,
+        }).unwrap();
+        let paid_entry = events::emit_caused(&mut state, paid_cast, EventKind::ZoneChanged {
+            from:Some(spell), origin:Zone::Stack, to:Some(source), destination:Zone::Battlefield,
+            entry:None, details:None,
+        }).unwrap();
+        replay.trigger_occurrence.as_mut().unwrap().cause = paid_entry;
+        assert_eq!(entry_cast_amount(&state,&replay,Some(CostSlotId(0))).unwrap(),2);
+        assert!(entry_cast_amount(&state,&replay,Some(CostSlotId(1))).is_err());
+        replay.object.source = Some(spell);
+        assert!(entry_cast_amount(&state,&replay,None).is_err());
+        let arrival = events::emit(&mut state, EventKind::ZoneChanged {
+            from:Some(spell),origin:Zone::Graveyard,to:Some(source),destination:Zone::Battlefield,
+            entry:None,details:None,
+        }).unwrap();
+        frame.trigger_occurrence.as_mut().unwrap().cause = arrival;
+        assert_eq!(entry_cast_amount(&state,&frame,None).unwrap(),0);
     }
 
     #[test]

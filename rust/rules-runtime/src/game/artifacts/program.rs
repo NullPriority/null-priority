@@ -848,7 +848,13 @@ pub enum AbilityKind {
     CastPermission {
         permission: CastPermission,
     },
+    ConditionalTriggerGrant { ability: AbilityId, condition: super::quantity::PublicCondition },
+    ControlledEnchantmentAnimation,
+    LastLinkedCreature,
+    OwnedCreatureFlash,
+    LinkedOpponentHandSize { amount: u16 },
     UnlimitedHandSize,
+    FixedHandSize { maximum: u16 },
     HandSizeAdjustment {
         delta: i64,
         player_scope: HandSizeScope,
@@ -932,6 +938,11 @@ pub enum AbilityKind {
     UntapStepRule {
         rule: super::UntapStepRule,
     },
+    ProhibitOpponentActivationsDuringControllerTurn,
+    RetainAllPlayersMana,
+    RetainControllerMana {
+        color: super::ManaColor,
+    },
     TurnStepSkipRule {
         rule: super::TurnStepSkipRule,
     },
@@ -960,6 +971,12 @@ pub enum AbilityKind {
     /// CR 510.1c: Static rule allowing this creature to assign its combat damage
     /// as though it weren't blocked without changing its blocked status.
     AssignCombatDamageAsUnblocked,
+    /// CR 602.2 and 605. Artifacts on the battlefield cannot activate abilities.
+    ProhibitArtifactActivations,
+    /// CR 104.2 and 104.3. Each restriction also protects the opposite outcome
+    /// for opponents. Neither affects concessions or the last survivor.
+    ControllerCannotLose,
+    ControllerCannotWin,
     /// CR 602.2 / 605: Static rule prohibiting activation of abilities on the attached permanent.
     AttachedActivationRule {
         scope: AttachedActivationScope,
@@ -1021,7 +1038,13 @@ impl AbilityKind {
             Self::OverloadedSpell { .. } => "overloaded_spell",
             Self::CleavedSpell { .. } => "cleaved_spell",
             Self::CastPermission { .. } => "cast_permission",
+            Self::ConditionalTriggerGrant { .. } => "conditional_trigger_grant",
+            Self::ControlledEnchantmentAnimation => "controlled_enchantment_animation",
+            Self::LastLinkedCreature => "last_linked_creature",
+            Self::OwnedCreatureFlash => "owned_creature_flash",
+            Self::LinkedOpponentHandSize { .. } => "linked_opponent_hand_size",
             Self::UnlimitedHandSize => "unlimited_hand_size",
+            Self::FixedHandSize { .. } => "fixed_hand_size",
             Self::HandSizeAdjustment { .. } => "hand_size_adjustment",
             Self::TriggerMultiplier { .. } => "trigger_multiplier",
             Self::TriggerMultiplierV2 { .. } => "trigger_multiplier_v2",
@@ -1049,6 +1072,9 @@ impl AbilityKind {
             Self::BlockerRestriction { .. } => "blocker_restriction",
             Self::AttackTax { .. } => "attack_tax",
             Self::UntapStepRule { .. } => "untap_step_rule",
+            Self::ProhibitOpponentActivationsDuringControllerTurn => "prohibit_opponent_activations_during_controller_turn",
+            Self::RetainAllPlayersMana => "retain_all_players_mana",
+            Self::RetainControllerMana { .. } => "retain_controller_mana",
             Self::TurnStepSkipRule { .. } => "turn_step_skip_rule",
             Self::DeckConstructionRule { .. } => "deck_construction_rule",
             Self::StaticActionPermission { .. } => "static_action_permission",
@@ -1057,6 +1083,9 @@ impl AbilityKind {
             Self::CounterProhibition { .. } => "counter_prohibition",
             Self::ToughnessAssignment { .. } => "toughness_assignment",
             Self::AssignCombatDamageAsUnblocked => "assign_combat_damage_as_unblocked",
+            Self::ProhibitArtifactActivations => "prohibit_artifact_activations",
+            Self::ControllerCannotLose => "controller_cannot_lose",
+            Self::ControllerCannotWin => "controller_cannot_win",
             Self::AttachedActivationRule { .. } => "attached_activation_rule",
             Self::AttachedGoad { .. } => "attached_goad",
             Self::ExertAsAttacks { .. } => "exert_as_attacks",
@@ -1087,10 +1116,19 @@ impl AbilityKind {
                 | Self::Nightbound
                 | Self::AttackTax { .. }
                 | Self::UntapStepRule { .. }
+                | Self::ProhibitOpponentActivationsDuringControllerTurn
+                | Self::RetainAllPlayersMana
+                | Self::RetainControllerMana { .. }
                 | Self::TurnStepSkipRule { .. }
                 | Self::DeckConstructionRule { .. }
                 | Self::StaticActionPermission { .. }
                 | Self::CastStaticRule { .. }
+                | Self::FixedHandSize { .. }
+                | Self::ConditionalTriggerGrant { .. }
+                | Self::ControlledEnchantmentAnimation
+                | Self::LastLinkedCreature
+                | Self::OwnedCreatureFlash
+                | Self::LinkedOpponentHandSize { .. }
                 | Self::HandSizeAdjustment { .. }
                 | Self::TriggerMultiplier { .. }
                 | Self::TriggerMultiplierV2 { .. }
@@ -1099,6 +1137,9 @@ impl AbilityKind {
                 | Self::CounterProhibition { .. }
                 | Self::ToughnessAssignment { .. }
                 | Self::AssignCombatDamageAsUnblocked
+                | Self::ProhibitArtifactActivations
+                | Self::ControllerCannotLose
+                | Self::ControllerCannotWin
                 | Self::AttachedActivationRule { .. }
                 | Self::AttachedGoad { .. }
                 | Self::ExertAsAttacks { .. }
@@ -1186,6 +1227,82 @@ pub struct AbilityDefinition {
 }
 
 impl AbilityDefinition {
+    /// Exact non-mana stack item tax from a paid hand activation.
+    pub(crate) fn hand_counter_price(&self) -> Option<super::ManaCost> {
+        let AbilityKind::Activated { activation } = &self.kind else { return None };
+        let [Operation::CounterUnlessPaid { target: 0, price }] = self.instructions.as_slice()
+            else { return None };
+        (activation.access == super::ActivationAccess::HandOwner
+            && activation.result == super::ActivationResult::Stack
+            && activation.timing == super::ActivationTiming::Priority
+            && activation.cost.discard_source
+            && self.target_groups.is_empty() && !self.has_mode_shape()
+            && matches!(self.targets.as_slice(),
+                [TargetRequirement::StackSpellOrAbility { exclude_self: true, predicate: None }])
+            && price.generic > 0 && price.colored == [0; 6]).then_some(*price)
+    }
+
+    /// The owner-death trigger and payment branches shared by both forms of recover.
+    pub(crate) fn is_recover_trigger(&self) -> bool {
+        use super::RecipientRef;
+        use super::instruction::OptionalPaymentCost;
+        use crate::game::events::SourceRoster;
+        use crate::game::events::death_observers::{DiesObserverFilter, DiesOwnerRelation};
+
+        let AbilityKind::Triggered {
+            event:
+                TriggerEvent::DiesObserverFiltered {
+                    source: SourceRoster::Graveyard,
+                    filter,
+                    intervening: None,
+                },
+        } = &self.kind
+        else {
+            return false;
+        };
+        let owner_death = DiesObserverFilter {
+            owner: DiesOwnerRelation::SourceOwner,
+            ..Default::default()
+        };
+        if *filter != owner_death
+            || !self.targets.is_empty()
+            || !self.target_groups.is_empty()
+            || self.has_mode_shape()
+            || self.costs.is_some()
+        {
+            return false;
+        }
+        let (paid, declined) = match self.instructions.as_slice() {
+            [Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                then_body,
+                else_body,
+                ..
+            }]
+            | [Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::PayHalfCurrentLifeRoundedUp,
+                mandatory: false,
+                then_body,
+                else_body,
+            }] => (then_body, else_body),
+            _ => return false,
+        };
+        matches!(
+            (paid.as_slice(), declined.as_slice()),
+            (
+                [Operation::MoveSourceToOwnerZone {
+                    destination: Zone::Hand,
+                    position: None
+                }],
+                [Operation::MoveSourceToOwnerZone {
+                    destination: Zone::Exile,
+                    position: None
+                }]
+            )
+        )
+    }
+
     pub fn has_mode_shape(&self) -> bool {
         !self.modes.is_empty()
             || self.mode_count.is_some()

@@ -257,6 +257,121 @@ pub(super) fn begin(
     }
 }
 
+/// All libraries are read before any movement. Preserve active-player order;
+/// unlike mill, this action reveals its exact boundary and is never marked milled.
+fn land_prefixes(
+    state: &State, catalog: &Catalog, entry: &StackEntry, damaged_player: bool,
+) -> Result<Vec<(SeatId, Vec<ObjectRef>)>, Error> {
+    let owners: Vec<_> = if damaged_player {
+        let events::TriggerContext::Damage { event } = entry.trigger_context else {
+            return Err(invalid_state("land prefix lost its damage context"));
+        };
+        let Some(events::EventKind::Damage {
+            target: events::DamageTarget::Player(owner), combat: true, dealt, ..
+        }) = events::event_at(state, event).map(|row| &row.kind) else {
+            return Err(invalid_state("land prefix lost the damaged player"));
+        };
+        if *dealt == 0 { return Err(invalid_state("damage was prevented")) }
+        state.player(*owner)?.in_game.then_some(*owner).into_iter().collect()
+    } else {
+        if !matches!(entry.trigger_context, events::TriggerContext::Cast { .. }) {
+            return Err(invalid_state("opponent prefixes require a cast"));
+        }
+        crate::game::scheduler::apnap_order(state).into_iter()
+            .filter(|seat| *seat != entry.object.controller).collect()
+    };
+    let mut result = Vec::new();
+    for owner in owners {
+        let mut cards = Vec::new();
+        let mut remaining = if damaged_player { 4 } else { 1 };
+        for reference in state.library_objects(owner)? {
+            cards.push(reference);
+            let facts = layers::current_characteristics(state, catalog, reference)?
+                .ok_or_else(|| invalid_state("missing revealed card characteristics"))?;
+            if facts.has_type(crate::game::artifacts::CardType::Land) {
+                remaining -= 1;
+                if remaining == 0 { break; }
+            }
+        }
+        if !cards.is_empty() { result.push((owner, cards)); }
+    }
+    Ok(result)
+}
+
+pub(super) enum PrefixPlan {
+    Order(SeatId, Vec<ObjectRef>),
+    Ready(Vec<ZoneProposal>),
+}
+
+fn validated_order(expected: &[ObjectRef], choice: &[ObjectRef]) -> Result<(), Error> {
+    if expected.len() != choice.len()
+        || expected.iter().collect::<BTreeSet<_>>() != choice.iter().collect::<BTreeSet<_>>()
+    {
+        return Err(invalid_state("accepted graveyard order changed its visible prefix"));
+    }
+    Ok(())
+}
+
+pub(super) fn prefix_plan(
+    state: &State, catalog: &Catalog, entry: &StackEntry, damaged_player: bool,
+) -> Result<PrefixPlan, Error> {
+    let prefixes = land_prefixes(state, catalog, entry, damaged_player)?;
+    let mut proposals = Vec::new();
+    let mut prior = None;
+    for (owner, cards) in prefixes {
+        let reveal = events::journal(state).iter().rev().find(|row| {
+            row.cause == cause(entry) && matches!(&row.kind,
+                events::EventKind::SelectedLibraryRevealed { owner: recorded, contents }
+                if *recorded == owner && contents.iter().map(|card| card.object).eq(cards.iter().copied()))
+        }).ok_or_else(|| invalid_state("lost a committed public library prefix"))?;
+        let order = if cards.len() > 1 {
+            let mut accepted = events::journal(state).iter().filter_map(|row| match &row.kind {
+                events::EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::EffectObjectsAccepted {
+                    actor, stack, path, objects, ..
+                }) if *stack == entry.id && *actor == owner && path.root() == entry.instruction
+                    && path.children().is_empty() && row.id > reveal.id => Some((row.id,objects)),
+                _ => None,
+            });
+            let Some((id, ordered)) = accepted.next() else {
+                return Ok(PrefixPlan::Order(owner, cards));
+            };
+            if accepted.next().is_some() || prior.is_some_and(|previous| previous >= id) {
+                return Err(invalid_state("duplicate or unordered public graveyard reply"));
+            }
+            prior = Some(id);
+            validated_order(&cards, ordered)?;
+            ordered.clone()
+        } else { cards };
+        for object in order.into_iter().rev() {
+            proposals.push(ZoneProposal::for_object(state, object, Zone::Graveyard, None)
+                .map_err(|error| effect_error(entry, error))?);
+        }
+    }
+    Ok(PrefixPlan::Ready(proposals))
+}
+
+pub(super) fn resolve_prefix(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, path: &InstructionPath,
+    damaged_player: bool, first: bool,
+) -> Result<super::EffectProgress, Error> {
+    if first {
+        for (owner, cards) in land_prefixes(state, catalog, entry, damaged_player)? {
+            events::publish_selected_library_reveal(state, owner, &cards, cause(entry))
+                .map_err(|error| effect_error(entry, error))?;
+        }
+    }
+    let instruction = LibraryInstruction::RevealThroughLand { damaged_player };
+    match prefix_plan(state, catalog, entry, damaged_player)? {
+        PrefixPlan::Order(owner, cards) => {
+            let request = LibraryRequest::reveal_until_order_request(entry,owner,path.clone(),instruction,cards);
+            Ok(super::pending_effect(entry, super::PendingInstruction::Library { request }))
+        }
+        PrefixPlan::Ready(_) => super::start_zone_change(
+            state, catalog, entry, &crate::game::artifacts::Operation::Library { instruction }, None, path,
+        ),
+    }
+}
+
 pub(super) fn decode_remainder_order(
     slot: &str,
     selection: &Selection,
@@ -599,6 +714,25 @@ mod tests {
             types_none: vec![CardType::Land],
             ..ObjectPredicate::default()
         }
+    }
+
+    #[test]
+    fn land_prefix_order_rejects_foreign_or_duplicate_objects() {
+        let (catalog,state,mut entry) = setup(LibraryInstruction::Scry { count: 1 },
+            &[BASIC_LAND,CREATURE,NONBASIC_LAND,SORCERY]);
+        let visible = state.library_objects(SeatId(0)).unwrap();
+        assert!(validated_order(&visible[..2], &[visible[1], visible[0]]).is_ok());
+        assert!(validated_order(&visible[..2], &[visible[1], visible[1]]).is_err());
+        assert!(validated_order(&visible[..2], &[visible[0], visible[2]]).is_err());
+        assert!(validated_order(&visible[..2], &visible[..1]).is_err());
+        assert!(land_prefixes(&state,&catalog,&entry,false).is_err());
+        entry.object.controller = SeatId(1);
+        entry.trigger_context = events::TriggerContext::Cast {
+            spell: entry.object.source.unwrap(), caster: SeatId(1),
+        };
+        assert_eq!(land_prefixes(&state,&catalog,&entry,false).unwrap(),
+            vec![(SeatId(0),visible[..2].to_vec())]);
+        assert!(land_prefixes(&state,&catalog,&entry,true).is_err());
     }
 
     #[test]

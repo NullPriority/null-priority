@@ -117,6 +117,32 @@ fn catalog_ability(
 }
 
 #[test]
+fn storage_pair_routes_past_generic_tap_free_mana() {
+    for pair in ["GW", "UB", "WU", "BR", "RG"] {
+        let raw = [
+            ("dynamic_mana_output", json!(format!("storage_split:{pair}"))),
+            ("source_counter_removal_cost", json!({"amount":0,"counter_name":"storage","schema_version":3})),
+        ];
+        let mut ab = catalog_ability(
+            ManaCost { generic: 1, colored: [0; 6] }, "{1}, Remove X storage counters from this land",
+            ActivationFlags { tap_source:false, sacrifice_source:false, mana_ability:true, sorcery_speed:false },
+            &raw, &[], vec![], &["mana.activated.storage_split", "activation.source_counter_removal.announced_named"],
+            vec![], "battlefield",
+        );
+        let mut descriptor = ab.handlers[0].clone();
+        descriptor["handler_id"] = json!(STORAGE_SPLIT);
+        ab.handlers.insert(0, descriptor);
+        let (rec, prog) = base_ctx("Land", vec![ab.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let AbilityKind::Activated { activation } = lower_activation(&ctx, &ab).unwrap().unwrap() else { unreachable!() };
+        assert!(matches!(activation.result, ActivationResult::Mana(ref out) if out.storage_pair().is_some()));
+        assert!(!activation.cost.tap_source);
+        ab.handlers[0]["ability"]["source_counter_removal_cost"]["amount"] = json!(1);
+        assert!(lower_activation(&ctx, &ab).is_err());
+    }
+}
+
+#[test]
 fn lowers_fixed_mana_and_tap_sacrifice_five_color_mana() {
     let flags = ActivationFlags {
         tap_source: true,
@@ -303,6 +329,92 @@ fn lowers_selected_object_costs_including_tap_other_and_tap_multiple() {
     let (record, program) = base_ctx("Artifact", vec![bad_ability]);
     let ctx = LoweringContext::new(&record, &program, 6);
     assert!(lower_object_costs(&ctx, &program.abilities[0]).is_err());
+}
+
+#[test]
+fn announced_loyalty_binds_damage_filter_and_target_count() {
+    use _np_rules_native::game::artifacts::{LibraryInstruction, LibrarySelection, Operation};
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    for (effect, schema, capabilities) in [
+        (json!({"amount":{"coefficient":1,"kind":"cast_x_effect_amount","schema_version":1},"groups":[{"controller_relation":"any","kind":"permanents","query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["battlefield"]},"target_controller":null}],"op":"damage_fixed_set","source":"$source"}), json!(null), vec!["activation.loyalty.announced_x", "damage.amount.positive", "damage.batch.fixed_set", "damage.result.multitype_permanent", "damage.source.stack_current_or_lki", "quantity_expression.declared_effect_amount"]),
+        (json!({"count":{"maximum":1,"minimum":1},"destination":"battlefield","op":"search","reveal":false,"schema_version":2,"selector":{"mana_value":{"maximum":{"coefficient":1,"kind":"cast_x_effect_amount","schema_version":1}},"types":["artifact"]},"shuffle_after":true,"shuffle_before_placement":false,"zone":"library"}), json!(null), vec!["activation.loyalty.announced_x", "library.search.fixed_counted", "quantity_expression.declared_effect_amount"]),
+        (json!({"announced_target_count":true,"cards":"$targets","maximum_targets":{"coefficient":1,"kind":"cast_x_effect_amount","schema_version":1},"op":"untap_targets"}), json!({"categories":["permanent"],"count_parameter":{"parameter":"x","schema_version":1,"selection":"exact"},"types_any":["artifact"],"zones":["battlefield"]}), vec!["activation.loyalty.announced_x", "permanent.untap.effect", "quantity_expression.declared_effect_amount", "resolution.effect.fixed_homogeneous_target_set", "target.cardinality.mana_announced_x", "target.revalidate_resolution"]),
+    ] {
+        let mut ability = catalog_ability(
+            zero_mana(), "−X",
+            ActivationFlags { tap_source:false,sacrifice_source:false,mana_ability:false,sorcery_speed:false },
+            &[("loyalty_delta",json!(0)),("loyalty_x",json!(true)),("target_schema",schema.clone())],
+            &[("loyalty_x",json!(true))], vec![], &capabilities, vec![effect.clone()], "battlefield",
+        );
+        ability.target_schema = (!schema.is_null()).then_some(schema.clone());
+        let (record,program)=base_ctx("Legendary Planeswalker — Test",vec![ability.clone()]);
+        let ctx=LoweringContext::new(&record,&program,6).for_ability(&ability).unwrap().for_instruction(0);
+        let AbilityKind::Activated { activation } =
+            lower_activation(&ctx, &ability).unwrap().unwrap()
+        else {
+            panic!("expected announced loyalty activation");
+        };
+        assert_eq!(activation.timing, ActivationTiming::Sorcery);
+        assert_eq!(activation.cost.loyalty_delta, Some(0));
+        assert!(lower_object_costs(&ctx, &ability).unwrap().unwrap().loyalty_x);
+        let mut wrong_sign = ability.clone();
+        wrong_sign.cost_schema.as_mut().unwrap()["text"] = json!("+X");
+        wrong_sign.handlers[0]["ability"]["cost_text"] = json!("+X");
+        wrong_sign.handlers[0]["ability"]["oracle_line"] = json!("+X: Effect.");
+        assert!(lower_activation(&ctx, &wrong_sign).is_err());
+
+        let groups = if schema.is_null() { vec![] } else {
+            crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap()
+        };
+        let op = crate::lowering::instructions::lower_instruction_with_groups(
+            &ctx, &effect, &[], &groups, &mut Vec::new(),
+        ).unwrap();
+        match op {
+            Operation::DamageBatch { batch } => {
+                assert_eq!(batch.amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX));
+                assert!(groups.is_empty());
+            }
+            Operation::Library { instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLibrary { filter, .. },
+            }} => assert!(filter.mana_value_at_most_announced_x),
+            Operation::SetAnnouncedTargetsTapped { tapped: false } => {
+                assert_eq!(groups.len(), 1);
+                let mut wrong_groups = groups.clone();
+                wrong_groups[0].requirement =
+                    _np_rules_native::game::artifacts::TargetRequirement::Creature;
+                assert!(crate::lowering::instructions::lower_instruction_with_groups(
+                    &ctx, &effect, &[], &wrong_groups, &mut Vec::new(),
+                ).is_err());
+            }
+            _ => panic!("wrong announced loyalty result"),
+        }
+    }
+}
+
+#[test]
+fn announced_loyalty_requires_a_matching_negative_x_price() {
+    let mut ability = catalog_ability(
+        zero_mana(), "âˆ’X",
+        ActivationFlags { tap_source:false,sacrifice_source:false,mana_ability:false,sorcery_speed:false },
+        &[("loyalty_delta",json!(0)),("loyalty_x",json!(true))],
+        &[("loyalty_x",json!(true))], vec![],
+        &["activation.loyalty.announced_x","quantity_expression.declared_effect_amount"],
+        vec![json!({"op":"untap_targets","cards":"$targets","announced_target_count":true,
+            "maximum_targets":{"schema_version":1,"kind":"cast_x_effect_amount","coefficient":1}})],
+        "battlefield",
+    );
+    let (record,program)=base_ctx("Legendary Planeswalker â€” Test",vec![ability.clone()]);
+    let ctx=LoweringContext::new(&record,&program,6);
+    let AbilityKind::Activated {activation}=lower_activation(&ctx,&ability).unwrap().unwrap() else {unreachable!()};
+    assert_eq!(activation.timing,ActivationTiming::Sorcery);
+    let cost=lower_object_costs(&ctx,&ability).unwrap().unwrap();
+    assert!(cost.loyalty_x);
+    assert_eq!(cost.x_units,0);
+    let mut bad=ability.clone();
+    bad.capability_dependencies.clear();
+    assert!(lower_activation(&ctx,&bad).is_err());
+    ability.cost_schema.as_mut().unwrap()["loyalty_x"]=json!(false);
+    assert!(lower_activation(&ctx,&ability).is_err());
 }
 
 #[test]
@@ -788,6 +900,50 @@ fn lowers_fixed_mana_result_self_damage_and_rejects_mismatch() {
     let (record, program) = base_ctx("Land", vec![bad_ability]);
     let ctx = LoweringContext::new(&record, &program, 6);
     assert!(lower_activation(&ctx, &program.abilities[0]).is_err());
+}
+
+#[test]
+fn hybrid_untap_requires_exact_tail_and_ordered_options() {
+    let make = |text: &str, untap: bool, reverse: bool| {
+        let mut options = json!([
+            {"id": "complex-1", "schema_version": 1, "life_payment": 0, "snow_payment": 0,
+             "requirements": mana_cost_to_json(ManaCost { generic: 1, colored: [0, 0, 0, 1, 0, 0] })},
+            {"id": "complex-2", "schema_version": 1, "life_payment": 0, "snow_payment": 0,
+             "requirements": mana_cost_to_json(ManaCost { generic: 1, colored: [1, 0, 0, 0, 0, 0] })},
+        ]);
+        if reverse {
+            options.as_array_mut().unwrap().reverse();
+        }
+        let overrides = [("mana_cost_options", options), ("untap_source", json!(untap))];
+        catalog_ability(
+            ManaCost { generic: 1, colored: [0; 6] }, text,
+            ActivationFlags { tap_source: false, sacrifice_source: false, mana_ability: false, sorcery_speed: false },
+            &overrides, &overrides, vec![], &[MANA_COST_OPTIONS_CAPABILITY],
+            vec![json!({"op": "draw", "count": 1, "player": "$controller", "private": true})],
+            "battlefield",
+        )
+    };
+    let (record, program) = base_ctx("Creature", vec![make("{1}{R/W}, {Q}", true, false)]);
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let Some(AbilityKind::Activated { activation }) = lower_activation(&ctx, &program.abilities[0]).unwrap()
+    else { panic!("expected a hybrid activation"); };
+    assert!(activation.cost.untap_source);
+    assert!(!activation.cost.tap_source);
+    assert_eq!(activation.requirements.price_options.len(), 2);
+    let legacy = LoweringContext::new(&record, &program, 5);
+    assert!(lower_activation(&legacy, &program.abilities[0]).is_err());
+    for ab in [
+        make("{1}{R/W}, {Q}", false, false),
+        make("{1}{R/W}, {Q}", true, true),
+        make("{1}{R/W}", true, false),
+        make("{1}{R/W}, {Q}, {Q}", true, false),
+        make("{1}{R/W}, {Q}, Sacrifice this creature", true, false),
+        make("{1}{U/B}, {Q}", true, false),
+    ] {
+        let (record, program) = base_ctx("Creature", vec![ab]);
+        let ctx = LoweringContext::new(&record, &program, 6);
+        assert!(lower_activation(&ctx, &program.abilities[0]).is_err());
+    }
 }
 
 #[test]
@@ -4997,6 +5153,130 @@ fn lowers_v6_tap_free_source_counter_removal_fixed_mana_activations() {
 }
 
 #[test]
+fn waterbend_requires_exact_fixed_price_and_capability() {
+    for generic in 2..=6 {
+        let price = json!({"schema_version":1,"kind":"waterbend","generic":generic});
+        let mut ab = catalog_ability(
+            ManaCost { generic, colored: [0;6] }, &format!("Waterbend {{{generic}}}"),
+            ActivationFlags { tap_source:false, sacrifice_source:false, mana_ability:false, sorcery_speed:false },
+            &[("waterbend", price.clone())], &[("waterbend", price)], vec![], &["cost.waterbend.fixed"],
+            vec![json!({"op":"draw","count":1})], "battlefield",
+        );
+        let (rec, prog) = base_ctx("Creature", vec![ab.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let AbilityKind::Activated { activation } = lower_activation(&ctx, &ab).unwrap().unwrap() else { unreachable!() };
+        assert_eq!(activation.requirements.waterbend, Some(generic));
+        assert!(lower_activation(&LoweringContext::new(&rec, &prog, 5), &ab).is_err());
+        let mut no_cap = ab.clone();
+        no_cap.capability_dependencies.clear();
+        assert!(lower_activation(&ctx, &no_cap).is_err());
+        ab.cost_schema.as_mut().unwrap()["waterbend"]["generic"] = json!(generic + 1);
+        assert!(lower_activation(&ctx, &ab).is_err());
+    }
+}
+
+#[test]
+fn source_counter_placement_cost_requires_exact_activation_and_matching_descriptors() {
+    use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment;
+    let field = "source_counter_placement_cost";
+    let placement = json!({"schema_version":1,"recipient_scope":"source","counter_name":"-1/-1"});
+    let raw = [(field, placement)];
+    let ab = catalog_ability(
+        zero_mana(), "Put a -1/-1 counter on this creature",
+        ActivationFlags { tap_source:false, sacrifice_source:false, mana_ability:false, sorcery_speed:false },
+        &raw, &raw, vec![],
+        &["activation.source_counter_placement.fixed", "permanent.untap.effect"],
+        vec![json!({"op":"untap","card":"$source.zone_object"})], "battlefield",
+    );
+    let (record, program) = base_ctx("Creature", vec![ab.clone()]);
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let AbilityKind::Activated { activation } = lower_activation(&ctx, &ab).unwrap().unwrap()
+        else { panic!("expected stack activation") };
+    assert_eq!(activation.requirements.source_payment, Some(ActivationSourcePayment::PlaceMinusOneMinusOne));
+    assert!(!activation.cost.tap_source && !activation.cost.untap_source);
+    assert!(lower_activation(&LoweringContext::new(&record, &program, 5), &ab).is_err());
+    for (key, value) in [
+        ("counter_name", json!("-0/-1")), ("recipient_scope", json!("target")),
+        ("schema_version", json!(2)), ("amount", json!(2)),
+    ] {
+        let mut bad = ab.clone();
+        bad.handlers[0]["ability"][field][key] = value.clone();
+        assert!(lower_activation(&ctx, &bad).is_err());
+        bad.cost_schema.as_mut().unwrap()[field][key] = value;
+        assert!(lower_activation(&ctx, &bad).is_err());
+    }
+    let mut bad = ab.clone();
+    bad.cost_schema.as_mut().unwrap().as_object_mut().unwrap().remove(field);
+    assert!(lower_activation(&ctx, &bad).is_err());
+    let mut bad = ab.clone();
+    bad.effects[0]["card"] = json!("$target.0");
+    assert!(lower_activation(&ctx, &bad).is_err());
+    let mut bad = ab.clone();
+    bad.capability_dependencies.remove(0);
+    assert!(lower_activation(&ctx, &bad).is_err());
+    let mut bad = ab.clone();
+    bad.effects.push(json!({"op":"draw","count":1}));
+    assert!(lower_activation(&ctx, &bad).is_err());
+}
+
+#[test]
+fn lowers_verified_source_payment_and_rejects_catalog_drift() {
+    use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment;
+    for (field, capability, tap, kind) in [
+        ("source_hand_return", "activation.source_zone_change.owner_hand", false, ActivationSourcePayment::ReturnToOwnerHand),
+        ("source_hand_return", "activation.source_zone_change.owner_hand", true, ActivationSourcePayment::ReturnToOwnerHand),
+        ("exert_source", "untap.step.exert_player", true, ActivationSourcePayment::Exert),
+    ] {
+        let flags = ActivationFlags { tap_source: tap, sacrifice_source: false, mana_ability: false, sorcery_speed: false };
+        let cost_text = match (kind, tap) {
+            (ActivationSourcePayment::Exert, _) => "{T}, Exert this creature",
+            (_, true) => "{T}, Return this creature to its owner's hand",
+            (_, false) => "Return this creature to its owner's hand",
+        };
+        let mut ab = catalog_ability(
+            zero_mana(), cost_text, flags, &[(field, json!(true))], &[(field, json!(true))],
+            vec![], &[capability], vec![json!({"op":"draw","count":1})], "battlefield",
+        );
+        let (rec, prog) = base_ctx("Creature", vec![ab.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let AbilityKind::Activated { activation } = lower_activation(&ctx, &ab).unwrap().unwrap()
+        else { panic!("expected stack activation") };
+        assert_eq!(activation.requirements.source_payment, Some(kind));
+        assert!(lower_activation(&LoweringContext::new(&rec, &prog, 5), &ab).is_err());
+        ab.cost_schema.as_mut().unwrap()[field] = json!(false);
+        assert!(lower_activation(&ctx, &ab).is_err());
+    }
+}
+
+#[test]
+fn payer_cost_catalog_matches_price_and_rejects_siblings() {
+    use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment as Price;
+    for (field, descriptor, expected, caps) in [
+        ("discard_hand",json!(true),Price::DiscardHand,vec!["zone.discard.whole_hand","zone.change.destination_replacement"]),
+        ("mill_library_cost",json!(1),Price::MillOne,vec!["activation.library_mill.fixed_cost","mana.production.fixed_resolution"]),
+        ("fractional_life_payment",json!({"kind":"half_current_payer_life","schema_version":1,
+            "quantity":{"kind":"half_quantity","rounding":"up","divisor":2,"schema_version":1}}),
+            Price::HalfLifeUp,vec!["cost.life.half_current_resolution"]),
+    ] {
+        let flags=ActivationFlags {tap_source:expected!=Price::HalfLifeUp,sacrifice_source:false,
+            mana_ability:false,sorcery_speed:false};
+        let effect=if expected==Price::MillOne {
+            json!({"op":"mana","amount":1,"color":"C","player":"$controller","source":"$source"})
+        } else { json!({"op":"draw","count":1,"player":"$controller","private":true}) };
+        let mut ab=catalog_ability(zero_mana(),"price",flags,&[(field,descriptor.clone())],
+            &[(field,descriptor)],vec![],&caps,vec![effect],"battlefield");
+        let (record,program)=base_ctx("Artifact",vec![ab.clone()]);
+        let ctx=LoweringContext::new(&record,&program,6);
+        let AbilityKind::Activated { activation }=lower_activation(&ctx,&ab).unwrap().unwrap() else { unreachable!() };
+        assert_eq!(activation.requirements.source_payment,Some(expected));
+        assert_eq!(activation.result,ActivationResult::Stack);
+        assert!(lower_activation(&LoweringContext::new(&record,&program,5),&ab).is_err());
+        ab.cost_schema.as_mut().unwrap()[field]=Value::Null;
+        assert!(lower_activation(&ctx,&ab).is_err());
+    }
+}
+
+#[test]
 fn lowers_v6_modal_stack_activation_with_empty_effects() {
     let mana = ManaCost {
         generic: 2,
@@ -5047,6 +5327,53 @@ fn lowers_v6_modal_stack_activation_with_empty_effects() {
     let (empty_rec, empty_prog) = base_ctx("Creature — Fungus", vec![empty_ab]);
     let empty_ctx = LoweringContext::new(&empty_rec, &empty_prog, 6);
     assert!(lower_activation(&empty_ctx, &empty_prog.abilities[0]).is_err());
+}
+
+#[test]
+fn uncompiled_variable_object_prices_never_become_tap_or_mana_only() {
+    let flags = ActivationFlags {
+        tap_source: true, sacrifice_source: false, mana_ability: false, sorcery_speed: false,
+    };
+    // Even an otherwise representable instruction must not swallow an opaque price.
+    for price in [
+        "Sacrifice X Clues",
+        "Sacrifice an artifact with mana value X",
+        "Sacrifice this creature and any number of other non-Eldrazi creatures",
+        "Exile one or more creature cards from your graveyard",
+    ] {
+        let mut flags = flags;
+        flags.tap_source = !price.starts_with("Exile");
+        let mut mana = ManaCost { generic: 0, colored: [0; 6] };
+        if !flags.tap_source {
+            mana.generic = 1;
+            mana.colored[2] = 1;
+        }
+        let text = if flags.tap_source {
+            format!("{{T}}, {price}")
+        } else {
+            format!("{{1}}{{B}}, {price}")
+        };
+        let mut ability = catalog_ability(
+            mana, &text, flags,
+            &[("uncompiled_costs", json!([price]))],
+            &[("uncompiled_costs", json!([price]))], vec![], &["zone.draw.library_to_hand"],
+            vec![json!({"op":"draw","player":"$controller","count":1,"private":true})],
+            "battlefield",
+        );
+        for missing_schema in [false, true] {
+            if missing_schema {
+                ability.cost_schema = None;
+            }
+            let (record, program) = base_ctx("Creature", vec![ability.clone()]);
+            let ctx = LoweringContext::new(&record, &program, 6);
+            assert!(lower_activation(&ctx, &program.abilities[0]).is_err());
+            let raw = program.abilities[0].handlers[0]["ability"].as_object().unwrap();
+            assert_eq!(
+                describe_unported_catalog_field(raw),
+                Some("uncompiled_costs (non-empty uncompiled cost tokens)"),
+            );
+        }
+    }
 }
 
 #[test]

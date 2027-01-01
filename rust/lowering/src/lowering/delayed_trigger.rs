@@ -7,7 +7,7 @@
 //!    on the inner `destroy_all` → `DelayedScheduleTiming::NextEndStep`, e.g. Bearer of the Heavens).
 //!
 //! Strictly rejects `fixed_combats_after_main` (Wave 5),
-//! singleton watchers, Lane B `pay_or_lose` (Pacts), and any unrecognized keys or shapes.
+//! singleton watchers and any unrecognized keys or shapes.
 //! Validates the closed `next_cast_copy` envelope (`schema_version` 1 and 2) via
 //! [`NextCastCopySpec`], while remaining fail-closed pending the `rules-runtime`
 //! same-turn cast-watcher, `CopyStackItem` retarget choice, and commander-cast-count contracts.
@@ -204,6 +204,29 @@ fn lower_fixed_combats_after_main(
             phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterOwnMain,
             rider: ExtraCombatRider::None,
         },
+        4 => {
+            let Some(ability) = ctx.current_ability else { return Err(err("extra combat lacks its entry trigger")); };
+            if ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
+                || !ability.has_coverage("intervening_condition")
+                || ability.event_condition != Some(serde_json::json!({"all":[
+                    {"field":"controller","op":"eq","value":"$source.controller"},
+                    {"field":"own_main_phase_for_combat","op":"eq","value":true}
+                ]}))
+            {
+                return Err(err("next-attack untap requires the controller's own main phase entry"));
+            }
+            return Ok(Operation::Sequence { body: vec![
+                Operation::ScheduleExtraCombat { plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::None,
+                    phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterOwnMain,
+                    rider: ExtraCombatRider::None,
+                }},
+                Operation::ScheduleDelayedTrigger {
+                    timing: DelayedScheduleTiming::SameTurnNextAttack,
+                    ability_id: companion_ability_id(ctx)?, bind_source: false, object_binding: None,
+                },
+            ]});
+        }
         5 => ExtraCombatPlan {
             untap: ExtraCombatUntapScope::ControlledCreatures,
             phase_mode: ExtraCombatPhaseMode::OneCombatAfterOwnMain,
@@ -253,9 +276,7 @@ pub(super) fn lower_delayed_trigger_with_companion(
     }
 
     if map_has_exact_keys(map, PACT_KEYS) && is_pact_pay_or_lose_envelope(map) {
-        return Err(err(
-            "delayed_trigger `pay_or_lose` upkeep pact is deferred: missing DelayedScheduleTiming::NextOwnUpkeep and Operation::PayManaOrLoseGame",
-        ));
+        return lower_upkeep_payment(ctx, map);
     }
 
     if !map_has_exact_keys(map, STANDARD_KEYS) {
@@ -522,6 +543,66 @@ fn reject_deferred_watcher_keys(map: &Map<String, Value>) -> LoweringResult<()> 
     Ok(())
 }
 
+fn lower_upkeep_payment(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<LoweredDelayedTrigger> {
+    use _np_rules_native::game::artifacts::ManaCost;
+    use super::context::{exact_u16, is_spell_source};
+
+    validate_common_envelope(map)?;
+    if !is_spell_source(ctx)
+        || !ctx.has_capability("trigger.delayed.fixed_upkeep_payment")
+        || !ctx.has_capability("trigger.placement.apnap")
+    {
+        return Err(err("pay_or_lose requires a fixed upkeep payment on a resolving spell"));
+    }
+    let stack = has_exact_keys(&map["stack"], &["context", "label"], "pay_or_lose.stack")?;
+    if stack["label"] != map["label"] {
+        return Err(err("pay_or_lose delayed labels disagree"));
+    }
+    has_exact_keys(&stack["context"], &["dynamic_effects"], "pay_or_lose.context")?;
+    let effect = has_exact_keys(
+        extract_single_dynamic_effect(map)?, &["op", "cost"], "pay_or_lose.effect",
+    )?;
+    let cost = effect["cost"].as_object()
+        .ok_or_else(|| err("pay_or_lose requires a fixed mana cost"))?;
+    if cost.len() != 2 || !cost.contains_key("GENERIC") {
+        return Err(err("pay_or_lose requires generic mana and one color"));
+    }
+    let generic = exact_u16(&cost["GENERIC"], "pay_or_lose.generic")?;
+    let mut colored = [0u16; 6];
+    for (symbol, value) in cost {
+        if symbol == "GENERIC" {
+            continue;
+        }
+        let color = super::context::mana_color_from_symbol(symbol)
+            .filter(|_| matches!(symbol.as_str(), "B" | "U" | "R" | "G"))
+            .ok_or_else(|| err("pay_or_lose requires a recognized color"))?;
+        let amount = exact_u16(value, "pay_or_lose.colored")?;
+        if generic == 0 || amount == 0 {
+            return Err(err("pay_or_lose costs must be positive"));
+        }
+        colored[color.index()] = amount;
+    }
+    let companion_ability_id = companion_ability_id(ctx)?;
+    Ok(LoweredDelayedTrigger {
+        schedule: Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::NextOwnUpkeep,
+            ability_id: companion_ability_id.clone(),
+            bind_source: false,
+            object_binding: None,
+        },
+        companion_ability_id,
+        companion_instructions: vec![Operation::OfferOptionalManaPayment {
+            payer: RecipientRef::Controller,
+            price: ManaCost { generic, colored },
+            then_body: Vec::new(),
+            else_body: vec![Operation::LoseOnUnpaidUpkeep],
+        }],
+    })
+}
+
 fn is_pact_pay_or_lose_envelope(map: &Map<String, Value>) -> bool {
     let Some(condition) = map.get("condition").and_then(Value::as_object) else {
         return false;
@@ -774,6 +855,15 @@ fn collect_from_effect_value(
         "delayed_trigger" => {
             if map.contains_key("fixed_combats_after_main") {
                 let _ = lower_fixed_combats_after_main(ctx, map, targets)?;
+                if map["fixed_combats_after_main"].as_u64() == Some(4) {
+                    companions.push(AbilityDefinition {
+                        id: companion_ability_id(ctx)?,
+                        kind: AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary },
+                        instructions: vec![Operation::UntapControlledCreaturesOnAttack],
+                        targets: vec![], target_groups: vec![], costs: None, modes: vec![],
+                        mode_count: None, min_modes: None, max_modes: None, allow_repeat_modes: false,
+                    });
+                }
                 return Ok(());
             }
             let lowered = lower_delayed_trigger_with_companion(ctx, map, targets, derivatives)?;
@@ -799,10 +889,10 @@ fn collect_from_effect_value(
                     map.get("timing").and_then(Value::as_str),
                     Some("end_of_combat" | "next_end_step")
                 )
-                && map
+                && (scheduled_actions::source_bound_return(ctx, map) || map
                     .get("source")
                     .and_then(Value::as_str)
-                    .is_none_or(|src| src == "$source")
+                    .is_none_or(|src| src == "$source"))
             {
                 let timing = map.get("timing").and_then(Value::as_str);
                 let companion_op = scheduled_actions::companion_op_for_schedule_fixed_object_action(
@@ -1081,6 +1171,52 @@ mod tests {
     }
 
     #[test]
+    fn upkeep_payment_keeps_colored_cost_and_exact_decline_branch() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let mut ability = make_ability("fixture:spell", "resolve", "stack");
+        ability.capability_dependencies = vec![
+            "trigger.delayed.fixed_upkeep_payment".into(), "trigger.placement.apnap".into(),
+        ];
+        let ctx = make_ctx(&record, &program, &ability, 6, 1);
+        let mut effect = json!({
+            "op":"delayed_trigger","controller":"$controller","source":"$source","once":true,
+            "event":"step.begin", "label":"upkeep",
+            "condition":{"phase":"beginning","step":"upkeep","player":"controller"},
+            "stack":{"label":"upkeep","context":{"dynamic_effects":[{"op":"pay_or_lose","cost":{}}]}}
+        });
+        let lower = |effect: &Value| lower_delayed_trigger_with_companion(
+            &ctx, effect.as_object().unwrap(), &[], &mut Vec::new()
+        );
+        for (cost, generic, colored) in [
+            (json!({"GENERIC":2,"B":1}),2,[0,0,1,0,0,0]),
+            (json!({"GENERIC":2,"G":2}),2,[0,0,0,0,2,0]),
+            (json!({"GENERIC":3,"U":2}),3,[0,2,0,0,0,0]),
+            (json!({"GENERIC":4,"R":1}),4,[0,0,0,1,0,0]),
+        ] {
+            effect["stack"]["context"]["dynamic_effects"][0]["cost"] = cost;
+            let result = lower(&effect).unwrap();
+            assert!(matches!(result.schedule, Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::NextOwnUpkeep, bind_source: false,
+                object_binding: None, ..
+            }));
+            assert!(matches!(result.companion_instructions.as_slice(),
+                [Operation::OfferOptionalManaPayment {
+                    payer: RecipientRef::Controller, price, then_body, else_body
+                }] if price.generic == generic && price.colored == colored && then_body.is_empty()
+                    && matches!(else_body.as_slice(), [Operation::LoseOnUnpaidUpkeep])));
+        }
+        for cost in [json!({"U":true,"GENERIC":1}),json!({"X":1,"GENERIC":1}),
+            json!({"R":0,"GENERIC":2}),json!({"B":1,"GENERIC":2,"extra":1})] {
+            effect["stack"]["context"]["dynamic_effects"][0]["cost"] = cost;
+            assert!(lower(&effect).is_err());
+        }
+        effect["stack"]["context"]["dynamic_effects"][0]["cost"] = json!({"B":1,"GENERIC":2});
+        effect["stack"]["context"]["unexpected"] = json!(1);
+        assert!(lower(&effect).is_err());
+    }
+
+    #[test]
     fn lowers_next_turn_upkeep_draw_slowtrip() {
         let record = CardRecord::default();
         let program = CardProgram::default();
@@ -1275,6 +1411,32 @@ mod tests {
 
 
     #[test]
+    fn own_main_combat_pair_registers_one_untap_companion() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let mut ability = make_ability("test:entry", "permanent.enter.self", "battlefield");
+        ability.coverage.push("intervening_condition".into());
+        let effect = json!({"op":"delayed_trigger","fixed_combats_after_main":4});
+        let ctx = make_ctx(&record, &program, &ability, 6, 0);
+        assert!(lower_fixed_combats_after_main(&ctx, effect.as_object().unwrap(), &[]).is_err());
+        ability.event_condition = Some(json!({"all":[
+            {"field":"controller","op":"eq","value":"$source.controller"},
+            {"field":"own_main_phase_for_combat","op":"eq","value":true}
+        ]}));
+        let ctx = make_ctx(&record, &program, &ability, 6, 0);
+        let op = lower_fixed_combats_after_main(&ctx, effect.as_object().unwrap(), &[]).unwrap();
+        let companions = collect_delayed_trigger_companions(&ctx, &[effect], &[], &mut vec![]).unwrap();
+        assert_eq!(companions.len(), 1);
+        assert_eq!(companions[0].instructions, vec![Operation::UntapControlledCreaturesOnAttack]);
+        let Operation::Sequence { body } = op else { panic!("expected phase pair and delay"); };
+        assert!(matches!(body.as_slice(), [Operation::ScheduleExtraCombat { plan: ExtraCombatPlan {
+            untap: ExtraCombatUntapScope::None, phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterOwnMain, ..
+        }}, Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::SameTurnNextAttack, ability_id, ..
+        }] if ability_id == &companions[0].id));
+    }
+
+    #[test]
     fn lowers_closed_fixed_combats_after_main_codes() {
         let record = CardRecord::default();
         let program = CardProgram::default();
@@ -1453,7 +1615,7 @@ mod tests {
             );
         }
 
-        // Also reject Pact upkeep pay_or_lose in Lane A.
+        // Missing capability, missing stack label and a string cost remain invalid.
         let pact = json!({
             "op": "delayed_trigger",
             "event": "step.begin",
@@ -1472,8 +1634,7 @@ mod tests {
             lower_delayed_trigger(&ctx_v6, pact.as_object().unwrap(), &[], &mut Vec::new())
                 .unwrap_err();
         assert!(
-            pact_err.message.contains("pay_or_lose")
-                && pact_err.message.contains("NextOwnUpkeep"),
+            pact_err.message.contains("pay_or_lose"),
             "expected explicit Pact pay_or_lose diagnostic, got: {}",
             pact_err.message
         );

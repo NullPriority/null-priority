@@ -571,6 +571,23 @@ impl State {
         Ok(())
     }
 
+    /// Check the same visible incarnation through the linked departure.
+    pub(crate) fn can_return_departed_permanent(
+        &self,
+        catalog: &Catalog,
+        arrival: ObjectRef,
+        destination: Zone,
+    ) -> bool {
+        matches!(destination, Zone::Graveyard | Zone::Exile)
+            && self.object(arrival).is_ok_and(|card| {
+                card.zone == destination
+                    && card.kind == ObjectKind::Card
+                    && !card.face_down
+                    && self.player(card.owner).is_ok_and(|owner| owner.in_game)
+                    && catalog.card(&card.definition).is_some_and(super::object_forms::is_permanent_definition)
+            })
+    }
+
     /// Validate a target for `Operation::ReanimateTargets`: must be a face-up
     /// permanent card (`ObjectKind::Card`) in a live player's graveyard.
     pub(crate) fn validate_reanimate_target(
@@ -912,6 +929,7 @@ impl State {
         let alias = self.rng.reference_alias(&self.game_id, timestamp);
         let (known_to, revealed_to) = self.visibility(destination, owner);
         if origin == Zone::Battlefield {
+            self.regeneration_prohibited.retain(|object| *object != reference);
             self.forget_soulbond_member(reference);
         }
         self.detach_for_departure(reference);
@@ -1292,7 +1310,7 @@ impl State {
         if let Some(existing) = card
             .untap_locks_while_source_tapped
             .iter_mut()
-            .find(|lock| lock.source == source)
+            .find(|lock| lock.source == source && lock.controller.is_none())
         {
             if existing.snapshot == snapshot {
                 return Ok(false);
@@ -1301,11 +1319,37 @@ impl State {
             return Ok(true);
         }
         card.untap_locks_while_source_tapped
-            .push(super::UntapSourceLock { source, snapshot });
+            .push(super::UntapSourceLock { source, snapshot, controller: None });
         Ok(true)
     }
 
-    /// Prune expired while-source-tapped untap locks on `reference` and return
+    pub(crate) fn lock_untap_while_source_controlled(
+        &mut self, target: ObjectRef, source: ObjectRef, controller: SeatId,
+    ) -> Result<bool, StateError> {
+        self.require_present_permanent(target, "untap restraint requires a present permanent")?;
+        if self.require_present_permanent(source, "untap restraint needs a present source")?.controller
+            != controller
+        {
+            return Ok(false);
+        }
+        let snapshot = self.start_source_continuity(source)?.snapshot();
+        let locks = &mut self.object_mut(target)?.untap_locks_while_source_tapped;
+        if let Some(lock) = locks.iter_mut().find(|lock| lock.source == source && lock.controller.is_some()) {
+            if lock.controller == Some(controller)
+                && lock.snapshot.control_epoch == snapshot.control_epoch
+                && lock.snapshot.phase_epoch == snapshot.phase_epoch
+            {
+                return Ok(false);
+            }
+            lock.controller = Some(controller);
+            lock.snapshot = snapshot;
+            return Ok(true);
+        }
+        locks.push(super::UntapSourceLock { source, snapshot, controller: Some(controller) });
+        Ok(true)
+    }
+
+    /// Prune expired source-dependent untap locks on `reference` and return
     /// whether at least one lock still prohibits untapping during the untap step.
     pub(crate) fn retain_and_check_untap_source_locks(
         &mut self,
@@ -1325,10 +1369,11 @@ impl State {
                 self.object(lock.source).is_ok_and(|src| {
                     src.zone == Zone::Battlefield
                         && !src.phased_out
-                        && src.tapped
-                        && src
-                            .source_continuity
-                            .is_some_and(|history| history.tap_continues(lock.snapshot))
+                        && src.source_continuity.is_some_and(|history| match lock.controller {
+                            Some(controller) => src.controller == controller
+                                && history.control_continues(lock.snapshot),
+                            None => src.tapped && history.tap_continues(lock.snapshot),
+                        })
                 })
             })
             .collect();
@@ -1688,6 +1733,11 @@ impl State {
                     "invalid legacy deck name provenance",
                 ));
             }
+            if player.attack_truces.iter().any(|&seat| {
+                !player.in_game || seat == player.id || !self.player(seat).is_ok_and(|source| source.in_game)
+            }) {
+                return Err(StateError::InvalidSnapshot("invalid attack truce participants"));
+            }
             if player.last_turn_started_at > self.timestamp
                 || (player.last_turn_started_at != 0 && player.turns_begun == 0)
                 || (player.last_turn_started_at == 0
@@ -1908,6 +1958,24 @@ impl State {
                 return Err(StateError::Unsupported(
                     "this counter has no native state owner",
                 ));
+            }
+            for (index, lock) in card.untap_locks_while_source_tapped.iter().enumerate() {
+                let Some(controller) = lock.controller else { continue };
+                self.player(controller)?;
+                if catalog.schema_version() < 6 || !self.recognized_incarnation(lock.source)
+                    || card.untap_locks_while_source_tapped[..index].iter()
+                        .any(|prior| prior.controller.is_some() && prior.source == lock.source)
+                    || self.object(lock.source).is_ok_and(|source| {
+                        source.source_continuity.is_none_or(|history|
+                            lock.snapshot.control_epoch > history.control_epoch
+                            || lock.snapshot.phase_epoch > history.phase_epoch
+                            || lock.snapshot.untap_epoch > history.untap_epoch
+                            || (history.control_continues(lock.snapshot)
+                                && source.controller != controller))
+                    })
+                {
+                    return Err(StateError::InvalidSnapshot("invalid control-bound untap restraint"));
+                }
             }
             self.validate_permanent_counter_timestamps(card)?;
             if let Some(acquired) = card.acquired_control_turn_count {

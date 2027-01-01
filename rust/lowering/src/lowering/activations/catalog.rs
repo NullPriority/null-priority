@@ -701,7 +701,11 @@ pub(super) fn describe_unported_catalog_field(raw: &Map<String, Value>) -> Optio
     }
     if let Some(result) = raw.get("fixed_mana_result").and_then(Value::as_object) {
         let kind = result.get("kind").and_then(Value::as_str);
-        if !matches!(kind, Some("damage_controller" | "skip_actor_untap")) {
+        if !matches!(kind, Some("damage_controller" | "skip_actor_untap"))
+            && !(kind == Some("gain_controller_life")
+                && raw.get("mana_ability") == Some(&Value::Bool(true))
+                && raw.get("fixed_mana_outputs").and_then(Value::as_array).is_some_and(|a| !a.is_empty()))
+        {
             return Some(match kind {
                 Some("gain_controller_life") => {
                     "fixed_mana_result.gain_controller_life (missing from ActivationResult)"
@@ -913,6 +917,18 @@ impl ActivationBanSubjectRelation {
 pub enum ActivationBanPlayerRestriction {
     SourceTurnOpponents,
     ActorOtherTurn,
+}
+
+impl ActivationBanSpec {
+    pub(crate) fn bans_opponent_permanent_activations(&self) -> bool {
+        self.scope == ActivationBanScope::All
+            && self.subject_relation == ActivationBanSubjectRelation::Query
+            && self.controller_relation == ActivationBanControllerRelation::SourceOpponents
+            && self.player_restriction == Some(ActivationBanPlayerRestriction::SourceTurnOpponents)
+            && self.predicate_types_any == ["artifact", "creature", "enchantment"]
+            && self.predicate_zones == ["battlefield"]
+            && !self.prevents_untap
+    }
 }
 
 impl ActivationBanPlayerRestriction {

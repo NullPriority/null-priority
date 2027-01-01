@@ -44,6 +44,8 @@ pub enum OfferedCastRoute {
     Plot,
     Warp,
     AlternativeFixedMana,
+    WebSlinging,
+    GraveyardDiscard,
     WithoutManaCost,
     Overload,
     GrantedOverload,
@@ -52,7 +54,7 @@ pub enum OfferedCastRoute {
 }
 
 impl OfferedCastRoute {
-    const ALL_NON_PRINTED: [Self; 17] = [
+    const ALL_NON_PRINTED: [Self; 19] = [
         Self::PrintedPublicZone,
         Self::GrantedPrinted,
         Self::Flashback,
@@ -65,6 +67,8 @@ impl OfferedCastRoute {
         Self::Plot,
         Self::Warp,
         Self::AlternativeFixedMana,
+        Self::WebSlinging,
+        Self::GraveyardDiscard,
         Self::WithoutManaCost,
         Self::Overload,
         Self::GrantedOverload,
@@ -87,6 +91,8 @@ impl OfferedCastRoute {
             Self::Plot => "plot",
             Self::Warp => "warp",
             Self::AlternativeFixedMana => "alternative_fixed_mana",
+            Self::WebSlinging => "web_slinging",
+            Self::GraveyardDiscard => "graveyard_discard",
             Self::WithoutManaCost => "without_mana_cost",
             Self::Overload => "overload",
             Self::GrantedOverload => "granted_overload",
@@ -163,6 +169,8 @@ impl CastPath<'_> {
             (CastMethod::Plot, _) => OfferedCastRoute::Plot,
             (CastMethod::Warp, _) => OfferedCastRoute::Warp,
             (CastMethod::AlternativeFixedMana, _) => OfferedCastRoute::AlternativeFixedMana,
+            (CastMethod::WebSlinging, _) => OfferedCastRoute::WebSlinging,
+            (CastMethod::GraveyardDiscard, _) => OfferedCastRoute::GraveyardDiscard,
             (CastMethod::WithoutManaCost, _) => OfferedCastRoute::WithoutManaCost,
             (CastMethod::Overload, OriginAuthority::GrantedExile(_)) => {
                 OfferedCastRoute::GrantedOverload
@@ -206,7 +214,7 @@ fn current_turn_events(state: &State) -> impl Iterator<Item = &EventKind> {
         .map(|event| &event.kind)
 }
 
-fn life_loss_event_seat(kind: &EventKind) -> Option<SeatId> {
+pub(super) fn life_loss_event_seat(kind: &EventKind) -> Option<SeatId> {
     match kind {
         EventKind::LifeLost { seat, amount, .. }
         | EventKind::EntryLifePaid { seat, amount }
@@ -278,6 +286,34 @@ fn controller_cast_another_spell_this_turn(state: &State, actor: SeatId) -> bool
     current_turn_events(state).any(|kind| matches!(kind, EventKind::SpellCast { seat, .. } if *seat == actor))
 }
 
+fn cast_condition_holds(
+    state: &State, catalog: &Catalog, actor: SeatId, source: ObjectRef,
+    condition: &crate::game::artifacts::quantity::PublicCondition,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(false);
+    }
+    crate::game::layers::public_condition_holds(
+        state, catalog, condition,
+        crate::game::layers::MatchContext { controller: actor, source: Some(source) },
+        None,
+    )
+}
+
+fn differently_named_creature_died(state: &State, excluded_name: &str) -> bool {
+    current_turn_events(state).any(|event| matches!(event,
+        EventKind::ZoneChanged {
+            origin: Zone::Battlefield, destination: Zone::Graveyard,
+            from: Some(old), to: Some(new), details: Some(details), ..
+        } if old.id == new.id && old.incarnation.checked_add(1) == Some(new.incarnation)
+            && details.before.as_ref().is_some_and(|facts| {
+                facts.reference == *old && facts.zone == Zone::Battlefield
+                    && facts.has_type(CardType::Creature)
+                    && !facts.name.eq_ignore_ascii_case(excluded_name)
+            })
+    ))
+}
+
 fn flash_condition_permits(
     state: &State,
     catalog: &Catalog,
@@ -299,6 +335,16 @@ fn flash_condition_permits(
             Ok(controller_cast_another_spell_this_turn(state, actor))
         }
         FlashCondition::LifeLostThisTurn => Ok(any_player_lost_life_this_turn(state)),
+        FlashCondition::ControllerPowerFour => {
+            use crate::game::artifacts::quantity::{EffectiveStat, NumericComparison, PublicCondition};
+            crate::game::layers::public_condition_holds(
+                state, catalog, &PublicCondition::ControllerCreatureNumericExists {
+                    characteristic: EffectiveStat::Power,
+                    comparison: NumericComparison::AtLeast,
+                    value: 4, exclude_source: false,
+                }, crate::game::layers::MatchContext { controller: actor, source: None }, None,
+            )
+        }
         FlashCondition::OpponentControlsCreature => {
             let frame = CharacteristicRead::new(state, catalog);
             for permanent in state.battlefield().filter(|perm| {
@@ -517,6 +563,35 @@ fn alternative_condition_permits(
                 }
             }))
         }
+        AlternativeCastCondition::OpponentGraveyardArrivals => {
+            Ok(opponent_met_event_count_this_turn(state, actor, 3, |kind| {
+                match kind {
+                    EventKind::ZoneChanged {
+                        destination: Zone::Graveyard, to: Some(card), details: Some(details), ..
+                    } if !details.token => state.retained_object_owner(card.id),
+                    _ => None,
+                }
+            }))
+        }
+        AlternativeCastCondition::DamagedByTwoCreatures => {
+            let mut creatures = BTreeSet::new();
+            Ok(current_turn_events(state).any(|event| {
+                let EventKind::Damage {
+                    source, target: DamageTarget::Player(player), dealt, combat_source, ..
+                } = event else { return false; };
+                *player == actor && *dealt > 0
+                    && combat_source.as_ref().map_or(source.protection_creature == Some(true), |f| f.creature)
+                    && source.object.is_some_and(|object| creatures.insert(object))
+                    && creatures.len() >= 2
+            }))
+        }
+        AlternativeCastCondition::ProwlRogue => Ok(current_turn_events(state).any(|event| {
+            matches!(event, EventKind::Damage {
+                source, target: DamageTarget::Player(_), dealt, combat: true,
+                combat_source: Some(facts), ..
+            } if source.controller == actor && *dealt > 0 && facts.creature
+                && (facts.all_creature_types || facts.subtypes.iter().any(|s| s.eq_ignore_ascii_case("rogue"))))
+        })),
         AlternativeCastCondition::OpponentLandArrivals => {
             Ok(opponent_met_event_count_this_turn(state, actor, 2, |kind| {
                 match kind {
@@ -552,6 +627,7 @@ pub(super) fn cast_permission_disposition(
 ) -> CastPermissionDisposition {
     match permission {
         CastPermission::PrintedFlash
+        | CastPermission::FlashIf { .. }
         | CastPermission::FlashWithCondition { .. }
         | CastPermission::CannotBeCountered
         | CastPermission::RestrictedWindow { .. } => CastPermissionDisposition::TimingOrProtection,
@@ -559,6 +635,9 @@ pub(super) fn cast_permission_disposition(
         | CastPermission::Escape { .. }
         | CastPermission::Spectacle { .. }
         | CastPermission::AlternativeFixedMana { .. }
+        | CastPermission::GraveyardIf { .. }
+        | CastPermission::GraveyardAfterDifferentNameDeath
+        | CastPermission::GraveyardDiscard { .. }
         | CastPermission::PrintedPublicZones { .. }
         | CastPermission::Madness { .. }
         | CastPermission::Foretell { .. }
@@ -626,6 +705,8 @@ pub(super) fn cast_permission_disposition(
         CastPermission::CastFromExile { .. } => {
             CastPermissionDisposition::RequiresExternalHook("printed_exile_grant_window")
         }
+        CastPermission::AlternateCostWithObjectCost { .. }
+            if permission.web_slinging_term().is_some() => CastPermissionDisposition::LiveRoute,
         CastPermission::AlternateCostWithObjectCost { .. } => {
             CastPermissionDisposition::RequiresExternalHook("alternate_object_cost_payment")
         }
@@ -706,6 +787,10 @@ pub(super) fn top_of_library_filter_matches_card(
     match filter {
         TopOfLibraryFilter::Any => true,
         TopOfLibraryFilter::Lands => is_land,
+        TopOfLibraryFilter::NoncreatureOrSpider =>
+            crate::game::artifacts::cast_permissions::is_noncreature_or_spider_spell(
+                &definition.card_types, &definition.subtypes, &definition.keywords,
+            ),
         TopOfLibraryFilter::Nonland | TopOfLibraryFilter::Spell => !is_land,
         TopOfLibraryFilter::CardType { card_type } => definition.has_type(*card_type),
         TopOfLibraryFilter::Filtered {
@@ -1562,7 +1647,9 @@ fn collect_active_cast_static_rules(
 fn exile_price_permits(price: PermittedPlayPrice, method: CastMethod) -> bool {
     match price {
         PermittedPlayPrice::WithoutBaseManaCostOnly => method == CastMethod::WithoutManaCost,
-        PermittedPlayPrice::PrintedPlusGenericTax { .. } | PermittedPlayPrice::Printed => {
+        PermittedPlayPrice::PrintedPlusGenericTax { .. }
+        | PermittedPlayPrice::PrintedAnyColor
+        | PermittedPlayPrice::Printed => {
             matches!(method, CastMethod::Printed | CastMethod::Cleave | CastMethod::Overload)
         }
         PermittedPlayPrice::PrintedOrWithoutBaseManaCost => matches!(
@@ -1622,7 +1709,7 @@ pub(super) fn source_paths<'a>(
         let static_spell_view = static_rule_world
             .as_ref()
             .map(|_| build_spell_query_view(card, definition, face_state, face, is_live_foretold));
-        if state.has_spell_cast_lock_this_turn(player.id) {
+        if state.casting_locked_for_face(player.id, face.has_type(CardType::Creature)) {
             continue;
         }
         if let (Some(world), Some(spell_view)) = (&static_rule_world, &static_spell_view) {
@@ -1642,6 +1729,12 @@ pub(super) fn source_paths<'a>(
                     grants_flash = true;
                     break;
                 }
+                if let CastPermission::FlashIf { condition } = permission
+                    && cast_condition_holds(state, catalog, player.id, card.reference(), condition)?
+                {
+                    grants_flash = true;
+                    break;
+                }
                 if let Some(condition) = permission.flash_condition()
                     && flash_condition_permits(state, catalog, player.id, condition)?
                 {
@@ -1653,6 +1746,10 @@ pub(super) fn source_paths<'a>(
                 && let (Some(world), Some(spell_view)) = (&static_rule_world, &static_spell_view)
             {
                 grants_flash = cast_timing_query(world, player.id, spell_view);
+            }
+            if !grants_flash {
+                grants_flash = face.has_type(CardType::Creature)
+                    && crate::game::layers::owned_creature_flash(state, catalog, card)?;
             }
             if !grants_flash {
                 grants_flash = state.temporary_cast_timing_allows_spell(player.id, definition);
@@ -1712,6 +1809,22 @@ pub(super) fn source_paths<'a>(
                                     face: face_state,
                                 });
                             }
+                            CastPermission::AlternateCostWithObjectCost { mana, .. }
+                                if catalog.schema_version() >= 6
+                                    && rule.web_slinging_term().is_some()
+                                    && definition.secondary_face.is_none()
+                                    && definition.has_type(CardType::Creature)
+                                    && definition.spell_ability().is_some_and(|s| s.costs.is_none())
+                                    && permissions().filter(|p| p.web_slinging_term().is_some()).count() == 1 =>
+                            {
+                                paths.push(CastPath {
+                                    method: CastMethod::WebSlinging,
+                                    authority: OriginAuthority::AlternateCost,
+                                    base: *mana,
+                                    alternate_ability: None,
+                                    face: face_state,
+                                });
+                            }
                             CastPermission::AlternativeFixedMana { mana, condition }
                                 if alternative_condition_permits(
                                     state, catalog, player.id, condition,
@@ -1752,6 +1865,36 @@ pub(super) fn source_paths<'a>(
                                     && zones.contains(&card.zone) =>
                             {
                                 if let Some(path) = printed(OriginAuthority::PrintedPublicZone) {
+                                    paths.push(path);
+                                }
+                            }
+                            CastPermission::GraveyardIf { .. }
+                            | CastPermission::GraveyardAfterDifferentNameDeath
+                                if catalog.schema_version() >= 6
+                                    && allow_ordinary_timing
+                                    && card.zone == Zone::Graveyard
+                                    && !card.face_down
+                                    && face_state == FaceState::Front =>
+                            {
+                                let permitted = match rule {
+                                    CastPermission::GraveyardIf { condition } => cast_condition_holds(
+                                        state, catalog, player.id, card.reference(), condition,
+                                    )?,
+                                    _ => differently_named_creature_died(state, &definition.name),
+                                };
+                                if permitted && let Some(path) = printed(OriginAuthority::PrintedPublicZone) {
+                                    paths.push(path);
+                                }
+                            }
+                            CastPermission::GraveyardDiscard { .. }
+                                if catalog.schema_version() >= 6
+                                    && card.zone == Zone::Graveyard
+                                    && definition.secondary_face.is_none()
+                                    && definition.spell_ability().is_some_and(|s| s.costs.is_none())
+                                    && permissions().filter(|p| matches!(p, CastPermission::GraveyardDiscard { .. })).count() == 1 =>
+                            {
+                                if let Some(mut path) = printed(OriginAuthority::PrintedPublicZone) {
+                                    path.method = CastMethod::GraveyardDiscard;
                                     paths.push(path);
                                 }
                             }
@@ -1838,6 +1981,17 @@ pub(super) fn source_paths<'a>(
                 }
                 _ => {}
             }
+        }
+
+        // A grant adds an origin, never a price waiver or timing exception.
+        // Keep the one-use and exact resolution grants available independently.
+        if allow_ordinary_timing && catalog.schema_version() >= 6 && card.zone == Zone::Graveyard
+            && state.can_play_from_graveyard_this_turn(player.id, card.reference(), definition)
+            && !paths[face_start..].iter().any(|path| path.method == CastMethod::Printed
+                && path.authority == OriginAuthority::PrintedPublicZone)
+            && let Some(path) = printed(OriginAuthority::PrintedPublicZone)
+        {
+            paths.push(path);
         }
 
         if allow_ordinary_timing
@@ -2200,7 +2354,10 @@ pub(crate) fn validate_cast_method_receipt(
         .ok_or_else(|| invalid("Cast source lost its printed program"))?;
     let paid = entry.paid_cost.as_ref();
     if let Some(receipt) = paid {
-        receipt.validate_for(ability.costs.as_ref())?;
+        let priced = crate::game::artifacts::cast_permissions::priced_spell(
+            printed, ability, receipt.declaration.cast_method,
+        )?;
+        receipt.validate_for(priced.costs.as_ref())?;
         if catalog.schema_version() >= 6
             && let Some(cost) = ability.costs.as_ref()
         {
@@ -2309,6 +2466,30 @@ pub(crate) fn validate_cast_method_receipt(
         })
     };
     let valid = match (method, origin) {
+        (CastMethod::GraveyardDiscard, Zone::Graveyard) if catalog.schema_version() >= 6 => {
+            let paid = paid.ok_or_else(|| invalid("Missing graveyard discard receipt"))?;
+            let mana = printed.mana_cost.ok_or_else(|| invalid("Missing printed mana cost"))?;
+            validate_alternate_colored_mana(&mana, ability, paid, "Graveyard discard")?;
+            let mut seen = BTreeSet::new();
+            for choice in &paid.objects {
+                let receipt = crate::game::events::paid_selected_departure(
+                    state, choice.object, choice.departure_event, actor, &ability.id,
+                    choice.slot, choice.occurrence,
+                    crate::game::events::PaidDepartureKind::Discard,
+                ).map_err(|_| invalid("Graveyard discard lacks a paid hand departure"))?;
+                if choice.tap_paid || choice.object.id == source.id || !seen.insert(choice.object.id)
+                    || entry.action_announcement.is_none_or(|event| choice.departure_event >= event)
+                    || receipt.before.origin != Zone::Hand || receipt.before.owner != actor
+                    || receipt.before.physical.is_none()
+                {
+                    return Err(invalid("Invalid graveyard discard payment"));
+                }
+            }
+            card.owner == actor && paid.payer == actor && paid.ability == ability.id
+                && paid.declaration.play_permission.is_none()
+                && paid.announced_source.id == source.id
+                && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
+        }
         (CastMethod::Flashback, Zone::Graveyard) => {
             if let Some(permission) =
                 find_permission(|p| matches!(p, CastPermission::Flashback { .. }))
@@ -2354,6 +2535,31 @@ pub(crate) fn validate_cast_method_receipt(
         (CastMethod::Escape, Zone::Graveyard) => {
             validate_escape_cast_receipt(state, catalog, printed, entry, ability, paid, source, actor)?
         }
+        (CastMethod::WebSlinging, Zone::Hand) if catalog.schema_version() >= 6 => {
+            let paid = paid.ok_or_else(|| invalid("Missing Web-slinging payment"))?;
+            let [choice] = paid.objects.as_slice() else {
+                return Err(invalid("Web-slinging requires one paid return"));
+            };
+            let departure = crate::game::events::paid_selected_departure(
+                state, choice.object, choice.departure_event, actor, &ability.id,
+                choice.slot, choice.occurrence,
+                crate::game::events::PaidDepartureKind::ReturnToOwnerHand,
+            ).map_err(|_| invalid("Web-slinging lacks its paid return event"))?;
+            !choice.tap_paid
+                && card.owner == actor
+                && choice.object.id != source.id
+                && entry.action_announcement.is_some_and(|event| choice.departure_event < event)
+                && departure.before.origin == Zone::Battlefield
+                && departure.before.controller == actor
+                && departure.destination == Zone::Hand
+                && departure.facts.tapped_before_return == Some(true)
+                && departure.effective().is_some_and(|facts| {
+                    facts.reference == choice.object && facts.has_type(CardType::Creature)
+                })
+                && validate_alternate_permission_receipt(
+                    printed, method, ability, Some(paid), source, actor,
+                )?
+        }
         (CastMethod::Spectacle | CastMethod::AlternativeFixedMana, Zone::Hand) => {
             validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
         }
@@ -2397,6 +2603,25 @@ pub(crate) fn validate_cast_method_receipt(
         (m, _) if m.is_printed_permission_method() || m == CastMethod::WithoutManaCost => false,
         (_, Zone::Hand) => true,
         (_, Zone::Command) => card.commander.is_some(),
+        // Conditions authorize announcement. Once the spell is cast, another
+        // player may remove the qualifying permanent or graveyard cards.
+        (CastMethod::Printed, Zone::Graveyard)
+            if catalog.schema_version() >= 6 && find_permission(|p| matches!(
+                p, CastPermission::GraveyardIf { .. } | CastPermission::GraveyardAfterDifferentNameDeath
+            )).is_some() =>
+        {
+            paid.is_some_and(|receipt| {
+                receipt.payer == actor && receipt.ability == ability.id
+                    && receipt.announced_source.id == source.id
+                    && receipt.announced_source.incarnation.checked_add(1) == Some(source.incarnation)
+                    && entry.action_announcement.is_some_and(|id|
+                        crate::game::events::event_at(state, id).is_some_and(|row| matches!(
+                            &row.kind, EventKind::SpellCast {
+                                origin: Zone::Graveyard, seat, source: announced, spent, ..
+                            } if *seat == actor && *announced == source && *spent == receipt.mana_spent
+                        )))
+            })
+        }
         (_, Zone::Graveyard) => find_permission(|p| {
             matches!(p, CastPermission::PrintedPublicZones { zones }
                 if zones.contains(&Zone::Graveyard))
@@ -2983,6 +3208,9 @@ mod tests {
         for method in [CastMethod::Printed, CastMethod::Overload, CastMethod::Cleave, CastMethod::Flashback] {
             assert!(!exile_price_permits(free, method));
         }
+        let flexible = PermittedPlayPrice::PrintedAnyColor;
+        assert!(exile_price_permits(flexible, CastMethod::Printed));
+        assert!(!exile_price_permits(flexible, CastMethod::WithoutManaCost));
         let taxed = PermittedPlayPrice::PrintedPlusGenericTax { generic: 2 };
         for method in [CastMethod::Printed, CastMethod::Overload, CastMethod::Cleave] {
             assert!(exile_price_permits(taxed, method));
@@ -3251,6 +3479,7 @@ mod tests {
                 combat,
                 assigned_target: None,
                 combat_source: subtype.map(|st| CombatDamageSourceFacts {
+                    goaded: false,
                     creature: true,
                     subtypes: vec![st.into()],
                     all_creature_types: false,
@@ -3259,6 +3488,30 @@ mod tests {
                 equipment: Vec::new(),
             }
         };
+        {
+            let mut trial = s.clone();
+            let damage = AlternativeCastCondition::DamagedByTwoCreatures;
+            let prowl = AlternativeCastCondition::ProwlRogue;
+            for _ in 0..2 {
+                emit(&mut trial, damage_event(alice, Some(cmd_ref), 1, true, Some("Rogue"), None)).unwrap();
+            }
+            assert!(alternative_condition_permits(&trial, &catalog, alice, &prowl).unwrap());
+            assert!(!alternative_condition_permits(&trial, &catalog, bob, &prowl).unwrap());
+            assert!(!alternative_condition_permits(&trial, &catalog, bob, &damage).unwrap());
+            emit(&mut trial, damage_event(alice, Some(land_ref), 0, true, Some("Bear"), None)).unwrap();
+            assert!(!alternative_condition_permits(&trial, &catalog, bob, &damage).unwrap());
+            let mut ping = damage_event(alice, Some(land_ref), 1, false, None, None);
+            if let EventKind::Damage { source, .. } = &mut ping {
+                source.protection_creature = Some(true);
+            }
+            emit(&mut trial, ping).unwrap();
+            assert!(alternative_condition_permits(&trial, &catalog, bob, &damage).unwrap());
+            emit(&mut trial, EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: bob, number: 2,
+            })).unwrap();
+            assert!(!alternative_condition_permits(&trial, &catalog, bob, &damage).unwrap());
+            assert!(!alternative_condition_permits(&trial, &catalog, alice, &prowl).unwrap());
+        }
         // Non-Assassin non-commander, noncombat, dealt == 0, and opponent Assassin all fail.
         emit(&mut s, damage_event(alice, None, 2, true, Some("Bear"), None)).unwrap();
         emit(&mut s, damage_event(alice, None, 0, true, Some("Assassin"), None)).unwrap();
@@ -3592,6 +3845,24 @@ mod tests {
             in_main_phase: true,
             stack_is_empty: true,
         };
+
+        let mut turn_play = make_state(&v6_catalog, 40, vec![free_id]);
+        turn_play.scheduler.turn.number = 1;
+        turn_play.scheduler.turn.active = alice;
+        turn_play.scheduler.turn.step = crate::game::scheduler::Step::PrecombatMain;
+        turn_play.grant_graveyard_play_with_exile(alice).unwrap();
+        let has_printed = |state: &State, actor: SeatId, context| {
+            let object = state.card(state.objects_in(alice, Zone::Graveyard)[0]).unwrap();
+            source_paths(state, &v6_catalog, state.player(actor).unwrap(), context, object, &free_def)
+                .unwrap().iter().any(|path| path.method == CastMethod::Printed
+                    && path.authority == OriginAuthority::PrintedPublicZone
+                    && Some(path.base) == free_def.mana_cost)
+        };
+        assert!(has_printed(&turn_play, alice, ctx));
+        assert!(!has_printed(&turn_play, bob, ctx));
+        assert!(!has_printed(&turn_play, alice, PriorityContext { stack_is_empty: false, ..ctx }));
+        turn_play.expire_play_permissions_at_cleanup(alice, 1);
+        assert!(!has_printed(&turn_play, alice, ctx));
 
         // Zero-life flashback stays live in both v5 and v6.
         let s_v5 = make_state(&v5_catalog, 40, vec![free_id]);

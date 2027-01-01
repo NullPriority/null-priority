@@ -21,6 +21,36 @@ pub(super) fn is_resolving_kind(kind: &AbilityKind) -> bool {
     is_spell_or_triggered(kind) || stack_activation(kind)
 }
 
+pub(super) fn is_controlled_land_entry(kind: &AbilityKind) -> bool {
+    use crate::game::artifacts::ControllerRelation;
+    use events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+
+    let expected = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Land],
+        controller: ControllerRelation::ContextController,
+        ..ObjectPredicate::default()
+    };
+    match kind {
+        AbilityKind::Triggered { event: TriggerEvent::EnteredBattlefield { predicate } }
+        | AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Any,
+                predicate,
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        }) } => *predicate == expected,
+        _ => false,
+    }
+}
+
 pub(super) fn is_attack_occurrence_binding(version: u16, kind: &AbilityKind) -> bool {
     matches!(
         kind,
@@ -64,6 +94,11 @@ pub(super) fn is_defending_player_occurrence_binding(version: u16, kind: &Abilit
 /// with `Cardinality::EachMember` (covering both single `TriggerEvent::Subscription`
 /// and multi-event `TriggerEvent::Subscriptions`).
 pub(super) fn is_occurrence_controller_binding(version: u16, kind: &AbilityKind) -> bool {
+    if version >= 6 && matches!(kind, AbilityKind::Triggered {
+        event: TriggerEvent::EnteredBattlefield { .. }
+    }) {
+        return true;
+    }
     version >= 6
         && matches!(
             kind,
@@ -77,6 +112,7 @@ pub(super) fn is_occurrence_controller_binding(version: u16, kind: &AbilityKind)
                                 events::Timing::Attack { .. }
                                     | events::Timing::Block { .. }
                                     | events::Timing::BecomesBlockedBy { .. }
+                                    | events::Timing::Zone { transition: events::ZoneTiming::Enter, .. }
                                     | events::Timing::Tap { .. }
                             )
                     })

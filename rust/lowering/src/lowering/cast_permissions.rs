@@ -88,6 +88,12 @@ const SACRIFICE_FLASHBACK_HANDLER_ID: &str = "casting.flashback.fixed-creature-s
 const SACRIFICE_FLASHBACK_CAPABILITY: &str = "casting.flashback.fixed_creature_sacrifice";
 const TAP_FLASHBACK_HANDLER_ID: &str = "casting.flashback.fixed-tap-creatures.v1";
 
+const GRAVEYARD_DISCARD_HANDLER: &str = "permission.cast.self-graveyard-discard.v1";
+const GRAVEYARD_DISCARD_CAPS: &[&str] = &[
+    "casting.additional_cost.zone_change.fixed_discard",
+    "casting.zone.self_graveyard.fixed_discard",
+    "casting.zone.self_public_repeatable",
+];
 const SELF_PUBLIC_ZONE_CAST_HANDLER_ID: &str = "permission.cast.self-public-zones.v1";
 const SELF_PUBLIC_ZONE_CAST_CAPABILITY: &str = "casting.zone.self_public_repeatable";
 const SELF_PUBLIC_ZONE_CAST_EVENT: &str = "cast.zone.permission";
@@ -224,6 +230,7 @@ const STATIC_ACTION_PERMISSION_HANDLERS: &[&str] = &[
 ];
 
 const CAST_PERMISSION_HANDLERS: &[&str] = &[
+    GRAVEYARD_DISCARD_HANDLER,
     FLASH_CAST_PERMISSION_HANDLER_ID,
     CONDITIONAL_FLASH_PERMISSION_HANDLER_ID,
     CLASSIC_FLASH_CLEANUP_HANDLER_ID,
@@ -613,7 +620,7 @@ pub fn lower_cast_permission(
         LoweringError::native("Cast permission handler descriptor must be an object")
     })?;
     match first_id {
-        CONDITIONAL_FLASH_PERMISSION_HANDLER_ID => lower_conditional_flash(ability),
+        CONDITIONAL_FLASH_PERMISSION_HANDLER_ID => lower_conditional_flash(ctx, ability),
         CLASSIC_FLASH_CLEANUP_HANDLER_ID => lower_classic_flash_cleanup(ability),
         MANA_SURCHARGE_FLASH_HANDLER_ID => lower_mana_surcharge_flash(ability),
         TAP_PERMANENTS_FLASH_HANDLER_ID => lower_tap_permanents_flash(ability),
@@ -652,6 +659,7 @@ pub fn lower_cast_permission(
             })
         }
         BESTOW_HANDLER_ID => lower_bestow_permission(ctx, ability, raw),
+        GRAVEYARD_DISCARD_HANDLER => lower_graveyard_discard(ctx, ability),
         FIXED_PUBLIC_ALT_COST_HANDLER_ID => lower_alternative_fixed_mana(ctx, ability, raw),
         FIXED_BATTLEFIELD_GRANT_HANDLER_ID => {
             let spec = parse_fixed_battlefield_grant_spec(ctx, ability)?;
@@ -671,9 +679,7 @@ pub fn lower_cast_permission(
         SELF_ZONE_CONTROLLED_SUBTYPE_HANDLER_ID => Err(LoweringError::native(
             "Self-zone cast permission with controlled_subtypes_any requires CastPermission subtype-condition support",
         )),
-        SELF_ZONE_PUBLIC_STATE_HANDLER_ID => Err(LoweringError::native(
-            "Public-state self-zone cast permission requires CastPermission source_condition support",
-        )),
+        SELF_ZONE_PUBLIC_STATE_HANDLER_ID => lower_public_graveyard_cast(ctx, ability),
         GRANTED_ESCAPE_HANDLER_ID => Err(LoweringError::native(
             "Source-granted Escape requires dynamic printed-cost Escape permission support",
         )),
@@ -1282,7 +1288,129 @@ fn lower_commander_target_flash(ability: &AbilityIR) -> LoweringResult<Option<Ab
     wrap_permission(CastPermission::CommanderTargetFlash)
 }
 
-fn lower_conditional_flash(ability: &AbilityIR) -> LoweringResult<Option<AbilityKind>> {
+fn verified_cast_condition_line<'a>(
+    ctx: &'a LoweringContext<'_>, ability: &AbilityIR, template: &str,
+) -> LoweringResult<&'a str> {
+    let invalid = || LoweringError::native("conditional casting needs the verified printed source");
+    if ctx.schema_version < 6 || ability.template_id() != Some(template) {
+        return Err(invalid());
+    }
+    let (start, end, line) = source_span(ability).ok_or_else(invalid)?;
+    let text = char_slice(&ctx.face.ok_or_else(invalid)?.oracle_text, start, end).ok_or_else(invalid)?;
+    verify_front_source_line(ctx, ability, line, text, "conditional casting")?;
+    Ok(text)
+}
+
+/// Bind the public predicate to the complete supported clause. This avoids
+/// accepting a dropped rider just because its remaining query still parses.
+fn verify_public_cast_threshold(
+    text: &str,
+    condition: &_np_rules_native::game::artifacts::quantity::PublicCondition,
+    flash: bool,
+) -> LoweringResult<()> {
+    use _np_rules_native::game::artifacts::quantity::{PublicCondition, QueryDomain, TurnMetric};
+    let invalid = || LoweringError::native("public cast predicate differs from its printed clause");
+    let PublicCondition::QuantityAtLeast { quantity, minimum, .. } = condition else {
+        return Err(invalid());
+    };
+    let line = without_parenthetical_reminder(text);
+    let line = line.trim().to_lowercase();
+    let line = line.strip_prefix("spell mastery \u{2014} ").unwrap_or(&line);
+    let pred = &quantity.predicate;
+    let color = |c: &ManaColor| match c {
+        ManaColor::White => "white", ManaColor::Blue => "blue", ManaColor::Black => "black",
+        ManaColor::Red => "red", ManaColor::Green => "green", ManaColor::Colorless => "colorless",
+    };
+    let agrees = match (&quantity.domain, flash, *minimum) {
+        (QueryDomain::Battlefield, _, 1) if pred.colors_any.len() == 2 => {
+            let left = color(&pred.colors_any[0]);
+            let right = color(&pred.colors_any[1]);
+            [(left, right), (right, left)].iter().any(|(a, b)| {
+                let clause = format!("as long as you control a {a} or {b} permanent");
+                if flash {
+                    line == format!("{clause}, you may cast this spell as though it had flash.")
+                } else {
+                    line == format!("you may cast this card from your graveyard {clause}.")
+                }
+            })
+        }
+        (QueryDomain::Battlefield, true, 1) if pred.subtypes_all.len() == 1 =>
+            line == format!("you may cast this spell as though it had flash if you control a {}.", pred.subtypes_all[0]),
+        (QueryDomain::Battlefield, false, 3) if pred.subtypes_any.len() == 2 => {
+            let left = &pred.subtypes_any[0];
+            let right = &pred.subtypes_any[1];
+            [(left, right), (right, left)].iter().any(|(a, b)| {
+                line == format!("you may cast this card from your graveyard as long as you control three or more tapped {a}s and/or {b}s.")
+            })
+        }
+        (QueryDomain::TurnHistory(TurnMetric::LifeGained { .. }), false, 1) =>
+            line == "you may cast this card from your graveyard if you gained life this turn.",
+        (QueryDomain::Graveyard { .. }, true, 2) =>
+            line == "if there are two or more instant and/or sorcery cards in your graveyard, you may cast this spell as though it had flash.",
+        (QueryDomain::Graveyard { .. }, true, 3) if pred.subtypes_all.len() == 1 =>
+            line == format!("if there are three or more {} cards in your graveyard, you may cast this spell as though it had flash.", pred.subtypes_all[0]),
+        _ => false,
+    };
+    agrees.then_some(()).ok_or_else(invalid)
+}
+
+fn lower_public_graveyard_cast(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    let Some(raw) = closed_carrier(
+        ability, &[SELF_ZONE_PUBLIC_STATE_HANDLER_ID], Some(SELF_PUBLIC_ZONE_CAST_EVENT),
+        Some("graveyard"), &[
+            "casting.zone.self_graveyard.controlled_subtype",
+            "continuous.characteristics.fixed_public_state",
+        ],
+    )? else {
+        return Ok(None);
+    };
+    let invalid = || LoweringError::native("unsupported public graveyard cast condition");
+    let text = verified_cast_condition_line(ctx, ability, "self-graveyard-cast-public-state-v1")?;
+    if !has_exact_keys(raw, &["event", "handler_id", "source_zone", "schema_version", "source_condition"])
+        || raw["source_zone"].as_str() != Some("graveyard")
+        || raw["schema_version"].as_u64() != Some(2)
+        || !text.starts_with("You may cast this card from your graveyard ")
+    {
+        return Err(invalid());
+    }
+    let raw_condition = &raw["source_condition"];
+    if raw_condition.get("kind").and_then(Value::as_str) == Some("history_count_at_least") {
+        let name = &ctx.face.ok_or_else(invalid)?.name;
+        let expected = serde_json::json!({
+            "amount": 1, "counter_name": null, "kind": "history_count_at_least", "schema_version": 8,
+            "history_query": {
+                "creature_subtype": null, "event": "permanent_died", "excluded_name": name,
+                "excluded_subtype": null, "excluded_types": [], "reduction": "count",
+                "relation": "any_player", "schema_version": 5, "token": null,
+                "types_all": ["creature"], "types_any": []
+            }
+        });
+        if name.is_empty() || raw_condition != &expected
+            || text != format!("You may cast this card from your graveyard if a creature not named {name} died this turn.")
+            || !["condition.history.fixed_public_query", "condition.history.qualified_death_exclusion",
+                 "zone.turn_history.permanent_death"].iter().all(|cap| ability.has_capability(cap))
+        {
+            return Err(invalid());
+        }
+        return wrap_permission(CastPermission::GraveyardAfterDifferentNameDeath);
+    }
+    if !matches!(
+        (raw_condition.get("kind").and_then(Value::as_str),
+         raw_condition.get("schema_version").and_then(Value::as_u64)),
+        (Some("query_count_at_least"), Some(2)) | (Some("public_fact_at_least"), Some(4))
+    ) {
+        return Err(invalid());
+    }
+    let condition = super::quantities::lower_public_condition(raw_condition, ctx.schema_version)?;
+    verify_public_cast_threshold(text, &condition, false)?;
+    wrap_permission(CastPermission::GraveyardIf { condition: Box::new(condition) })
+}
+
+fn lower_conditional_flash(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
     let Some(checked) = closed_carrier(
         ability,
         &[CONDITIONAL_FLASH_PERMISSION_HANDLER_ID],
@@ -1306,11 +1434,46 @@ fn lower_conditional_flash(ability: &AbilityIR) -> LoweringResult<Option<Ability
     let cond = checked["source_condition"].as_object().ok_or_else(|| {
         LoweringError::native("Conditional Flash source_condition must be an object")
     })?;
+    if cond.get("schema_version").and_then(Value::as_u64) == Some(5)
+        && cond.get("kind").and_then(Value::as_str) == Some("controller_creature_numeric_exists")
+    {
+        use super::predicates::public_state::{
+            NumericCharacteristicKind, NumericComparison, parse_controller_creature_numeric_exists,
+        };
+        let parsed = parse_controller_creature_numeric_exists(6, cond)?;
+        if ability.active_zone != "playable" || parsed.exclude_ref.is_some()
+            || parsed.numeric_characteristic.characteristic != NumericCharacteristicKind::Power
+            || parsed.numeric_characteristic.comparison != NumericComparison::AtLeast
+            || parsed.numeric_characteristic.value != 4
+            || !["condition.creature.fixed_numeric_exists", "continuous.characteristics.fixed_public_state",
+                 "timing.cast.printed_flash"].iter().all(|c| has_capability(ability, c))
+        {
+            return Err(LoweringError::native("conditional Flash needs the exact controller power threshold"));
+        }
+        return wrap_permission(CastPermission::FlashWithCondition {
+            condition: FlashCondition::ControllerPowerFour,
+        });
+    }
     let cond_ver = cond.get("schema_version").and_then(Value::as_u64);
     let cond_kind = cond.get("kind").and_then(Value::as_str);
     let amount = cond.get("amount").and_then(Value::as_u64);
     let counter_null = cond.get("counter_name").is_some_and(Value::is_null);
 
+    if cond_ver == Some(2) && cond_kind == Some("query_count_at_least") {
+        let line = verified_cast_condition_line(ctx, ability, "conditional-self-flash-v1")?;
+        if ability.active_zone != "playable"
+            || !ability.has_capability("timing.cast.printed_flash")
+            || !ability.has_capability("continuous.characteristics.fixed_public_state")
+            || !line.contains("as though it had flash")
+        {
+            return Err(LoweringError::native("invalid conditional Flash source"));
+        }
+        let condition = super::quantities::lower_public_condition(
+            &checked["source_condition"], ctx.schema_version,
+        )?;
+        verify_public_cast_threshold(line, &condition, true)?;
+        return wrap_permission(CastPermission::FlashIf { condition: Box::new(condition) });
+    }
     let condition = if cond_ver == Some(1)
         && has_exact_keys(cond, &["schema_version", "kind", "amount", "counter_name"])
         && counter_null
@@ -1758,6 +1921,48 @@ fn lower_tap_flashback(
 // ---------------------------------------------------------------------------
 // Public zones, top of library, cast from exile
 // ---------------------------------------------------------------------------
+
+fn lower_graveyard_discard(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    let Some(raw) = closed_carrier(
+        ability, &[GRAVEYARD_DISCARD_HANDLER], Some(SELF_PUBLIC_ZONE_CAST_EVENT),
+        Some("all"), GRAVEYARD_DISCARD_CAPS,
+    )? else {
+        return Ok(None);
+    };
+    let label = "Graveyard discard";
+    validate_complete_card_carrier(
+        raw,
+        &["handler_id", "event", "schema_version", "source_zone", "payment",
+          REQUIRES_COMPLETE_CARD_PROGRAM_FIELD],
+        GRAVEYARD_DISCARD_HANDLER, SELF_PUBLIC_ZONE_CAST_EVENT, label,
+    )?;
+    let invalid = || LoweringError::native("Invalid graveyard discard payment or printed source");
+    let payment = raw["payment"].as_object().ok_or_else(invalid)?;
+    if raw["source_zone"].as_str() != Some("graveyard")
+        || !has_exact_keys(payment, &["schema_version", "discard_count"])
+        || !is_version_one(&payment["schema_version"])
+        || !require_exact_capability_set(ability, GRAVEYARD_DISCARD_CAPS)
+        || ability.template_id() != Some("self-graveyard-fixed-discard-v1")
+    {
+        return Err(invalid());
+    }
+    let count = exact_u16(&payment["discard_count"], label)?;
+    let quantity = match count {
+        1 => "a card",
+        2 => "two cards",
+        _ => return Err(invalid()),
+    };
+    let text = format!("You may cast this card from your graveyard by discarding {quantity} in addition to paying its other costs.");
+    let (start, end, line) = source_span(ability).ok_or_else(invalid)?;
+    verify_front_source_line(ctx, ability, line, &text, label)?;
+    if char_slice(&ctx.face.ok_or_else(invalid)?.oracle_text, start, end) != Some(text.as_str()) {
+        return Err(invalid());
+    }
+    wrap_permission(CastPermission::GraveyardDiscard { count })
+}
 
 fn lower_self_public_cast(
     ctx: &LoweringContext<'_>,
@@ -2310,6 +2515,14 @@ fn lower_library_top_action(ability: &AbilityIR) -> LoweringResult<Option<Abilit
             }
             None => return Err(unsupported()),
         },
+        ([], [subtype, noncreature])
+            if matches!(parse_spell_query_shape(subtype),
+                Some(SpellQueryShape::SingleSubtype(s)) if s == "spider")
+                && parse_library_top_query_base(noncreature).is_some_and(|q| {
+                    has_only_string_array_field(q, "excluded_types", &["creature", "land"])
+                        && ["types_all", "types_any", "subtypes_all", "supertypes_all", "keywords_all"]
+                            .iter().all(|key| is_empty_array_field(q, key))
+                }) => TopOfLibraryFilter::NoncreatureOrSpider,
         ([], spells) if spells.len() >= 2 => {
             let mut subtypes = Vec::with_capacity(spells.len());
             let mut keywords = Vec::with_capacity(spells.len());
@@ -3038,10 +3251,8 @@ fn lower_fixed_lifecycle(
                 "Life Madness (lifecycle schema_version 9) requires life payment on CastPermission::Madness",
             ));
         }
-        ("web-slinging", _) => {
-            return Err(LoweringError::native(format!(
-                "Lifecycle kind {kind:?} has no CastPermission variant yet"
-            )));
+        ("web-slinging", _) if ctx.schema_version < 6 => {
+            return Err(LoweringError::native("Web-slinging requires schema version 6+"));
         }
         _ => {}
     }
@@ -3049,7 +3260,7 @@ fn lower_fixed_lifecycle(
         "escape" | "foretell" | "plot" | "jump-start" | "rebound" | "aftermath" => 3,
         "suspend" => 2,
         "mayhem" => 4,
-        "madness" | "warp" | "sneak" | "buyback" | "dash" | "blitz" | "retrace" => 1,
+        "madness" | "warp" | "sneak" | "buyback" | "dash" | "blitz" | "retrace" | "web-slinging" => 1,
         other => {
             return Err(LoweringError::native(format!(
                 "Unsupported fixed cast lifecycle kind {other:?}"
@@ -3082,11 +3293,11 @@ fn lower_fixed_lifecycle(
     let mut required_caps = vec![FIXED_CAST_LIFECYCLE_CAPABILITY_ID];
     if matches!(
         kind,
-        "escape" | "foretell" | "plot" | "jump-start" | "rebound" | "aftermath" | "sneak"
+        "escape" | "foretell" | "plot" | "jump-start" | "rebound" | "aftermath" | "sneak" | "web-slinging"
     ) {
         required_caps.push(FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID);
     }
-    if kind == "sneak" {
+    if matches!(kind, "sneak" | "web-slinging") {
         required_caps.push(SNEAK_COMBAT_ENTRY_CAPABILITY);
     }
     if kind == "escape" {
@@ -3253,6 +3464,32 @@ fn lower_fixed_lifecycle(
         "madness" => CastPermission::Madness { mana },
         "warp" => CastPermission::Warp { mana },
         "sneak" => CastPermission::Sneak { mana },
+        "web-slinging" => {
+            let printed = format!("Web-slinging {cost_text}");
+            let reminder = format!(
+                "{printed} (You may cast this spell for {cost_text} if you also return a tapped creature you control to its owner's hand.)"
+            );
+            if oracle_line != printed && oracle_line != reminder {
+                return Err(LoweringError::native("Web-slinging source line mismatch"));
+            }
+            CastPermission::AlternateCostWithObjectCost {
+                mana,
+                condition: AlternativeCastCondition::Always,
+                object_cost: SelectedCost {
+                    operation: SelectedOperation::ReturnToOwnerHand,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Eligible,
+                    count: 1,
+                    predicate: Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::Any,
+                        types_all: vec![CardType::Creature],
+                        tapped: Some(true),
+                        ..ObjectPredicate::default()
+                    }),
+                },
+            }
+        }
         "buyback" => CastPermission::Buyback {
             mana,
             additional_costs: Vec::new(),
@@ -3999,6 +4236,7 @@ fn validate_alternative_cast_condition(
         | AlternativeCastCondition::OpponentDrewThree
         | AlternativeCastCondition::OpponentCastThreeSpells
         | AlternativeCastCondition::OpponentCreatureArrivals
+        | AlternativeCastCondition::OpponentGraveyardArrivals
         | AlternativeCastCondition::OpponentLandArrivals => {
             if exact_u64(version, "Alternative cast cost condition schema_version").ok() != Some(4)
                 || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
@@ -4009,6 +4247,16 @@ fn validate_alternative_cast_condition(
                 ));
             }
         }
+        AlternativeCastCondition::DamagedByTwoCreatures => {
+            if version.as_u64() != Some(6)
+                || !has_exact_keys(raw_cond, &["schema_version", "kind", "basic_land_type"])
+                || !raw_cond["basic_land_type"].is_null()
+            {
+                return Err(LoweringError::native("creature damage trap requires a closed V6 condition"));
+            }
+        }
+        AlternativeCastCondition::ProwlRogue
+        |
         AlternativeCastCondition::Always
         | AlternativeCastCondition::OpponentLostLife
         | AlternativeCastCondition::ControllerCastAnotherSpell
@@ -4403,6 +4651,9 @@ fn lower_alternative_fixed_mana(
         Some("opponent_drew_three") => AlternativeCastCondition::OpponentDrewThree,
         Some("opponent_cast_three_spells") => AlternativeCastCondition::OpponentCastThreeSpells,
         Some("opponent_creature_arrivals") => AlternativeCastCondition::OpponentCreatureArrivals,
+        Some("opponent_graveyard_arrivals") => AlternativeCastCondition::OpponentGraveyardArrivals,
+        Some("damaged_by_two_creatures") => AlternativeCastCondition::DamagedByTwoCreatures,
+        Some("prowl") => AlternativeCastCondition::ProwlRogue,
         Some("opponent_land_arrivals") => AlternativeCastCondition::OpponentLandArrivals,
         other => {
             return Err(LoweringError::native(format!(
@@ -4412,7 +4663,7 @@ fn lower_alternative_fixed_mana(
     };
     if !matches!(
         kind_str,
-        Some("spectacle" | "plain" | "surge" | "freerunning")
+        Some("spectacle" | "plain" | "surge" | "freerunning" | "prowl")
     ) {
         return Err(LoweringError::native(format!(
             "Alternative cast cost kind {kind_str:?} is outside the closed family"
@@ -4517,6 +4768,8 @@ fn lower_alternative_fixed_mana(
                 | AlternativeCastCondition::OpponentDrewThree
                 | AlternativeCastCondition::OpponentCastThreeSpells
                 | AlternativeCastCondition::OpponentCreatureArrivals
+                | AlternativeCastCondition::OpponentGraveyardArrivals
+                | AlternativeCastCondition::DamagedByTwoCreatures
                 | AlternativeCastCondition::OpponentLandArrivals
         )
     {
@@ -4531,6 +4784,30 @@ fn lower_alternative_fixed_mana(
     let cost_text = exact_str(&raw_alt["cost_text"], &label)?;
     let mana = checked_mana_vector(&raw_alt["mana_requirements"], true, &label)?;
     require_matching_ordinary_cost_text(cost_text, mana, &label)?;
+    match &condition {
+        AlternativeCastCondition::ProwlRogue => {
+            let line = format!("Prowl {cost_text} (You may cast this for its prowl cost if you dealt combat damage to a player this turn with a Rogue.)");
+            if kind_name != "prowl" || oracle_line != line
+                || !ctx.face.is_some_and(|face| face.type_line.split_whitespace().any(|s| s == "Rogue"))
+            {
+                return Err(LoweringError::native("Prowl requires an exact Rogue spell and cost"));
+            }
+        }
+        AlternativeCastCondition::DamagedByTwoCreatures | AlternativeCastCondition::OpponentGraveyardArrivals => {
+            let prefix = if matches!(condition, AlternativeCastCondition::DamagedByTwoCreatures) {
+                "If you've been dealt damage by two or more creatures this turn"
+            } else {
+                "If an opponent had three or more cards put into their graveyard from anywhere this turn"
+            };
+            if !has_capability(ability, "condition.history.fixed_public_query")
+                || oracle_line != format!("{prefix}, you may pay {cost_text} rather than pay this spell's mana cost.")
+            {
+                return Err(LoweringError::native("alternative history price differs from printed condition"));
+            }
+        }
+        _ if kind_name == "prowl" => return Err(LoweringError::native("Prowl condition mismatch")),
+        _ => {}
+    }
     if kind_name == "spectacle" {
         wrap_permission(CastPermission::Spectacle { mana })
     } else {
@@ -5500,6 +5777,108 @@ mod tests {
             without_parenthetical_reminder("This spell can't be countered. (Really.)"),
             "This spell can't be countered."
         );
+    }
+
+    #[test]
+    fn conditional_public_casts_preserve_all_thresholds_and_reject_adjacent_carriers() {
+        let controller_count = |zone: &str, minimum, extra: Value| {
+            let mut query = json!({
+                "zones": [zone], "types_all": [], "types_any": [], "excluded_types": [],
+                "subtypes_all": [], "supertypes_all": [], "colors_all": [], "colors_any": [],
+                "keywords_all": [], "token": null, "tapped": null, "owner": null,
+                "controller": null, "exclude_ref": null, "known_to_actor": null,
+                "include_phased_out": false
+            });
+            query.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let mut quantity = json!({
+                "counter_name": null, "exclude_attached_object": false, "exclude_source": false,
+                "query": query, "schema_version": 1, "scope": "controller_zone"
+            });
+            if zone == "graveyard" {
+                quantity["schema_version"] = json!(2);
+                quantity["reduction"] = json!("object_count");
+                quantity["mana_colors"] = json!([]);
+                quantity["multiplier"] = json!(1);
+                quantity["offset"] = json!(0);
+            }
+            json!({"amount": minimum, "counter_name": null, "kind": "query_count_at_least",
+                "predicate": null, "quantity": quantity, "schema_version": 2})
+        };
+        let life = json!({"amount": 1, "counter_name": null, "fact": "controller_life_gained_this_turn",
+            "fact_parameter": null, "kind": "public_fact_at_least", "predicate": null,
+            "quantity": null, "schema_version": 4});
+        let death = json!({
+            "amount": 1, "counter_name": null, "kind": "history_count_at_least", "schema_version": 8,
+            "history_query": {
+                "creature_subtype": null, "event": "permanent_died", "excluded_name": "Test Card",
+                "excluded_subtype": null, "excluded_types": [], "reduction": "count",
+                "relation": "any_player", "schema_version": 5, "token": null,
+                "types_all": ["creature"], "types_any": []
+            }
+        });
+        for (flash, line, condition) in [
+            (true, "As long as you control a green or blue permanent, you may cast this spell as though it had flash.",
+                controller_count("battlefield", 1, json!({"colors_any":["G","U"]}))),
+            (true, "You may cast this spell as though it had flash if you control a Faerie.",
+                controller_count("battlefield", 1, json!({"subtypes_all":["faerie"]}))),
+            (true, "If there are two or more instant and/or sorcery cards in your graveyard, you may cast this spell as though it had flash.",
+                controller_count("graveyard", 2, json!({"types_any":["instant","sorcery"], "token":false}))),
+            (true, "If there are three or more Lesson cards in your graveyard, you may cast this spell as though it had flash.",
+                controller_count("graveyard", 3, json!({"subtypes_all":["lesson"], "token":false}))),
+            (false, "You may cast this card from your graveyard as long as you control a black or green permanent.",
+                controller_count("battlefield", 1, json!({"colors_any":["B","G"]}))),
+            (false, "You may cast this card from your graveyard as long as you control three or more tapped Pirates and/or Vehicles.",
+                controller_count("battlefield", 3, json!({"subtypes_any":["pirate","vehicle"],
+                    "excluded_subtypes":[], "colorless":null, "state_predicate":{
+                        "entered_this_turn":false, "tapped":true, "counter_name":null, "minimum_counter_count":null
+                    }}))),
+            (false, "You may cast this card from your graveyard if you gained life this turn.", life),
+            (false, "You may cast this card from your graveyard if a creature not named Test Card died this turn.", death),
+        ] {
+            let record = base_record("oid", line);
+            let program = base_program("oid", line, vec![]);
+            let ctx = LoweringContext::new(&record, &program, 6);
+            let mut caps = vec!["continuous.characteristics.fixed_public_state"];
+            let (event, zone, template, handler) = if flash {
+                caps.extend([CONDITIONAL_FLASH_CAPABILITY, "timing.cast.printed_flash"]);
+                ("cast.permission", "playable", "conditional-self-flash-v1", json!({
+                    "handler_id": CONDITIONAL_FLASH_PERMISSION_HANDLER_ID,
+                    "event": "cast.permission", "schema_version": 1, "source_condition": condition
+                }))
+            } else {
+                caps.push("casting.zone.self_graveyard.controlled_subtype");
+                if condition.get("history_query").is_some() {
+                    caps.extend(["condition.history.fixed_public_query", "condition.history.qualified_death_exclusion",
+                        "zone.turn_history.permanent_death"]);
+                }
+                (SELF_PUBLIC_ZONE_CAST_EVENT, "graveyard", "self-graveyard-cast-public-state-v1", json!({
+                    "handler_id": SELF_ZONE_PUBLIC_STATE_HANDLER_ID, "source_zone":"graveyard",
+                    "event": SELF_PUBLIC_ZONE_CAST_EVENT, "schema_version": 2, "source_condition": condition
+                }))
+            };
+            let mut ab = static_ability("static:front:n1",event,zone,Some(template),1,0,line.chars().count() as u64,&caps,handler);
+            let Some(AbilityKind::CastPermission { permission }) = lower_cast_permission(&ctx, &ab).unwrap() else {
+                panic!("no permission for {line}");
+            };
+            assert_eq!(matches!(permission, CastPermission::FlashIf { .. }), flash);
+            assert_eq!(permission.is_graveyard_permission(), !flash);
+            assert!(!permission.grants_flash_timing());
+            assert!(permission.requires_v6());
+            let encoded = serde_json::to_vec(&permission).unwrap();
+            assert_eq!(serde_json::from_slice::<CastPermission>(&encoded).unwrap(), permission);
+            assert_eq!(lower_cast_permission(&LoweringContext::new(&record,&program,5), &ab).unwrap(), None);
+            let mut drift = ab.clone();
+            drift.handlers[0]["source_condition"]["extra"] = json!(true);
+            assert!(lower_cast_permission(&ctx, &drift).is_err());
+            let mut drift = ab.clone();
+            drift.handlers[0]["source_condition"]["amount"] = json!(0);
+            assert!(lower_cast_permission(&ctx, &drift).is_err());
+            let mut drift = ab.clone();
+            drift.active_zone = "battlefield".into();
+            assert!(lower_cast_permission(&ctx, &drift).is_err());
+            ab.capability_dependencies.pop();
+            assert!(lower_cast_permission(&ctx, &ab).is_err());
+        }
     }
 
     #[test]
@@ -6984,6 +7363,95 @@ mod tests {
             }),
         );
         assert!(lower_cast_permission(&evoked_ctx, &bad_evoke_line).is_err());
+    }
+
+    #[test]
+    fn graveyard_discard_binds_printed_count_and_payment_schema() {
+        for (count, quantity) in [(1u16, "a card"), (2, "two cards")] {
+            let line = format!("You may cast this card from your graveyard by discarding {quantity} in addition to paying its other costs.");
+            let rec = base_record("oid", &line);
+            let prog = base_program("oid", &line, vec![]);
+            let ctx = LoweringContext::new(&rec, &prog, 6);
+            let mut ab = static_ability(
+                "static:front:n1", SELF_PUBLIC_ZONE_CAST_EVENT, "all",
+                Some("self-graveyard-fixed-discard-v1"), 1, 0, line.chars().count() as u64,
+                GRAVEYARD_DISCARD_CAPS,
+                json!({
+                    "handler_id": GRAVEYARD_DISCARD_HANDLER, "event": SELF_PUBLIC_ZONE_CAST_EVENT,
+                    "schema_version": 1, "requires_complete_card_program": true,
+                    "source_zone": "graveyard",
+                    "payment": { "schema_version": 1, "discard_count": count }
+                }),
+            );
+            assert_eq!(lower_cast_permission(&ctx, &ab).unwrap(), Some(AbilityKind::CastPermission {
+                permission: CastPermission::GraveyardDiscard { count }
+            }));
+            ab.handlers[0]["payment"]["discard_count"] = json!(3 - count);
+            assert!(lower_cast_permission(&ctx, &ab).is_err());
+            ab.handlers[0]["payment"]["discard_count"] = json!(count);
+            ab.handlers[0]["payment"]["extra"] = json!(true);
+            assert!(lower_cast_permission(&ctx, &ab).is_err());
+        }
+    }
+
+    #[test]
+    fn web_slinging_requires_a_tapped_controlled_creature_and_verified_mana() {
+        let line = "Web-slinging {W} (You may cast this spell for {W} if you also return a tapped creature you control to its owner's hand.)";
+        let rec = base_record("oid", line);
+        let prog = base_program("oid", line, vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ab = static_ability(
+            "static:front:n1",
+            "cast.cost",
+            "all",
+            Some("fixed-web-slinging-cast-lifecycle-v1"),
+            1,
+            0,
+            line.chars().count() as u64,
+            &[
+                FIXED_CAST_LIFECYCLE_CAPABILITY_ID,
+                FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID,
+                SNEAK_COMBAT_ENTRY_CAPABILITY,
+            ],
+            json!({
+                "handler_id": FIXED_CAST_LIFECYCLE_HANDLER_ID,
+                "schema_version": 1,
+                "event": "cast.cost",
+                "requires_complete_card_program": true,
+                "lifecycle": {
+                    "schema_version": 1,
+                    "ability_id": "ab1",
+                    "line_index": 0,
+                    "oracle_line": line,
+                    "kind": "web-slinging",
+                    "cost_text": "{W}",
+                    "mana_cost": mana_json(0, 1, 0, 0, 0, 0, 0)
+                }
+            }),
+        );
+        let Some(AbilityKind::CastPermission {
+            permission: CastPermission::AlternateCostWithObjectCost {
+                condition: AlternativeCastCondition::Always,
+                object_cost,
+                mana,
+            },
+        }) = lower_cast_permission(&ctx, &ab).unwrap() else {
+            panic!("missing Web-slinging alternative");
+        };
+        assert_eq!(mana.colored, [1, 0, 0, 0, 0, 0]);
+        assert_eq!(object_cost.count, 1);
+        assert_eq!(object_cost.access, PayerAccess::ControlledBattlefield);
+        assert_eq!(object_cost.operation, SelectedOperation::ReturnToOwnerHand);
+        let predicate = object_cost.predicate.unwrap();
+        assert_eq!(predicate.tapped, Some(true));
+        assert_eq!(predicate.types_all, [CardType::Creature]);
+        let old = LoweringContext::new(&rec, &prog, 5);
+        assert_eq!(lower_cast_permission(&old, &ab).unwrap(), None);
+        ab.handlers[0]["lifecycle"]["cost_text"] = json!("{G}");
+        assert!(lower_cast_permission(&ctx, &ab).is_err());
+        ab.handlers[0]["lifecycle"]["cost_text"] = json!("{W}");
+        ab.handlers[0]["lifecycle"]["extra"] = json!(true);
+        assert!(lower_cast_permission(&ctx, &ab).is_err());
     }
 
     #[test]
@@ -8660,6 +9128,33 @@ mod tests {
                 (rec, prog, ab)
             };
 
+        for (line, condition, version, expected, kind, price, mana) in [
+            ("If you've been dealt damage by two or more creatures this turn, you may pay {R} rather than pay this spell's mana cost.",
+             "damaged_by_two_creatures", 6, AlternativeCastCondition::DamagedByTwoCreatures,
+             "plain", "{R}", mana_json(0,0,0,0,1,0,0)),
+            ("If an opponent had three or more cards put into their graveyard from anywhere this turn, you may pay {0} rather than pay this spell's mana cost.",
+             "opponent_graveyard_arrivals", 4, AlternativeCastCondition::OpponentGraveyardArrivals,
+             "plain", "{0}", mana_json(0,0,0,0,0,0,0)),
+            ("Prowl {U} (You may cast this for its prowl cost if you dealt combat damage to a player this turn with a Rogue.)",
+             "prowl", 1, AlternativeCastCondition::ProwlRogue,
+             "prowl", "{U}", mana_json(0,0,1,0,0,0,0)),
+        ] {
+            let (rec, mut prog, mut ab) = make_alt(line, kind, json!({
+                "kind":condition, "schema_version":version, "basic_land_type":null
+            }), price, mana);
+            if kind == "prowl" {
+                prog.faces[0].type_line = "Kindred Instant — Rogue".into();
+            } else {
+                ab.capability_dependencies.push("condition.history.fixed_public_query".into());
+            }
+            let ctx = LoweringContext::new(&rec, &prog, 6);
+            assert!(matches!(lower_cast_permission(&ctx, &ab).unwrap(),
+                Some(AbilityKind::CastPermission {
+                    permission: CastPermission::AlternativeFixedMana { condition, .. }
+                }) if condition == expected));
+            ab.handlers[0]["alternative_cost"]["condition"]["schema_version"] = json!(9);
+            assert!(lower_cast_permission(&ctx, &ab).is_err());
+        }
         // Blasphemous Edict: minimum_battlefield_creatures (v7)
         let (rec, prog, ab) = make_alt(
             "You may pay {B} rather than pay this spell's mana cost if there are thirteen or more creatures on the battlefield.",
@@ -9185,8 +9680,7 @@ mod tests {
             })
         );
 
-        // Adjacent rejects: Madame Web noncreature union, duplicate subtype, mixed subtype+keyword,
-        // incomplete historic triple.
+        // Madame Web, Clairvoyant's captured Spider and noncreature spell queries.
         let madame_web = make_top(
             vec![],
             vec![
@@ -9201,7 +9695,17 @@ mod tests {
                 ),
             ],
         );
-        assert!(lower_cast_permission(&ctx_v6, &madame_web).is_err());
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &madame_web).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: TopOfLibraryFilter::NoncreatureOrSpider,
+                },
+            })
+        );
+        let mut wrong_subtype = madame_web;
+        wrong_subtype.handlers[0]["spell_queries"][0]["subtypes_all"] = json!(["insect"]);
+        assert!(lower_cast_permission(&ctx_v6, &wrong_subtype).is_err());
 
         let dup_subtype = make_top(
             vec![],

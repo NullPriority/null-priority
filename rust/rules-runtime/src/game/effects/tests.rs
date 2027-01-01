@@ -224,6 +224,91 @@ fn effect_moves_a_controlled_creature_to_its_owners_hand_and_invalidates_the_old
 }
 
 #[test]
+fn targeted_x_draw_uses_the_paid_declaration_and_only_the_announced_player() {
+    use crate::game::artifacts::cost::{CostDeclaration, CostSpec, PaidCostReceipt};
+    use crate::game::artifacts::fixture_catalog_v6;
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+
+    let mut spell = fixture_definition(
+        SPELL,
+        CardType::Sorcery,
+        vec![TargetRequirement::Player],
+        vec![Operation::DrawForAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            target: 0,
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![spell.clone()]).is_err());
+    spell.abilities[0].costs = Some(CostSpec { x_units: 1, ..Default::default() });
+    let mut invalid = spell.clone();
+    invalid.abilities[0].targets[0] = TargetRequirement::Creature;
+    assert!(fixture_catalog_v6(vec![invalid]).is_err());
+    let creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+    for x in [0, 2] {
+        let mut state = fixture_state(&catalog, vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Library),
+            fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Library),
+        ]);
+        let announced_source = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let mut entry = begin_fixture_resolution(&mut state, vec![Target::Player { seat: OPPONENT }]);
+        assert!(effects::resolve_next_instruction(&mut state, &catalog, &entry).is_err());
+        assert!(state.objects_in(OPPONENT, Zone::Hand).is_empty());
+        entry.paid_cost = Some(PaidCostReceipt {
+            payer: CASTER,
+            announced_source,
+            ability: format!("{SPELL}{ABILITY_SUFFIX}"),
+            declaration: CostDeclaration { announced_x: Some(x), ..Default::default() },
+            mana_spent: [0, 0, 0, 1, 0, x],
+            spent_sources: vec![],
+            default_destination: None,
+            intrinsic_counter_prohibition: false,
+            objects: vec![],
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        });
+        assert!(matches!(
+            effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(_)
+        ));
+        assert_eq!(state.objects_in(OPPONENT, Zone::Hand).len(), x as usize);
+        assert!(state.objects_in(CASTER, Zone::Hand).is_empty());
+        assert_eq!(events::journal(&state).iter().filter(|event|
+            matches!(event.kind, EventKind::CardDrawn { seat: OPPONENT, .. })).count(), x as usize);
+    }
+}
+
+#[test]
+fn returned_creature_controller_draw_is_not_redirected_to_its_owner() {
+    use crate::game::artifacts::{RecipientRef, fixture_catalog_v6};
+    let mut spell = fixture_definition(SPELL, CardType::Instant, vec![TargetRequirement::Creature],
+        vec![Operation::ReturnToHand { target: 0 },
+             Operation::DrawFor { amount: 1, recipient: RecipientRef::TargetController { slot: 0 } }]);
+    let creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+    let catalog = fixture_catalog_v6(vec![spell.clone(), creature]).unwrap();
+    spell.abilities[0].instructions.swap(0, 1);
+    assert!(fixture_catalog_v6(vec![spell]).is_err());
+    let mut state = fixture_state(&catalog, vec![
+        fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+        fixture_card(CREATURE, CASTER, OPPONENT, Zone::Battlefield),
+        fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Library),
+    ]);
+    let object = state.battlefield().next().unwrap().reference();
+    let mut entry = begin_fixture_resolution(&mut state, vec![Target::Object { object }]);
+    effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+    assert!(state.object(object).is_err());
+    entry.instruction += 1;
+    effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+    assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 1);
+    assert_eq!(state.objects_in(OPPONENT, Zone::Hand).len(), 1);
+    assert!(!state.player(CASTER).unwrap().attempted_empty_draw);
+}
+
+#[test]
 fn ordered_fixed_draw_and_gain_life_commit_only_the_selected_instruction() {
     let spell = fixture_definition(
         SPELL,
@@ -2102,6 +2187,37 @@ fn optional_mana_payment_anchors_and_maps_answers_cleanly() {
 }
 
 #[test]
+fn targeted_counter_removal_preserves_other_objects_and_counter_types() {
+    for named in [true, false] {
+        let spell = fixture_definition(
+            SPELL, CardType::Sorcery, vec![TargetRequirement::Creature],
+            vec![Operation::RemoveAllTargetCounters {
+                target: 0,
+                counter: named.then_some(CounterKind::MinusOneMinusOne),
+            }],
+        );
+        let creature = fixture_definition(CREATURE, CardType::Creature, vec![], vec![]);
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![spell, creature]).unwrap();
+        let mut state = fixture_state(&catalog, vec![
+            fixture_card(SPELL, CASTER, CASTER, Zone::Hand),
+            fixture_card(CREATURE, CASTER, CASTER, Zone::Battlefield),
+            fixture_card(CREATURE, OPPONENT, OPPONENT, Zone::Battlefield),
+        ]);
+        let chosen = state.card(state.objects_in(CASTER, Zone::Battlefield)[0]).unwrap().reference();
+        let other = state.card(state.objects_in(OPPONENT, Zone::Battlefield)[0]).unwrap().reference();
+        state.add_counters(chosen, "-1/-1", 1).unwrap();
+        state.add_counters(chosen, "fate", 2).unwrap();
+        state.add_counters(other, "-1/-1", 1).unwrap();
+        let entry = begin_fixture_resolution(&mut state, vec![Target::Object { object: chosen }]);
+        assert!(matches!(effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)));
+        assert_eq!(state.counter_count(chosen, "-1/-1").unwrap(), 0);
+        assert_eq!(state.counter_count(chosen, "fate").unwrap(), if named { 2 } else { 0 });
+        assert_eq!(state.counter_count(other, "-1/-1").unwrap(), 1);
+    }
+}
+
+#[test]
 fn remove_all_counters_untap_source_and_self_declaration_restriction_execute_in_v6() {
     use crate::game::artifacts::{TriggerEvent, fixture_catalog_v6};
     use crate::game::combat::declaration_rules::DeclarationRestriction;
@@ -2260,6 +2376,16 @@ fn explore_on_empty_library_places_plus_one_counter_without_prompting() {
         EffectProgress::Complete(InstructionOutcome::Applied)
     ));
     assert_eq!(state.counter_count(source, "+1/+1").unwrap(), 1);
+    assert_eq!(events::journal(&state).iter().filter(|event| matches!(
+        event.kind,
+        events::EventKind::LibraryAction {
+            actor: CASTER, owner: CASTER,
+            action: events::LibraryActionKind::Explore {
+                subject, creature: true, departed: false,
+                revealed_land: false, graveyard: false, counter_placed: true,
+            }
+        } if subject == source
+    )).count(), 1);
 }
 
 #[test]

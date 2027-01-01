@@ -10,7 +10,7 @@
 use super::invalid_state;
 use crate::game::{
     artifacts::{CardType, Catalog},
-    events::{self, EventId, EventKind, ZoneOptions, ZoneProgress, ZoneProposal},
+    events::{self, EventId, ZoneOptions, ZoneProgress, ZoneProposal},
     state::{ObjectRef, SeatId, State, StateError, Zone},
     wire::Error,
 };
@@ -42,57 +42,54 @@ pub(crate) fn manifest_library_card(
     card: ObjectRef,
     controller: SeatId,
     cause: Option<EventId>,
-) -> Result<ManifestResult, Error> {
-    let proposal = ZoneProposal::for_object(state, card, Zone::Battlefield, Some(controller))
-        .map_err(|error| invalid_state(error))?;
-    if proposal.origin != Zone::Library {
-        return Err(invalid_state("manifest requires a card in a library"));
+) -> Result<Option<ManifestResult>, Error> {
+    if state.object(card)?.zone != Zone::Library {
+        return Err(invalid_state("manifest requires the selected library card"));
     }
-    let draft = match events::prepare_zone_with_options(
-        state,
-        catalog,
-        vec![proposal],
-        ZoneOptions {
-            cause,
-            ..ZoneOptions::default()
-        },
-    )
-    .map_err(|error| invalid_state(error))?
-    {
-        ZoneProgress::Complete(draft) => draft,
-        ZoneProgress::Awaiting(_) => {
-            return Err(invalid_state(
-                "manifest requires a pending replacement choice",
-            ));
-        }
-    };
-    let arrivals =
-        events::commit_zone_change(state, catalog, draft).map_err(|error| invalid_state(error))?;
-    let [arrival] = arrivals.as_slice() else {
-        return Err(invalid_state(
-            "manifest did not produce exactly one battlefield arrival",
-        ));
-    };
-    state
-        .install_face_down_manifest(arrival.object)
-        .map_err(|error| invalid_state(error))?;
-    let manifest_event = events::emit_caused(
-        state,
-        arrival.event,
-        EventKind::ObjectManifested {
-            object: arrival.object,
-            controller,
-        },
-    )
-    .map_err(|error| invalid_state(error))?;
-    state
-        .bind_manifest_receipt(arrival.object, manifest_event)
-        .map_err(|error| invalid_state(error))?;
-    Ok(ManifestResult {
-        arrival: arrival.object,
-        zone_event: arrival.event,
+    let result = events::enter_face_down(
+        state, catalog, controller, card, crate::game::state::FaceDownForm::Manifest, cause,
+    )?;
+    Ok(result.manifest_event.map(|manifest_event| ManifestResult {
+        arrival: result.arrival.object,
+        zone_event: result.arrival.event,
         manifest_event,
-    })
+    }))
+}
+
+/// Resolve the held private selection in chosen order. Random bottoming
+/// operates only on the surviving members of this exact inspected prefix.
+pub(super) fn put_private_cards_face_down(
+    state: &mut State, catalog: &Catalog, actor: SeatId,
+    domain: &crate::game::state::PrivateDomain, selected: &[ObjectRef], cause: Option<EventId>,
+) -> Result<(),Error> {
+    use crate::game::state::{PrivateZoneScope,FaceDownForm};
+    if domain.actor() != actor || domain.owner() != actor { return Err(invalid_state("foreign face-down selection")); }
+    state.validate_private_selection(domain,selected)?;
+    match domain.scope() {
+        PrivateZoneScope::Hand if selected.len() == 1 => {
+            events::enter_face_down(state,catalog,actor,selected[0],FaceDownForm::Manifest,cause)?;
+        }
+        PrivateZoneScope::LibraryTop { requested:5 } if !selected.is_empty()
+            && selected.len()==domain.subjects().len().min(2)
+            && domain.subjects().iter().all(|&object|state.library_known_to(actor,object)) =>
+        {
+            let mut bottom: Vec<_> = domain.subjects().iter().copied().filter(|card|!selected.contains(card)).collect();
+            let stream = format!("library-bottom-order:{}",actor.0);
+            for index in (1..bottom.len()).rev() {
+                let other=state.random_below(Some(&stream),(index+1) as u64)? as usize;
+                bottom.swap(index,other);
+            }
+            let parcel = state.prepare_library_parcel(domain, selected, &[], &bottom)?;
+            let mut arrivals = Vec::new();
+            for &object in selected {
+                arrivals.push(events::enter_face_down(state,catalog,actor,object,FaceDownForm::Cloak,cause)?.arrival.object);
+            }
+            state.finish_library_parcel(parcel,&arrivals)?;
+            state.forget_random_bottom(&bottom);
+        }
+        _ => return Err(invalid_state("invalid face-down selection scope or count")),
+    }
+    Ok(())
 }
 
 /// CR 701.34a: Manifest the top card of `owner`'s library under `controller`'s
@@ -107,7 +104,7 @@ pub(crate) fn execute_manifest_top(
     let Some(top) = state.top_of_library(owner) else {
         return Ok(None);
     };
-    manifest_library_card(state, catalog, top, controller, cause).map(Some)
+    manifest_library_card(state, catalog, top, controller, cause)
 }
 
 /// CR 701.58 (Manifest Dread): Look at the top two cards of `owner`'s library.
@@ -134,9 +131,9 @@ pub(crate) fn execute_manifest_dread(
     }
     let chosen_idx = choose_index.min(top_cards.len() - 1);
     let chosen = top_cards.remove(chosen_idx);
-    let manifested = Some(manifest_library_card(
+    let manifested = manifest_library_card(
         state, catalog, chosen, controller, cause,
-    )?);
+    )?;
     let mut graveyarded = Vec::new();
     for rest in top_cards {
         let proposal = ZoneProposal::for_object(state, rest, Zone::Graveyard, None)
@@ -258,6 +255,7 @@ pub(crate) fn turn_manifested_face_up(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::events::EventKind;
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardLayout, CardProvenance, CardType,
         ManaColor, ManaCost, Operation, fixture_catalog_v6,
@@ -412,6 +410,115 @@ mod tests {
         .unwrap();
         events::enable_event_time(&mut state).unwrap();
         state
+    }
+
+    #[test]
+    fn face_down_entry_rejects_wrong_actor_and_only_binds_manifest_once() {
+        let catalog = test_catalog();
+        let mut state = test_state(&catalog, &[CARD_C_ID, CARD_A_ID]);
+        let first = state.top_of_library(CASTER).unwrap();
+        let before = state.clone();
+        assert!(events::enter_face_down(
+            &mut state, &catalog, OPPONENT, first, FaceDownForm::Manifest, None,
+        ).is_err());
+        assert!(events::enter_face_down(
+            &mut state, &catalog, CASTER, first, FaceDownForm::Morph, None,
+        ).is_err());
+        assert_eq!(state, before);
+        let manifest = execute_manifest_top(&mut state, &catalog, CASTER, CASTER, None)
+            .unwrap().unwrap();
+        let second = state.top_of_library(CASTER).unwrap();
+        let cloak = events::enter_face_down(
+            &mut state, &catalog, CASTER, second, FaceDownForm::Cloak, None,
+        ).unwrap();
+        assert!(cloak.manifest_event.is_none());
+        assert_eq!(state.face_down_form(cloak.arrival.object), Some(FaceDownForm::Cloak));
+        let receipts: Vec<_> = events::journal(&state).iter()
+            .filter(|row| matches!(&row.kind, EventKind::ObjectManifested { .. })).collect();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0].id, manifest.manifest_event);
+        assert_eq!(receipts[0].cause, Some(manifest.zone_event));
+        assert!(events::enter_face_down(
+            &mut state, &catalog, CASTER, first, FaceDownForm::Manifest, None,
+        ).is_err());
+    }
+
+    #[test]
+    fn manifest_entry_publishes_only_the_face_down_form() {
+        let catalog = test_catalog();
+        for printed in [CARD_A_ID, CARD_C_ID] {
+            let mut state = test_state(&catalog, &[printed]);
+            let resolve = |state: &mut State| {
+                let res = execute_manifest_top(state, &catalog, CASTER, CASTER, None).unwrap().unwrap();
+                let event = events::event_at(state, res.zone_event).unwrap();
+                let EventKind::ZoneChanged { entry: Some(facts), details: Some(details), .. } = &event.kind
+                    else { panic!("missing committed entry") };
+                assert!(facts.has_type(CardType::Creature));
+                assert_eq!((facts.power, facts.toughness), (Some(2), Some(2)));
+                assert_eq!(details.mana_value, Some(0));
+                assert!(!state.object(res.arrival).unwrap().known_to.contains(&OPPONENT));
+                serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap()
+            };
+            let mut replay = state.clone();
+            assert_eq!(resolve(&mut state), resolve(&mut replay));
+        }
+    }
+
+    #[test]
+    fn face_down_arrivals_mask_printed_facts_and_reject_foreign_private_orders() {
+        let catalog=test_catalog();
+        let mut state=test_state(&catalog,&[CARD_A_ID,CARD_B_ID,CARD_C_ID,SPELL_ID,CARD_A_ID]);
+        let scope=PrivateZoneScope::LibraryTop { requested:5 };
+        let domain=state.inspect_private_domain(CASTER,CASTER,scope).unwrap();
+        state.begin_scry_knowledge(CASTER,5,domain.subjects()).unwrap();
+        let chosen=[domain.subjects()[1],domain.subjects()[2]];
+        let count=events::journal(&state).len();
+        assert!(put_private_cards_face_down(&mut state,&catalog,OPPONENT,&domain,&chosen,None).is_err());
+        assert!(put_private_cards_face_down(&mut state,&catalog,CASTER,&domain,&[chosen[0];2],None).is_err());
+        assert_eq!(events::journal(&state).len(),count);
+        let mut replay=state.clone();
+        for branch in [&mut state,&mut replay] {
+            put_private_cards_face_down(branch,&catalog,CASTER,&domain,&chosen,None).unwrap();
+            for card in chosen {
+                let object=branch.card(card.id).unwrap();
+                assert_eq!(branch.face_down_form(object.reference()),Some(FaceDownForm::Cloak));
+                assert!(!object.known_to.contains(&OPPONENT));
+            }
+            assert_eq!(branch.objects_in(CASTER,Zone::Library).len(),3);
+            assert!(domain.subjects().iter().all(|&card| !branch.library_known_to(CASTER,card)));
+            let mut entered=0;
+            for row in &events::journal(branch)[count..] {
+                if let EventKind::ZoneChanged { entry:Some(facts),details:Some(details),.. }=&row.kind {
+                    entered+=1;
+                    assert!(facts.has_type(CardType::Creature));
+                    assert_eq!(details.mana_value,Some(0));
+                }
+            }
+            assert_eq!(entered,2);
+        }
+        assert_eq!(state,replay);
+        assert!(put_private_cards_face_down(&mut state,&catalog,CASTER,&domain,&chosen,None).is_err());
+    }
+
+    #[test]
+    fn manifest_hand_binds_its_actual_departure_and_keeps_identity_private() {
+        use crate::game::state::ObjectKind;
+        let catalog=test_catalog();
+        let mut state=test_state(&catalog,&[]);
+        let selected=state.insert_card(FixtureCard{
+            definition:CARD_A_ID.into(),owner:CASTER,controller:CASTER,
+            zone:Zone::Hand,tapped:false,commander:false,
+        },ObjectKind::Card).unwrap();
+        let domain=state.inspect_private_domain(CASTER,CASTER,PrivateZoneScope::Hand).unwrap();
+        assert!(put_private_cards_face_down(&mut state,&catalog,CASTER,&domain,&[],None).is_err());
+        put_private_cards_face_down(&mut state,&catalog,CASTER,&domain,&[selected],None).unwrap();
+        let card=state.card(selected.id).unwrap();
+        assert!(state.object(selected).is_err());
+        assert_eq!(state.face_down_form(card.reference()),Some(FaceDownForm::Manifest));
+        assert!(card.known_to.contains(&CASTER) && !card.known_to.contains(&OPPONENT));
+        assert!(events::journal(&state).iter().any(|row|matches!(row.kind,
+            EventKind::ZoneChanged { origin:Zone::Hand,destination:Zone::Battlefield,from:None,to:Some(arrived),.. }
+                if arrived==card.reference())));
     }
 
     #[test]

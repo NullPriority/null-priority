@@ -124,6 +124,10 @@ impl InstructionBranch {
             | (Self::Then, Operation::OfferOptionalPayment { then_body, .. }) => {
                 Some(then_body)
             }
+            (Self::Then, Operation::ExileTopWithTypeRewards { rewards }) => Some(rewards),
+            (Self::Then, Operation::CollectiveSourceDamage { result, .. }) => Some(result),
+            (Self::Then, Operation::CounterUnlessPaidAmount { result: Some(result), .. }) =>
+                result.effect().map(std::slice::from_ref),
             (Self::Then, Operation::CounterStackFollowup { body, .. }) => Some(body),
             (Self::Then, Operation::KinshipReveal { followup }) => Some(followup),
             (Self::Else, Operation::Conditional { else_body, .. })

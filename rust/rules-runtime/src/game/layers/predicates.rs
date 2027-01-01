@@ -644,7 +644,7 @@ impl<'a> PredicateFacts<'a> {
             || (self.all_creature_types
                 && (self.types.contains(&CardType::Creature)
                     || self.types.contains(&CardType::Kindred))
-                && !super::forms::is_non_creature_subtype(subtype))
+                && super::forms::is_creature_subtype(subtype))
     }
 
     fn has_supertype(&self, supertype: &str) -> Option<bool> {
@@ -765,7 +765,8 @@ fn combat_facts(state: &State, card: &Card, source: Option<ObjectRef>) -> Combat
         None => (None, None),
     };
     let attack_blocked = attack.and_then(|row| {
-        if live_blocks.iter().any(|pair| pair.attacker == reference)
+        if combat.is_blocked_attacker(reference)
+            || live_blocks.iter().any(|pair| pair.attacker == reference)
             || combat.blocks().any(|pair| pair.attacker == reference)
         {
             return Some(true);
@@ -2615,6 +2616,26 @@ mod tests {
             source: None,
         };
 
+        use crate::game::artifacts::quantity::{ConditionSubject, PublicCondition};
+        let guard = PublicCondition::ObjectMatches {
+            subject: ConditionSubject::Recipient,
+            predicate: modified_query.clone(),
+        };
+        for (recipient, expected) in [
+            (plain, false),
+            (with_counter, true),
+            (equipped, true),
+            (own_aura_host, true),
+            (opp_aura_host, false),
+        ] {
+            assert_eq!(
+                crate::game::layers::public_condition_holds(
+                    &state, &catalog, &guard, ctx, Some(recipient),
+                ).unwrap(),
+                expected
+            );
+        }
+
         let filter = ExtendedObjectFilters::from_object_predicate(&modified_query);
         assert_eq!(filter.modified, Some(true));
         assert!(filter.needs_attachment_facts());
@@ -2624,6 +2645,23 @@ mod tests {
         let unmodified_selected =
             select_battlefield(&state, &catalog, &unmodified_query, ctx).unwrap();
         assert_eq!(unmodified_selected, vec![plain, opp_aura_host]);
+
+        // The wearer is controlled by SEAT, the Equipment by OPPONENT.
+        let has_gear = |controller, name: &str| {
+            crate::game::layers::public_condition_holds(
+                &state,
+                &catalog,
+                &crate::game::artifacts::quantity::PublicCondition::NamedEquipmentOnControlledCreature {
+                    name: name.into(),
+                },
+                MatchContext { controller, source: Some(own_aura) },
+                Some(plain),
+            ).unwrap()
+        };
+        assert!(has_gear(SEAT, "Test Equipment"));
+        assert!(!has_gear(OPPONENT, "Test Equipment"));
+        assert!(!has_gear(SEAT, "Test Aura"));
+        assert!(!has_gear(SEAT, "Other Equipment"));
 
         assert!(!matches_source_facts(
             Some(with_counter),

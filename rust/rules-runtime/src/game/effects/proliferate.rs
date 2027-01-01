@@ -26,6 +26,8 @@ pub(super) struct ProliferateChoice {
     actor: SeatId,
     permanents: Vec<ObjectRef>,
     players: Vec<SeatId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    phase_selection: bool,
 }
 
 impl ProliferateChoice {
@@ -47,7 +49,44 @@ impl ProliferateChoice {
             actor,
             permanents,
             players,
+            phase_selection: false,
         }))
+    }
+
+    fn slot_id(&self) -> &'static str {
+        if self.phase_selection { "phase_out_proliferated" } else { PROLIFERATE_SLOT }
+    }
+
+    // This spell has one operation. Its own announcement identifies precisely
+    // the committed positive placements, even when a proposed leg was prevented.
+    fn phase_candidates(state: &State, entry: &StackEntry) -> Result<Vec<ObjectRef>, Error> {
+        let cause = super::cause(entry).or(entry.public_announcement)
+            .ok_or_else(|| invalid_state("phase-out lacks a spell announcement"))?;
+        let mut result = BTreeSet::new();
+        for row in events::events_after(state, cause) {
+            if row.cause == Some(cause)
+                && let events::EventKind::CounterPlaced { subject, amount, actor: Some(actor), .. } = row.kind
+                && amount > 0 && actor == entry.object.controller
+                && state.object(subject).is_ok_and(|card| card.zone == Zone::Battlefield
+                    && !card.phased_out && card.controller == actor)
+            {
+                result.insert(subject);
+            }
+        }
+        Ok(result.into_iter().collect())
+    }
+
+    pub(super) fn validate_stage(&self, state: &State, entry: &StackEntry, phase: bool) -> Result<(), Error> {
+        if self.phase_selection && !phase {
+            return Err(invalid_state("ordinary proliferate cannot phase out"));
+        }
+        if phase {
+            let candidates = Self::phase_candidates(state, entry)?;
+            if self.phase_selection != !candidates.is_empty() {
+                return Err(invalid_state("phase-out choice does not match committed placements"));
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn actor(&self) -> SeatId {
@@ -62,7 +101,11 @@ impl ProliferateChoice {
                 "proliferate lost its original controller",
             ));
         }
-        let (permanents, players) = eligible_subjects(state)?;
+        let (permanents, players) = if self.phase_selection {
+            (Self::phase_candidates(state, entry)?, Vec::new())
+        } else {
+            eligible_subjects(state)?
+        };
         if permanents != self.permanents || players != self.players {
             return Err(invalid_state(
                 "proliferate offer differs from current eligible subjects",
@@ -90,13 +133,14 @@ impl ProliferateChoice {
             }))
             .collect();
         Ok(ChoiceSlot {
-            id: PROLIFERATE_SLOT.to_owned(),
+            id: self.slot_id().to_owned(),
             min: 0,
             max: maximum,
             options,
         })
     }
 
+    #[cfg(test)]
     pub(super) fn resolve(
         &self,
         state: &mut State,
@@ -105,13 +149,34 @@ impl ProliferateChoice {
         selection: &Selection,
         actor: SeatId,
     ) -> Result<EffectProgress, Error> {
+        self.resolve_stage(state, catalog, entry, selection, actor, false)
+    }
+
+    pub(super) fn resolve_stage(
+        &self,
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        selection: &Selection,
+        actor: SeatId,
+        phase: bool,
+    ) -> Result<EffectProgress, Error> {
         self.validate(state, entry)?;
+        self.validate_stage(state, entry, phase)?;
         let (chosen_permanents, chosen_players) = self.decode_selection(selection, actor)?;
+        if self.phase_selection {
+            if !chosen_permanents.is_empty() {
+                events::commit_effect_phase_out(state, catalog, entry, &chosen_permanents,
+                    crate::game::layers::PhaseReturn::Untap)
+                    .map_err(|error| effect_error(entry, error))?;
+            }
+            return Ok(completed(true));
+        }
         if chosen_permanents.is_empty() && chosen_players.is_empty() {
             return Ok(completed(false));
         }
 
-        let cause = super::cause(entry);
+        let cause = super::cause(entry).or(if phase { entry.public_announcement } else { None });
         let mut permanent_legs = Vec::new();
         for object in chosen_permanents {
             let card = state.object(object)?;
@@ -179,6 +244,14 @@ impl ProliferateChoice {
             state.commit_player_counter_transitions(&player_transitions)?;
             changed = true;
         }
+        if phase {
+            let permanents = Self::phase_candidates(state, entry)?;
+            if !permanents.is_empty() {
+                return Ok(super::pending_effect(entry, super::PendingInstruction::Proliferate {
+                    request: Self { actor, permanents, players: vec![], phase_selection: true },
+                }));
+            }
+        }
         Ok(completed(changed))
     }
 
@@ -193,7 +266,7 @@ impl ProliferateChoice {
         }
         let values = match selection.choices.as_slice() {
             [] => return Ok((Vec::new(), Vec::new())),
-            [choice] if choice.slot == PROLIFERATE_SLOT => choice.values.as_slice(),
+            [choice] if choice.slot == self.slot_id() => choice.values.as_slice(),
             _ => return Err(invalid("expected a single proliferate_subjects choice slot")),
         };
 
@@ -470,6 +543,41 @@ mod tests {
                     .collect(),
             }],
         }
+    }
+
+    #[test]
+    fn phase_selection_binds_only_controlled_placements_from_this_spell() {
+        let (catalog, mut state, mut entry, own, other) = setup();
+        events::enable_event_time(&mut state).unwrap();
+        let parent = events::emit(&mut state, events::EventKind::Scheduler(
+            crate::game::scheduler::SchedulerEvent::TurnBegan { active: CASTER, number: 1 }
+        )).unwrap();
+        entry.action_announcement = Some(parent);
+        state.scheduler.stack.push(entry.clone());
+        for object in [own, other] {
+            place_counter(&mut state,&catalog,object,CounterKind::Charge,1);
+        }
+        let choice = ProliferateChoice::prepare(&state,&entry).unwrap().unwrap();
+        let reply = selection_for(vec![Target::Object { object: own }, Target::Object { object: other }]);
+        let EffectProgress::Pending(decision) = choice.resolve_stage(
+            &mut state,&catalog,&entry,&reply,CASTER,true,
+        ).unwrap() else { panic!("expected a separate phase choice"); };
+        let super::super::PendingInstruction::Proliferate { request } = decision.continuation.pending
+            else { panic!("wrong pending choice"); };
+        let held: ProliferateChoice = serde_json::from_slice(&serde_json::to_vec(&request).unwrap()).unwrap();
+        assert_eq!(held.permanents, [own]);
+        assert!(held.players.is_empty());
+        assert!(held.validate_stage(&state,&entry,false).is_err());
+        assert!(choice.validate_stage(&state,&entry,true).is_err());
+        let select = |object| Selection { choices: vec![ChoiceInput {
+            slot: "phase_out_proliferated".into(), values: vec![ChoiceValue::Target {
+                target: Target::Object { object },
+            }],
+        }] };
+        assert!(held.resolve_stage(&mut state,&catalog,&entry,&select(other),CASTER,true).is_err());
+        held.resolve_stage(&mut state,&catalog,&entry,&select(own),CASTER,true).unwrap();
+        assert!(state.object(own).unwrap().phased_out);
+        assert!(!state.object(other).unwrap().phased_out);
     }
 
     #[test]

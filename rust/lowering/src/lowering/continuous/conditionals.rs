@@ -173,6 +173,50 @@ pub(super) fn lower_continuous_public_condition(
     schema_version: u16,
     attached_recipient: bool,
 ) -> LoweringResult<PublicCondition> {
+    if raw.pointer("/quantity/scope").and_then(Value::as_str)
+        == Some("equipment_on_controlled_creatures")
+    {
+        let map = has_exact_keys(
+            raw,
+            &["schema_version", "kind", "amount", "counter_name", "predicate", "quantity"],
+            "unsupported named Equipment condition",
+        )?;
+        if schema_version < 6
+            || !attached_recipient
+            || map["schema_version"].as_u64() != Some(2)
+            || map["kind"].as_str() != Some("query_count_at_least")
+            || map["amount"].as_u64() != Some(1)
+            || !map["counter_name"].is_null()
+            || !map["predicate"].is_null()
+            || map["quantity"]["schema_version"].as_u64() != Some(7)
+            || map["quantity"]["reduction"].as_str() != Some("object_count")
+        {
+            return Err(LoweringError::native("unsupported named Equipment condition"));
+        }
+
+        // Check the entire public query with the standard parser. The controller
+        // restriction applies to the wearer, never to the Equipment itself.
+        let mut query = map["quantity"].clone();
+        query["scope"] = Value::String("all_zones".into());
+        let parsed = super::super::quantities::lower_public_query(&query, schema_version)?;
+        let name = exact_str(&query["literal_name"], "quantity.literal_name")?.to_owned();
+        let expected = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![_np_rules_native::game::artifacts::CardType::Artifact],
+            subtypes_all: vec!["equipment".into()],
+            literal_name: Some(name.clone()),
+            ..ObjectPredicate::default()
+        };
+        if parsed.domain != QueryDomain::Battlefield
+            || parsed.reduction != QueryReduction::Count
+            || parsed.predicate != expected
+        {
+            return Err(LoweringError::native("unsupported named Equipment predicate"));
+        }
+        let condition = PublicCondition::NamedEquipmentOnControlledCreature { name };
+        condition.validate_stable().map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
     if let Some(condition) = try_lower_wave5a_public_condition(raw, schema_version)? {
         return Ok(condition);
     }
@@ -329,11 +373,93 @@ fn lower_conditional_target(
 }
 
 
+fn lower_creature_count_recipient(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::ControllerRelation;
+    let attached = handler.get("condition_subject").is_some();
+    let extra = if attached { "condition_subject" } else { "recipient" };
+    let map = require_handler(handler, HANDLER_CONDITIONAL, 1, EVENT_EVALUATE, &[
+        "handler_id", "schema_version", "event", "source_condition", "target", "modifier", extra,
+    ])?;
+    require_capabilities(ability, &[CAP_CONDITIONAL])?;
+    let predicate = ObjectPredicate {
+        controller: ControllerRelation::ContextController,
+        exclude_source: attached,
+        ..bare_creature_predicate()
+    };
+    let count = QueryQuantity {
+        domain: QueryDomain::Battlefield,
+        predicate: predicate.clone(),
+        reduction: QueryReduction::Count,
+    };
+    let condition = lower_continuous_public_condition(&map["source_condition"], ctx.schema_version, attached)?;
+    let invalid = || LoweringError::native("creature-count condition and recipient disagree");
+    if attached {
+        require_capabilities(ability, &[CAP_ATTACHED_FIXED])?;
+        if map[extra].as_str() != Some("attached_creature")
+            || !is_target_shape(&map["target"], "attached", &["creature"])
+            || !is_attached_source(ctx)?
+        {
+            return Err(invalid());
+        }
+        let required = match condition {
+            PublicCondition::QuantityAtLeast { subject: ConditionSubject::Source, quantity, minimum: 1 }
+                if quantity == count => true,
+            PublicCondition::QuantityAtMost { quantity, maximum: 0 }
+                if quantity == count => false,
+            _ => return Err(invalid()),
+        };
+        let m = has_exact_keys(&map["modifier"], &["add_abilities", "power", "toughness"],
+            "unexpected attached keyword operand")?;
+        let keywords = lower_modifier_keywords(&m["add_abilities"], ctx.schema_version)?;
+        if m["power"].as_i64() != Some(0) || m["toughness"].as_i64() != Some(0) || keywords.is_empty() {
+            return Err(invalid());
+        }
+        return build_envelope(
+            ctx,
+            RecipientBinding::AttachedObject { predicate: bare_creature_predicate() },
+            build_modifier(0, 0, keywords, &[], &[])?,
+            ContinuousQualifiers {
+                condition: Some(PublicCondition::AttachedControllerHasOtherCreature { required }),
+                ..Default::default()
+            },
+        );
+    }
+    require_capabilities(ability, &[CAP_CONDITIONAL_RECIPIENTS, super::CAP_FIXED_ANTHEM, CAP_KEYWORD_GRANT])?;
+    if map[extra] != serde_json::json!({"schema_version": 1, "role": "unique_creature"}) {
+        return Err(invalid());
+    }
+    let query = lower_fixed_query_target(&map["target"], Some("source_controller"), Some(false))?;
+    let (binding, guard) = super::query::lower_receivers(
+        ctx, &query, RecipientKind::Battlefield, false, true, false,
+    )?;
+    let expected = PublicCondition::All {
+        conditions: vec![
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source, quantity: count.clone(), minimum: 1,
+            },
+            PublicCondition::QuantityAtMost { quantity: count, maximum: 1 },
+        ],
+    };
+    if guard.is_some() || binding.predicate() != &predicate || condition != expected {
+        return Err(invalid());
+    }
+    lower_conditional_target(ctx, ability, &map["target"], &map["modifier"], &map["source_condition"])
+}
+
 pub(super) fn lower_conditional(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
     handler: &Value,
 ) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version >= 6
+        && (handler.get("recipient").is_some() || handler.get("condition_subject").is_some())
+    {
+        return lower_creature_count_recipient(ctx, ability, handler);
+    }
     let map = has_exact_keys(
         handler,
         &[
@@ -437,6 +563,66 @@ fn lower_conditional_grant_envelope(
     }
     let power = exact_i32(&mod_map["power"], "power")?;
     let toughness = exact_i32(&mod_map["toughness"], "toughness")?;
+    if handler_id == HANDLER_CONDITIONAL_V2 && is_target_shape(&map["target"], "source", &[])
+        && let [fragment] = fragments.as_slice()
+        && fragment.get("kind").and_then(Value::as_str) == Some("granted_triggered")
+        && !source_face_types(ctx)?.0.iter().any(|kind| kind == "creature")
+    {
+        // The sibling is a full, independently lowered program. The grant
+        // gates its discovery, never a second copy or a resolution recheck.
+        require_capabilities(ability, &[CAP_CONDITIONAL, "trigger.effect.fixed_event", "trigger.placement.apnap"])?;
+        let bad = || LoweringError::native("conditional trigger needs its exact sibling and count");
+        let value = super::common::parse_fragment(fragment, "granted_triggered", "invalid trigger grant")?;
+        let v = has_exact_keys(value, &["ability_id","event","label","schema_version","semantic_key"],
+            "unsupported granted trigger")?;
+        let role = ability.ability_id.strip_prefix("static:").ok_or_else(bad)?;
+        let id = format!("trigger:{role}:granted");
+        let key = format!("{}:{id}", ctx.record.oracle_id);
+        let event = exact_str(&v["event"], "trigger event")?;
+        let operation = match event {
+            "creature.dies" => serde_json::json!({"amount":1,"op":"drain_each_opponent"}),
+            "spell.cast" => serde_json::json!({
+                "op":"put_card_from_hand","player":"$controller","tapped":false,
+                "query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                    "excluded_types":[],"include_phased_out":false,"keywords_all":[],
+                    "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+                    "tapped":null,"token":null,"types_all":["creature"],"types_any":[],"zones":["hand"]}
+            }),
+            _ => return Err(bad()),
+        };
+        let relation = if event == "creature.dies" { "eq" } else { "ne" };
+        let event_filter = serde_json::json!({"field":"controller","op":relation,"value":"$source.controller"});
+        if !is_version_one(&v["schema_version"]) || v["ability_id"].as_str() != Some(id.as_str())
+            || v["semantic_key"].as_str() != Some(key.as_str()) || power != 0 || toughness != 0
+            || !is_empty_array(&mod_map["add_abilities"])
+            || ctx.program.abilities.iter().filter(|s| s.key == key && s.ability_id == id
+                && s.event == event && s.active_zone == "battlefield" && s.trust_level == "trusted"
+                && s.face_id == ability.face_id && s.effects.as_slice() == std::slice::from_ref(&operation)
+                && s.event_condition.as_ref() == Some(&event_filter)).count() != 1
+        { return Err(bad()); }
+        let condition = lower_continuous_public_condition(&map["source_condition"], ctx.schema_version, false)?;
+        let PublicCondition::QuantityAtLeast { subject: ConditionSubject::Source, quantity, minimum } = &condition
+            else { return Err(bad()); };
+        let valid = match event {
+            "spell.cast" => {
+                require_capabilities(ability, &["trigger.event.normalized_spell_cast","zone.move.fixed_private_hand_choice"])?;
+                v["label"].as_str() == Some("Whenever an opponent casts a spell, you may put a creature card from your hand onto the battlefield.")
+                    && *minimum == 7 && quantity.domain == (QueryDomain::Graveyard { scope: ZoneScope::Controller })
+                    && quantity.predicate == (ObjectPredicate { zones: vec![Zone::Graveyard], token: Some(false), ..Default::default() })
+            }
+            "creature.dies" => {
+                require_capabilities(ability, &["trigger.event.normalized_zone_change","life.change.effect"])?;
+                v["label"].as_str() == Some("Whenever a creature you control dies, each opponent loses 1 life and you gain 1 life.")
+                    && *minimum == 1 && quantity.domain == QueryDomain::Battlefield
+                    && quantity.predicate == (ObjectPredicate { zones: vec![Zone::Battlefield],
+                        controller: _np_rules_native::game::artifacts::ControllerRelation::ContextController,
+                        subtypes_all: vec!["cleric".into()], ..Default::default() })
+            }
+            _ => false,
+        };
+        if !valid || quantity.reduction != QueryReduction::Count { return Err(bad()); }
+        return Ok(AbilityKind::ConditionalTriggerGrant { ability: key, condition });
+    }
     if map["target"].get("kind").and_then(Value::as_str) == Some("fixed_query") {
         if let Some(equip_grant) = try_lower_equip_grant(
             ctx,
@@ -554,6 +740,66 @@ fn lower_conditional_grant_envelope(
     )
 }
 
+
+pub(super) fn lower_cross_zone_addition(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+    id: &str,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::continuous::{AttachedFormChange, CrossZoneTypeAddition as Addition};
+    use _np_rules_native::game::artifacts::ControllerRelation;
+    let invalid = || LoweringError::native("unsupported cross-zone type addition");
+    if handler.get("requires_complete_card_program").and_then(Value::as_bool) != Some(true) {
+        return Err(invalid());
+    }
+    let addition = if id == "continuous.characteristics.cross-zone-type-addition.v1" {
+        let map = require_handler(handler, id, 1, EVENT_EVALUATE,
+            &["event", "schema_version", "handler_id", "requires_complete_card_program", "addition"])?;
+        let value = &map["addition"];
+        if value == &serde_json::json!({"schema_version":2,"receiver":"creatures","subtypes":"all_creature_types","includes_owned_cards":true}) {
+            require_capabilities(ability, &["continuous.characteristics.cross_zone_all_creature_types"])?;
+            Addition::AllCreatureTypes
+        } else {
+            require_capabilities(ability, &["continuous.characteristics.cross_zone_type_addition"])?;
+            has_exact_keys(value, &["receiver", "added_type", "includes_owned_cards"], "cross-zone artifact addition")?;
+            if value["added_type"].as_str() != Some("artifact") || value["includes_owned_cards"].as_bool() != Some(true) {
+                return Err(invalid());
+            }
+            match value["receiver"].as_str() {
+                Some("creatures") => Addition::ArtifactOnCreatures,
+                Some("nonland_permanents") => Addition::ArtifactOnNonlandPermanents,
+                _ => return Err(invalid()),
+            }
+        }
+    } else {
+        require_capabilities(ability, &["continuous.characteristics.cross_zone_chosen_creature_type"])?;
+        let mut keys = vec!["event", "schema_version", "handler_id", "requires_complete_card_program"];
+        let addition = match handler.get("subtype_or_nontoken_creature") {
+            None => Addition::ChosenCreatureType,
+            Some(value) if value.as_str() == Some("sliver") => {
+                keys.push("subtype_or_nontoken_creature");
+                Addition::ChosenTypeOnSliversOrNontokenCreatures
+            }
+            _ => return Err(invalid()),
+        };
+        require_handler(handler, id, 1, EVENT_EVALUATE, &keys)?;
+        addition
+    };
+    build_envelope(
+        ctx,
+        RecipientBinding::Battlefield { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            ..Default::default()
+        }},
+        empty_modifier(),
+        ContinuousQualifiers {
+            form_changes: vec![AttachedFormChange::CrossZoneType { addition }],
+            ..Default::default()
+        },
+    )
+}
 
 pub(super) fn lower_composite_grant(
     ctx: &LoweringContext<'_>,
@@ -729,6 +975,9 @@ fn lower_group_member_handler(
         (HANDLER_FIXED_QUERY_ABILITY_GRANT, 1) => {
             lower_fixed_query_granted_ability(ctx, ability, handler)?
         }
+        (super::declarations::LANDWALK_PERMISSION | super::declarations::BOUNDED_BLOCK, 1) => {
+            return super::declarations::lower_block_permission(ctx, ability, handler, handler_id);
+        }
         (HANDLER_BOUND_DECLARATION_RULES, 1) => {
             return lower_bound_declaration_rules_member(ctx, ability, handler);
         }
@@ -840,6 +1089,60 @@ fn lower_group_member_handler(
     )
 }
 
+
+pub(super) fn lower_linked_exile_form(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value, id: &str,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::continuous::{RecipientQuantityKind, RecipientQuantityModifier};
+    use _np_rules_native::game::artifacts::Keyword;
+    use _np_rules_native::game::layers::LinkedExileModifierScope;
+    let last = id == "continuous.characteristics.linked-exile-creature.v1";
+    let mut keys = vec!["event","handler_id","schema_version","binding_id"];
+    if !last { keys.push("scope"); }
+    let m = require_handler(handler, id, 1, EVENT_EVALUATE, &keys)?;
+    let binding = exact_str(&m["binding_id"], "linked exile binding")?;
+    let bad = || LoweringError::native("linked modifier requires one matching exile producer");
+    if binding.is_empty() || binding.trim() != binding { return Err(bad()); }
+    let producer = serde_json::json!({
+        "op":"linked_exile_return","phase":"exile","cards":"$targets","binding_id":binding,
+        "spec":{"timing":"linked_ability","schema_version":3,"entry_counters":[],
+            "keywords":[],"tapped":false,"controller":"owner"}
+    });
+    let optional = serde_json::json!({"op":"offer_optional_effect","player":"$controller","effects":[producer]});
+    if ctx.program.abilities.iter().filter(|other| other.face_id == ability.face_id
+        && other.active_zone == "battlefield" && other.ability_id.starts_with("trigger:")
+        && other.trust_level == "trusted" && other.effects.len() == 1
+        && (other.effects[0] == producer || other.effects[0] == optional)).count() != 1 {
+        return Err(bad());
+    }
+    let creature = source_face_types(ctx)?.0.iter().any(|ty| ty == "creature");
+    if last {
+        require_capabilities(ability, &["continuous.characteristics.linked_exile_creature"])?;
+        if !creature { return Err(bad()); }
+        return Ok(AbilityKind::LastLinkedCreature);
+    }
+    require_capabilities(ability, &["continuous.characteristics.linked_exile_modifier","zone.exile.linked_ability_pair"])?;
+    let (scope, recipients, base, toughness_per) = match m["scope"].as_str() {
+        Some("self_creature_stats") if creature => (
+            LinkedExileModifierScope::SelfCreatureStats,
+            RecipientBinding::SourceObject { predicate: bare_creature_predicate() },
+            empty_modifier(), 1,
+        ),
+        Some("equipped_power") if is_attached_source(ctx)? => {
+            require_capabilities(ability, &[CAP_ATTACHED_FIXED,"attachment.equip.fixed_mana","combat.block.menace"])?;
+            (LinkedExileModifierScope::EquippedPower,
+                RecipientBinding::AttachedObject { predicate: bare_creature_predicate() },
+                build_modifier(0,0,vec![Keyword::Menace],&[],&[])?, 0)
+        }
+        _ => return Err(bad()),
+    };
+    build_envelope(ctx, recipients, base, ContinuousQualifiers {
+        recipient_quantity: Some(RecipientQuantityModifier {
+            kind: RecipientQuantityKind::LinkedExileStats { scope }, maximum: None, power_per: 1, toughness_per,
+        }),
+        ..Default::default()
+    })
+}
 
 pub(super) fn lower_conditional_group(
     ctx: &LoweringContext<'_>,
@@ -966,6 +1269,24 @@ pub(super) fn lower_conditional_group(
                     &map["source_condition"],
                 )?
             }
+            "controlled_creatures" | "other_land_creatures" => {
+                require_capabilities(ability, &[CAP_CONDITIONAL])?;
+                let lands = role == "other_land_creatures";
+                let query = lower_fixed_query_target(
+                    &map["target"], Some("source_controller"), Some(lands),
+                )?;
+                let (binding, guard) = super::query::lower_receivers(
+                    ctx, &query, RecipientKind::Battlefield, false, true, false,
+                )?;
+                let mut expected = bare_creature_predicate();
+                expected.controller = _np_rules_native::game::artifacts::ControllerRelation::ContextController;
+                expected.exclude_source = lands;
+                if lands { expected.types_all.push(_np_rules_native::game::artifacts::CardType::Land); }
+                if binding.predicate() != &expected || guard.is_some() {
+                    return Err(LoweringError::native("declared role differs from its creature query"));
+                }
+                lower_conditional_target(ctx, ability, &map["target"], &map["modifier"], &map["source_condition"])?
+            }
             "other_creatures" => {
                 let query = lower_fixed_query_target(
                     &map["target"],
@@ -1015,7 +1336,11 @@ pub(super) fn lower_conditional_group(
             }
         }
     }
-    if !(roles.len() == 2 && roles.contains("source") && roles.contains("other_creatures")) {
+    let new_role = roles.contains("controlled_creatures") || roles.contains("other_land_creatures");
+    if new_role && (modifiers.len() != 2 || modifiers[0].condition != modifiers[1].condition) {
+        return Err(LoweringError::native("paired source and creature effects require the same condition"));
+    }
+    if !(roles.len() == 2 && roles.contains("source") && (roles.contains("other_creatures") || new_role)) {
         return Err(LoweringError::native(
             "conditional group needs every declared source and other-creatures component",
         ));
@@ -1033,6 +1358,46 @@ mod tests {
     };
     use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
     use serde_json::json;
+
+    #[test]
+    fn named_equipment_requires_exact_wearer_scope_and_identity_count() {
+        let raw = json!({
+            "schema_version": 2, "kind": "query_count_at_least", "amount": 1,
+            "predicate": null, "counter_name": null,
+            "quantity": {
+                "schema_version": 7, "scope": "equipment_on_controlled_creatures",
+                "reduction": "object_count", "literal_name": "Other Gear",
+                "counter_name": null, "exclude_attached_object": false,
+                "exclude_source": false, "mana_colors": [], "offset": 0, "multiplier": 1,
+                "query": {
+                    "zones": ["battlefield"], "types_all": ["artifact"],
+                    "subtypes_all": ["equipment"], "types_any": [], "controller": null,
+                    "owner": null, "colors_all": [], "colors_any": [], "tapped": null,
+                    "known_to_actor": null, "token": null, "keywords_all": [],
+                    "excluded_types": [], "exclude_ref": null, "include_phased_out": false,
+                    "supertypes_all": []
+                }
+            }
+        });
+        assert_eq!(
+            lower_continuous_public_condition(&raw, 6, true).unwrap(),
+            PublicCondition::NamedEquipmentOnControlledCreature { name: "Other Gear".into() }
+        );
+        assert!(lower_continuous_public_condition(&raw, 5, true).is_err());
+        assert!(lower_continuous_public_condition(&raw, 6, false).is_err());
+        for (path, value) in [
+            ("/amount", json!(2)),
+            ("/quantity/literal_name", json!(" ")),
+            ("/quantity/exclude_source", json!(true)),
+            ("/quantity/offset", json!(1)),
+            ("/quantity/query/subtypes_all", json!(["aura"])),
+            ("/quantity/query/tapped", json!(true)),
+        ] {
+            let mut bad = raw.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert!(lower_continuous_public_condition(&bad, 6, true).is_err(), "{path}");
+        }
+    }
 
     #[test]
     fn lowers_permanent_color_is_most_common_corpus_envelopes() {

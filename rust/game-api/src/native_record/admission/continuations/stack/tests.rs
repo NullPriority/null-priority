@@ -556,6 +556,8 @@ fn alternate_cast_routes_payment_keywords_multikicker_and_allocations() {
         ("plot", Some(CastMethod::Plot)),
         ("warp", Some(CastMethod::Warp)),
         ("alternative_fixed_mana", Some(CastMethod::AlternativeFixedMana)),
+        ("web_slinging", Some(CastMethod::WebSlinging)),
+        ("graveyard_discard", Some(CastMethod::GraveyardDiscard)),
         ("without_mana_cost", Some(CastMethod::WithoutManaCost)),
         ("kicker", None),
         ("multikicker", None),

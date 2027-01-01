@@ -348,6 +348,7 @@ pub(super) enum SpendScope {
     CreatureSpell,
     Other,
     Context(SpendContext),
+    ExiledSpellAnyColor(SpendContext),
 }
 
 impl SpendScope {
@@ -355,7 +356,7 @@ impl SpendScope {
         match self {
             Self::CreatureSpell => SpendContext::CREATURE_SPELL,
             Self::Other => SpendContext::OTHER,
-            Self::Context(ctx) => ctx,
+            Self::Context(ctx) | Self::ExiledSpellAnyColor(ctx) => ctx,
         }
     }
 

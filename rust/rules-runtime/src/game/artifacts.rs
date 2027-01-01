@@ -124,7 +124,7 @@ pub use private_selection::{
     AlternativeDiscardSpec, ApnapAction, ApnapSelection, ApnapZone, CommittedSacrificeSpec,
     HandSelection, LandPlacement,
     LandSearch, LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
-    LibrarySelection, SacrificeDomain, SacrificeFollowup,
+    LibrarySelection, LibrarySearchRule, SacrificeDomain, SacrificeFollowup,
 };
 pub use program::{
     AbilityDefinition, AbilityKind, AttachedActivationScope, AttachedGoadSubtype,
@@ -284,6 +284,7 @@ pub enum Keyword {
     Infect,
     Intimidate,
     Islandwalk,
+    LegendaryLandwalk,
     Melee,
     Modular,
     Mountainwalk,
@@ -308,6 +309,25 @@ pub enum Keyword {
 }
 
 impl Keyword {
+    /// A printed combat keyword can remain on a permanent while it is
+    /// not a creature. Combat still checks type and attack eligibility.
+    pub fn allows_dormant_combat(self, types: &[CardType], abilities: &[AbilityDefinition]) -> bool {
+        match self {
+            Self::Vigilance => types == [CardType::Land],
+            Self::Flying if types == [CardType::Artifact] => abilities.iter().any(|ability| {
+                matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.result == ActivationResult::Stack)
+                    && matches!(ability.instructions.as_slice(), [
+                        Operation::ModifySourceCharacteristics {
+                            card_types:Some(types), base_power:Some(_), base_toughness:Some(_),
+                            remove_all_abilities:false, ..
+                        }
+                    ] if types.contains(&CardType::Creature) && types.contains(&CardType::Artifact))
+            }),
+            _ => false,
+        }
+    }
+
     pub const fn requires_v6(self) -> bool {
         // Pre-v6 evergreen/legacy keywords; Phasing, Banding, and all S01 keywords require schema-v6.
         !matches!(
@@ -366,6 +386,7 @@ impl Keyword {
             Self::Infect => "Infect",
             Self::Intimidate => "Intimidate",
             Self::Islandwalk => "Islandwalk",
+            Self::LegendaryLandwalk => "Legendary landwalk",
             Self::Melee => "Melee",
             Self::Modular => "Modular",
             Self::Mountainwalk => "Mountainwalk",
@@ -810,6 +831,7 @@ pub struct Catalog {
     registered_decks: Vec<RegisteredDeck>,
     emblems: Vec<EmblemDefinition>,
     tracks_upkeep_boundaries: bool,
+    pub(crate) tracks_permanent_activations: bool,
 }
 
 type EffectIndex = BTreeMap<
@@ -875,6 +897,26 @@ impl Catalog {
     }
 
     fn decode_verified(bytes: &[u8], expected: CapabilityProfile) -> Result<Self, ArtifactError> {
+        // Recursive operation variants can exhaust the small Windows debug
+        // caller stack during serde decoding. Keep the exact same validation
+        // and recursion limits as the release and browser paths.
+        #[cfg(all(windows, debug_assertions))]
+        {
+            std::thread::scope(|scope| {
+                std::thread::Builder::new()
+                    .name("native-pack-decode".into())
+                    .stack_size(16 * 1024 * 1024)
+                    .spawn_scoped(scope, || Self::decode_pack(bytes, expected))
+                    .map_err(|e| ArtifactError::new(format!("Cannot start pack decoder: {e}")))?
+                    .join()
+                    .unwrap_or_else(|e| std::panic::resume_unwind(e))
+            })
+        }
+        #[cfg(not(all(windows, debug_assertions)))]
+        Self::decode_pack(bytes, expected)
+    }
+
+    fn decode_pack(bytes: &[u8], expected: CapabilityProfile) -> Result<Self, ArtifactError> {
         #[derive(Deserialize)]
         struct Header {
             schema_version: u16,
@@ -951,6 +993,7 @@ impl Catalog {
             profile,
             pack_fingerprint: pack.fingerprint,
             provenance: pack.provenance,
+            tracks_permanent_activations: tracks_permanent_activations(&pack.cards),
             cards: pack.cards,
             card_index,
             ability_index,
@@ -1423,6 +1466,14 @@ fn validate_emblems(
     Ok(())
 }
 
+fn tracks_permanent_activations(cards: &[CardDefinition]) -> bool {
+    cards.iter().flat_map(|card| &card.abilities).any(|ability| {
+        matches!(&ability.kind, AbilityKind::Triggered { event }
+            if event.subscriptions().iter().any(|sub| matches!(sub.timing,
+                crate::game::events::Timing::PermanentAbilityActivated { .. })))
+    })
+}
+
 fn index_pack_cards(
     cards: &[CardDefinition],
     schema_version: u16,
@@ -1492,6 +1543,7 @@ fn prepare_synthetic_catalog(
         profile,
         pack_fingerprint: "0".repeat(64),
         provenance,
+        tracks_permanent_activations: tracks_permanent_activations(&cards),
         cards,
         card_index,
         ability_index,

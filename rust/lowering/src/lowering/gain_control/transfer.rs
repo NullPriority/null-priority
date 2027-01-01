@@ -153,25 +153,30 @@ pub(crate) fn lower_exchange_permanent_control(
     Ok(Operation::ExchangePermanentControl { left, right })
 }
 
-/// Validated fail-closed handler for `restore_owner_control` (4 corpus nodes).
+/// Restore custody of the creatures present when this untargeted effect resolves.
 pub(crate) fn lower_restore_owner_control(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if str_field(map, "op") != Some("restore_owner_control") {
-        return Err(err("expected `restore_owner_control` opcode"));
+    require_exact_keys(map, &["op", "schema_version", "scope", "source"], "restore_owner_control")?;
+    if ctx.schema_version != 6
+        || !targets.is_empty()
+        || str_field(map, "op") != Some("restore_owner_control")
+        || str_field(map, "scope") != Some("creatures")
+        || str_field(map, "source") != Some("$source")
+        || map["schema_version"].as_u64() != Some(1)
+        || !ctx.has_capability("continuous.control.fixed_owner_restoration")
+        || !ctx.has_capability("continuous.control.fixed_resolution")
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.active_zone == "battlefield"
+                && matches!(ability.event.as_str(), "step.begin" | "activate")
+        })
+    {
+        return Err(err("RestoreOwnerControl requires an untargeted creature restoration"));
     }
-    require_exact_keys(
-        map,
-        &["op", "schema_version", "scope", "source"],
-        "restore_owner_control",
-    )?;
-    let scope = str_field(map, "scope").unwrap_or("unknown");
-    Err(err(format!(
-        "unsupported effect instruction opcode `restore_owner_control` (scope `{scope}`): missing Operation::RestoreOwnerControl"
-    )))
+    Ok(Operation::RestoreCreatureControlToOwners)
 }
 
 #[cfg(test)]
@@ -226,6 +231,27 @@ mod tests {
 
     fn as_map(v: &Value) -> &Map<String, Value> {
         v.as_object().expect("test json must be object")
+    }
+
+    #[test]
+    fn restore_creature_control_checks_source_scope_and_capabilities() {
+        let node = json!({"op":"restore_owner_control","schema_version":1,"scope":"creatures","source":"$source"});
+        for event in ["step.begin", "activate"] {
+            let (rec, prog) = make_ctx_data(event, "battlefield", &[
+                "continuous.control.fixed_owner_restoration", "continuous.control.fixed_resolution",
+            ], vec![node.clone()]);
+            let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+            let lower = |v: &Value| lower_restore_owner_control(&ctx, as_map(v), &[], &mut vec![]);
+            assert_eq!(lower(&node).unwrap(), Operation::RestoreCreatureControlToOwners);
+            for (key, value) in [
+                ("scope", json!("permanents")), ("source", json!("$target.0")),
+                ("schema_version", json!(2)), ("untap", json!(true)),
+            ] {
+                let mut bad = node.clone();
+                bad[key] = value;
+                assert!(lower(&bad).is_err());
+            }
+        }
     }
 
     #[test]

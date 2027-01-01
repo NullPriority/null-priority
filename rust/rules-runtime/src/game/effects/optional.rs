@@ -213,6 +213,26 @@ pub(crate) fn answer_from_mana(answer: &ResolutionPaymentAnswer) -> OptionalAnsw
     }
 }
 
+pub(super) fn retarget_declined(state: &State, entry: &StackEntry) -> Result<bool, Error> {
+    use crate::game::scheduler;
+    let mut declined = false;
+    for row in events::journal(state) {
+        let events::EventKind::Scheduler(scheduler::SchedulerEvent::RetargetPaymentDeclined {
+            payer, resolver, stack,
+        }) = &row.kind else { continue };
+        if *resolver != entry.id { continue; }
+        if declined || row.cause.is_none() || row.cause != entry.public_announcement
+            || entry.object.targets != [crate::game::wire::Target::Stack { stack: *stack }]
+            || !scheduler::stack(state).iter().any(|spell| spell.id == *stack
+                && spell.object.kind == scheduler::StackKind::Spell && spell.object.controller == *payer)
+        {
+            return Err(invalid_state("Invalid retarget payment decline receipt"));
+        }
+        declined = true;
+    }
+    Ok(declined)
+}
+
 /// Held prompt state for `Operation::OfferOptionalManaPayment`.
 /// Anchors the exact `InstructionPath` and resolution mana request across suspend/resume.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -342,6 +362,11 @@ impl OptionalManaRequest {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<(), Error> {
+        if path::operation_at(catalog, entry, &self.path)?.is_retarget_payment()
+            && retarget_declined(state, entry)?
+        {
+            return Err(invalid_state("Already declined retarget payment cannot be restored"));
+        }
         let Operation::OfferOptionalManaPayment {
             payer,
             price,
@@ -456,7 +481,27 @@ impl OptionalManaRequest {
                 "optional mana payment requires a non-empty then or else body",
             ));
         }
+        if actual.is_retarget_payment() && retarget_declined(state, entry)? {
+            return Err(invalid_state("Retarget payment has already been declined"));
+        }
         let outcome = self.commit_payment(state, catalog, entry, payer, price, selection)?;
+        if actual.is_upkeep_loss_payment() && outcome == OptionalManaOutcome::Declined {
+            if self.request.payer != entry.object.controller || !self.path.children().is_empty() {
+                return Err(invalid_state("upkeep payment lost its original controller or instruction"));
+            }
+            return Ok(EffectProgress::Complete(InstructionOutcome::ControllerLoses));
+        }
+        if actual.is_retarget_payment() && outcome == OptionalManaOutcome::Declined {
+            let [crate::game::wire::Target::Stack { stack }] = entry.object.targets.as_slice()
+                else { return Err(invalid_state("Retarget payment lost its stack target")); };
+            let announcement = entry.public_announcement
+                .ok_or_else(|| invalid_state("Retarget payment lost its announcement"))?;
+            events::emit_caused(state, announcement, events::EventKind::Scheduler(
+                crate::game::scheduler::SchedulerEvent::RetargetPaymentDeclined {
+                    payer: self.request.payer, resolver: entry.id, stack: *stack,
+                },
+            ))?;
+        }
         let selected_body = match outcome {
             OptionalManaOutcome::Paid => then_body.as_slice(),
             OptionalManaOutcome::Declined => else_body.as_slice(),

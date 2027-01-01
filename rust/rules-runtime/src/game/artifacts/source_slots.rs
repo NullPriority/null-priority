@@ -68,13 +68,37 @@ pub(crate) enum SlotRepresentation {
         amount: i32,
         wire_sha256: String,
     },
+    DerivativeAbility {
+        parent: String,
+        token: String,
+        child: DerivativeAbilityKind,
+        wire_sha256: String,
+    },
     SpellGrantedTrigger {
         parent: String,
+        wire_sha256: String,
+    },
+    PrintedCombatTrigger {
+        keyword: PrintedCombatKeyword,
         wire_sha256: String,
     },
     CastCost {
         ability: String,
         price: super::ManaCost,
+    },
+    RepeatableCastPrice {
+        ability: String,
+        price: super::ManaCost,
+        spell_wire_sha256: String,
+    },
+    DiscardSquadPrice {
+        wire_sha256: String,
+        spell_wire_sha256: String,
+    },
+    NonlegendaryPartnerWith {
+        companion: String,
+        partner: String,
+        wire_sha256: String,
     },
     DerivedStat {
         power_sha256: Option<String>,
@@ -85,9 +109,367 @@ pub(crate) enum SlotRepresentation {
         color_sha256: String,
         excluded: Option<super::ManaColor>,
     },
+    /// A checked source line whose static components have distinct native owners.
+    StaticComposition {
+        composition: StaticComposition,
+        wire_sha256: Vec<String>,
+    },
     CyclingCatalog {
         ability: String,
     },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StaticComposition {
+    AttachedActivationAndUntap,
+    AttachedStatsAndUntap,
+    AttachedAbilityRemovalAndUntap,
+    AttachedStatsAndSpellProhibition,
+    AttachedCombatAndActivation,
+    AttachedToughnessAssignment,
+    DefenderToughnessAssignment,
+    PlayerAndHumanHexproof,
+    PlayerAndPlaneswalkerCreatureHexproof,
+    ReadAheadLore,
+}
+
+impl StaticComposition {
+    fn suffixes(self) -> &'static [&'static str] {
+        match self {
+            Self::AttachedActivationAndUntap
+            | Self::AttachedStatsAndUntap
+            | Self::AttachedAbilityRemovalAndUntap => &["attached-untap-restraint"],
+            Self::AttachedStatsAndSpellProhibition => &["attached-target-prohibition"],
+            Self::AttachedCombatAndActivation => &["attached-activation-rule"],
+            Self::AttachedToughnessAssignment | Self::DefenderToughnessAssignment =>
+                &["toughness-assignment"],
+            Self::PlayerAndHumanHexproof => &["hexproof-grant:0"],
+            Self::PlayerAndPlaneswalkerCreatureHexproof => &["hexproof-grant:0", "hexproof-grant:1"],
+            Self::ReadAheadLore => &["intrinsic-lore"],
+        }
+    }
+}
+
+fn is_static_composition_child(key: &str, card_id: &str) -> bool {
+    let prefix = format!("{card_id}:static:front:n");
+    let Some((line, suffix)) = key.strip_prefix(&prefix).and_then(|key| key.split_once(':')) else {
+        return false;
+    };
+    line.parse::<u32>().is_ok_and(|line| line > 0) && matches!(suffix,
+        "attached-untap-restraint" | "attached-target-prohibition" | "attached-activation-rule"
+        | "toughness-assignment" | "hexproof-grant:0" | "hexproof-grant:1" | "intrinsic-lore")
+}
+
+pub(crate) fn static_composition_members<'a>(
+    card: &'a CardDefinition,
+    key: &str,
+    face: &str,
+    line: u32,
+    composition: StaticComposition,
+    version: u16,
+) -> Option<Vec<&'a AbilityDefinition>> {
+    if version != 6 || line == 0 || face != "front" || card.token
+        || primary_slot_face(card, version).ok()? != face
+        || key != format!("{}:static:front:n{line}", card.id)
+    {
+        return None;
+    }
+    let parent = card.abilities.iter().position(|ability| ability.id == key)?;
+    let mut members = vec![&card.abilities[parent]];
+    for (index, suffix) in composition.suffixes().iter().enumerate() {
+        let expected = format!("{key}:{suffix}");
+        let child = if composition == StaticComposition::ReadAheadLore {
+            // The intrinsic entry baseline is appended after printed chapters.
+            card.abilities[parent + 1..].iter().find(|a| a.id == expected)?
+        } else {
+            card.abilities.get(parent + index + 1).filter(|a| a.id == expected)?
+        };
+        members.push(child);
+    }
+    if members.iter().any(|a| !a.has_no_extras() || !a.targets.is_empty()
+        || !a.target_groups.is_empty() || a.has_mode_shape())
+        || !valid_static_composition(card, composition, &members)
+    {
+        return None;
+    }
+    Some(members)
+}
+
+fn valid_static_composition(
+    card: &CardDefinition,
+    composition: StaticComposition,
+    members: &[&AbilityDefinition],
+) -> bool {
+    use super::continuous::AttachedFormChange;
+    use super::entry::IntrinsicCounterType;
+    use super::target_prohibition::{
+        TargetProhibitionAffected, TargetProhibitionControllerRelation, TargetProhibitionSourceKind,
+    };
+    use super::{
+        AbilityKind, AttachedActivationScope, ControllerRelation, CounterKind, EntryRule,
+        ObjectPredicate, PlayerTargetProtection, RecipientBinding, ToughnessAssignmentScope,
+        UntapStepRule, UntapStepRuleKind,
+    };
+    use crate::game::combat::declaration_rules::DeclarationRestriction;
+    use crate::game::layers::Modifier;
+    use crate::game::state::Zone;
+
+    let aura = card.has_type(CardType::Enchantment) && card.aura_enchant.is_some()
+        && card.subtypes.iter().any(|ty| ty == "aura");
+    let equipment = card.has_type(CardType::Artifact)
+        && card.subtypes.iter().any(|ty| ty == "equipment");
+    let any = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+    let creature = ObjectPredicate { types_all: vec![CardType::Creature], ..any.clone() };
+    let attached = |predicate: &ObjectPredicate| RecipientBinding::AttachedObject {
+        predicate: predicate.clone(),
+    };
+    let untap = |filter: Option<ObjectPredicate>| UntapStepRule::new(
+        UntapStepRuleKind::ProhibitAttached { filter, source_must_be_untapped: false },
+    );
+    let stats = |modifier: &super::ContinuousModifier| {
+        modifier.recipients == attached(&creature)
+            && modifier.modifier == (Modifier {
+                power: modifier.modifier.power,
+                toughness: modifier.modifier.toughness,
+                ..Default::default()
+            })
+    };
+    let parent = &members[0].kind;
+    let child = &members[1].kind;
+    match (composition, parent, child) {
+        (StaticComposition::AttachedActivationAndUntap,
+            AbilityKind::AttachedActivationRule { scope: AttachedActivationScope::All },
+            AbilityKind::UntapStepRule { rule }) => aura && *rule == untap(None),
+        (StaticComposition::AttachedStatsAndUntap,
+            AbilityKind::Continuous { modifier }, AbilityKind::UntapStepRule { rule }) =>
+            (aura || equipment) && stats(modifier) && *rule == untap(Some(creature.clone())),
+        (StaticComposition::AttachedAbilityRemovalAndUntap,
+            AbilityKind::QualifiedContinuous { modifier }, AbilityKind::UntapStepRule { rule }) => {
+            aura && modifier.form_changes == [AttachedFormChange::RemoveAllAbilities]
+                && ((modifier.base.recipients == attached(&any) && *rule == untap(None))
+                    || (modifier.base.recipients == attached(&creature)
+                        && *rule == UntapStepRule::new(UntapStepRuleKind::ProhibitAttachedCreatureAlways)))
+        }
+        (StaticComposition::AttachedStatsAndSpellProhibition,
+            AbilityKind::Continuous { modifier }, AbilityKind::TargetProhibition { rule }) => {
+            aura && stats(modifier) && matches!(rule.restrictions.as_slice(), [r]
+                if r.schema_version == 1 && r.affected == TargetProhibitionAffected::AttachedCreature
+                    && r.controller_relation == TargetProhibitionControllerRelation::Any
+                    && r.kinds == [TargetProhibitionSourceKind::Spell] && r.colors_any.is_empty()
+                    && r.colors_none.is_empty() && r.types_all.is_empty() && r.subtypes_all.is_empty()
+                    && !r.excludes_other_auras)
+        }
+        (StaticComposition::AttachedCombatAndActivation,
+            AbilityKind::QualifiedContinuous { modifier },
+            AbilityKind::AttachedActivationRule { scope: AttachedActivationScope::All }) =>
+            aura && modifier.base.recipients == attached(&creature)
+                && modifier.condition.is_none() && modifier.declaration_rules == [DeclarationRestriction::CantAttack, DeclarationRestriction::CantBlock],
+        (StaticComposition::AttachedToughnessAssignment,
+            AbilityKind::Continuous { modifier }, AbilityKind::ToughnessAssignment { rule }) =>
+            aura && stats(modifier) && modifier.modifier.power == 0 && modifier.modifier.toughness == 2
+                && rule.scope == ToughnessAssignmentScope::Attached && rule.predicate == creature
+                && !rule.during_controller_turn && !rule.toughness_greater_than_power,
+        (StaticComposition::DefenderToughnessAssignment,
+            AbilityKind::QualifiedContinuous { modifier }, AbilityKind::ToughnessAssignment { rule }) => {
+            let defender = ObjectPredicate { keywords_all: vec![Keyword::Defender], ..creature };
+            let controlled = ObjectPredicate { controller: ControllerRelation::ContextController, ..defender.clone() };
+            card.has_type(CardType::Creature) && rule.scope == ToughnessAssignmentScope::Controller
+                && rule.predicate == defender && !rule.during_controller_turn
+                && !rule.toughness_greater_than_power
+                && modifier.base.recipients == (RecipientBinding::Battlefield { predicate: controlled })
+                && modifier.declaration_rules == [DeclarationRestriction::CanAttackWithDefender]
+        }
+        (StaticComposition::PlayerAndHumanHexproof | StaticComposition::PlayerAndPlaneswalkerCreatureHexproof,
+            AbilityKind::ControllerPlayerTargetProtection { protection: PlayerTargetProtection::Hexproof }, _) => {
+            let base = ObjectPredicate { controller: ControllerRelation::ContextController, ..any };
+            let expected = if composition == StaticComposition::PlayerAndHumanHexproof {
+                vec![ObjectPredicate { subtypes_any: vec!["human".into()], ..base }]
+            } else {
+                vec![
+                    ObjectPredicate { types_all: vec![CardType::Planeswalker], ..base.clone() },
+                    ObjectPredicate { types_all: vec![CardType::Creature], exclude_source: true, ..base },
+                ]
+            };
+            members[1..].iter().zip(expected).all(|(grant, predicate)| matches!(&grant.kind,
+                AbilityKind::Continuous { modifier } if
+                    modifier.recipients == (RecipientBinding::Battlefield { predicate })
+                        && modifier.modifier == (Modifier { keywords: vec![Keyword::Hexproof],
+                            ..Default::default() })))
+        }
+        (StaticComposition::ReadAheadLore, AbilityKind::Entry { rule: EntryRule::ReadAhead { .. } },
+            AbilityKind::Entry { rule: EntryRule::IntrinsicCounter {
+                counter: CounterKind::Lore, amount: 1, required_type: Some(IntrinsicCounterType::Saga),
+            } }) => card.has_type(CardType::Enchantment) && card.subtypes.iter().any(|ty| ty == "saga"),
+        _ => false,
+    }
+}
+
+/// A single printed combat keyword compiled into an executable trigger.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintedCombatKeyword {
+    Bushido,
+    Dethrone,
+    Melee,
+    Mentor,
+    Training,
+}
+
+impl PrintedCombatKeyword {
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::Bushido => "bushido",
+            Self::Dethrone => "dethrone",
+            Self::Melee => "melee",
+            Self::Mentor => "mentor",
+            Self::Training => "training",
+        }
+    }
+
+    fn matches(self, ability: &AbilityDefinition) -> bool {
+        use super::{AbilityKind, CounterKind, Operation, TargetRequirement, TriggerEvent};
+        use crate::game::events::{AttackSubject, BlockSubject, Cardinality, SourceRoster, Subscription, Timing};
+        if ability.costs.is_some() || ability.has_mode_shape() || !ability.target_groups.is_empty() {
+            return false;
+        }
+        let AbilityKind::Triggered { event } = &ability.kind else {
+            return false;
+        };
+        if self == Self::Mentor {
+            return matches!(event, TriggerEvent::SelfAttacked)
+                && matches!(ability.targets.as_slice(), [TargetRequirement::MentorAttackingCreature])
+                && matches!(ability.instructions.as_slice(), [Operation::AddCounters {
+                    target: 0, kind: CounterKind::PlusOnePlusOne, count: 1,
+                }]);
+        }
+        if !ability.targets.is_empty() {
+            return false;
+        }
+        let TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing,
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        }) = event else {
+            return false;
+        };
+        let body = ability.instructions.as_slice();
+        match (self, timing, body) {
+            (Self::Bushido, Timing::Block { subject: BlockSubject::SourceBlocksOrBecomesBlocked },
+                [Operation::ModifySource { modifier }]) => {
+                    modifier.power > 0 && *modifier == crate::game::layers::Modifier {
+                        power: modifier.power,
+                        toughness: modifier.power,
+                        ..Default::default()
+                    }
+                }
+            (Self::Melee, Timing::Attack { subject: AttackSubject::Source },
+                [Operation::ModifySourcePerDistinctDefendingPlayer]) => true,
+            (Self::Training, Timing::Attack { subject: AttackSubject::SourceWithStrongerCoAttacker },
+                [Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count: 1 }])
+            | (Self::Dethrone, Timing::Attack { subject: AttackSubject::SourceAttackingMostLife },
+                [Operation::AddSourceCounters { kind: CounterKind::PlusOnePlusOne, count: 1 }]) => true,
+            _ => false,
+        }
+    }
+}
+
+/// Executable child of one source-authenticated token creation.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DerivativeAbilityKind {
+    Triggered,
+    EquipmentStatic,
+    EquipmentEquip,
+}
+
+impl DerivativeAbilityKind {
+    pub fn source_ability_id(self, face: &str, line: u32) -> String {
+        match self {
+            Self::Triggered => format!("trigger:{face}:n{line}:granted:token:1"),
+            Self::EquipmentStatic => format!("static:{face}:n{line}:token:1"),
+            Self::EquipmentEquip => format!("ability:granted:{face}:n{line}:token:2"),
+        }
+    }
+
+    /// Return the sole ability index of this role in the declared derivative.
+    pub fn child_index(self, token: &super::TokenDefinition, key: &str) -> Option<usize> {
+        use super::{AbilityKind, Operation};
+        match (self, token.abilities.as_slice()) {
+            (Self::Triggered, [child])
+                if matches!(child.kind, AbilityKind::Triggered { .. })
+                    && (child.id == format!("{}:granted:{key}", token.id)
+                        || (child.id == format!("{}:departure", token.id)
+                            && child.instructions == [Operation::Damage { amount: 2, target: 0 }])
+                        || (child.id == format!("{}:triggered:0", token.id)
+                            && child.instructions == [Operation::GainLife { amount: 1 }])) => Some(0),
+            (Self::EquipmentStatic | Self::EquipmentEquip, [attached, equip])
+                if token.subtypes == ["equipment"]
+                    && matches!(attached.kind, AbilityKind::Continuous { .. }
+                        | AbilityKind::QualifiedContinuous { .. })
+                    && attached.id == format!("{}:static:0", token.id)
+                    && equip.id == format!("{}:activated:1", token.id)
+                    && ordinary_equip_flag(equip) =>
+            {
+                Some(usize::from(self == Self::EquipmentEquip))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn creator_root(self, creator: &AbilityDefinition, token: &str) -> Option<usize> {
+        use super::{AbilityKind, Operation};
+        use super::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+        use super::recipient::RegenerationPolicy;
+
+        if creator.has_mode_shape() { return None; }
+        let root = match (self, &creator.kind, creator.instructions.as_slice()) {
+            (Self::Triggered, AbilityKind::Spell | AbilityKind::Activated { .. }
+                | AbilityKind::Triggered { .. }, [Operation::CreateToken { token: id, .. }])
+                if id == token => 0,
+            (Self::Triggered, AbilityKind::Spell, [Operation::CreateTokenAmount { token: id, .. }])
+                if id == token => 0,
+            (Self::Triggered, AbilityKind::Spell, [
+                Operation::DestroyTargets {
+                    targets, regeneration: RegenerationPolicy::Allowed, announced_target_count: true,
+                },
+                Operation::CreateTokenAmount {
+                    token: id, amount: AmountExpr::Adjusted {
+                        expr, arithmetic: AmountArithmetic {
+                            multiplier: 2, offset: 0, divisor: None, rounding: None,
+                        },
+                    },
+                    recipient: None, tapped: false, attacking: false, cleanup: None,
+                },
+            ]) if id == token && targets.is_empty()
+                && **expr == AmountExpr::Captured(BoundAmountRef::AnnouncedX)
+                && creator.costs.as_ref().is_some_and(|cost| cost.x_units == 2) => 1,
+            (Self::EquipmentStatic | Self::EquipmentEquip, AbilityKind::Triggered { .. },
+                [Operation::CreateToken { token: id, count: 1, .. }]) if id == token => 0,
+            _ => return None,
+        };
+        // The flat address encodes the parent and root in the token ID.
+        let path = super::derivative_address::require_derivative_path(token, &creator.id, 6, None).ok()?;
+        (path.root() == root).then_some(root)
+    }
+
+    pub fn parent_line_matches(self, creator: &AbilityDefinition, parent_line: u32, line: u32) -> bool {
+        parent_line > 0 && (parent_line == line
+            || (self == Self::Triggered && paid_power_token_creator(creator)
+                && parent_line.checked_add(1) == Some(line)))
+    }
+}
+
+fn paid_power_token_creator(creator: &AbilityDefinition) -> bool {
+    use super::quantity::{AmountExpr, BoundAmountRef, PaidObjectCharacteristic};
+    matches!(creator.kind, super::AbilityKind::Spell)
+        && matches!(creator.instructions.as_slice(), [super::Operation::CreateTokenAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::PaidObject {
+                characteristic: PaidObjectCharacteristic::Power, ..
+            }), recipient: None, tapped: false, attacking: false, cleanup: None, ..
+        }])
 }
 
 fn is_admitted_slot_face(face_id: &str, version: u16) -> bool {
@@ -179,9 +561,8 @@ pub(crate) fn implicit_spell_id(
     Ok(format!("{}:spell:{face}", card.id))
 }
 
-/// Only the two reviewed flat scheduled spell forms synthesize a native
-/// sibling. The generated key is checked against the actual instruction
-/// position, and both independent wire hashes remain mandatory.
+/// Flat spell schedules share the same source-slot ownership checks. The
+/// companion must keep the timing, binding and result of the native schedule.
 fn verify_scheduled_spell(
     spell: &AbilityDefinition,
     companion: &AbilityDefinition,
@@ -203,8 +584,31 @@ fn verify_scheduled_spell(
         return false;
     }
     match (prelude, timing) {
-        (Operation::ModifyTargetDynamic { target: 0, .. }, DelayedScheduleTiming::NextAnyUpkeep) =>
+        (Operation::ModifyTargetDynamic { target: 0, .. } | Operation::BecomeBlocked { target: 0 },
+            DelayedScheduleTiming::NextAnyUpkeep) =>
             matches!(companion.instructions.as_slice(), [Operation::Draw { amount: 1 }]),
+        (Operation::DestructionBatch { .. }
+            | Operation::Library { instruction: super::LibraryInstruction::Selection {
+                selection: super::private_selection::LibrarySelection::SearchLibrary { .. },
+            } }
+            | Operation::CreateToken { count: 1, .. }
+            | Operation::CounterStackTarget { target: 0, destination: super::instruction::CounterTargetDestination::Graveyard },
+            DelayedScheduleTiming::NextOwnUpkeep) => {
+            use super::ManaColor;
+            let [payment @ Operation::OfferOptionalManaPayment { price, .. }] = companion.instructions.as_slice() else {
+                return false;
+            };
+            let (generic, color, count) = match prelude {
+                Operation::DestructionBatch { .. } => (2, ManaColor::Black, 1),
+                Operation::Library { .. } => (2, ManaColor::Green, 2),
+                Operation::CreateToken { .. } => (4, ManaColor::Red, 1),
+                Operation::CounterStackTarget { .. } => (3, ManaColor::Blue, 2),
+                _ => return false,
+            };
+            let mut colored = [0; 6];
+            colored[color.index()] = count;
+            *price == super::ManaCost { generic, colored } && payment.is_upkeep_loss_payment()
+        }
         (Operation::GrantCastPermission { grant: CastPermissionGrant::TemporaryTiming {
             scope: TemporaryCastTimingScope::SorcerySpells, until_controller_next_turn: false,
         } }, DelayedScheduleTiming::SameTurnNextSpellCast {
@@ -214,6 +618,75 @@ fn verify_scheduled_spell(
                 source: StackCopySource::EventSpellCopySource, target_mode: StackCopyTargetMode::Retarget,
             }
         )),
+        _ => false,
+    }
+}
+
+fn verify_scheduled_companion(parent: &AbilityDefinition, child: &AbilityDefinition, index: u32) -> bool {
+    use super::instruction::{
+        DelayedFixedObjectAction as Action, DelayedObjectBinding as Binding, DelayedScheduleTiming as Timing,
+        ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider, ExtraCombatUntapScope,
+    };
+    use super::{AbilityKind, ActivationResult, Operation, TriggerEvent};
+    use crate::game::events::{Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing as EventTiming, ZoneTiming};
+    use crate::game::state::Zone;
+
+    if child.id != format!("{}:delayed:{index}", parent.id)
+        || !matches!(child.kind, AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary })
+        || child.has_mode_shape() || child.costs.is_some()
+        || !child.targets.is_empty() || !child.target_groups.is_empty()
+        || parent.has_mode_shape() || !parent.target_groups.is_empty()
+    {
+        return false;
+    }
+    if matches!(parent.kind, AbilityKind::Spell) {
+        return index == 1 && verify_scheduled_spell(parent, child);
+    }
+    if !parent.targets.is_empty() {
+        return false;
+    }
+    let source_zone = |transition, intervening| matches!(&parent.kind,
+        AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember, limit: None,
+            intervening: guard,
+            timing: EventTiming::Zone { transition: step, subject: SubjectRelation::Source, .. },
+        }) } if *step == transition && *guard == intervening);
+    match (index, parent.instructions.as_slice(), child.instructions.as_slice()) {
+        (0, [Operation::ScheduleDelayedTrigger {
+            timing: Timing::NextEndStep, ability_id, bind_source: true,
+            object_binding: Some(Binding::SmallOwnedDeathArrival),
+        }], [Operation::OptionalControlled { optional }]) => {
+            ability_id == &child.id && parent.costs.is_none()
+                && matches!(&parent.kind, AbilityKind::Triggered { event } if event.is_small_owned_death())
+                && optional.actor == super::RecipientRef::Controller
+                && matches!(optional.body.as_slice(), [Operation::ApplyDelayedReferredObject {
+                    action: Action::ReturnWhileSourcePresent,
+                }])
+        }
+        (0, [Operation::ScheduleDelayedTrigger {
+            timing: Timing::NextEndStep, ability_id, bind_source: false,
+            object_binding: Some(Binding::SourceDeathArrival),
+        }], [Operation::ApplyDelayedReferredObject { action: Action::ReturnDeathArrivalToOwnerHand }]) =>
+            ability_id == &child.id && source_zone(ZoneTiming::PutIntoGraveyard, None),
+        (0, [Operation::ScheduleDelayedTrigger {
+            timing: Timing::NextEndStep, ability_id, bind_source: false,
+            object_binding: Some(Binding::PaidSacrificeArrival),
+        }], [Operation::ApplyDelayedReferredObject { action: Action::ReturnSacrificeArrivalToOwnerBattlefield }]) =>
+            ability_id == &child.id && matches!(&parent.kind, AbilityKind::Activated { activation }
+                if activation.result == ActivationResult::Stack),
+        (1, [Operation::GainLife { amount: 2 }, Operation::ScheduleDelayedTrigger {
+            timing: Timing::NextEndStep, ability_id, bind_source: true, object_binding: None,
+        }], [Operation::MoveSourceToOwnerZone { destination: Zone::Hand, position: None }]) =>
+            ability_id == &child.id && matches!(parent.kind,
+                AbilityKind::Triggered { event: TriggerEvent::SelfDiscardedByOpponentEffect }),
+        (0, [Operation::Sequence { body }], [Operation::UntapControlledCreaturesOnAttack]) =>
+            source_zone(ZoneTiming::Enter, Some(InterveningCondition::ControllerOwnMainPhase))
+                && matches!(body.as_slice(), [Operation::ScheduleExtraCombat { plan: ExtraCombatPlan {
+                    untap: ExtraCombatUntapScope::None, phase_mode: ExtraCombatPhaseMode::CombatAndMainAfterOwnMain,
+                    rider: ExtraCombatRider::None,
+                }}, Operation::ScheduleDelayedTrigger {
+                    timing: Timing::SameTurnNextAttack, ability_id, bind_source: false, object_binding: None,
+                }] if ability_id == &child.id),
         _ => false,
     }
 }
@@ -336,14 +809,70 @@ fn validate_slot_header<'a>(
 }
 
 fn empty_x_body(ability: &AbilityDefinition) -> bool {
-    ability.targets.is_empty()
-        && ability.target_groups.is_empty()
+    ability.targets.is_empty() && empty_spell_body_without_targets(ability)
+}
+
+fn empty_spell_body_without_targets(ability: &AbilityDefinition) -> bool {
+    ability.target_groups.is_empty()
         && ability.instructions.is_empty()
         && ability.modes.is_empty()
         && ability.mode_count.is_none()
         && ability.min_modes.is_none()
         && ability.max_modes.is_none()
         && !ability.allow_repeat_modes
+}
+
+fn printed_x_source_kind(card: &CardDefinition, ability: &AbilityDefinition) -> Option<&'static str> {
+    use super::quantity::{AmountExpr, BoundAmountRef};
+    use super::{AbilityKind, CounterKind, EntryRule, Operation, TargetRequirement, TriggerEvent};
+    if ability.costs.is_some() || ability.has_mode_shape() || !ability.target_groups.is_empty() {
+        return None;
+    }
+    match (&ability.kind, ability.instructions.as_slice(), ability.targets.as_slice()) {
+        (AbilityKind::Entry { rule }, [], [])
+            if card.aura_enchant.is_none() && matches!(rule,
+                EntryRule::DynamicCounters { amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                    coefficient: 1, offset: 0, .. }
+                | EntryRule::Sunburst { counter: CounterKind::Charge }
+                | EntryRule::MeasuredCounters { measure: super::entry::EntryCounterMeasure::ManaSpent }
+            ) => Some("static"),
+        (AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield },
+            [Operation::DamageAmount { amount: AmountExpr::Captured(BoundAmountRef::SourceEntryX), target: 0 }],
+            [TargetRequirement::AnyTarget | TargetRequirement::OpponentPlayer])
+            if card.aura_enchant.is_none() => Some("trigger"),
+        (AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield },
+            [Operation::CounterEnchantedPermanentByEntryX], [])
+            if card.aura_enchant.is_some() => Some("trigger"),
+        _ => None,
+    }
+}
+
+fn verifies_discard_squad(ability: &AbilityDefinition, spell: &AbilityDefinition) -> bool {
+    use crate::game::events::{Cardinality, SourceRoster, Timing};
+    use super::cost::{CostSlotId, PaidEntryCopyCostSpec, PaidEntryCopyKeyword, RepeatableAddon};
+    use super::instruction::CopySpecOrigin;
+    use super::quantity::{AmountExpr, BoundAmountRef};
+    use super::{AbilityKind, CostSpec, ManaCost, Operation, TriggerEvent};
+    let slot = CostSlotId(0);
+    matches!(&ability.kind, AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }
+        if sub.source == SourceRoster::Battlefield && sub.cardinality == Cardinality::EachMember
+            && sub.limit.is_none() && sub.intervening.is_none()
+            && matches!(&sub.timing, Timing::PaidEntryCopyEntry { instance_id } if *instance_id == ability.id))
+        && !ability.has_mode_shape() && ability.costs.is_none()
+        && ability.targets.is_empty() && ability.target_groups.is_empty()
+        && matches!(ability.instructions.as_slice(), [Operation::CreateTokenCopy {
+            target: 0, amount: AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount),
+            recipient: None, tapped: false, attacking: false, cleanup: None,
+            origin: CopySpecOrigin::Source, copy_exception: None, temporary_keywords, keyword_duration: None,
+        }] if temporary_keywords.is_empty())
+        && matches!(spell.kind, AbilityKind::Spell) && empty_x_body(spell)
+        && spell.costs.as_ref() == Some(&CostSpec {
+            addons: vec![RepeatableAddon { slot, mana: ManaCost { generic: 1, colored: [0; 6] } }],
+            paid_entry_copy: Some(PaidEntryCopyCostSpec {
+                instance_id: ability.id.clone(), keyword: PaidEntryCopyKeyword::SquadWithDiscard, slot,
+            }),
+            ..CostSpec::default()
+        })
 }
 
 impl CardSlots {
@@ -358,6 +887,8 @@ impl CardSlots {
         let mut represented = BTreeSet::new();
         let mut source_keys = BTreeSet::new();
         let mut printed_x = None;
+        let mut repeatable_spell = None;
+        let mut discard_squad = false;
         let mut keywords = BTreeSet::new();
         let mut enchant = None;
         let mut equip = false;
@@ -426,6 +957,7 @@ impl CardSlots {
             if on_secondary && !matches!(&slot.representation,
                 SlotRepresentation::Ability { .. }
                     | SlotRepresentation::TokenGrantedTrigger { .. }
+                    | SlotRepresentation::DerivativeAbility { .. }
                     | SlotRepresentation::PrintedKeywords { equip: false, .. })
             {
                 return Err(invalid("unsupported secondary source representation"));
@@ -435,26 +967,24 @@ impl CardSlots {
                 SlotRepresentation::PrintedXEntry {
                     printed_mana, x_units, wire_sha256, spell_wire_sha256,
                 } => {
-                    use super::quantity::{AmountExpr, BoundAmountRef};
                     let line = slot.source_line.ok_or_else(|| invalid("printed X entry lacks a source line"))?;
                     let spell_id = format!("{}:spell:front", card.id);
                     let (entry, raw_entry) = by_id.get(slot.key.as_str())
                         .ok_or_else(|| invalid("printed X entry lacks its exact ability"))?;
                     let (spell, raw_spell) = by_id.get(spell_id.as_str())
                         .ok_or_else(|| invalid("printed X entry lacks its synthesized spell"))?;
+                    let exact_spell_targets = match &card.aura_enchant {
+                        Some(enchant) => spell.targets == [enchant.target_requirement()],
+                        None => spell.targets.is_empty(),
+                    };
                     if version < 6 || !self.implicit_permanent_spell || printed_x.is_some()
                         || card.token || card.layout != super::CardLayout::Single
-                        || card.secondary_face.is_some() || card.aura_enchant.is_some()
-                        || slot.face_id != "front" || slot.key != format!("{}:static:front:n{line}", card.id)
+                        || card.secondary_face.is_some() || slot.face_id != "front"
+                        || !printed_x_source_kind(card, entry).is_some_and(|kind|
+                            slot.key == format!("{prefix}{kind}:front:n{line}"))
                         || card.mana_cost != Some(*printed_mana) || *x_units == 0
-                        || !matches!(&entry.kind, super::AbilityKind::Entry {
-                            rule: super::EntryRule::DynamicCounters {
-                                amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
-                                coefficient: 1, offset: 0, ..
-                            }
-                        })
-                        || entry.costs.is_some() || !empty_x_body(entry)
-                        || !matches!(&spell.kind, super::AbilityKind::Spell) || !empty_x_body(spell)
+                        || !matches!(&spell.kind, super::AbilityKind::Spell)
+                        || !empty_spell_body_without_targets(spell) || !exact_spell_targets
                         || spell.costs.as_ref() != Some(&super::CostSpec {
                             x_units: *x_units,
                             ..super::CostSpec::default()
@@ -467,6 +997,22 @@ impl CardSlots {
                     printed_x = Some(*x_units);
                     represented.insert(slot.key.as_str());
                 }
+                SlotRepresentation::StaticComposition { composition, wire_sha256 } => {
+                    let line = slot.source_line.ok_or_else(|| invalid("static composition lacks a source line"))?;
+                    let members = static_composition_members(
+                        card, &slot.key, &slot.face_id, line, *composition, version,
+                    ).ok_or_else(|| invalid("static composition differs from its exact typed source"))?;
+                    if members.len() != wire_sha256.len() {
+                        return Err(invalid("static composition digest inventory differs"));
+                    }
+                    for (member, digest) in members.into_iter().zip(wire_sha256) {
+                        let (_, raw) = by_id.get(member.id.as_str())
+                            .ok_or_else(|| invalid("static composition lacks original member wire"))?;
+                        if fingerprint(raw, "")? != *digest || !represented.insert(member.id.as_str()) {
+                            return Err(invalid("static composition member is duplicated or its wire differs"));
+                        }
+                    }
+                }
                 SlotRepresentation::Ability {
                     keywords: values,
                     equip: slot_equip,
@@ -478,6 +1024,9 @@ impl CardSlots {
                     let (definition, raw) = owned
                         .get(slot.key.as_str())
                         .ok_or_else(|| invalid("source slot lacks its exact native ability"))?;
+                    if is_static_composition_child(&slot.key, &card.id) {
+                        return Err(invalid("derived static component requires its composition source slot"));
+                    }
                     // The issuer hashes this exact JSON. Typed serde may expand omitted defaults.
                     if fingerprint(raw, "")? != *wire_sha256 || *slot_equip {
                         return Err(invalid(
@@ -543,6 +1092,27 @@ impl CardSlots {
                         return Err(invalid("token trigger differs from its exact activation source"));
                     }
                 }
+                SlotRepresentation::DerivativeAbility { parent, token, child, wire_sha256 } => {
+                    let Some(line) = slot.source_line else {
+                        return Err(invalid("derivative ability lacks its printed source line"));
+                    };
+                    let abilities = if on_secondary { &secondary_by_id } else { &by_id };
+                    let Some((creator, _)) = abilities.get(parent.as_str()) else {
+                        return Err(invalid("derivative ability lacks its face-local creator"));
+                    };
+                    let creation = self.slots.iter().find(|other| other.key == *parent
+                        && other.face_id == slot.face_id
+                        && matches!(other.representation, SlotRepresentation::Ability { .. }));
+                    if version != 6 || card.token
+                        || slot.key != format!("{}:{}", card.id, child.source_ability_id(&slot.face_id, line))
+                        || by_id.contains_key(slot.key.as_str()) || secondary_by_id.contains_key(slot.key.as_str())
+                        || !canonical_hex(wire_sha256, 64) || child.creator_root(creator, token).is_none()
+                        || !creation.and_then(|other| other.source_line)
+                            .is_some_and(|parent_line| child.parent_line_matches(creator, parent_line, line))
+                    {
+                        return Err(invalid("derivative ability differs from its exact creator source"));
+                    }
+                }
                 SlotRepresentation::SpellGrantedTrigger { parent, wire_sha256 } => {
                     let (spell, raw) = by_id.get(parent.as_str())
                         .ok_or_else(|| invalid("granted trigger lacks its parent spell"))?;
@@ -573,6 +1143,82 @@ impl CardSlots {
                         })
                     {
                         return Err(invalid("cast cost source lacks its linked resolving spell"));
+                    }
+                }
+                SlotRepresentation::RepeatableCastPrice { ability, price, spell_wire_sha256 } => {
+                    let line = slot.source_line.ok_or_else(|| invalid("repeatable price lacks a source line"))?;
+                    let (spell, raw) = by_id.get(ability.as_str())
+                        .ok_or_else(|| invalid("repeatable price lacks its spell"))?;
+                    if version != 6 || card.token || card.layout != super::CardLayout::Single
+                        || secondary.is_some() || slot.face_id != "front"
+                        || slot.key != format!("{prefix}static:front:n{line}")
+                        || *ability != format!("{prefix}spell:front") || by_id.contains_key(slot.key.as_str())
+                        || repeatable_spell.replace(ability.as_str()).is_some()
+                        || !matches!(spell.kind, super::AbilityKind::Spell)
+                        || spell.costs.as_ref() != Some(&super::CostSpec {
+                            addons: vec![super::cost::RepeatableAddon { slot: super::cost::CostSlotId(0), mana: *price }],
+                            ..super::CostSpec::default()
+                        })
+                        || fingerprint(raw, "")? != *spell_wire_sha256
+                    {
+                        return Err(invalid("repeatable cast price differs from its source"));
+                    }
+                }
+                SlotRepresentation::DiscardSquadPrice { wire_sha256, spell_wire_sha256 } => {
+                    let line = slot.source_line.ok_or_else(|| invalid("discard squad lacks a source line"))?;
+                    let (entry, raw_entry) = by_id.get(slot.key.as_str())
+                        .ok_or_else(|| invalid("discard squad lacks its entry trigger"))?;
+                    let spell_id = format!("{prefix}spell:front");
+                    let (spell, raw_spell) = by_id.get(spell_id.as_str())
+                        .ok_or_else(|| invalid("discard squad lacks its synthesized spell"))?;
+                    if version != 6 || !self.implicit_permanent_spell || card.token
+                        || card.layout != super::CardLayout::Single || secondary.is_some()
+                        || slot.face_id != "front" || slot.key != format!("{prefix}trigger:front:n{line}")
+                        || discard_squad || !verifies_discard_squad(entry, spell)
+                        || fingerprint(raw_entry, "")? != *wire_sha256
+                        || fingerprint(raw_spell, "")? != *spell_wire_sha256
+                    {
+                        return Err(invalid("discard squad differs from its exact paid entry trigger"));
+                    }
+                    discard_squad = true;
+                    represented.insert(slot.key.as_str());
+                }
+                SlotRepresentation::NonlegendaryPartnerWith { companion, partner, wire_sha256 } => {
+                    let line = slot.source_line.ok_or_else(|| invalid("partner-with lacks a source line"))?;
+                    let (trigger, raw) = by_id.get(companion.as_str())
+                        .ok_or_else(|| invalid("partner-with lacks its entry search"))?;
+                    if version != 6 || card.token || card.legendary || !card.has_type(CardType::Creature)
+                        || card.layout != super::CardLayout::Single || secondary.is_some()
+                        || slot.face_id != "front" || slot.key != format!("{prefix}static:front:n{line}")
+                        || *companion != format!("{prefix}trigger:front:n{line}")
+                        || by_id.contains_key(slot.key.as_str())
+                        || !matches!(&trigger.kind, super::AbilityKind::Triggered { event: super::TriggerEvent::SelfEnteredBattlefield })
+                        || trigger.costs.is_some() || trigger.has_mode_shape() || !trigger.target_groups.is_empty()
+                        || trigger.targets != [super::TargetRequirement::Player]
+                        || !matches!(trigger.instructions.as_slice(), [super::Operation::SearchTargetNamedLibrary {
+                            slot: 0, name, optional: true,
+                        }] if name == partner)
+                        || !self.slots.iter().any(|source| source.key == *companion && source.face_id == slot.face_id
+                            && source.source_line == Some(line) && matches!(source.representation, SlotRepresentation::Ability { .. }))
+                        || fingerprint(raw, "")? != *wire_sha256
+                    {
+                        return Err(invalid("nonlegendary partner-with differs from its exact entry search"));
+                    }
+                }
+                SlotRepresentation::PrintedCombatTrigger { keyword, wire_sha256 } => {
+                    let line = slot.source_line.ok_or_else(|| invalid("missing combat keyword source line"))?;
+                    let id = format!("{}:{}", slot.key, keyword.suffix());
+                    let (ability, raw) = by_id.get(id.as_str())
+                        .ok_or_else(|| invalid("missing printed combat keyword trigger"))?;
+                    if version != 6 || card.token || slot.face_id != "front"
+                        || slot.key != format!("{prefix}static:front:n{line}")
+                        || by_id.contains_key(slot.key.as_str())
+                        || self.slots.iter().any(|other| other.key == id)
+                        || !represented.insert(ability.id.as_str())
+                        || !keyword.matches(ability)
+                        || fingerprint(raw, "")? != *wire_sha256
+                    {
+                        return Err(invalid("printed combat keyword differs from its source or trigger"));
                     }
                 }
                 SlotRepresentation::DerivedStat { .. }
@@ -608,19 +1254,54 @@ impl CardSlots {
                             if power_sha256.is_none() && toughness_sha256.is_none() {
                                 return Err(invalid("empty defined stat source"));
                             }
+                            let mut linked_metric = None;
                             for (suffix, axis, digest) in [
                                 ("power", EffectiveStat::Power, power_sha256),
                                 ("toughness", EffectiveStat::Toughness, toughness_sha256),
                             ] {
                                 if let Some(hash) = digest {
-                                    if !matches!(&claim(suffix, hash)?.kind,
-                                        AbilityKind::StatDefinition { definition }
-                                            if definition.characteristic == axis && definition.validate().is_ok())
-                                    {
+                                    let AbilityKind::StatDefinition { definition } = &claim(suffix, hash)?.kind else {
+                                        return Err(invalid("stat source lacks its stat definition"));
+                                    };
+                                    if definition.characteristic != axis || definition.validate().is_err() {
                                         return Err(invalid("stat source axis differs from its definition"));
+                                    }
+                                    if let super::quantity::QueryDomain::LinkedOpponentDefinition(metric) =
+                                        definition.quantity.domain
+                                    {
+                                        use super::quantity::LinkedOpponentMetric;
+                                        let (both, offset) = match metric {
+                                            LinkedOpponentMetric::HandSize | LinkedOpponentMetric::NonbasicLands => (true, 0),
+                                            LinkedOpponentMetric::Creatures => (true, 1),
+                                            LinkedOpponentMetric::TappedLands => (false, 0),
+                                            LinkedOpponentMetric::GreenCreatureCards => (false, 1),
+                                        };
+                                        if definition.offset != offset || power_sha256.is_none()
+                                            || toughness_sha256.is_some() != both
+                                            || (axis == EffectiveStat::Toughness && linked_metric != Some(metric))
+                                        {
+                                            return Err(invalid("linked opponent statistic differs from its exact formula"));
+                                        }
+                                        linked_metric = Some(metric);
+                                    } else if linked_metric.is_some() {
+                                        return Err(invalid("linked opponent statistic lost its paired definition"));
                                     }
                                 } else if by_id.contains_key(format!("{}:{suffix}", slot.key).as_str()) {
                                     return Err(invalid("omitted derived stat axis"));
+                                }
+                            }
+                            if linked_metric.is_some() {
+                                let entry_line = line - 1;
+                                let entry_id = format!("{prefix}static:front:n{entry_line}");
+                                if entry_line == 0 || !by_id.get(entry_id.as_str()).is_some_and(|(ability, _)| {
+                                    matches!(ability.kind, AbilityKind::Entry { rule: EntryRule::ChooseOpponent {
+                                        changes_entry_controller: false, counter_per_controlled_creature: None,
+                                    }})
+                                }) || !self.slots.iter().any(|source| source.key == entry_id
+                                    && source.face_id == slot.face_id && source.source_line == Some(entry_line)
+                                    && matches!(source.representation, SlotRepresentation::Ability { .. }))
+                                {
+                                    return Err(invalid("linked opponent statistic lacks its chosen-opponent entry source"));
                                 }
                             }
                         }
@@ -670,6 +1351,19 @@ impl CardSlots {
                 }
             }
         }
+        let mut schedule_owners = BTreeMap::<&str, Vec<&str>>::new();
+        for owner in &card.abilities {
+            for body in owner.all_instruction_bodies() {
+                super::instruction_path::visit_instruction_paths(body, |_, operation| {
+                    if let super::Operation::ScheduleDelayedTrigger { ability_id, .. } = operation {
+                        schedule_owners.entry(ability_id).or_default().push(&owner.id);
+                    }
+                }).map_err(invalid)?;
+            }
+        }
+        if schedule_owners.keys().any(|key| !by_id.contains_key(key)) {
+            return Err(invalid("scheduled delayed companion is missing"));
+        }
         for ability in &card.abilities {
             if let Some(super::GrantedAbility::Triggered { .. }) = granted_spell_trigger(ability)
                 && !self.slots.iter().any(|s| matches!(&s.representation,
@@ -677,24 +1371,32 @@ impl CardSlots {
             {
                 return Err(invalid("missing embedded granted trigger receipt"));
             }
-            if let Some(parent) = ability.id.strip_suffix(":delayed:1")
-                && parent == format!("{}:spell:front", card.id)
+            if matches!(ability.kind, super::AbilityKind::Triggered { event: super::TriggerEvent::DelayedBoundary })
+                || schedule_owners.contains_key(ability.id.as_str())
             {
-                let Some((spell, _)) = by_id.get(parent) else {
-                    return Err(invalid("orphan delayed spell companion"));
-                };
-                let owner = self.slots.iter().find(|s| s.key == parent);
+                let invalid_companion = || invalid("delayed companion differs from its scheduling source");
+                let (parent_key, index) = ability.id.rsplit_once(":delayed:").ok_or_else(invalid_companion)?;
+                let index = index.parse().map_err(|_| invalid_companion())?;
+                let (parent, _) = by_id.get(parent_key).ok_or_else(invalid_companion)?;
+                let owner = self.slots.iter().find(|s| s.key == parent_key);
                 let child = self.slots.iter().find(|s| s.key == ability.id);
-                if version != 6 || !verify_scheduled_spell(spell, ability)
+                if version != 6 || !verify_scheduled_companion(parent, ability, index)
+                    || !schedule_owners.get(ability.id.as_str()).is_some_and(|owners| owners.as_slice() == [parent_key])
                     || !matches!((owner, child), (Some(a), Some(b))
                         if a.face_id == "front" && a.face_id == b.face_id
                         && a.source_line.is_some() && a.source_line == b.source_line
+                        && match &parent.kind {
+                            super::AbilityKind::Spell => parent_key == format!("{}:spell:front", card.id),
+                            super::AbilityKind::Activated { .. } => parent_key == format!("{}:ability:ab{}", card.id, a.source_line.unwrap()),
+                            super::AbilityKind::Triggered { .. } => parent_key == format!("{}:trigger:front:n{}", card.id, a.source_line.unwrap()),
+                            _ => false,
+                        }
                         && matches!(a.representation, SlotRepresentation::Ability { .. })
                         && matches!(&b.representation, SlotRepresentation::Ability {
                             keywords, equip: false, scry: false, cycling: false, ..
                         } if keywords.is_empty()))
                 {
-                    return Err(invalid("delayed companion differs from its scheduling source"));
+                    return Err(invalid_companion());
                 }
             }
         }
@@ -725,6 +1427,9 @@ impl CardSlots {
                                 && cost.kicker.is_some())
                                 || (printed_x == Some(cost.x_units)
                                     && implicit_spell == format!("{}:spell:front", card.id))
+                                || ((discard_squad || repeatable_spell == Some(implicit_spell.as_str()))
+                                    && implicit_spell == format!("{prefix}spell:front")
+                                    && empty_x_body(ability))
                         })
                         && ability.modes.is_empty()
                 }))
@@ -908,6 +1613,72 @@ fn verify_token_trigger_slots(
     Ok(())
 }
 
+fn verify_derivative_ability_slots(
+    slots: &CardSlots, card: &CardDefinition, tokens: &[super::TokenDefinition], wire: &Value,
+) -> Result<(), ArtifactError> {
+    let invalid = || ArtifactError::new(format!("{}: unbound derivative ability source slot", card.id));
+    let mut represented = BTreeSet::new();
+    for slot in &slots.slots {
+        let SlotRepresentation::DerivativeAbility { parent, token, child, wire_sha256 } =
+            &slot.representation else { continue };
+        let (index, derivative) = tokens.iter().enumerate()
+            .find(|(_, definition)| definition.id == *token).ok_or_else(invalid)?;
+        let child_index = child.child_index(derivative, &slot.key).ok_or_else(invalid)?;
+        let original = &wire["token_definitions"][index];
+        let raw = &original["abilities"][child_index];
+        if derivative.parent_card != card.id || derivative.parent_ability != *parent
+            || derivative.instruction_path.is_some()
+            || original["id"].as_str() != Some(token.as_str())
+            || original["parent_card"].as_str() != Some(card.id.as_str())
+            || original["parent_ability"].as_str() != Some(parent.as_str())
+            || raw["id"].as_str() != Some(derivative.abilities[child_index].id.as_str())
+            || fingerprint(raw, "")? != *wire_sha256 || !represented.insert((token.as_str(), *child))
+        {
+            return Err(invalid());
+        }
+    }
+    for derivative in tokens.iter().filter(|token| token.parent_card == card.id
+        && token.instruction_path.is_none())
+    {
+        let mut creators = card.abilities.iter().chain(
+            card.secondary_face.iter().flat_map(|face| face.abilities.iter()),
+        );
+        let Some(creator) = creators.find(|source| source.id == derivative.parent_ability) else {
+            continue;
+        };
+        for child in [DerivativeAbilityKind::EquipmentStatic, DerivativeAbilityKind::EquipmentEquip] {
+            if child.creator_root(creator, &derivative.id).is_some() && child.child_index(derivative, "").is_some()
+                && !represented.contains(&(derivative.id.as_str(), child))
+            {
+                return Err(invalid());
+            }
+        }
+        if let [child] = derivative.abilities.as_slice()
+            && (child.id.starts_with(&format!("{}:granted:", derivative.id))
+                || child.id == format!("{}:departure", derivative.id)
+                || ((paid_power_token_creator(creator)
+                        || DerivativeAbilityKind::Triggered.creator_root(creator, &derivative.id) == Some(1))
+                    && child.id == format!("{}:triggered:0", derivative.id)
+                    && child.instructions == [super::Operation::GainLife { amount: 1 }]))
+            && DerivativeAbilityKind::Triggered.creator_root(creator, &derivative.id).is_some()
+            && !represented.contains(&(derivative.id.as_str(), DerivativeAbilityKind::Triggered))
+        {
+            return Err(invalid());
+        }
+    }
+    for &(token, kind) in &represented {
+        let companion = match kind {
+            DerivativeAbilityKind::Triggered => continue,
+            DerivativeAbilityKind::EquipmentStatic => DerivativeAbilityKind::EquipmentEquip,
+            DerivativeAbilityKind::EquipmentEquip => DerivativeAbilityKind::EquipmentStatic,
+        };
+        if !represented.contains(&(token, companion)) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn verify(
     pack: &Pack,
     profile: CapabilityProfile,
@@ -944,6 +1715,9 @@ pub(super) fn verify(
     for ((slot, card), raw) in receipt.cards.iter().zip(&pack.cards).zip(raw_cards) {
         slot.verify(card, raw, pack.schema_version)?;
         verify_token_trigger_slots(slot, card, &pack.token_definitions, wire)?;
+        if pack.schema_version == 6 {
+            verify_derivative_ability_slots(slot, card, &pack.token_definitions, wire)?;
+        }
     }
     Ok(())
 }
@@ -962,6 +1736,122 @@ mod tests {
                 equip: false,
             },
         }
+    }
+
+    #[test]
+    fn delayed_discard_source_slot_binds_owner_line_face_kind_and_wire() {
+        use super::super::instruction::DelayedScheduleTiming;
+        use super::super::{AbilityKind, Operation, TriggerEvent};
+        use crate::game::state::Zone;
+        let id = "00000000-0000-0000-0000-000000000051";
+        let mut card = sample_card(id, vec![CardType::Instant], vec![], vec![], None);
+        let parent = format!("{}:trigger:front:n2", card.id);
+        let child = format!("{parent}:delayed:1");
+        let mut source = super::super::fixture_ability(&parent,
+            AbilityKind::Triggered { event: TriggerEvent::SelfDiscardedByOpponentEffect }, vec![], vec![]);
+        source.instructions = vec![Operation::GainLife { amount: 2 }, Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::NextEndStep, ability_id: child.clone(), bind_source: true,
+            object_binding: None,
+        }];
+        let mut result = super::super::fixture_ability(&child,
+            AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary }, vec![], vec![]);
+        result.instructions = vec![Operation::MoveSourceToOwnerZone { destination: Zone::Hand, position: None }];
+        card.abilities.extend([source, result]);
+        let slots: Vec<_> = card.abilities.iter().map(|ability| SourceSlot {
+            key: ability.id.clone(), face_id: "front".to_owned(), source_line: Some(2),
+            representation: SlotRepresentation::Ability {
+                keywords: vec![], equip: false, scry: false, cycling: false,
+                wire_sha256: ability_wire_sha256(ability),
+            },
+        }).collect();
+        let verify = |card, slots| build_card_slots(card, "1".repeat(64), false, slots, 6);
+        assert!(verify(&card, slots.clone()).is_ok());
+        for bad in 0..4 {
+            let mut slots = slots.clone();
+            match bad {
+                0 => slots[1].source_line = Some(1),
+                1 => slots[1].face_id = "back".into(),
+                2 => slots[1].key = format!("{parent}:delayed:0"),
+                _ => if let SlotRepresentation::Ability { wire_sha256, .. } = &mut slots[1].representation {
+                    *wire_sha256 = "0".repeat(64);
+                },
+            }
+            assert!(verify(&card, slots).is_err());
+        }
+        let mut wrong = card.clone();
+        wrong.abilities[1].kind = AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield };
+        let mut slots = slots;
+        if let SlotRepresentation::Ability { wire_sha256, .. } = &mut slots[1].representation {
+            *wire_sha256 = ability_wire_sha256(&wrong.abilities[1]);
+        }
+        assert!(verify(&wrong, slots).is_err());
+    }
+
+    #[test]
+    fn derivative_slots_bind_owning_ability_face_line_role_and_wire() {
+        use super::super::{AbilityKind, Operation, TokenDefinition, TriggerEvent};
+
+        let id = "00000000-0000-0000-0000-000000000003";
+        let parent = format!("{id}:spell:front");
+        let token_id = format!("token:{parent}:0");
+        let key = format!("{id}:trigger:front:n1:granted:token:1");
+        let mut creator = scry_spell(&parent);
+        creator.instructions = vec![Operation::CreateToken {
+            token: token_id.clone(), count: 1, recipient: None,
+            tapped: false, attacking: false, cleanup: None,
+        }];
+        let mut child = scry_spell(&format!("{token_id}:granted:{key}"));
+        child.kind = AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield };
+        let mut derivative = TokenDefinition {
+            id: token_id.clone(), parent_card: id.into(), parent_ability: parent.clone(),
+            instruction_path: None, definition_sha256: String::new(),
+            name: "Test creature token".into(), card_types: vec![CardType::Creature],
+            legendary: false, subtypes: vec![], colors: vec![], power: Some(1), toughness: Some(1),
+            keywords: vec![], abilities: vec![child.clone()],
+        };
+        let card = sample_card(id, vec![CardType::Instant], vec![], vec![creator.clone()], None);
+        let mut parent_slot = sample_slot(&parent, "front", Some(1));
+        parent_slot.representation = SlotRepresentation::Ability {
+            keywords: vec![], equip: false, scry: false, cycling: false,
+            wire_sha256: fingerprint(&serde_json::to_value(creator).unwrap(), "").unwrap(),
+        };
+        let mut slot = sample_slot(&key, "front", Some(1));
+        slot.representation = SlotRepresentation::DerivativeAbility {
+            parent, token: token_id, child: DerivativeAbilityKind::Triggered,
+            wire_sha256: fingerprint(&serde_json::to_value(child).unwrap(), "").unwrap(),
+        };
+        let build = |slot| build_card_slots(
+            &card, hex64('c'), false, vec![parent_slot.clone(), slot], 6,
+        );
+        let mut slots = build(slot.clone()).unwrap();
+        let wire = serde_json::json!({"token_definitions": [&derivative]});
+        let verify = |slots: &CardSlots, derivative: &TokenDefinition, wire: &Value| {
+            verify_derivative_ability_slots(slots, &card, std::slice::from_ref(derivative), wire)
+        };
+        assert!(verify(&slots, &derivative, &wire).is_ok());
+        derivative.instruction_path = super::super::instruction_path::InstructionPath::flat(0);
+        assert!(verify(&slots, &derivative, &wire).is_err());
+        derivative.instruction_path = None;
+        let mut omitted = slots.clone();
+        omitted.slots.retain(|item| item.key != key);
+        assert!(verify(&omitted, &derivative, &wire).is_err());
+        for (face, line) in [("back", 1), ("front", 2)] {
+            let mut wrong = slot.clone();
+            wrong.face_id = face.into();
+            wrong.source_line = Some(line);
+            assert!(build(wrong).is_err());
+        }
+        let mut changed_wire = wire.clone();
+        changed_wire["token_definitions"][0]["abilities"][0]["instructions"] =
+            serde_json::json!([{"op": "gain_life", "amount": 1}]);
+        assert!(verify(&slots, &derivative, &changed_wire).is_err());
+        derivative.parent_ability = "foreign".into();
+        assert!(verify(&slots, &derivative, &wire).is_err());
+        derivative.parent_ability = card.abilities[0].id.clone();
+        let SlotRepresentation::DerivativeAbility { child, .. } = &mut slots.slots[1].representation
+            else { unreachable!() };
+        *child = DerivativeAbilityKind::EquipmentStatic;
+        assert!(verify(&slots, &derivative, &wire).is_err());
     }
 
     #[test]
@@ -1202,6 +2092,71 @@ mod tests {
             mode_count: None,
             target_groups: Vec::new(),
         }
+    }
+
+    #[test]
+    fn static_composition_receipt_checks_source_coordinates_kinds_and_wire() {
+        use super::super::{AbilityKind, CounterKind, EntryRule, entry::IntrinsicCounterType, fixture_ability};
+        let key = "a:static:front:n1";
+        let child_key = "a:static:front:n1:intrinsic-lore";
+        let parent = fixture_ability(key, AbilityKind::Entry {
+            rule: EntryRule::ReadAhead { chapters: vec![1] },
+        }, vec![], vec![]);
+        let child = fixture_ability(child_key, AbilityKind::Entry {
+            rule: EntryRule::IntrinsicCounter {
+                counter: CounterKind::Lore, amount: 1, required_type: Some(IntrinsicCounterType::Saga),
+            },
+        }, vec![], vec![]);
+        let mut card = sample_card("a", vec![CardType::Enchantment], vec![], vec![parent, child], None);
+        card.subtypes.push("saga".into());
+        let make_slot = |card: &CardDefinition| SourceSlot {
+            key: key.into(), face_id: "front".into(), source_line: Some(1),
+            representation: SlotRepresentation::StaticComposition {
+                composition: StaticComposition::ReadAheadLore,
+                wire_sha256: card.abilities.iter().map(ability_wire_sha256).collect(),
+            },
+        };
+        let slot = make_slot(&card);
+        let build = |card, slot, version| build_card_slots(card, hex64('a'), false, vec![slot], version);
+        let receipt = build(&card, slot.clone(), 6).unwrap();
+        assert!(build(&card, slot.clone(), 5).is_err());
+
+        let mut wrong_line = slot.clone();
+        wrong_line.source_line = Some(2);
+        assert!(build(&card, wrong_line, 6).is_err());
+        let mut wrong_face = slot.clone();
+        wrong_face.face_id = "back".into();
+        assert!(build(&card, wrong_face, 6).is_err());
+        let mut wrong_key = slot.clone();
+        wrong_key.key = child_key.into();
+        assert!(build(&card, wrong_key, 6).is_err());
+        let mut transposed = slot.clone();
+        let SlotRepresentation::StaticComposition { wire_sha256, .. } = &mut transposed.representation
+            else { unreachable!() };
+        wire_sha256.swap(0, 1);
+        assert!(build(&card, transposed, 6).is_err());
+
+        let mut foreign = card.clone();
+        foreign.abilities[1].id = "a:static:front:n2:intrinsic-lore".into();
+        assert!(build(&foreign, make_slot(&foreign), 6).is_err());
+        let mut wrong_kind = card.clone();
+        wrong_kind.abilities[1].kind = AbilityKind::Entry {
+            rule: EntryRule::ReadAhead { chapters: vec![1] },
+        };
+        assert!(build(&wrong_kind, make_slot(&wrong_kind), 6).is_err());
+
+        let mut raw = serde_json::to_value(&card).unwrap();
+        raw["abilities"][0]["rules"] = serde_json::json!({ "foreign": true });
+        assert!(receipt.verify(&card, &raw, 6).is_err());
+
+        let body_slots = card.abilities.iter().map(|ability| SourceSlot {
+            key: ability.id.clone(), face_id: "front".into(), source_line: Some(1),
+            representation: SlotRepresentation::Ability {
+                keywords: vec![], equip: false, scry: false, cycling: false,
+                wire_sha256: ability_wire_sha256(ability),
+            },
+        }).collect();
+        assert!(build_card_slots(&card, hex64('a'), false, body_slots, 6).is_err());
     }
 
     #[test]
@@ -1481,6 +2436,46 @@ mod tests {
         let mut duplicate = card.clone();
         duplicate.secondary_face.as_mut().unwrap().abilities.push(card.abilities[0].clone());
         assert!(build_card_slots(&duplicate, hex64('d'), true, keys, 6).is_err());
+    }
+
+    #[test]
+    fn repeatable_cast_price_requires_its_exact_host_price_and_wire() {
+        use super::super::cost::{CostSlotId, RepeatableAddon};
+        use super::super::{CostSpec, ManaCost};
+        let id = "00000000-0000-0000-0000-000000000021";
+        let price = ManaCost { generic: 1, colored: [0; 6] };
+        let spell_id = format!("{id}:spell:front");
+        let mut spell = scry_spell(&spell_id);
+        spell.instructions.clear();
+        spell.costs = Some(CostSpec {
+            addons: vec![RepeatableAddon { slot: CostSlotId(0), mana: price }],
+            ..CostSpec::default()
+        });
+        let card = sample_card(id, vec![CardType::Creature], vec![], vec![spell.clone()], None);
+        let slot = SourceSlot {
+            key: format!("{id}:static:front:n2"), face_id: "front".into(), source_line: Some(2),
+            representation: SlotRepresentation::RepeatableCastPrice {
+                ability: spell_id, price, spell_wire_sha256: ability_wire_sha256(&spell),
+            },
+        };
+        let build = |slot| build_card_slots(&card, hex64('d'), true, vec![slot], 6);
+        assert!(build(slot.clone()).is_ok());
+        let mut wrong_line = slot.clone();
+        wrong_line.source_line = Some(1);
+        assert!(build(wrong_line).is_err());
+        let mut wrong_face = slot.clone();
+        wrong_face.face_id = "back".into();
+        assert!(build(wrong_face).is_err());
+        let mut wrong_price = slot.clone();
+        let SlotRepresentation::RepeatableCastPrice { price, .. } = &mut wrong_price.representation
+            else { panic!("expected repeatable price") };
+        price.generic += 1;
+        assert!(build(wrong_price).is_err());
+        let mut wrong_wire = slot;
+        let SlotRepresentation::RepeatableCastPrice { spell_wire_sha256, .. } = &mut wrong_wire.representation
+            else { panic!("expected repeatable price") };
+        *spell_wire_sha256 = hex64('9');
+        assert!(build(wrong_wire).is_err());
     }
 
     #[test]

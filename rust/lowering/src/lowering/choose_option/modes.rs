@@ -70,6 +70,14 @@ pub(crate) fn lower_choose_objects_w7(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("revealed_library_cast_by_mana_value")
+        || str_field(map, "cast_snapshot") == Some("$context.hand_cast_reveal_snapshot")
+    {
+        return missing_variant(
+            "choose_objects `revealed_library_cast_by_mana_value`",
+            "Operation::RevealedLibraryCastByManaValue",
+        );
+    }
     if map.contains_key("cast_snapshot") || map.contains_key("ripple") {
         return missing_variant(
             "choose_objects `ripple`/`cast_snapshot`",
@@ -95,10 +103,7 @@ pub(crate) fn lower_choose_objects_w7(
         );
     }
     if map.contains_key("landfall_resolution_ordinal") {
-        return missing_variant(
-            "choose_objects `landfall_resolution_ordinal`",
-            "TriggerOrdinal::LandfallOrdinal",
-        );
+        return super::lower_landfall_ordinal(ctx, map, targets, derivatives);
     }
     if map.contains_key("bounded_hand_cast") {
         // CR 608.2g requires casting during resolution. A permission that
@@ -143,11 +148,21 @@ pub(crate) fn lower_choose_objects_w7(
             "Operation::OpponentGreatestPowerDestruction",
         );
     }
+    if map.contains_key("bounce_power_counters") {
+        if ctx.schema_version < 6 || !targets.is_empty() || serde_json::json!({
+            "op":"choose_objects", "bounce_power_counters_version":1,
+            "bounce_power_counters":{"controller":"$controller","counter_name":"+1/+1",
+                "exclude_source":true,"optional":true}
+        }).as_object() != Some(map) {
+            return Err(err("bounce-to-counters requires exactly another controlled creature"));
+        }
+        return Ok(Operation::BounceForPowerCounters);
+    }
+    if map.contains_key("spare_creature_or_planeswalker_before_destruction") {
+        return super::lower_spared_permanent(ctx, map, targets);
+    }
     if map.contains_key("controlled_creature_counter_choice") {
-        return missing_variant(
-            "choose_objects `controlled_creature_counter_choice`",
-            "Operation::ControlledCreatureCounterChoice",
-        );
+        return super::lower_controlled_counter_choice(ctx, map, targets);
     }
     if map.contains_key("saga_lore_reward_version") {
         return missing_variant(
@@ -209,8 +224,34 @@ pub(crate) fn lower_unsupported_modal_choice_opcode(
             "choose_permanents_to_keep_by_type",
             "Operation::ChoosePermanentsToKeepByType",
         ),
+        Some("retarget_stack_item") if ctx.schema_version >= 6
+            && matches!(targets, [TargetRequirement::SingleTargetSpell])
+            && map.len() == 3
+            && str_field(map, "stack") == Some("$target.0")
+            && map.get("mandatory_single_stack_target_change").and_then(Value::as_u64) == Some(1) =>
+        {
+            Ok(Operation::ChangeSingleSpellTarget)
+        }
         Some("retarget_stack_item") => {
             missing_variant("retarget_stack_item", "Operation::RetargetStackItem")
+        }
+        Some("all_player_turn_rule")
+            if map.get("schema_version").and_then(Value::as_u64) == Some(2) =>
+        {
+            let spell = ctx.current_ability.is_some_and(|ability| {
+                ability.event == "resolve" && ability.active_zone == "stack"
+                    && ability.trust_level == "trusted" && !ability.requires_arbiter
+                    && ability.has_capability("rule.player.turn_controller_hexproof")
+            });
+            if ctx.schema_version < 6 || !spell || !targets.is_empty()
+                || map.len() != 5
+                || str_field(map, "player") != Some("$controller")
+                || str_field(map, "source") != Some("$stack")
+                || str_field(map, "rule") != Some("hexproof")
+            {
+                return Err(err("unsupported all_player_turn_rule controller hexproof envelope"));
+            }
+            Ok(Operation::ControllerHexproofUntilEndOfTurn)
         }
         Some("all_player_turn_rule") => {
             missing_variant("all_player_turn_rule", "Operation::ApplyAllPlayerTurnRule")
@@ -289,6 +330,62 @@ mod tests {
     }
 
     #[test]
+    fn controller_hexproof_requires_exact_untargeted_spell_grant() {
+        let value = json!({
+            "op":"all_player_turn_rule", "player":"$controller", "source":"$stack",
+            "rule":"hexproof", "schema_version":2
+        });
+        let caps = vec!["rule.player.turn_controller_hexproof"];
+        let (record, program) = make_ctx_data("resolve", "stack", caps.clone());
+        let lower = |ctx: &LoweringContext<'_>, payload: &Value, targets: &[TargetRequirement]| {
+            lower_unsupported_modal_choice_opcode(ctx, as_map(payload), targets, &mut Vec::new())
+        };
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap();
+        assert_eq!(lower(&ctx, &value, &[]).unwrap(), Operation::ControllerHexproofUntilEndOfTurn);
+        assert!(lower(&ctx, &value, &[TargetRequirement::Player]).is_err());
+        for (field, replacement) in [
+            ("rule", json!("no_life_loss")), ("source", json!("$source")),
+            ("player", json!("$opponent")), ("schema_version", json!(1)),
+            ("extra", json!(true)),
+        ] {
+            let mut changed = value.clone();
+            changed[field] = replacement;
+            assert!(lower(&ctx, &changed, &[]).is_err());
+        }
+        for (event, zone, version, caps) in [
+            ("resolve", "stack", 5, caps.clone()),
+            ("resolve", "stack", 6, vec![]),
+            ("activate", "battlefield", 6, caps),
+        ] {
+            let (record, program) = make_ctx_data(event, zone, caps);
+            let ctx = LoweringContext::new(&record, &program, version)
+                .for_ability(&program.abilities[0]).unwrap();
+            assert!(lower(&ctx, &value, &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn mandatory_target_change_requires_exact_stack_binding() {
+        let (record, program) = make_ctx_data("resolve", "stack", vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap();
+        let mut input = json!({"op":"retarget_stack_item","stack":"$target.0",
+            "mandatory_single_stack_target_change":1});
+        let lower = |v: &Value, targets: &[TargetRequirement]| {
+            lower_unsupported_modal_choice_opcode(&ctx, as_map(v), targets, &mut vec![])
+        };
+        let targets = [TargetRequirement::SingleTargetSpell];
+        assert!(matches!(lower(&input, &targets), Ok(Operation::ChangeSingleSpellTarget)));
+        assert!(lower(&input, &[TargetRequirement::StackSpell { exclude_self: false, predicate: None }]).is_err());
+        input["stack"] = json!("$target.1");
+        assert!(lower(&input, &targets).is_err());
+        input["stack"] = json!("$target.0");
+        input["optional"] = json!(true);
+        assert!(lower(&input, &targets).is_err());
+    }
+
+    #[test]
     fn classifiers_fail_closed_with_exact_missing_variants() {
         let (record, program) = make_ctx_data("upkeep", "battlefield", vec![]);
         let ctx = LoweringContext::new(&record, &program, 6)
@@ -328,6 +425,14 @@ mod tests {
             (
                 json!({"op": "choose_objects", "cast_snapshot": "$context.ripple_cast_snapshot"}),
                 "Ripple",
+            ),
+            (
+                json!({
+                    "op": "choose_objects", "player": "$controller",
+                    "cast_snapshot": "$context.hand_cast_reveal_snapshot",
+                    "revealed_library_cast_by_mana_value": 1
+                }),
+                "RevealedLibraryCastByManaValue",
             ),
             (
                 json!({"op": "choose_objects", "returned_permanent_land_payment": 1}),

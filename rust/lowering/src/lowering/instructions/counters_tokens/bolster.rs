@@ -23,8 +23,7 @@ use super::support::{as_positive_u32, req_field, req_str, require_ability, requi
 /// Note for wiring: `effects/admission.rs` enforces `amount > 0` via
 /// `operation.validate()?` in its explicit match list.
 ///
-/// Fails closed on dynamic `amount` (e.g. `"differently_named_artifact_tokens"`, 1 node):
-/// minimal artifact addition is changing `Operation::Bolster { amount: AmountExpr }`.
+/// The named-artifact-token count is evaluated when the trigger resolves.
 pub(crate) fn lower_bolster(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -32,7 +31,7 @@ pub(crate) fn lower_bolster(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "bolster")?;
-    let _ = require_ability(ctx)?;
+    let ability = require_ability(ctx)?;
     require_exact_keys(map, &["op", "player", "amount"])?;
 
     let op = req_str(map, "op")?;
@@ -44,6 +43,13 @@ pub(crate) fn lower_bolster(
     }
 
     let amount_val = req_field(map, "amount")?;
+    if amount_val.as_str() == Some("differently_named_artifact_tokens")
+        && op == "fixed_bolster" && ability.event == "step.begin"
+        && ability.active_zone == "battlefield" && ability.has_capability("counter.producer.bolster")
+        && _targets.is_empty() && ability.target_schema.is_none()
+    {
+        return Ok(Operation::BolsterArtifactTokenNames);
+    }
     if !amount_val.is_u64() {
         return Err(err(format!(
             "bolster dynamic amount `{amount_val}` is unrepresented; \
@@ -110,6 +116,14 @@ mod tests {
         });
         assert!(lower_bolster(&ctx, as_map(&dyn_bolster), &[], &mut derivs).is_err());
 
+        let (record, mut program) = make_ctx_data("step.begin", "battlefield", None, vec![dyn_bolster.clone()]);
+        program.abilities[0].capability_dependencies.push("counter.producer.bolster".into());
+        let triggered = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+        assert_eq!(lower_bolster(&triggered, as_map(&dyn_bolster), &[], &mut derivs).unwrap(),
+            Operation::BolsterArtifactTokenNames);
+        let mut wrong = dyn_bolster;
+        wrong["amount"] = json!("all_artifact_tokens");
+        assert!(lower_bolster(&triggered, as_map(&wrong), &[], &mut derivs).is_err());
         let zero = json!({ "op": "fixed_bolster", "player": "$controller", "amount": 0 });
         assert!(lower_bolster(&ctx, as_map(&zero), &[], &mut derivs).is_err());
     }

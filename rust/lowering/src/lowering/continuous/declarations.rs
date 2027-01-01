@@ -288,6 +288,98 @@ pub(super) fn lower_block_capacity_static(
 }
 
 
+/// CR 508.1. Check power and attachment conditions at declaration, after
+/// continuous power/toughness changes. These permissions do not remove a
+/// keyword or grant haste for tap costs.
+pub(in crate::lowering) fn lower_attack_permission(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::quantity::{EffectiveStat, NumericComparison};
+    use serde_json::json;
+    const EVENT: &str = "combat.attack.permission";
+    let invalid = || LoweringError::native("unsupported attack permission scope or condition");
+    super::common::require_static_shell(ability, EVENT)?;
+    let [handler] = ability.handlers.as_slice() else { return Err(invalid()) };
+    if ctx.schema_version < 6 || !ability.modes.is_empty()
+        || !ability.has_coverage("runtime_static_handler")
+        || !ability.has_coverage("current_ability_fragment_required")
+    {
+        return Err(invalid());
+    }
+    let (types, subtypes) = source_face_types(ctx)?;
+    let is_creature = types.iter().any(|t| t == "creature");
+    let attached = RecipientBinding::AttachedObject { predicate: bare_creature_predicate() };
+    let source = RecipientBinding::SourceObject { predicate: bare_creature_predicate() };
+    let (recipients, rule) = match handler["handler_id"].as_str() {
+        Some("permission.attack.enchanted-creature-as-haste.v1") => {
+            require_capabilities(ability, &["combat.attack.permission.enchanted_creature_as_haste"])?;
+            if !types.iter().any(|t| t == "enchantment")
+                || !subtypes.iter().any(|t| t == "aura")
+                || handler != &json!({
+                    "handler_id":"permission.attack.enchanted-creature-as-haste.v1",
+                    "schema_version":1, "event":EVENT, "scope":"enchanted_creature"
+                })
+            {
+                return Err(invalid());
+            }
+            (attached, DeclarationRestriction::CanAttackAsThoughHaste)
+        }
+        Some(id @ "permission.attack.defender-current-attachment.v1") => {
+            require_capabilities(ability, &["attachment.reference.current_or_lki",
+                "combat.attack.defender_permission"])?;
+            let map = require_handler(handler, id, 1, EVENT, &[
+                "handler_id", "schema_version", "event", "permission", "scope"
+            ])?;
+            if map["permission"] != "ignore_defender" {
+                return Err(invalid());
+            }
+            match map["scope"].as_str() {
+                Some("equipped_creature") if types.iter().any(|t| t == "artifact")
+                    && subtypes.iter().any(|t| t == "equipment") =>
+                    (attached, DeclarationRestriction::CanAttackWithDefender),
+                Some("enchanted_or_equipped_source") if is_creature =>
+                    (source, DeclarationRestriction::CanAttackWithDefenderIfEnchantedOrEquipped),
+                _ => return Err(invalid()),
+            }
+        }
+        Some(id @ "permission.attack.defender-current-numeric.v1") => {
+            require_capabilities(ability, &["combat.attack.defender_permission.declaration_numeric"])?;
+            let map = require_handler(handler, id, 1, EVENT, &[
+                "handler_id", "schema_version", "event", "permission", "source_condition"
+            ])?;
+            if !is_creature || map["permission"] != "ignore_defender" {
+                return Err(invalid());
+            }
+            let mut condition = map["source_condition"].clone();
+            let controlled = match (condition["kind"].as_str(), condition["schema_version"].as_u64()) {
+                (Some("controller_creature_numeric_exists"), Some(5)) => true,
+                (Some("source_matches_query"), Some(2)) => false,
+                _ => return Err(invalid()),
+            };
+            // The two envelopes share the same creature predicate. Preserve the
+            // subject separately and let the numeric parser check every field.
+            if !controlled {
+                condition["kind"] = json!("controller_creature_numeric_exists");
+                condition["schema_version"] = json!(5);
+            }
+            let PublicCondition::ControllerCreatureNumericExists {
+                characteristic: EffectiveStat::Power,
+                comparison: NumericComparison::AtLeast,
+                value: minimum,
+                exclude_source: false,
+            } = lower_continuous_public_condition(&condition, ctx.schema_version, false)?
+            else { return Err(invalid()) };
+            (source, DeclarationRestriction::CanAttackWithDefenderIfPower { minimum, controlled })
+        }
+        _ => return Err(invalid()),
+    };
+    build_envelope(ctx, recipients, empty_modifier(), ContinuousQualifiers {
+        declaration_rules: vec![rule],
+        ..ContinuousQualifiers::default()
+    })
+}
+
 pub(super) fn lower_declaration_fragment_public_state(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -398,6 +490,95 @@ pub(super) fn lower_declaration_fragment_public_state(
     )
 }
 
+
+pub(super) const LANDWALK_PERMISSION: &str = "ability.static.landwalk-block-permission.v1";
+pub(super) const BOUNDED_BLOCK: &str = "ability.static.bounded-block-as-though.v1";
+
+fn parse_block_permission(
+    handler_id: &str,
+    raw: &Value,
+) -> LoweringResult<DeclarationRestriction> {
+    let err = || LoweringError::native("unsupported block permission or scope");
+    let operand = match handler_id {
+        LANDWALK_PERMISSION => "keyword",
+        BOUNDED_BLOCK => "assumption",
+        _ => return Err(err()),
+    };
+    let value = has_exact_keys(raw, &["scope", "schema_version", operand], "block permission")?;
+    if !is_version_one(&value["schema_version"]) {
+        return Err(err());
+    }
+    let scope = exact_str(&value["scope"], "block permission scope")?;
+    match (handler_id, scope) {
+        (LANDWALK_PERMISSION, "global" | "attached_blocker") if value[operand].is_null() => {
+            Ok(DeclarationRestriction::IgnoreLandwalk)
+        }
+        (LANDWALK_PERMISSION, "global") => {
+            let name = exact_str(&value[operand], "landwalk keyword")?;
+            if !matches!(name, "plainswalk" | "islandwalk" | "swampwalk" | "mountainwalk" | "forestwalk") {
+                return Err(err());
+            }
+            Ok(DeclarationRestriction::IgnoreBasicLandwalk {
+                keyword: keyword_from_name(name).ok_or_else(err)?,
+            })
+        }
+        (BOUNDED_BLOCK, _) => match (scope, value[operand].as_str()) {
+            ("self", Some("reach_against_dragons")) => Ok(DeclarationRestriction::ReachAgainstDragons),
+            ("self" | "attached_blocker", Some("attacker_without_shadow"))
+            | ("self", Some("blocker_with_shadow")) => Ok(DeclarationRestriction::CanBlockShadow),
+            ("controlled_tapped_blocker", Some("untapped")) => Ok(DeclarationRestriction::CanBlockTapped),
+            _ => Err(err()),
+        },
+        _ => Err(err()),
+    }
+}
+
+pub(super) fn lower_block_permission(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+    handler_id: &str,
+) -> LoweringResult<QualifiedContinuousModifier> {
+    use _np_rules_native::game::artifacts::ControllerRelation;
+    let (fragment, capability) = match handler_id {
+        LANDWALK_PERMISSION => ("landwalk_block_permission", "combat.block.landwalk.as_though"),
+        BOUNDED_BLOCK => ("bounded_block_as_though", "combat.block.bounded_as_though"),
+        _ => return Err(LoweringError::native("unsupported block permission handler")),
+    };
+    super::common::require_static_shell(ability, EVENT_EVALUATE)?;
+    require_capabilities(ability, &[capability])?;
+    let map = require_handler(
+        handler, handler_id, 1, EVENT_EVALUATE,
+        &["handler_id", "event", "fragment", "schema_version"],
+    )?;
+    let raw = parse_fragment(&map["fragment"], fragment, "block permission fragment")?;
+    let rule = parse_block_permission(handler_id, raw)?;
+    let mut predicate = bare_creature_predicate();
+    let recipients = match raw["scope"].as_str() {
+        Some("global") => RecipientBinding::Battlefield { predicate },
+        Some("controlled_tapped_blocker") => {
+            // Tapped status is checked at declaration, not granted as a keyword.
+            predicate.controller = ControllerRelation::ContextController;
+            RecipientBinding::Battlefield { predicate }
+        }
+        Some("attached_blocker") if is_attached_source(ctx)? => {
+            RecipientBinding::AttachedObject { predicate }
+        }
+        Some("self") if source_face_types(ctx)?.0.iter().any(|t| t == "creature") => {
+            RecipientBinding::SourceObject { predicate }
+        }
+        _ => return Err(LoweringError::native("invalid block permission source")),
+    };
+    let qualified = super::common::qualified_from_parts(
+        ContinuousModifier { recipients, modifier: empty_modifier() },
+        ContinuousQualifiers {
+            declaration_rules: vec![rule],
+            ..ContinuousQualifiers::default()
+        },
+    );
+    qualified.validate(ctx.schema_version).map_err(|e| LoweringError::native(e.to_string()))?;
+    Ok(qualified)
+}
 
 fn is_empty_decl_filter(value: &Value) -> bool {
     let Some(map) = value.as_object() else {
@@ -512,9 +693,21 @@ pub(super) fn lower_decl_restriction_rules_and_condition(
     schema_version: u16,
     is_attached: bool,
 ) -> LoweringResult<(Vec<DeclarationRestriction>, Option<PublicCondition>)> {
+    // The attached prohibition protects the source controller and their
+    // planeswalkers. A player-only clause cannot use the same restriction.
+    let attached_controller_ban = schema_version >= 6
+        && is_attached
+        && rv.len() == 12
+        && rv.get("scope").and_then(Value::as_str) == Some("attached")
+        && rv.get("condition").is_some_and(Value::is_null)
+        && rv.get("template_id").and_then(Value::as_str)
+            == Some("intrinsic-source-controller-attack-v1")
+        && rv.get("includes_planeswalkers").and_then(Value::as_bool) == Some(true)
+        && rv.get("option_relation").and_then(Value::as_str) == Some("source_controller");
+    let unqualified = rv.get("includes_planeswalkers").and_then(Value::as_bool) == Some(false)
+        && rv.get("option_relation").is_some_and(Value::is_null);
     if rv.get("applies_when_condition").and_then(Value::as_bool) != Some(true)
-        || rv.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
-        || !rv.get("option_relation").is_some_and(Value::is_null)
+        || !(unqualified || attached_controller_ban)
         || !rv.get("matching").is_some_and(is_empty_decl_filter)
     {
         return Err(LoweringError::native(
@@ -539,6 +732,45 @@ pub(super) fn lower_decl_restriction_rules_and_condition(
     let raw_condition = rv.get("condition").unwrap_or(&Value::Null);
 
     let (rules, condition) = match template_id {
+        "intrinsic-defending-player-conditional-unblockable-v1"
+            if schema_version >= 6
+                && !is_attached
+                && rv.len() == 12
+                && rv.get("scope").and_then(Value::as_str) == Some("source_option")
+                && mode == "prohibit" && count == 0
+                && string_list_matches(declarations, &["block"])
+                && is_empty_decl_filter(subject) && is_empty_decl_filter(opposing) =>
+        {
+            let condition = has_exact_keys(
+                raw_condition,
+                &["compare_player", "exclude_source", "kind", "maximum", "minimum", "player", "predicates_any"],
+                "defending player condition",
+            )?;
+            let filter = condition["predicates_any"].as_array()
+                .filter(|items| items.len() == 1)
+                .and_then(|items| items.first())
+                .ok_or_else(|| LoweringError::native("expected one defending player predicate"))?;
+            if !condition["compare_player"].is_null() || !condition["maximum"].is_null()
+                || condition["exclude_source"].as_bool() != Some(false)
+                || condition["kind"].as_str() != Some("battlefield_count")
+                || condition["player"].as_str() != Some("defending_player")
+                || condition["minimum"].as_u64() != Some(1)
+                || only_decl_filter_strings(filter, "subtypes_any")? != ["Artifact Land"]
+            {
+                return Err(LoweringError::native("unsupported defending player block qualifier"));
+            }
+            // The captured type phrase requires one permanent with both types.
+            let rule = DeclarationRestriction::CantBeBlockedWhileDefendingPlayerControls {
+                predicates_any: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Artifact, CardType::Land],
+                    ..ObjectPredicate::default()
+                }],
+                minimum: 1,
+                blocker_filter: None,
+            };
+            (vec![rule], None)
+        }
         "attached-public-state-block-if-v1"
             if is_attached
                 && mode == "prohibit"
@@ -1543,6 +1775,39 @@ mod tests {
     use _np_rules_native::game::artifacts::ManaColor;
     use serde_json::json;
 
+    #[test]
+    fn block_permission_operands_are_scope_specific() {
+        use _np_rules_native::game::artifacts::Keyword;
+        let global = json!({"scope": "global", "schema_version": 1, "keyword": "swampwalk"});
+        assert_eq!(
+            parse_block_permission(LANDWALK_PERMISSION, &global).unwrap(),
+            DeclarationRestriction::IgnoreBasicLandwalk { keyword: Keyword::Swampwalk }
+        );
+        for (key, operand) in [
+            ("schema_version", json!(2)),
+            ("keyword", json!("flying")),
+            ("keyword", json!(false)),
+            ("scope", json!("attached_blocker")),
+            ("condition", json!(null)),
+        ] {
+            let mut invalid = global.clone();
+            invalid[key] = operand;
+            assert!(parse_block_permission(LANDWALK_PERMISSION, &invalid).is_err());
+        }
+        let mut bounded = json!({"scope":"self", "schema_version":1, "assumption":"blocker_with_shadow"});
+        assert_eq!(
+            parse_block_permission(BOUNDED_BLOCK, &bounded).unwrap(),
+            DeclarationRestriction::CanBlockShadow
+        );
+        bounded["scope"] = json!("controlled_tapped_blocker");
+        assert!(parse_block_permission(BOUNDED_BLOCK, &bounded).is_err());
+        bounded["assumption"] = json!("untapped");
+        assert_eq!(
+            parse_block_permission(BOUNDED_BLOCK, &bounded).unwrap(),
+            DeclarationRestriction::CanBlockTapped
+        );
+    }
+
     fn empty_filter() -> Value {
         json!({
             "additional_stats": [],
@@ -1592,6 +1857,38 @@ mod tests {
     }
 
     #[test]
+    fn attached_attack_ban_preserves_controller_and_planeswalker_scope() {
+        let mut rv = base_restriction(
+            "intrinsic-source-controller-attack-v1",
+            "prohibit",
+            0,
+            json!(["attack"]),
+            empty_filter(),
+            empty_filter(),
+        );
+        rv.insert("scope".into(), json!("attached"));
+        rv.insert("option_relation".into(), json!("source_controller"));
+        rv.insert("includes_planeswalkers".into(), json!(true));
+        let lowered = lower_decl_restriction_rules_and_condition(&rv, 6, true).unwrap();
+        assert_eq!(lowered, (vec![DeclarationRestriction::CantAttackSourceController], None));
+        assert!(lower_decl_restriction_rules_and_condition(&rv, 5, true).is_err());
+        assert!(lower_decl_restriction_rules_and_condition(&rv, 6, false).is_err());
+        for (key, value) in [
+            ("scope", json!("attached_option")),
+            ("option_relation", json!("opponent")),
+            ("includes_planeswalkers", json!(false)),
+            ("condition", json!({})),
+            ("template_id", json!("intrinsic-maximum-blockers-v1")),
+            ("declarations", json!(["attack", "block"])),
+            ("extra", json!(true)),
+        ] {
+            let mut bad = rv.clone();
+            bad.insert(key.into(), value);
+            assert!(lower_decl_restriction_rules_and_condition(&bad, 6, true).is_err());
+        }
+    }
+
+    #[test]
     fn lowers_minimum_blockers_and_source_controller_attack_v6() {
         let min_rv = base_restriction(
             "intrinsic-minimum-blockers-v1",
@@ -1618,6 +1915,30 @@ mod tests {
         assert!(cond.is_none());
         assert_eq!(rules, vec![DeclarationRestriction::CantAttackSourceController]);
         assert!(lower_decl_restriction_rules_and_condition(&atk_rv, 5, true).is_err());
+    }
+
+    #[test]
+    fn defending_artifact_land_uses_a_single_two_type_permanent() {
+        let mut rv = base_restriction(
+            "intrinsic-defending-player-conditional-unblockable-v1", "prohibit",
+            0, json!(["block"]), empty_filter(), empty_filter(),
+        );
+        rv.insert("scope".into(), json!("source_option"));
+        rv.insert("condition".into(), json!({
+            "compare_player":null,"exclude_source":false,"kind":"battlefield_count",
+            "maximum":null,"minimum":1,"player":"defending_player",
+            "predicates_any":[{"subtypes_any":["Artifact Land"]}]
+        }));
+        let (rules, condition) = lower_decl_restriction_rules_and_condition(&rv, 6, false).unwrap();
+        assert!(condition.is_none());
+        let wire = serde_json::to_value(&rules).unwrap();
+        assert_eq!(serde_json::from_value::<Vec<DeclarationRestriction>>(wire).unwrap(), rules);
+        assert!(matches!(&rules[0], DeclarationRestriction::CantBeBlockedWhileDefendingPlayerControls {
+            predicates_any, minimum: 1, blocker_filter: None
+        } if predicates_any.len() == 1 && predicates_any[0].types_all == [CardType::Artifact, CardType::Land]));
+        assert!(lower_decl_restriction_rules_and_condition(&rv, 5, false).is_err());
+        rv.get_mut("condition").unwrap()["player"] = json!("source_controller");
+        assert!(lower_decl_restriction_rules_and_condition(&rv, 6, false).is_err());
     }
 
     #[test]

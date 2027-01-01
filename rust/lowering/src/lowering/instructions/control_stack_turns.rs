@@ -38,6 +38,7 @@ use super::super::context::{
     LoweringError,
     LoweringResult,
     as_u16,
+    exact_keys,
     err,
     is_spell_source,
     req_field,
@@ -167,11 +168,22 @@ pub(super) fn lower_offer_optional_effect(
         ));
     }
 
-    // Affected target-controller optional basic-land search (V6, e.g. Path to Exile).
+    let land_target = matches!(targets, [TargetRequirement::Object { predicate }]
+        if predicate.zones == [Zone::Battlefield]
+            && (predicate.types_any == [_np_rules_native::game::artifacts::CardType::Land]
+                || predicate.types_all == [_np_rules_native::game::artifacts::CardType::Land]));
+    let sacrifice_land = land_target && is_event_zone(ctx, "activate", "battlefield")
+        && ctx.has_capability("activation.source_zone_change.fixed")
+        && ctx.current_ability.and_then(|ab| ab.cost_schema.as_ref()).is_some_and(|cost|
+            cost.get("sacrifice_source").and_then(Value::as_bool) == Some(true)
+            && cost.get("tap_source").and_then(Value::as_bool) == Some(true));
+    let enter_land = land_target && is_event_zone(ctx, "permanent.enter.self", "battlefield")
+        && ctx.has_capability("trigger.event.normalized_zone_change");
+    // Resolve the affected controller's search independently of any later search.
     if let Some(player_obj) = map["player"].as_object() {
         if has_schema_version
             || ctx.schema_version < 6
-            || !is_spell_source(ctx)
+            || !(is_spell_source(ctx) || sacrifice_land || enter_land)
             || targets.len() != 1
             || !is_target_info_ref(player_obj, "target_controller_information")
             || !ctx.has_capability("resolution.target_controller_information")
@@ -185,19 +197,52 @@ pub(super) fn lower_offer_optional_effect(
         let idx = ctx
             .current_instruction_index
             .ok_or_else(|| err("target-controller optional search requires instruction index"))?;
-        if idx == 0
-            || !ability
-                .effects
-                .get(idx - 1)
-                .is_some_and(is_exile_permanent_target0)
+        // A modal spell has its own sequence per mode. Never borrow the
+        // previous instruction from a different mode or a parent operation.
+        let effects = if let Some(mode) = ctx.current_mode {
+            let key = format!("mode_{}", usize::from(mode) + 1);
+            ability.target_schema.as_ref()
+                .and_then(|schema| schema.get("modes"))
+                .and_then(|modes| modes.get(key.as_str()))
+                .and_then(|item| item.get("effects"))
+                .and_then(Value::as_array)
+                .ok_or_else(|| err("target-controller search lacks its mode body"))?
+        } else {
+            &ability.effects
+        };
+        let previous = idx.checked_sub(1).and_then(|i| effects.get(i));
+        let destroyed = previous.and_then(Value::as_object).is_some_and(|m| {
+            exact_keys(m, &["op", "card"])
+                && str_field(m, "op") == Some("destroy")
+                && str_field(m, "card") == Some("$target.0")
+                && ctx.has_capability("permanent.destroy.effect")
+                && ctx.has_capability("library.search.fixed_to_battlefield")
+                && is_permanent_or_alternatives_target_list(targets, ctx.schema_version)
+        });
+        if ctx.instruction_child_depth != 0
+            || !(destroyed || (is_spell_source(ctx) && previous.is_some_and(is_exile_permanent_target0)))
+            || (!is_spell_source(ctx) && (idx != 1 || ctx.current_mode.is_some()
+                || !ctx.has_capability("effect.choice.optional_fixed")))
         {
             return Err(err(
-                "target-controller optional search requires preceding exile_permanent on `$target.0`",
+                "target-controller optional search requires preceding exile_permanent or destroy on `$target.0`",
             ));
         }
         let search = children[0]
             .as_object()
             .ok_or_else(|| err("affected search child must be an object"))?;
+        let normal_entry = destroyed && !search.contains_key("enters_tapped_override");
+        if normal_entry {
+            require_exact_keys(search, &[
+                "op", "searching_player", "count", "destination", "selector",
+                "shuffle_after", "zone",
+            ])?;
+        } else {
+            require_exact_keys(search, &[
+                "op", "searching_player", "count", "destination", "selector",
+                "shuffle_after", "zone", "enters_tapped_override",
+            ])?;
+        }
         let sp = search
             .get("searching_player")
             .and_then(Value::as_object)
@@ -205,7 +250,9 @@ pub(super) fn lower_offer_optional_effect(
         let count_ok = search
             .get("count")
             .and_then(Value::as_object)
-            .is_some_and(|c| as_u16(&c["minimum"]) == Some(1) && as_u16(&c["maximum"]) == Some(1));
+            .is_some_and(|c| exact_keys(c, &["minimum", "maximum"])
+                && as_u16(&c["minimum"]) == Some(1)
+                && as_u16(&c["maximum"]) == Some(1));
         let selector_ok = search
             .get("selector")
             .and_then(Value::as_object)
@@ -217,10 +264,8 @@ pub(super) fn lower_offer_optional_effect(
             || !selector_ok
             || search.get("shuffle_after").and_then(Value::as_bool) != Some(true)
             || str_field(search, "destination") != Some("battlefield")
-            || search
-                .get("enters_tapped_override")
-                .and_then(Value::as_bool)
-                != Some(true)
+            || (!normal_entry && search.get("enters_tapped_override")
+                .and_then(Value::as_bool) != Some(true))
         {
             return Err(err("affected optional search shape is not supported"));
         }
@@ -228,7 +273,7 @@ pub(super) fn lower_offer_optional_effect(
             optional: OptionalControlled {
                 actor: RecipientRef::TargetController { slot: 0 },
                 body: vec![Operation::Library {
-                    instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0 },
+                    instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0, normal_entry },
                 }],
             },
         });
@@ -236,6 +281,98 @@ pub(super) fn lower_offer_optional_effect(
 
     if str_field(map, "player") != Some("$controller") {
         return Err(err("optional instruction requires `$controller` actor"));
+    }
+    // A second basic-land offer belongs to the resolving controller. Its
+    // ordinary land entry and shuffle must use that player's own library.
+    if sacrifice_land && ctx.schema_version >= 6 && ctx.current_instruction_index == Some(2)
+        && ctx.instruction_child_depth == 0 && ctx.current_mode.is_none()
+        && children[0].get("op").and_then(Value::as_str) == Some("search")
+    {
+        use _np_rules_native::game::artifacts::{
+            LandPlacement, LandSearch, LandSelector, LibrarySelection,
+        };
+        let ability = require_ability(ctx)?;
+        if has_schema_version || ability.effects.len() != 3
+            || !ability.effects[1].get("player").is_some_and(Value::is_object)
+            || children.as_slice() != [serde_json::json!({
+                "op":"search", "count":{"minimum":1,"maximum":1}, "destination":"battlefield",
+                "selector":{"supertypes":["basic"],"types":["land"]},
+                "shuffle_after":true, "zone":"library"
+            })]
+        {
+            return Err(err("expected a second independent controller basic land search"));
+        }
+        let preceding = ability.effects[1].as_object()
+            .ok_or_else(|| err("missing preceding affected search"))?;
+        if str_field(preceding, "op") != Some("offer_optional_effect") {
+            return Err(err("preceding effect must be an affected search offer"));
+        }
+        lower_offer_optional_effect(&ctx.for_instruction(1), preceding, targets, derivatives)?;
+        return Ok(Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::Controller,
+                body: vec![Operation::Library {
+                    instruction: LibraryInstruction::Selection {
+                        selection: LibrarySelection::SearchLand {
+                            search: LandSearch {
+                                selector: LandSelector::Basic, placement: LandPlacement::Battlefield,
+                            },
+                        },
+                    },
+                }],
+            },
+        });
+    }
+    if children.iter().any(|node| node.get("self_death_exile_reflexive").is_some()) {
+        use _np_rules_native::game::artifacts::instruction::DeathExileResult;
+        let fail = || err("self-death exile requires one untargeted may and an exact deferred target schema");
+        if ctx.schema_version < 6 || !targets.is_empty() || has_schema_version
+            || ctx.current_instruction_index != Some(0) || ctx.instruction_child_depth != 0
+            || require_ability(ctx)?.effects.len() != 1
+            || !is_event_zone(ctx, "creature.dies.self", "battlefield")
+            || !has_all_caps(ctx, &["effect.choice.optional_fixed","trigger.reflexive.fixed_action_result",
+                "trigger.event.normalized_zone_change", "target.revalidate_resolution",
+                "zone.change.destination_replacement"])
+            || children.len() != 1
+        {
+            return Err(fail());
+        }
+        let child = children[0].as_object().ok_or_else(fail)?;
+        require_exact_keys(child, &["op","schema_version","self_death_exile_reflexive","reflexive_program"])?;
+        if str_field(child, "op") != Some("exile") || as_u16(&child["schema_version"]) != Some(1) {
+            return Err(fail());
+        }
+        let program = &child["reflexive_program"];
+        let result = match as_u16(&child["self_death_exile_reflexive"]) {
+            Some(2) if has_all_caps(ctx, &["card.return.own_graveyard_to_owner_hand",
+                "trigger.dies.optional_exile_self_reflexive_return_creature",
+                "target.ability_source.current_or_lki"])
+                && program == &serde_json::json!({
+                    "kind":"reflexive_trigger_program", "schema_version":2,
+                    "effects":[{"op":"return_graveyard_card_to_owner_hand","card":"$target.0"}],
+                    "target_schema":{"categories":["card"],"count":1,"owner_relation":"you",
+                        "types_any":["creature"],"zones":["graveyard"]},
+                    "mechanic_ids":["return-to-owner-hand","cr-115-targets"]
+                }) => DeathExileResult::ReturnOwnCreature,
+            Some(1) if has_all_caps(ctx, &["permanent.exile.effect","target.cardinality.any_number",
+                "resolution.effect.fixed_homogeneous_target_set","target.set.one_per_player"])
+                && program == &serde_json::json!({
+                    "kind":"reflexive_trigger_program", "schema_version":2,
+                    "effects":[{"op":"exile_permanent_targets","announced_target_count":true,
+                        "cards":"$targets","maximum_targets":{"kind":"selected_target_count","schema_version":1}}],
+                    "target_schema":{"categories":["permanent"],"controller_relation":"opponent",
+                        "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"},
+                        "distinct_controllers":true,"retain_controller":true,
+                        "types_any":["creature"],"zones":["battlefield"]},
+                    "mechanic_ids":["exile","cr-115-targets","fixed-homogeneous-target-set",
+                        "any-number-target-set","fixed-per-player-target-set"]
+                }) => DeathExileResult::ExileCreaturePerOpponent,
+            _ => return Err(fail()),
+        };
+        return Ok(Operation::OptionalControlled { optional: OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::ExileDeathForReflexive { result }],
+        }});
     }
     let body = lower_child_ops(
         ctx,
@@ -259,6 +396,27 @@ pub(super) fn lower_offer_draw(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if ctx.schema_version >= 6 && is_event_zone(ctx, "creature.dies", "battlefield")
+        && targets.is_empty() && ctx.instruction_child_depth == 0
+        && ctx.has_capability("resolution.event_player.optional_draw")
+        && ctx.has_capability("zone.draw.library_to_hand")
+        && require_ability(ctx)?.event_condition.as_ref()
+            == Some(&serde_json::json!({"field":"token","op":"in","value":[false,true]}))
+        && map == serde_json::json!({
+            "op":"offer_draw","drawer":"$context.previous_controller",
+            "player":"$context.previous_controller","count":1,
+            "private":true,"event_optional_draw_version":2
+        }).as_object().unwrap()
+    {
+        return Ok(Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::ContextPlayer,
+                body: vec![Operation::DrawFor {
+                    amount: 1, recipient: RecipientRef::ContextPlayer,
+                }],
+            },
+        });
+    }
     if ctx.schema_version >= 6
         && is_event_zone(ctx, "creature.attacks", "battlefield")
         && targets.is_empty()
@@ -419,6 +577,47 @@ pub(super) fn lower_conditional_with_groups(
     target_groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(version) = map.get("entrant_power_branch_version") {
+        use _np_rules_native::game::artifacts::instruction::EntrantPowerEffect;
+        let fail = || err("entrant power branch requires its exact creature trigger, role and result");
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || !is_event_zone(ctx, "creature.enter", "battlefield")
+            || ctx.current_instruction_index != Some(0) || ctx.instruction_child_depth != 0
+            || ctx.current_mode.is_some() || ability.effects.len() != 1 || !target_groups.is_empty()
+            || !has_all_caps(ctx, &["resolution.effect.public_condition",
+                "trigger.effect.fixed_event", "trigger.event.normalized_zone_change"])
+            || str_field(map, "op") != Some("apply_if_public_condition")
+            || str_field(map, "player") != Some("$controller")
+        {
+            return Err(fail());
+        }
+        let controlled = serde_json::json!({"field":"controller","op":"eq","value":"$source.controller"});
+        let other = serde_json::json!({"all":[controlled,
+            {"field":"card","op":"ne","value":"$source.ref"}]});
+        let effect = match as_u16(version) {
+            Some(3) if targets == [TargetRequirement::OpponentPlayer]
+                && str_field(map, "target") == Some("$target.0")
+                && ability.event_condition.as_ref() == Some(&controlled)
+                && has_all_caps(ctx, &["resolution.effect.entrant_stat_gap_life_loss",
+                    "life.change.effect", "target.revalidate_resolution"]) => {
+                require_exact_keys(map, &["op","player","entrant_power_branch_version","target"])?;
+                EntrantPowerEffect::OpponentLosesStatDifference
+            }
+            Some(4 | 5) if targets.is_empty() && ability.event_condition.as_ref() == Some(&other)
+                && has_all_caps(ctx, &["counter.producer.fixed_effect","counter.producer.fixed_event_object"]) => {
+                require_exact_keys(map, &["op","player","entrant_power_branch_version"])?;
+                match as_u16(version) {
+                    Some(4) if ctx.has_capability("resolution.effect.entrant_source_power_counter") =>
+                        EntrantPowerEffect::CounterOnEntrantIfLessOtherwiseSource,
+                    Some(5) if ctx.has_capability("resolution.effect.entrant_current_power_counters") =>
+                        EntrantPowerEffect::CountersEqualPower,
+                    _ => return Err(fail()),
+                }
+            }
+            _ => return Err(fail()),
+        };
+        return Ok(Operation::EntrantPower { effect });
+    }
     match lower_conditional_base(ctx, map, targets, target_groups, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => crate::lowering::instructions::zone_moves::from_hand::lower_kicked_conditional_general(
@@ -918,12 +1117,151 @@ fn lower_counter_stack_target_base(
     })
 }
 
+fn lower_counter_payment_result(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::CounterPaymentResult;
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use _np_rules_native::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone};
+
+    let fail = || err("counter payment requires its exact price, stack binding and result");
+    if !is_spell_source(ctx) || ctx.schema_version < 6 || ctx.instruction_child_depth != 0
+        || ctx.current_mode.is_some() || ctx.current_instruction_index != Some(0)
+        || require_ability(ctx)?.effects.len() != 1
+        || !matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
+        || !has_all_caps(ctx, &["stack.counter.effect", "stack.counter.controller_payment",
+            "target.revalidate_resolution"])
+        || str_field(map, "stack") != Some("$target.0")
+        || str_field(map, "player") != Some("$target.current_controller.0")
+        || str_field(map, "op") != Some("counter_unless_pay")
+    {
+        return Err(fail());
+    }
+    let cost = map.get("cost").and_then(Value::as_object).ok_or_else(fail)?;
+    require_exact_keys(cost, &["W","U","B","R","G","C","GENERIC"])?;
+    if ["W","U","B","R","G","C"].iter().any(|key| as_u16(&cost[*key]) != Some(0)) {
+        return Err(fail());
+    }
+    let x = serde_json::json!({"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1});
+    let amount = if cost["GENERIC"] == x && ctx.has_capability("quantity_expression.declared_effect_amount") {
+        require_announced_x(ctx)?;
+        AmountExpr::Captured(BoundAmountRef::AnnouncedX)
+    } else {
+        AmountExpr::Fixed(i32::from(as_u16(&cost["GENERIC"]).filter(|n| *n != 0).ok_or_else(fail)?))
+    };
+    let result = match map.get("schema_version").and_then(as_u16) {
+        Some(4) if ctx.has_capability("stack.counter.destination_replacement") => {
+            require_exact_keys(map, &["op","stack","cost","player","schema_version","counter_destination"])?;
+            if str_field(map, "counter_destination") != Some("exile") {
+                return Err(fail());
+            }
+            CounterPaymentResult::Exile
+        }
+        Some(5) if ctx.has_capability("stack.counter.payment_followup") => {
+            require_exact_keys(map, &["op","stack","cost","player","schema_version","counter_payment_followup"])?;
+            let follow = map["counter_payment_followup"].as_object().ok_or_else(fail)?;
+            require_exact_keys(follow, &["effect","when","mechanic_ids"])?;
+            let effect = &follow["effect"];
+            let mechanics = &follow["mechanic_ids"];
+            let announced = matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX));
+            let child = match (str_field(follow, "when"), effect.get("op").and_then(Value::as_str)) {
+                (Some("always"), Some("damage")) if announced
+                    && has_all_caps(ctx, &["damage.amount.positive","damage.result.player_life",
+                        "damage.source.stack_current_or_lki"])
+                    && mechanics == &serde_json::json!(["cr-120-damage","cr-115-targets"])
+                    && effect == &serde_json::json!({"op":"damage","source":"$source",
+                        "target":"$target.current_controller.0","amount":x}) =>
+                    Operation::DamageToAmount { amount: amount.clone(),
+                        recipient: RecipientRef::TargetController { slot: 0 } },
+                (Some("always"), Some("life")) if announced && ctx.has_capability("life.change.effect")
+                    && mechanics == &serde_json::json!(["cr-119-life"])
+                    && effect == &serde_json::json!({"op":"life","player":"$controller","delta":x}) =>
+                    Operation::GainLifeAmount { amount: amount.clone(), recipient: RecipientRef::Controller },
+                (Some("always"), Some("choose_cards_apnap")) if !announced
+                    && has_all_caps(ctx, &["choice.affected_player.fixed_discard","zone.change.destination_replacement"])
+                    && mechanics == &serde_json::json!(["fixed-affected-player-discard","cr-402-hand","cr-115-targets"])
+                    && effect == &serde_json::json!({
+                        "actor": "$controller",
+                        "count": 1,
+                        "hidden": true,
+                        "op": "choose_cards_apnap",
+                        "players": [
+                            "$target.current_controller.0"
+                        ],
+                        "predicate": {
+                            "colors_all": [],
+                            "colors_any": [],
+                            "controller": null,
+                            "exclude_ref": null,
+                            "excluded_types": [],
+                            "include_phased_out": false,
+                            "keywords_all": [],
+                            "known_to_actor": null,
+                            "owner": null,
+                            "subtypes_all": [],
+                            "supertypes_all": [],
+                            "tapped": null,
+                            "token": null,
+                            "types_all": [],
+                            "types_any": [],
+                            "zones": [
+                                "hand"
+                            ]
+                        },
+                        "prompt": "Choose the required card(s) to discard.",
+                        "target": "$target.current_controller.0",
+                        "then": "discard",
+                        "zone": "hand"
+                    }) =>
+                    Operation::ChooseCardsApnap { selection: ApnapSelection {
+                        players: RecipientRef::TargetController { slot: 0 }, zone: ApnapZone::Hand,
+                        predicate: ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() },
+                        count: 1, count_expr: None, alternative_discard: None, minimum: None,
+                        hidden: true, action: ApnapAction::Discard,
+                    }},
+                (Some("paid"), Some("surveil")) if !announced
+                    && ctx.has_capability("library.surveil.fixed_controller")
+                    && mechanics == &serde_json::json!(["surveil"])
+                    && effect == &serde_json::json!({"op":"surveil","player":"$controller","count":2}) =>
+                    Operation::Library { instruction: LibraryInstruction::Surveil { count: 2 } },
+                (Some("paid"), Some("create_token")) if !announced
+                    && has_all_caps(ctx, &["token.ability.fixed_lander","token.creation.fixed_definition"])
+                    && mechanics == &serde_json::json!(["cr-111-tokens"])
+                    && effect.get("controller").and_then(Value::as_str) == Some("$controller")
+                    && effect.get("quantity").and_then(as_u16) == Some(1)
+                    && effect.pointer("/characteristics/activated_ability_profile").and_then(Value::as_str)
+                        == Some("two_tap_sac_basic_land_search_v1") =>
+                    lower_instruction_with_derivatives(
+                        &ctx.with_instruction_child(InstructionBranch::Then, 0), effect, targets, derivatives,
+                    )?,
+                _ => return Err(fail()),
+            };
+            let effect = Box::new(child);
+            if str_field(follow, "when") == Some("paid") {
+                CounterPaymentResult::Paid { effect }
+            } else {
+                CounterPaymentResult::Always { effect }
+            }
+        }
+        _ => return Err(fail()),
+    };
+    let operation = Operation::CounterUnlessPaidAmount { target: 0, amount, result: Some(result) };
+    operation.validate().map_err(|e| err(e.detail))?;
+    Ok(operation)
+}
+
 pub(super) fn lower_counter_unless_pay(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("counter_destination") || map.contains_key("counter_payment_followup") {
+        return lower_counter_payment_result(ctx, map, targets, derivatives);
+    }
     if ctx.schema_version < 6 {
         return Err(err(
             "counter_unless_pay requires a V6 resolving spell or ability targeting a spell",
@@ -933,11 +1271,22 @@ pub(super) fn lower_counter_unless_pay(
     if !spell_source {
         require_resolving_source(ctx, true, true)?;
     }
+    let hand_counter = is_event_zone(ctx, "activate", "hand")
+        && has_all_caps(ctx, &["activation.source_zone_change.fixed",
+            "stack.counter.effect","stack.counter.controller_payment","target.revalidate_resolution"])
+        && ctx.instruction_child_depth == 0 && ctx.current_instruction_index == Some(0)
+        && require_ability(ctx)?.effects.len() == 1
+        && require_ability(ctx)?.cost_schema.as_ref().is_some_and(|cost|
+            cost.get("discard_source").and_then(Value::as_bool) == Some(true))
+        && map.get("schema_version").and_then(as_u16) == Some(2)
+        && str_field(map, "stack") == Some("$target.0")
+        && str_field(map, "player") == Some("$target.current_controller.0")
+        && matches!(targets, [TargetRequirement::StackSpellOrAbility { exclude_self: true, predicate: None }]);
     let first_target_ok = match targets.first() {
         Some(TargetRequirement::StackSpell { exclude_self, .. }) => {
             !spell_source || *exclude_self
         }
-        _ => false,
+        _ => hand_counter,
     };
     let is_group_clause_0 = str_field(map, "stack")
         == Some(counterspell::TARGET_GROUP_CLAUSE_0_BINDING)
@@ -952,6 +1301,33 @@ pub(super) fn lower_counter_unless_pay(
         return Err(err(
             "counter_unless_pay requires a V6 resolving spell or ability targeting a spell",
         ));
+    }
+    if map.get("schema_version").and_then(as_u16) == Some(2)
+        && map.get("cost").and_then(|price| price.get("GENERIC")).is_some_and(Value::is_object)
+    {
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        let expected = serde_json::json!({
+            "op": "counter_unless_pay", "schema_version": 2, "stack": "$target.0",
+            "player": "$target.current_controller.0",
+            "cost": {
+                "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0,
+                "GENERIC": {"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1}
+            }
+        });
+        if !spell_source || targets.len() != 1 || expected.as_object() != Some(map)
+            || !ctx.has_capability("stack.counter.controller_payment")
+            || !ctx.has_capability("stack.counter.effect")
+            || !ctx.has_capability("target.revalidate_resolution")
+            || !ctx.has_capability("quantity_expression.declared_effect_amount")
+        {
+            return Err(err("announced X counter requires the exact target controller price"));
+        }
+        require_announced_x(ctx)?;
+        return Ok(Operation::CounterUnlessPaidAmount {
+            target: 0,
+            result: None,
+            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+        });
     }
     if map
         .get("cost")
@@ -1254,10 +1630,32 @@ pub(super) fn lower_optional_mana_payment(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("recover") {
+        return lower_recover_payment(ctx, map, targets);
+    }
+    if map.contains_key("opponent_event_mana_payment_version") || map.contains_key("beneficiary") {
+        return lower_opponent_event_payment(ctx, map, targets, derivatives);
+    }
     if let Some(res) =
         crate::lowering::instructions::zone_moves::sacrifice_mana::try_lower_unconditional_source_sacrifice(ctx, map, targets)
     {
         return res;
+    }
+    if ctx.schema_version >= 6 && matches!(targets, [TargetRequirement::SingleTargetSpell])
+        && serde_json::json!({
+            "op":"offer_optional_mana_payment","player":"$target.current_controller.0",
+            "stack":"$target.0","schema_version":15,
+            "cost":{"B":0,"C":0,"G":0,"GENERIC":2,"R":0,"U":0,"W":0},
+            "declined_effects":[{"op":"retarget_stack_item","stack":"$target.0",
+                "mandatory_single_stack_target_change":1}]
+        }).as_object() == Some(map)
+    {
+        return Ok(Operation::OfferOptionalManaPayment {
+            payer: _np_rules_native::game::artifacts::RecipientRef::TargetController { slot: 0 },
+            price: _np_rules_native::game::artifacts::ManaCost { generic: 2, colored: [0; 6] },
+            then_body: vec![],
+            else_body: vec![Operation::ChangeSingleSpellTarget],
+        });
     }
     match lower_optional_mana_payment_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
@@ -1287,6 +1685,191 @@ pub(super) fn lower_optional_mana_payment(
             })
         }
     }
+}
+
+/// Recover offers payment even when another trigger has
+/// already moved this incarnation. Only the matching graveyard source moves.
+fn lower_recover_payment(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    let ability = require_ability(ctx)?;
+    if ctx.schema_version < 6
+        || !is_event_zone(ctx, "creature.dies", "graveyard")
+        || ctx.current_instruction_index != Some(0)
+        || ctx.current_mode.is_some()
+        || ctx.instruction_child_depth != 0
+        || ability.effects.len() != 1
+        || !targets.is_empty()
+        || ability.event_condition.as_ref()
+            != Some(&serde_json::json!({"field":"owner","op":"eq","value":"$source.owner"}))
+        || !ctx.has_capability("zone.move.recover_source")
+        || !ctx.has_capability("zone.change.destination_replacement")
+        || !ctx.has_capability("effect.choice.optional_fixed_mana_payment")
+        || !ctx.has_capability("trigger.event.normalized_zone_change")
+        || str_field(map, "op") != Some("offer_optional_mana_payment")
+        || str_field(map, "player") != Some("$controller")
+        || map.get("schema_version").and_then(as_u16) != Some(12)
+    {
+        return Err(err("recover requires an untargeted owner death trigger in the graveyard"));
+    }
+    let recover = map.get("recover").and_then(Value::as_object)
+        .ok_or_else(|| err("recover must be an object"))?;
+    require_exact_keys(recover, &["kind", "payment", "schema_version"])?;
+    let payment = recover["payment"].as_object()
+        .ok_or_else(|| err("recover payment must be an object"))?;
+    let then_body = vec![Operation::MoveSourceToOwnerZone { destination: Zone::Hand, position: None }];
+    let else_body = vec![Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None }];
+    match (str_field(recover, "kind"), as_u16(&recover["schema_version"])) {
+        (Some("recover_fixed_mana"), Some(1)) if ctx.has_capability("keyword.recover.fixed_mana") => {
+            require_exact_keys(map, &["op", "cost", "player", "recover", "schema_version"])?;
+            require_exact_keys(payment, &["kind", "amount", "schema_version", "predicate", "requirements"])?;
+            if str_field(payment, "kind") != Some("mana")
+                || as_u16(&payment["schema_version"]) != Some(2)
+                || as_u16(&payment["amount"]) != Some(1)
+                || !payment["predicate"].is_null()
+                || payment["requirements"] != map["cost"]
+            {
+                return Err(err("recover requires matching fixed mana requirements"));
+            }
+            let price = parse_mana_cost_map(map["cost"].as_object()
+                .ok_or_else(|| err("recover requires a mana cost"))?)?;
+            if price.generic == 0 && price.colored == [0; 6] {
+                return Err(err("recover requires a nonzero fixed mana cost"));
+            }
+            Ok(Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller, price, then_body, else_body,
+            })
+        }
+        (Some("recover_half_current_life"), Some(2))
+            if ctx.has_capability("keyword.recover.half_current_life")
+                && ctx.has_capability("cost.life.half_current_resolution") => {
+            require_exact_keys(map, &["op", "player", "recover", "schema_version"])?;
+            if recover["payment"] != serde_json::json!({
+                "kind":"half_current_payer_life", "schema_version":1,
+                "quantity":{"kind":"half_quantity","divisor":2,"rounding":"up","schema_version":1}
+            }) {
+                return Err(err("recover life payment must be half current payer life rounded up"));
+            }
+            Ok(Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::PayHalfCurrentLifeRoundedUp,
+                mandatory: false, then_body, else_body,
+            })
+        }
+        _ => Err(err("unsupported recover payment")),
+    }
+}
+
+/// A spell's caster and a card's drawer are event players. For an
+/// attacking creature the payment instead belongs to its controller.
+fn lower_opponent_event_payment(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &[
+        "op", "player", "beneficiary", "schema_version", "opponent_event_mana_payment_version",
+        "payment", "cost", "effects", "declined_effects",
+    ])?;
+    let ability = require_ability(ctx)?;
+    if ctx.schema_version < 6
+        || ctx.instruction_child_depth != 0
+        || ctx.current_instruction_index != Some(0)
+        || ability.effects.len() != 1
+        || !targets.is_empty()
+        || ability.active_zone != "battlefield"
+        || !ctx.has_capability("effect.choice.opponent_event_fixed_mana_payment")
+        || !ctx.has_capability("effect.choice.optional_fixed_mana_payment")
+        || str_field(map, "op") != Some("offer_optional_mana_payment")
+        || str_field(map, "beneficiary") != Some("$controller")
+        || as_u16(&map["schema_version"]) != Some(2)
+        || !req_array(map, "effects")?.is_empty()
+    {
+        return Err(err("expected a single untargeted opponent event payment"));
+    }
+    let version = as_u16(&map["opponent_event_mana_payment_version"]);
+    let payer = match (ability.event.as_str(), str_field(map, "player"), version) {
+        ("spell.cast", Some("$context.controller"), Some(1))
+        | ("card.drawn", Some("$context.player"), Some(1)) => RecipientRef::ContextPlayer,
+        ("creature.attacks", Some("$event.attack_creature_controller"), Some(3)) => {
+            RecipientRef::OccurrenceController
+        }
+        _ => return Err(err("opponent event payment has no matching event payer")),
+    };
+    let condition = ability.event_condition.as_ref()
+        .ok_or_else(|| err("missing opponent event condition"))?;
+    let field = if ability.event == "card.drawn" { "player" } else { "controller" };
+    let opposing = serde_json::json!({"field":field,"op":"ne","value":"$source.controller"});
+    let creature = serde_json::json!({"field":"types","op":"contains_any","value":["creature"]});
+    let valid_condition = match ability.event.as_str() {
+        "spell.cast" => condition == &opposing
+            || condition == &serde_json::json!({"all":[opposing,creature]})
+            || condition == &serde_json::json!({"all":[opposing,{"not":creature}]}),
+        "card.drawn" => condition == &opposing,
+        "creature.attacks" => condition == &serde_json::json!({"all":[opposing,
+            {"field":"defending_player","op":"eq","value":"$source.controller"}]}),
+        _ => false,
+    };
+    if !valid_condition {
+        return Err(err("opponent event payment requires an authenticated opponent condition"));
+    }
+    let payment = map["payment"].as_object().ok_or_else(|| err("expected mana payment"))?;
+    require_exact_keys(payment, &["amount", "kind", "predicate", "requirements", "schema_version"])?;
+    if as_u16(&payment["schema_version"]) != Some(2)
+        || str_field(payment, "kind") != Some("mana")
+        || as_u16(&payment["amount"]) != Some(1)
+        || !payment["predicate"].is_null()
+        || payment["requirements"] != map["cost"]
+    {
+        return Err(err("opponent event payment requires identical fixed mana costs"));
+    }
+    let price = parse_mana_cost_map(map["cost"].as_object().ok_or_else(|| err("expected mana cost"))?)?;
+    if price.generic == 0 || price.colored != [0; 6] {
+        return Err(err("opponent event payment requires a positive generic cost"));
+    }
+    let [child] = req_array(map, "declined_effects")?.as_slice() else {
+        return Err(err("expected one declined opponent payment effect"));
+    };
+    let child_map = child.as_object().ok_or_else(|| err("expected declined effect object"))?;
+    let declined = match (ability.event.as_str(), str_field(child_map, "op")) {
+        ("spell.cast", Some("offer_draw")) if ctx.has_capability("zone.draw.library_to_hand")
+            && child == &serde_json::json!({"op":"offer_draw","player":"$controller",
+                "drawer":"$controller","count":1,"private":true}) => {
+            Operation::OptionalControlled {
+                optional: OptionalControlled {
+                    actor: RecipientRef::Controller,
+                    body: vec![Operation::Draw { amount: 1 }],
+                },
+            }
+        }
+        ("spell.cast", Some("lose_life")) if ctx.has_capability("life.change.effect")
+            && str_field(child_map, "player") == Some("$context.controller") => {
+            require_exact_keys(child_map, &["op","player","amount"])?;
+            let mut loss = child.clone();
+            loss["player"] = Value::from("$context.player");
+            lower_instruction_with_derivatives(
+                &ctx.with_instruction_child(InstructionBranch::Else, 0), &loss, targets, derivatives,
+            )?
+        }
+        ("card.drawn" | "creature.attacks", Some("create_token"))
+            if ctx.has_capability("token.creation.fixed_definition")
+                && str_field(child_map, "controller") == Some("$controller")
+                && child_map.get("quantity").and_then(as_u16) == Some(1) => {
+            lower_instruction_with_derivatives(
+                &ctx.with_instruction_child(InstructionBranch::Else, 0), child, targets, derivatives,
+            )?
+        }
+        _ => return Err(err("unsupported declined opponent payment effect")),
+    };
+    Ok(Operation::OfferOptionalManaPayment {
+        payer,
+        price,
+        then_body: Vec::new(),
+        else_body: vec![declined],
+    })
 }
 
 fn lower_optional_mana_payment_base(
@@ -1574,6 +2157,41 @@ mod tests {
             ..Default::default()
         };
         (record, program)
+    }
+
+    #[test]
+    fn announced_x_counter_binds_target_controller_and_rejects_changed_costs() {
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        let node = json!({
+            "op":"counter_unless_pay", "schema_version":2, "stack":"$target.0",
+            "player":"$target.current_controller.0",
+            "cost":{"W":0,"U":0,"B":0,"R":0,"G":0,"C":0,
+                "GENERIC":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}}
+        });
+        let (mut rec, mut prog) = make_spell_ctx_data(vec![node.clone()]);
+        rec.mana_cost = Some("{X}{U}".into());
+        prog.abilities[0].capability_dependencies = [
+            "stack.counter.controller_payment", "stack.counter.effect",
+            "target.revalidate_resolution", "quantity_expression.declared_effect_amount",
+        ].into_iter().map(String::from).collect();
+        let lower = |v: &Value, version, exclude_self| {
+            let ctx = LoweringContext::new(&rec, &prog, version).for_ability(&prog.abilities[0]).unwrap();
+            lower_counter_unless_pay(&ctx, v.as_object().unwrap(),
+                &[TargetRequirement::StackSpell { exclude_self, predicate: None }], &mut vec![])
+        };
+        assert!(matches!(lower(&node, 6, true).unwrap(), Operation::CounterUnlessPaidAmount {
+            target: 0, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX), result: None,
+        }));
+        assert!(lower(&node, 5, true).is_err());
+        assert!(lower(&node, 6, false).is_err());
+        for (pointer, value) in [
+            ("/player", json!("$controller")), ("/stack", json!("$target.1")),
+            ("/cost/U", json!(1)), ("/cost/GENERIC/coefficient", json!(2)),
+        ] {
+            let mut bad = node.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            assert!(lower(&bad, 6, true).is_err());
+        }
     }
 
     fn creature_numeric_exists_op(
@@ -2029,6 +2647,40 @@ mod tests {
     }
 
     #[test]
+    fn entrant_power_requires_controller_other_and_exact_player_role() {
+        let lower = |version: u16, other: bool, targets: &[TargetRequirement]| {
+            let mut node = json!({"op":"apply_if_public_condition","player":"$controller",
+                "entrant_power_branch_version":version});
+            if version == 3 { node["target"] = json!("$target.0"); }
+            let (record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+            let ab = &mut program.abilities[0];
+            ab.event = "creature.enter".into();
+            ab.active_zone = "battlefield".into();
+            let controlled = json!({"field":"controller","op":"eq","value":"$source.controller"});
+            ab.event_condition = Some(if other {
+                json!({"all":[controlled,{"field":"card","op":"ne","value":"$source.ref"}]})
+            } else { controlled });
+            ab.capability_dependencies = ["resolution.effect.public_condition",
+                "trigger.effect.fixed_event","trigger.event.normalized_zone_change",
+                "resolution.effect.entrant_stat_gap_life_loss","life.change.effect",
+                "target.revalidate_resolution","counter.producer.fixed_effect",
+                "counter.producer.fixed_event_object","resolution.effect.entrant_source_power_counter",
+                "resolution.effect.entrant_current_power_counters"].into_iter().map(String::from).collect();
+            let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_conditional(&ctx, node.as_object().unwrap(), targets, &mut vec![])
+        };
+        assert!(lower(3, false, &[TargetRequirement::OpponentPlayer]).is_ok());
+        assert!(lower(3, false, &[TargetRequirement::Player]).is_err());
+        assert!(lower(3, true, &[TargetRequirement::OpponentPlayer]).is_err());
+        for version in [4, 5] {
+            assert!(lower(version, true, &[]).is_ok());
+            assert!(lower(version, false, &[]).is_err());
+            assert!(lower(version, true, &[TargetRequirement::OpponentPlayer]).is_err());
+        }
+        assert!(lower(6, true, &[]).is_err());
+    }
+
+    #[test]
     fn target_guard_condition_target_classification_and_fail_closed() {
         let target_schema = json!({
             "categories": ["permanent"],
@@ -2248,5 +2900,621 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.message.contains("PublicCondition::TargetMatches"));
+    }
+
+    #[test]
+    fn destroyed_permanent_search_checks_same_slot_and_mode() {
+        let destroy = json!({"op":"destroy","card":"$target.0"});
+        let search = json!({
+            "effects": [
+                {
+                    "count": {
+                        "maximum": 1,
+                        "minimum": 1
+                    },
+                    "destination": "battlefield",
+                    "enters_tapped_override": true,
+                    "op": "search",
+                    "searching_player": {
+                        "index": 0,
+                        "kind": "target_controller_information",
+                        "schema_version": 1
+                    },
+                    "selector": {
+                        "supertypes": [
+                            "basic"
+                        ],
+                        "types": [
+                            "land"
+                        ]
+                    },
+                    "shuffle_after": true,
+                    "zone": "library"
+                }
+            ],
+            "op": "offer_optional_effect",
+            "player": {
+                "index": 0,
+                "kind": "target_controller_information",
+                "schema_version": 1
+            }
+        });
+        let (record, mut program) = make_spell_ctx_data(vec![destroy.clone(), search.clone()]);
+        program.abilities[0].capability_dependencies = vec![
+            "resolution.target_controller_information".into(),
+            "permanent.destroy.effect".into(),
+            "library.search.fixed_to_battlefield".into(),
+        ];
+        let lower = |program: &CardProgram, mode: Option<u8>, node: &Value| {
+            let base = LoweringContext::new(&record, program, 6);
+            let mut ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(1);
+            ctx.current_mode = mode;
+            lower_offer_optional_effect(&ctx, node.as_object().unwrap(),
+                &[TargetRequirement::CreatureOrPlaneswalker], &mut Vec::new())
+        };
+        let result = lower(&program, None, &search).unwrap();
+        assert!(matches!(result, Operation::OptionalControlled { optional }
+            if optional.actor == RecipientRef::TargetController { slot: 0 }
+                && matches!(optional.body.as_slice(), [Operation::Library {
+                    instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0, .. }
+                }])));
+        let mut normal = search.clone();
+        normal["effects"][0].as_object_mut().unwrap().remove("enters_tapped_override");
+        assert!(matches!(lower(&program, None, &normal).unwrap(),
+            Operation::OptionalControlled { optional }
+            if matches!(optional.body.as_slice(), [Operation::Library {
+                instruction: LibraryInstruction::SearchTargetControllerBasic {
+                    slot: 0, normal_entry: true,
+                }
+            }])));
+        normal["effects"][0]["enters_tapped_override"] = json!(false);
+        assert!(lower(&program, None, &normal).is_err());
+        let mut malformed = search.clone();
+        malformed["effects"][0]["count"]["other"] = json!(1);
+        assert!(lower(&program, None, &malformed).is_err());
+        malformed = search.clone();
+        malformed["effects"][0]["searching_player"]["index"] = json!(1);
+        assert!(lower(&program, None, &malformed).is_err());
+        program.abilities[0].effects[0]["card"] = json!("$target.1");
+        assert!(lower(&program, None, &search).is_err());
+        program.abilities[0].effects.clear();
+        program.abilities[0].target_schema = Some(json!({"modes":{
+            "mode_1":{"effects":[{"op":"draw"},search]},
+            "mode_2":{"effects":[destroy,search]}
+        }}));
+        assert!(lower(&program, Some(0), &search).is_err());
+        assert!(lower(&program, Some(1), &search).is_ok());
+    }
+
+    #[test]
+    fn sacrificed_land_keeps_two_search_actors_and_entry_modes_separate() {
+        use _np_rules_native::game::artifacts::CardType;
+        let info = json!({"index":0,"kind":"target_controller_information","schema_version":1});
+        let basic = json!({"op":"search", "count":{"minimum":1,"maximum":1},
+            "destination":"battlefield", "selector":{"supertypes":["basic"],"types":["land"]},
+            "shuffle_after":true, "zone":"library"});
+        let mut affected = basic.clone();
+        affected["searching_player"] = info.clone();
+        let (record, mut program) = make_spell_ctx_data(vec![
+            json!({"op":"destroy","card":"$target.0"}),
+            json!({"op":"offer_optional_effect","player":info,"effects":[affected]}),
+            json!({"op":"offer_optional_effect","player":"$controller","effects":[basic]}),
+        ]);
+        let ab = &mut program.abilities[0];
+        ab.event = "activate".into();
+        ab.active_zone = "battlefield".into();
+        ab.cost_schema = Some(json!({"tap_source":true,"sacrifice_source":true}));
+        ab.capability_dependencies = ["resolution.target_controller_information",
+            "activation.source_zone_change.fixed","permanent.destroy.effect",
+            "effect.choice.optional_fixed","library.search.fixed_to_battlefield",
+            "trigger.event.normalized_zone_change"].into_iter().map(String::from).collect();
+        let lower = |program: &CardProgram, index: usize| {
+            let ab = &program.abilities[0];
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(ab).unwrap().for_instruction(index);
+            let target = TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Land], ..Default::default()
+            }};
+            lower_offer_optional_effect(&ctx, ab.effects[index].as_object().unwrap(), &[target], &mut vec![])
+        };
+        assert!(matches!(lower(&program, 1).unwrap(), Operation::OptionalControlled { optional }
+            if optional.actor == RecipientRef::TargetController { slot: 0 }
+                && matches!(optional.body.as_slice(), [Operation::Library {
+                    instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0, normal_entry: true }
+                }])));
+        assert!(matches!(lower(&program, 2).unwrap(), Operation::OptionalControlled { optional }
+            if optional.actor == RecipientRef::Controller));
+        program.abilities[0].effects[2]["effects"][0]["shuffle_after"] = json!(false);
+        assert!(lower(&program, 2).is_err());
+        program.abilities[0].cost_schema = None;
+        assert!(lower(&program, 1).is_err());
+        program.abilities[0].event = "permanent.enter.self".into();
+        program.abilities[0].effects.pop();
+        program.abilities[0].effects[1]["effects"][0]["enters_tapped_override"] = json!(true);
+        assert!(matches!(lower(&program, 1).unwrap(), Operation::OptionalControlled { optional }
+            if matches!(optional.body.as_slice(), [Operation::Library {
+                instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0, normal_entry: false }
+            }])));
+        program.abilities[0].effects[0]["card"] = json!("$target.1");
+        assert!(lower(&program, 1).is_err());
+    }
+
+    #[test]
+    fn death_optional_draw_requires_exact_previous_controller() {
+        let mut node = json!({"op":"offer_draw","drawer":"$context.previous_controller",
+            "player":"$context.previous_controller","count":1,
+            "private":true,"event_optional_draw_version":2});
+        let (record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+        let ability = &mut program.abilities[0];
+        ability.event = "creature.dies".into();
+        ability.active_zone = "battlefield".into();
+        ability.event_condition = Some(json!({"field":"token","op":"in","value":[false,true]}));
+        ability.capability_dependencies = vec!["resolution.event_player.optional_draw".into(),
+            "zone.draw.library_to_hand".into()];
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let lower = |value: &Value| lower_offer_draw(&ctx, value.as_object().unwrap(), &[], &mut Vec::new());
+        let op = lower(&node).unwrap();
+        op.validate().unwrap();
+        assert!(matches!(op, Operation::OptionalControlled { optional }
+            if optional.actor == RecipientRef::ContextPlayer));
+        node["drawer"] = json!("$controller");
+        assert!(lower(&node).is_err());
+    }
+
+    #[test]
+    fn optional_death_exile_keeps_reflexive_roles_deferred_and_closed() {
+        let mut node = json!({
+          "effects": [
+            {
+              "op": "exile",
+              "reflexive_program": {
+                "effects": [
+                  {
+                    "card": "$target.0",
+                    "op": "return_graveyard_card_to_owner_hand"
+                  }
+                ],
+                "kind": "reflexive_trigger_program",
+                "mechanic_ids": [
+                  "return-to-owner-hand",
+                  "cr-115-targets"
+                ],
+                "schema_version": 2,
+                "target_schema": {
+                  "categories": [
+                    "card"
+                  ],
+                  "count": 1,
+                  "owner_relation": "you",
+                  "types_any": [
+                    "creature"
+                  ],
+                  "zones": [
+                    "graveyard"
+                  ]
+                }
+              },
+              "schema_version": 1,
+              "self_death_exile_reflexive": 2
+            }
+          ],
+          "op": "offer_optional_effect",
+          "player": "$controller"
+        });
+        let lower = |node: &Value| {
+            let (record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+            let ab = &mut program.abilities[0];
+            ab.event = "creature.dies.self".into();
+            ab.active_zone = "battlefield".into();
+            ab.capability_dependencies = [
+                "effect.choice.optional_fixed","trigger.reflexive.fixed_action_result",
+                "trigger.event.normalized_zone_change","target.revalidate_resolution",
+                "zone.change.destination_replacement","card.return.own_graveyard_to_owner_hand",
+                "trigger.dies.optional_exile_self_reflexive_return_creature","target.ability_source.current_or_lki",
+                "permanent.exile.effect","target.cardinality.any_number",
+                "resolution.effect.fixed_homogeneous_target_set","target.set.one_per_player",
+            ].into_iter().map(String::from).collect();
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_offer_optional_effect(&ctx, node.as_object().unwrap(), &[], &mut vec![])
+        };
+        let op = lower(&node).unwrap();
+        op.validate().unwrap();
+        assert!(op.target_slot().is_none());
+        node["effects"][0]["reflexive_program"]["target_schema"]["owner_relation"] = json!("any");
+        assert!(lower(&node).is_err());
+        let mut grouped = json!({
+          "effects": [
+            {
+              "op": "exile",
+              "reflexive_program": {
+                "effects": [
+                  {
+                    "announced_target_count": true,
+                    "cards": "$targets",
+                    "maximum_targets": {
+                      "kind": "selected_target_count",
+                      "schema_version": 1
+                    },
+                    "op": "exile_permanent_targets"
+                  }
+                ],
+                "kind": "reflexive_trigger_program",
+                "mechanic_ids": [
+                  "exile",
+                  "cr-115-targets",
+                  "fixed-homogeneous-target-set",
+                  "any-number-target-set",
+                  "fixed-per-player-target-set"
+                ],
+                "schema_version": 2,
+                "target_schema": {
+                  "categories": [
+                    "permanent"
+                  ],
+                  "controller_relation": "opponent",
+                  "count_parameter": {
+                    "parameter": "any_number",
+                    "schema_version": 2,
+                    "selection": "up_to"
+                  },
+                  "distinct_controllers": true,
+                  "retain_controller": true,
+                  "types_any": [
+                    "creature"
+                  ],
+                  "zones": [
+                    "battlefield"
+                  ]
+                }
+              },
+              "schema_version": 1,
+              "self_death_exile_reflexive": 1
+            }
+          ],
+          "op": "offer_optional_effect",
+          "player": "$controller"
+        });
+        lower(&grouped).unwrap().validate().unwrap();
+        grouped["effects"][0]["reflexive_program"]["target_schema"]["retain_controller"] = json!(false);
+        assert!(lower(&grouped).is_err());
+    }
+
+    #[test]
+    fn conditional_counter_never_substitutes_an_announced_spell_for_a_targeting_event() {
+        let node = json!({"op":"counter_unless_pay","schema_version":6,"stack":"$context.stack",
+            "cost":{"GENERIC":2,"W":0,"U":0,"B":0,"R":0,"G":0,"C":0}});
+        let (record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+        program.abilities[0].event = "object.became_target".into();
+        program.abilities[0].active_zone = "battlefield".into();
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_counter_unless_pay(&ctx, node.as_object().unwrap(), &[], &mut vec![]).is_err());
+        assert!(lower_counter_unless_pay(&ctx, node.as_object().unwrap(),
+            &[TargetRequirement::StackSpell { exclude_self:true, predicate:None }], &mut vec![]).is_err());
+    }
+
+    #[test]
+    fn hand_counter_payment_needs_a_discard_source_and_an_announced_stack_slot() {
+        let node = json!({"op":"counter_unless_pay","schema_version":2,"stack":"$target.0",
+            "player":"$target.current_controller.0",
+            "cost":{"GENERIC":3,"W":0,"U":0,"B":0,"R":0,"G":0,"C":0}});
+        let (record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+        let ab = &mut program.abilities[0];
+        ab.event = "activate".into();
+        ab.active_zone = "hand".into();
+        ab.cost_schema = Some(json!({"discard_source":true}));
+        ab.capability_dependencies = ["activation.source_zone_change.fixed","stack.counter.effect",
+            "stack.counter.controller_payment","target.revalidate_resolution"]
+            .into_iter().map(String::from).collect();
+        let lower = |program: &CardProgram, exclude_self| {
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0])
+                .unwrap().for_instruction(0);
+            lower_counter_unless_pay(&ctx, node.as_object().unwrap(),
+                &[TargetRequirement::StackSpellOrAbility { exclude_self, predicate: None }], &mut vec![])
+        };
+        assert!(matches!(lower(&program, true).unwrap(),
+            Operation::CounterUnlessPaid { target: 0, price } if price.generic == 3));
+        assert!(lower(&program, false).is_err());
+        program.abilities[0].cost_schema = None;
+        assert!(lower(&program, true).is_err());
+    }
+
+    #[test]
+    fn event_payment_separates_opponent_cost_from_controller_draw() {
+        let payment = json!({
+            "beneficiary": "$controller",
+            "cost": {
+                "B": 0,
+                "C": 0,
+                "G": 0,
+                "GENERIC": 1,
+                "R": 0,
+                "U": 0,
+                "W": 0
+            },
+            "declined_effects": [
+                {
+                    "count": 1,
+                    "drawer": "$controller",
+                    "op": "offer_draw",
+                    "player": "$controller",
+                    "private": true
+                }
+            ],
+            "effects": [],
+            "op": "offer_optional_mana_payment",
+            "opponent_event_mana_payment_version": 1,
+            "payment": {
+                "amount": 1,
+                "kind": "mana",
+                "predicate": null,
+                "requirements": {
+                    "B": 0,
+                    "C": 0,
+                    "G": 0,
+                    "GENERIC": 1,
+                    "R": 0,
+                    "U": 0,
+                    "W": 0
+                },
+                "schema_version": 2
+            },
+            "player": "$context.controller",
+            "schema_version": 2
+        });
+        let lower = |node: Value, version: u16, event: &str| {
+            let (record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+            let ability = &mut program.abilities[0];
+            ability.event = event.into();
+            ability.active_zone = "battlefield".into();
+            ability.event_condition = Some(json!({"field":"controller","op":"ne","value":"$source.controller"}));
+            ability.capability_dependencies = vec![
+                "effect.choice.opponent_event_fixed_mana_payment".into(),
+                "effect.choice.optional_fixed_mana_payment".into(),
+                "zone.draw.library_to_hand".into(),
+            ];
+            let ctx = LoweringContext::new(&record, &program, version)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_optional_mana_payment(&ctx, node.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        let op = lower(payment.clone(), 6, "spell.cast").unwrap();
+        op.validate().unwrap();
+        let Operation::OfferOptionalManaPayment { payer, price, then_body, else_body } = op else {
+            panic!("expected payment")
+        };
+        assert_eq!(payer, RecipientRef::ContextPlayer);
+        assert_eq!(price.generic, 1);
+        assert!(then_body.is_empty());
+        assert!(matches!(else_body.as_slice(), [Operation::OptionalControlled { optional }]
+            if optional.actor == RecipientRef::Controller
+                && optional.body == [Operation::Draw { amount: 1 }]));
+        assert!(lower(payment.clone(), 5, "spell.cast").is_err());
+        assert!(lower(payment.clone(), 6, "card.drawn").is_err());
+        for (pointer, bad) in [
+            ("/beneficiary", json!("$context.controller")),
+            ("/player", json!("$controller")),
+            ("/payment/requirements/GENERIC", json!(2)),
+            ("/payment/predicate", json!({})),
+            ("/declined_effects/0/private", json!(false)),
+            ("/opponent_event_mana_payment_version", json!(2)),
+        ] {
+            let mut node = payment.clone();
+            *node.pointer_mut(pointer).unwrap() = bad;
+            assert!(lower(node, 6, "spell.cast").is_err(), "{pointer}");
+        }
+    }
+
+
+    #[test]
+    fn conditional_counter_requires_exact_x_controller_and_result_timing() {
+        use _np_rules_native::game::artifacts::instruction::CounterPaymentResult;
+        let x = json!({"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1});
+        let mut node = json!({"op":"counter_unless_pay","schema_version":4,
+            "player":"$target.current_controller.0","stack":"$target.0","counter_destination":"exile",
+            "cost":{"W":0,"U":0,"B":0,"R":0,"G":0,"C":0,"GENERIC":x}});
+        let lower = |node: &Value, mana: &str, version| {
+            let (mut record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+            record.mana_cost = Some(mana.into());
+            program.abilities[0].capability_dependencies = [
+                "stack.counter.effect","stack.counter.controller_payment","target.revalidate_resolution",
+                "stack.counter.destination_replacement","quantity_expression.declared_effect_amount",
+                "stack.counter.payment_followup","library.surveil.fixed_controller","life.change.effect",
+                "damage.amount.positive","damage.result.player_life","damage.source.stack_current_or_lki",
+            ].into_iter().map(String::from).collect();
+            let ctx = LoweringContext::new(&record, &program, version)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_counter_unless_pay(&ctx, node.as_object().unwrap(),
+                &[TargetRequirement::StackSpell { exclude_self:true, predicate:None }], &mut vec![])
+        };
+        assert!(matches!(lower(&node, "{X}{U}", 6).unwrap(), Operation::CounterUnlessPaidAmount {
+            result: Some(CounterPaymentResult::Exile), ..
+        }));
+        assert!(lower(&node, "{U}", 6).is_err());
+        assert!(lower(&node, "{X}{U}", 5).is_err());
+        node["cost"]["GENERIC"] = json!(3);
+        assert!(lower(&node, "{U}", 6).is_ok());
+        node["schema_version"] = json!(5);
+        node["counter_payment_followup"] = json!({"when":"paid","mechanic_ids":["surveil"],
+            "effect":{"op":"surveil","player":"$controller","count":2}});
+        assert!(lower(&node, "{U}", 6).is_err());
+        node.as_object_mut().unwrap().remove("counter_destination");
+        assert!(matches!(lower(&node, "{U}", 6).unwrap(), Operation::CounterUnlessPaidAmount {
+            result: Some(CounterPaymentResult::Paid { .. }), ..
+        }));
+        node["counter_payment_followup"]["when"] = json!("always");
+        assert!(lower(&node, "{U}", 6).is_err());
+        node["cost"]["GENERIC"] = x.clone();
+        for follow in [
+            json!({"when":"always","mechanic_ids":["cr-119-life"],
+                "effect":{"op":"life","player":"$controller","delta":x}}),
+            json!({"when":"always","mechanic_ids":["cr-120-damage","cr-115-targets"],
+                "effect":{"op":"damage","source":"$source","target":"$target.current_controller.0","amount":x}}),
+        ] {
+            node["counter_payment_followup"] = follow;
+            assert!(matches!(lower(&node, "{X}{U}", 6).unwrap(), Operation::CounterUnlessPaidAmount {
+                result: Some(CounterPaymentResult::Always { .. }), ..
+            }));
+            node["counter_payment_followup"]["when"] = json!("paid");
+            assert!(lower(&node, "{X}{U}", 6).is_err());
+        }
+    }
+
+    #[test]
+    fn recover_payment_validates_owner_zone_price_and_both_destinations() {
+        let mana = json!({"W":0,"U":0,"B":1,"R":0,"G":0,"C":0,"GENERIC":2});
+        let fixed = json!({
+            "op":"offer_optional_mana_payment","schema_version":12,"player":"$controller",
+            "cost":mana,"recover":{"kind":"recover_fixed_mana","schema_version":1,
+                "payment":{"amount":1,"kind":"mana","predicate":null,
+                    "requirements":mana,"schema_version":2}}
+        });
+        let half = json!({
+            "op":"offer_optional_mana_payment","schema_version":12,"player":"$controller",
+            "recover":{"kind":"recover_half_current_life","schema_version":2,
+                "payment":{"kind":"half_current_payer_life","schema_version":1,
+                    "quantity":{"kind":"half_quantity","divisor":2,"rounding":"up","schema_version":1}}}
+        });
+        let lower = |node: &Value, zone: &str, owner: &str, schema| {
+            let (record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+            let ability = &mut program.abilities[0];
+            ability.active_zone = zone.into();
+            ability.event = "creature.dies".into();
+            ability.destination = None;
+            ability.event_condition = Some(json!({"field":"owner","op":"eq","value":owner}));
+            ability.capability_dependencies = [
+                "keyword.recover.fixed_mana", "keyword.recover.half_current_life",
+                "cost.life.half_current_resolution", "effect.choice.optional_fixed_mana_payment",
+                "trigger.event.normalized_zone_change", "zone.move.recover_source",
+                "zone.change.destination_replacement",
+            ].into_iter().map(String::from).collect();
+            let ctx = LoweringContext::new(&record, &program, schema)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_optional_mana_payment(&ctx, node.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        for node in [&fixed, &half] {
+            let op = lower(node, "graveyard", "$source.owner", 6).unwrap();
+            op.validate().unwrap();
+            let (paid, declined) = match op {
+                Operation::OfferOptionalManaPayment { price, then_body, else_body, .. } => {
+                    assert_eq!(node, &fixed);
+                    assert_eq!(price.generic, 2);
+                    (then_body, else_body)
+                }
+                Operation::OfferOptionalPayment {
+                    cost: OptionalPaymentCost::PayHalfCurrentLifeRoundedUp,
+                    mandatory: false, then_body, else_body, ..
+                } => {
+                    assert_eq!(node, &half);
+                    (then_body, else_body)
+                }
+                _ => panic!("unexpected recover payment"),
+            };
+            assert_eq!(paid, [Operation::MoveSourceToOwnerZone { destination: Zone::Hand, position: None }]);
+            assert_eq!(declined, [Operation::MoveSourceToOwnerZone { destination: Zone::Exile, position: None }]);
+            assert!(lower(node, "graveyard", "$source.owner", 5).is_err());
+            assert!(lower(node, "battlefield", "$source.owner", 6).is_err());
+            assert!(lower(node, "graveyard", "$source.controller", 6).is_err());
+        }
+        let mut wrong_price = fixed;
+        wrong_price["cost"]["B"] = json!(0);
+        assert!(lower(&wrong_price, "graveyard", "$source.owner", 6).is_err());
+        let mut wrong_rounding = half;
+        wrong_rounding["recover"]["payment"]["quantity"]["rounding"] = json!("down");
+        assert!(lower(&wrong_rounding, "graveyard", "$source.owner", 6).is_err());
+    }
+
+    #[test]
+    fn event_payment_binds_drawer_caster_and_attacking_creature_controller() {
+        let opponent = json!({"field":"controller","op":"ne","value":"$source.controller"});
+        let creature = json!({"field":"types","op":"contains_any","value":["creature"]});
+        let treasure = json!({
+            "op":"create_token", "controller":"$controller", "quantity":1, "name":"Treasure Token",
+            "characteristics":{
+                "activated_ability_profile":"tap_sac_any_color_mana_v1",
+                "display_text":"{T}, Sacrifice this token: Add one mana of any color.",
+                "literal_token_name_version":1, "type_line":"Token Artifact — Treasure"
+            }
+        });
+        let ogre = json!({
+            "op":"create_token", "controller":"$controller", "quantity":1, "name":"Ogre Token",
+            "characteristics":{
+                "colors":["R"], "literal_token_name_version":1, "power":"3", "toughness":"3",
+                "type_line":"Token Creature — Ogre"
+            }
+        });
+        for (event, player, cost, condition, effect, cap) in [
+            ("card.drawn", "$context.player", 2,
+                json!({"field":"player","op":"ne","value":"$source.controller"}),
+                treasure, "token.creation.fixed_definition"),
+            ("spell.cast", "$context.controller", 2, json!({"all":[opponent,creature]}),
+                json!({"op":"lose_life","amount":2,"player":"$context.controller"}),
+                "life.change.effect"),
+            ("spell.cast", "$context.controller", 4, json!({"all":[opponent,{"not":creature}]}),
+                json!({"op":"offer_draw","drawer":"$controller","player":"$controller",
+                    "count":1,"private":true}), "zone.draw.library_to_hand"),
+            ("creature.attacks", "$event.attack_creature_controller", 3,
+                json!({"all":[opponent,{"field":"defending_player","op":"eq","value":"$source.controller"}]}),
+                ogre, "token.creation.fixed_definition"),
+        ] {
+            let (version, expected) = if event == "creature.attacks" {
+                (3, RecipientRef::OccurrenceController)
+            } else {
+                (1, RecipientRef::ContextPlayer)
+            };
+            let mana = json!({"B":0,"C":0,"G":0,"GENERIC":cost,"R":0,"U":0,"W":0});
+            let node = json!({
+                "op":"offer_optional_mana_payment", "player":player, "beneficiary":"$controller",
+                "cost":mana, "payment":{"requirements":mana,"kind":"mana","amount":1,
+                    "schema_version":2,"predicate":null},
+                "opponent_event_mana_payment_version":version, "schema_version":2,
+                "effects":[], "declined_effects":[effect]
+            });
+            let mut caps = vec!["effect.choice.opponent_event_fixed_mana_payment",
+                "effect.choice.optional_fixed_mana_payment", cap];
+            if event == "card.drawn" {
+                // Smothering Tithe's capture declares the Treasure's mana ability separately.
+                caps.push("mana.activated.fixed_output");
+            }
+            let (record, mut program) = make_spell_ctx_data(vec![node.clone()]);
+            let ability = &mut program.abilities[0];
+            ability.event = event.into();
+            ability.active_zone = "battlefield".into();
+            ability.event_condition = Some(condition);
+            ability.capability_dependencies = caps.iter().map(|cap| (*cap).into()).collect();
+            let lower = |program: &CardProgram| {
+                let ctx = LoweringContext::new(&record, program, 6)
+                    .for_ability(&program.abilities[0])
+                    .unwrap()
+                    .for_instruction(0);
+                lower_optional_mana_payment(&ctx, node.as_object().unwrap(), &[], &mut Vec::new())
+            };
+            let op = lower(&program).unwrap();
+            op.validate().unwrap();
+            let Operation::OfferOptionalManaPayment {
+                payer,
+                then_body,
+                else_body,
+                ..
+            } = op
+            else {
+                panic!("expected an optional payment")
+            };
+            assert_eq!(payer, expected);
+            assert!(then_body.is_empty());
+            assert_eq!(else_body.len(), 1);
+            if event == "card.drawn" {
+                assert!(else_body[0].token_definition().is_some());
+                let mut missing_mana_capability = program.clone();
+                missing_mana_capability.abilities[0].capability_dependencies
+                    .retain(|capability| capability != "mana.activated.fixed_output");
+                assert_eq!(
+                    lower(&missing_mana_capability).unwrap_err().message,
+                    "Treasure result lacks its exact typed token mana activation"
+                );
+            }
+            program.abilities[0].event_condition = None;
+            assert!(lower(&program).is_err());
+        }
     }
 }

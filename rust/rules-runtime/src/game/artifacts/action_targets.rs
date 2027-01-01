@@ -88,6 +88,9 @@ impl StackAbilityKind {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TargetRequirement {
+    PlayerLostLifeThisTurn,
+    PlayerDamagedBySourceThisTurn,
+    ActiveOpponent,
     AnyTarget,
     PermanentOrPlayer,
     Player,
@@ -119,6 +122,7 @@ pub enum TargetRequirement {
     Exile {
         predicate: ObjectPredicate,
     },
+    SingleTargetSpell,
     StackSpell {
         exclude_self: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -139,10 +143,40 @@ pub enum TargetRequirement {
 }
 
 impl TargetRequirement {
+    pub fn shared_creature_return() -> Self {
+        Self::OwnGraveyard {
+            maximum_mana_value: None,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![super::CardType::Creature],
+                target_predicate: Some(super::object_predicate::TargetPredicateFilter::SharedCreatureType),
+                ..Default::default()
+            },
+        }
+    }
+
+    pub(crate) fn requires_creature_partner(&self) -> bool {
+        matches!(self, Self::OwnGraveyard { predicate, .. }
+            if predicate.target_predicate == Some(super::object_predicate::TargetPredicateFilter::SharedCreatureType))
+    }
+
+    pub(crate) fn uses_announced_mana_value(&self) -> bool {
+        use super::object_predicate::TargetPredicateFilter::{
+            ManaValueAtMostAnnouncedX, ManaValueEqualsAnnouncedX,
+        };
+        matches!(self,
+            Self::Object { predicate }
+            | Self::StackSpell { predicate: Some(predicate), .. }
+            | Self::OwnGraveyard { predicate, .. }
+            | Self::AnyGraveyard { predicate, .. }
+                if matches!(predicate.target_predicate,
+                    Some(ManaValueEqualsAnnouncedX | ManaValueAtMostAnnouncedX)))
+    }
+
     pub fn is_opponent_only(&self) -> bool {
         matches!(
             self,
-            Self::OpponentPlayer | Self::OpponentPlayerOrPlaneswalker
+            Self::OpponentPlayer | Self::OpponentPlayerOrPlaneswalker | Self::ActiveOpponent
         )
     }
 
@@ -153,17 +187,50 @@ impl TargetRequirement {
                 | Self::PermanentOrPlayer
                 | Self::Player
                 | Self::PlayerOrPlaneswalker
+                | Self::PlayerLostLifeThisTurn
+                | Self::PlayerDamagedBySourceThisTurn
+                | Self::ActiveOpponent
                 | Self::OpponentPlayer
                 | Self::OpponentPlayerOrPlaneswalker
                 | Self::TargetController
         )
     }
 
+    /// Closed union encoded by the mixed spell/creature target production.
+    /// A stack spell must be selected by stack identity, never as a card object.
+    pub fn is_spell_or_battlefield_creature(&self) -> bool {
+        let Self::Object { predicate } = self else { return false };
+        predicate.zones == [Zone::Stack, Zone::Battlefield] && predicate == &ObjectPredicate {
+            zones: vec![Zone::Stack, Zone::Battlefield],
+            exclude_source: true,
+            any_of: vec![
+                ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() },
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![crate::game::artifacts::CardType::Creature],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }
+    }
+
     pub fn is_stack(&self) -> bool {
         matches!(
             self,
-            Self::StackSpell { .. } | Self::StackSpellOrAbility { .. } | Self::StackAbility { .. }
+            Self::SingleTargetSpell | Self::StackSpell { .. } | Self::StackSpellOrAbility { .. } | Self::StackAbility { .. }
         )
+    }
+
+    pub fn is_artifact_or_enchantment_ability(&self) -> bool {
+        matches!(self, Self::StackAbility {
+            kind: StackAbilityKind::Any, source_predicate: Some(predicate),
+        } if predicate == &ObjectPredicate {
+            zones: vec![Zone::Stack],
+            types_any: vec![crate::game::artifacts::CardType::Artifact, crate::game::artifacts::CardType::Enchantment],
+            exclude_source: true,
+            ..ObjectPredicate::default()
+        })
     }
 
     pub fn is_battlefield_object(&self) -> bool {
@@ -230,11 +297,15 @@ impl TargetRequirement {
             self,
             Self::PermanentOrPlayer
                 | Self::PlayerOrPlaneswalker
+                | Self::PlayerLostLifeThisTurn
+                | Self::PlayerDamagedBySourceThisTurn
+                | Self::ActiveOpponent
                 | Self::OpponentPlayer
                 | Self::OpponentPlayerOrPlaneswalker
                 | Self::TargetController
                 | Self::Battle
                 | Self::ObjectAlternatives { .. }
+                | Self::SingleTargetSpell
                 | Self::StackSpellOrAbility { .. }
                 | Self::StackAbility { .. }
                 | Self::AnyGraveyard { .. }
@@ -280,6 +351,10 @@ impl TargetRequirement {
             | Self::Planeswalker
             | Self::Battle
             | Self::CreatureOrPlaneswalker
+            | Self::PlayerLostLifeThisTurn
+            | Self::PlayerDamagedBySourceThisTurn
+            | Self::ActiveOpponent
+            | Self::SingleTargetSpell
             | Self::MentorAttackingCreature => Ok(()),
         }
     }
@@ -295,6 +370,7 @@ impl TargetRequirement {
             | Self::Battle
             | Self::CreatureOrPlaneswalker
             | Self::MentorAttackingCreature => zone == Zone::Battlefield,
+            Self::PlayerLostLifeThisTurn | Self::PlayerDamagedBySourceThisTurn | Self::ActiveOpponent => false,
             Self::Player | Self::OpponentPlayer | Self::TargetController => false,
             Self::Object { predicate } => predicate.zones.contains(&zone),
             Self::ObjectAlternatives { predicates } => predicates
@@ -304,6 +380,7 @@ impl TargetRequirement {
             Self::Exile { .. } => zone == Zone::Exile,
             Self::StackSpell { .. }
             | Self::StackSpellOrAbility { .. }
+            | Self::SingleTargetSpell
             | Self::StackAbility { .. } => zone == Zone::Stack,
         }
     }
@@ -316,6 +393,11 @@ pub struct TargetGroupId(pub u16);
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TargetCount {
+    /// Before activation payment, the current source determines the upper bound.
+    /// A restored declaration must use the paid departure receipt.
+    UpToSourceVerse,
+    /// Up to the distinct players attacked through this attack declaration.
+    OpponentsAttackedThisTurn,
     Fixed(u16),
     UpTo(u16),
     Range {
@@ -351,22 +433,23 @@ impl TargetCount {
     }
 
     pub fn is_up_to(self) -> bool {
-        matches!(self, Self::UpTo(maximum) if maximum > 0)
+        matches!(self, Self::OpponentsAttackedThisTurn) || matches!(self, Self::UpTo(maximum) if maximum > 0)
             || matches!(self, Self::Range { minimum: 0, maximum } if maximum > 0)
-            || matches!(self, Self::AnnouncedX { up_to: true, .. })
+            || matches!(self, Self::UpToSourceVerse | Self::AnnouncedX { up_to: true, .. })
     }
 
     pub fn is_dynamic(self) -> bool {
         matches!(
             self,
-            Self::AnnouncedX { .. } | Self::AnyNumber { .. } | Self::PaidAddon { .. }
+            Self::UpToSourceVerse | Self::OpponentsAttackedThisTurn | Self::AnnouncedX { .. } | Self::AnyNumber { .. } | Self::PaidAddon { .. }
         )
     }
 
     pub fn minimum(self) -> u16 {
         match self {
             Self::Fixed(count) => count,
-            Self::UpTo(_) => 0,
+            Self::OpponentsAttackedThisTurn => 0,
+            Self::UpTo(_) | Self::UpToSourceVerse => 0,
             Self::Range { minimum, .. }
             | Self::AnnouncedX { minimum, .. }
             | Self::AnyNumber { minimum } => minimum,
@@ -378,7 +461,7 @@ impl TargetCount {
         match self {
             Self::Fixed(count) | Self::UpTo(count) => Some(count),
             Self::Range { maximum, .. } => Some(maximum),
-            Self::AnnouncedX { .. } | Self::AnyNumber { .. } | Self::PaidAddon { .. } => None,
+            Self::UpToSourceVerse | Self::OpponentsAttackedThisTurn | Self::AnnouncedX { .. } | Self::AnyNumber { .. } | Self::PaidAddon { .. } => None,
         }
     }
 
@@ -440,6 +523,8 @@ impl TargetCount {
                     .ok_or("announced-X target count overflow")?;
                 Ok((if up_to { 0 } else { minimum }, Some(scaled)))
             }
+            Self::UpToSourceVerse => Err("verse target bounds need an authenticated source"),
+            Self::OpponentsAttackedThisTurn => Err("opponents attacked requires a committed attack event"),
             Self::AnyNumber { minimum } => Ok((minimum, None)),
             Self::PaidAddon { base, .. } => {
                 let addons = addon_count.ok_or("paid-addon target count requires paid addon count")?;
@@ -655,6 +740,145 @@ pub struct TargetGroup {
 }
 
 impl TargetGroup {
+    /// Up to four creature cards from the actor's graveyard with current-turn arrival evidence.
+    pub fn own_recent_graveyard_creatures() -> Self {
+        use super::object_predicate::TargetPredicateFilter;
+        Self::new(
+            TargetGroupId(0),
+            TargetRequirement::OwnGraveyard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_any: vec![super::CardType::Creature],
+                    target_predicate: Some(TargetPredicateFilter::CurrentTurnBattlefieldArrival),
+                    ..ObjectPredicate::default()
+                },
+                maximum_mana_value: None,
+            },
+            TargetCount::up_to(4),
+        )
+    }
+
+    pub fn attack_history_creatures(controlled: bool) -> Self {
+        use super::object_predicate::ControllerRelation;
+        Self::new(TargetGroupId(0), TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_any: vec![super::CardType::Creature],
+            controller: if controlled { ControllerRelation::ContextController } else { ControllerRelation::Any },
+            ..Default::default()
+        }}, TargetCount::OpponentsAttackedThisTurn)
+    }
+
+    /// Fixed same-owner return group followed by one independently targeted result.
+    pub fn opposing_return_body(groups: &[Self]) -> Option<[super::Operation; 2]> {
+        use super::{CardType, Operation};
+        use super::object_predicate::{CombatStateFilter, SeatRelation};
+        let [returned, result] = groups else { return None };
+        let TargetCount::Fixed(n @ (2 | 3)) = returned.count else { return None };
+        let first = Self {
+            same_owner: true,
+            ..Self::new(TargetGroupId(0), TargetRequirement::AnyGraveyard {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard], owner:Some(SeatRelation::Opponent),
+                    ..Default::default()
+                },
+                maximum_mana_value: None,
+            }, TargetCount::Fixed(n))
+        };
+        if *returned != first || *result != Self::new(
+            TargetGroupId(1), result.requirement.clone(), TargetCount::Fixed(1),
+        ) { return None }
+        let target = u8::try_from(n).ok()?;
+        let followup = match (&result.requirement, n) {
+            (TargetRequirement::OwnGraveyard { predicate, maximum_mana_value: None }, 3)
+                if *predicate == (ObjectPredicate { zones: vec![Zone::Graveyard],
+                    types_any: vec![CardType::Creature], ..Default::default() }) =>
+                Operation::Reanimate { target, entry_counter: None },
+            (TargetRequirement::Object { predicate }, 2) => {
+                let mut types = vec![CardType::Artifact, CardType::Enchantment];
+                types.sort();
+                let either = ObjectPredicate { zones:vec![Zone::Battlefield], types_any:types,
+                    ..Default::default() };
+                let attacker = ObjectPredicate { zones:vec![Zone::Battlefield],
+                    types_any:vec![CardType::Creature], combat_state:Some(CombatStateFilter::Attacking),
+                    ..Default::default() };
+                if *predicate != either && *predicate != attacker { return None }
+                Operation::Destroy { target }
+            }
+            _ => return None,
+        };
+        Some([Operation::ReturnToHandTargets { targets:(0..target).collect() }, followup])
+    }
+
+    /// Zero or more distinct controlled objects. The entry grant excludes
+    /// its source, whereas the spell excludes lands.
+    pub fn controlled_phase_out_group(other_creatures: bool) -> Self {
+        use super::{CardType, ControllerRelation};
+        let mut predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            exclude_source: other_creatures,
+            ..Default::default()
+        };
+        if other_creatures {
+            predicate.types_any.push(CardType::Creature);
+        } else {
+            predicate.types_none.push(CardType::Land);
+        }
+        Self::new(TargetGroupId(0), TargetRequirement::Object { predicate },
+            TargetCount::AnyNumber { minimum: 0 })
+    }
+
+    /// One optional set of cards from a single public graveyard.
+    pub fn same_owner_graveyard_cards(maximum: u16) -> Self {
+        Self {
+            same_owner: true,
+            ..Self::new(
+                TargetGroupId(0),
+                TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                TargetCount::up_to(maximum),
+            )
+        }
+    }
+
+    /// A bounded zero-minimum group with one mandatory damage per chosen
+    /// target may be left completely empty. Nonempty splits conserve the total.
+    pub(crate) fn optional_damage_split(&self) -> Option<u32> {
+        let TargetCount::Range { minimum: 0, maximum } = self.count else {
+            return None;
+        };
+        let spec = self.division_spec.as_ref()?;
+        let TargetDivisionTotal::Fixed(total) = &spec.total else { return None };
+        (self.division.is_none()
+            && spec.kind == TargetDivisionKind::Damage
+            && spec.min_per_target == 1
+            && *total > 0
+            && u32::from(maximum) == *total)
+            .then_some(*total)
+    }
+
+    /// The announced total constrains nonempty allocations. An effect
+    /// dividing X among any number of combat creatures also permits no targets.
+    pub(crate) fn optional_combat_x_split(&self) -> bool {
+        use super::{CardType, CombatStateFilter};
+        matches!(self.count, TargetCount::AnyNumber { minimum: 0 })
+            && self.division.is_none()
+            && matches!(&self.division_spec, Some(TargetDivision {
+                kind: TargetDivisionKind::Damage,
+                total: TargetDivisionTotal::AnnouncedX { increment: 0, double_from: None },
+                min_per_target: 1,
+            }))
+            && matches!(&self.requirement, TargetRequirement::Object { predicate }
+                if predicate.zones == [Zone::Battlefield]
+                    && (predicate.types_all == [CardType::Creature] || predicate.types_any == [CardType::Creature])
+                    && matches!(predicate.combat_state,
+                        Some(CombatStateFilter::Attacking | CombatStateFilter::AttackingOrBlocking)))
+    }
+
     pub fn new(id: TargetGroupId, requirement: TargetRequirement, count: TargetCount) -> Self {
         Self {
             id,
@@ -808,9 +1032,22 @@ pub enum AffectedSpellController {
     Opponents,
 }
 
+/// Additional constraints or non-generic terms for a V6 cast price.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CastPriceRule {
+    SecondSpell,
+    FromGraveyard,
+    OutsideHand,
+    Colored { adjustment: [i8; 5] },
+    IndependentThresholds { conditions: Box<[PublicCondition; 2]> },
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CastCostModifier {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<CastPriceRule>,
     pub predicate: ObjectPredicate,
     #[serde(default)]
     pub generic_reduction: u16,
@@ -830,20 +1067,59 @@ pub struct CastCostModifier {
 
 impl CastCostModifier {
     pub fn requires_v6(&self) -> bool {
-        self.condition.is_some()
+        self.rule.is_some() || self.condition.is_some()
             || self.target_condition.is_some()
             || self.quantity.as_ref().is_some_and(QueryQuantity::requires_v6)
             || (!self.applies_to_self && self.quantity.is_some())
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.generic_reduction == 0 && self.generic_increase == 0 {
+        if let Some(rule) = &self.rule {
+            if self.affected_controller != AffectedSpellController::SourceController
+                || self.target_condition.is_some() || self.quantity.is_some() || self.generic_increase != 0
+            {
+                return Err("cast price rule requires one controller and a fixed price");
+            }
+            match rule {
+                CastPriceRule::Colored { adjustment } => {
+                    let valid = if self.applies_to_self {
+                        self.generic_reduction == 2 && self.condition.is_some()
+                            && *adjustment == [0, -1, 0, 0, 0]
+                    } else {
+                        self.condition.is_none() && self.generic_reduction == 0
+                            && matches!(*adjustment, [0, 0, 1, 0, 0] | [0, 0, -1, -1, 0] | [-1, 0, -1, 0, 0])
+                    };
+                    if !valid { return Err("unsupported colored spell price"); }
+                }
+                CastPriceRule::IndependentThresholds { conditions } => {
+                    if !self.applies_to_self || self.condition.is_some() || self.generic_reduction != 1 {
+                        return Err("independent thresholds require a unit self reduction");
+                    }
+                    for condition in conditions.iter() {
+                        if !matches!(condition, PublicCondition::QuantityAtLeast { minimum: 1, quantity, .. }
+                            if quantity.domain == QueryDomain::Battlefield && quantity.reduction == QueryReduction::Count)
+                        {
+                            return Err("expected a battlefield presence test");
+                        }
+                        condition.validate_stable().map_err(|_| "invalid price threshold")?;
+                    }
+                }
+                CastPriceRule::SecondSpell | CastPriceRule::FromGraveyard | CastPriceRule::OutsideHand => {
+                    if self.applies_to_self || self.condition.is_some() || self.generic_reduction == 0 {
+                        return Err("origin and ordinal require a battlefield spell reduction");
+                    }
+                }
+            }
+        }
+        if self.generic_reduction == 0 && self.generic_increase == 0
+            && !matches!(self.rule, Some(CastPriceRule::Colored { .. })) {
             return Err("cast cost modifiers must be positive");
         }
         if self.generic_reduction > 0 && self.generic_increase > 0 {
             return Err("cast cost modifiers cannot both reduce and increase cost");
         }
         if self.applies_to_self
+            && self.rule.is_none()
             && self.quantity.is_none()
             && self.condition.is_none()
             && self.target_condition.is_none()
@@ -852,7 +1128,40 @@ impl CastCostModifier {
         }
         if let Some(target_condition) = &self.target_condition {
             if !self.applies_to_self {
-                return Err("cast cost modifier target_condition requires applies_to_self");
+                use super::object_predicate::ControllerRelation;
+                let source = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    is_source: true,
+                    ..ObjectPredicate::default()
+                };
+                let commander = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    commander: Some(true),
+                    controller: ControllerRelation::ContextController,
+                    ..ObjectPredicate::default()
+                };
+                let spell = ObjectPredicate {
+                    zones: vec![Zone::Stack],
+                    ..ObjectPredicate::default()
+                };
+                let creature = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![super::CardType::Creature],
+                    ..ObjectPredicate::default()
+                };
+                let tax = self.affected_controller == AffectedSpellController::Opponents
+                    && self.generic_increase > 0
+                    && (target_condition == &source || target_condition == &commander);
+                let reduction = self.generic_reduction == 2 && (
+                    (self.affected_controller == AffectedSpellController::SourceController
+                        && target_condition == &creature)
+                    || (self.affected_controller == AffectedSpellController::AllPlayers
+                        && target_condition == &source));
+                if !(tax || reduction) || self.quantity.is_some() || self.condition.is_some()
+                    || self.predicate != spell
+                {
+                    return Err("unsupported ambient target-dependent spell price");
+                }
             }
             target_condition
                 .validate()
@@ -902,6 +1211,7 @@ impl CastCostModifier {
                 | QueryDomain::AttachedObjectTotalCounters
                 | QueryDomain::AttachedObjectManaValue
                 | QueryDomain::SourceLinkedExile
+                | QueryDomain::LinkedOpponentDefinition(_)
                 | QueryDomain::LinkedOpponentHand => {
                     !self.applies_to_self
                 }
@@ -937,12 +1247,26 @@ impl CastCostModifier {
                     // so typed spell-history metrics fail closed in read_turn_history.
                     TurnMetric::NoncreatureSpellsCast { .. }
                     | TurnMetric::InstantOrSorcerySpellsCast { .. }
+                    | TurnMetric::NontokenCreaturesDied
+                    | TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard
+                    | TurnMetric::PermanentsOfSubtypeDied { .. }
+                    | TurnMetric::ControlledSubtypeEntries { .. }
+                    | TurnMetric::ControlledNontokenCreaturesEntered
+                    | TurnMetric::OpponentsWhoDrewAtLeastTwo
+                    | TurnMetric::OpponentsWhoHadTwoLandsEnter
                     | TurnMetric::CreatureSpellsCast { .. } => false,
                 },
                 // AttachedToSource has no receiver on cast, Library is hidden, and Sum is not a cast cost modifier domain.
-                QueryDomain::AttachedToSource
-                | QueryDomain::Library { .. }
-                | QueryDomain::Sum { .. } => false,
+                QueryDomain::AttachedToSource | QueryDomain::Library { .. } => false,
+                QueryDomain::Sum { terms } => self.applies_to_self && terms.len() == 2
+                    && terms[0].domain != terms[1].domain
+                    && terms.iter().all(|term| term.reduction == QueryReduction::Count
+                        && match term.domain {
+                            QueryDomain::Battlefield => term.predicate.controller == super::ControllerRelation::ContextController,
+                            QueryDomain::Graveyard { scope: ZoneScope::Controller }
+                            | QueryDomain::Exile { scope: ZoneScope::Controller } => true,
+                            _ => false,
+                        }),
             };
             // The V6 self-price metric counts distinct effective names among
             // the caster's lands. Keep other domains and ambient prices closed.
@@ -1432,6 +1756,7 @@ mod tests {
         assert!(legacy_mod.validate().is_ok());
 
         let tax_mod = CastCostModifier {
+            rule: None,
             predicate: ObjectPredicate::default(),
             generic_reduction: 0,
             generic_increase: 2,
@@ -1466,6 +1791,7 @@ mod tests {
         use crate::game::artifacts::{CardType, ManaColor};
 
         let base = CastCostModifier {
+            rule: None,
             predicate: ObjectPredicate {
                 zones: vec![Zone::Stack],
                 ..ObjectPredicate::default()
@@ -1731,6 +2057,7 @@ mod tests {
     #[test]
     fn cast_cost_modifier_maximum_mana_value_requires_v6() {
         let base = CastCostModifier {
+            rule: None,
             predicate: ObjectPredicate::default(),
             generic_reduction: 1,
             generic_increase: 0,
@@ -1751,6 +2078,7 @@ mod tests {
     #[test]
     fn cast_cost_modifier_target_condition_validates_and_requires_v6() {
         let valid = CastCostModifier {
+            rule: None,
             predicate: ObjectPredicate {
                 zones: vec![Zone::Stack],
                 ..ObjectPredicate::default()
@@ -1775,6 +2103,23 @@ mod tests {
             ..valid.clone()
         };
         assert!(non_self.validate().is_err());
+
+        let mut tax = CastCostModifier {
+            generic_increase: 2,
+            generic_reduction: 0,
+            affected_controller: AffectedSpellController::Opponents,
+            ..non_self
+        };
+        assert!(tax.validate().is_err());
+        tax.target_condition = Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            is_source: true,
+            ..ObjectPredicate::default()
+        });
+        assert!(tax.validate().is_ok());
+        assert!(tax.requires_v6());
+        tax.affected_controller = AffectedSpellController::AllPlayers;
+        assert!(tax.validate().is_err());
 
         let invalid_predicate = CastCostModifier {
             target_condition: Some(ObjectPredicate {
@@ -1900,6 +2245,7 @@ mod tests {
         use crate::game::artifacts::{CardType, ControllerRelation};
 
         let mut modifier = CastCostModifier {
+            rule: None,
             generic_reduction: 1,
             generic_increase: 0,
             predicate: ObjectPredicate::default(),
@@ -1936,6 +2282,7 @@ mod tests {
     fn wave4_quantity_domains_reductions_and_unbound_scopes_validate_strictly() {
         use crate::game::artifacts::CardType;
         let base = CastCostModifier {
+            rule: None,
             generic_reduction: 1,
             generic_increase: 0,
             predicate: ObjectPredicate::default(),

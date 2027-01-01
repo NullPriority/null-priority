@@ -411,6 +411,44 @@ pub(super) fn modify_bound_entry_object(
     )
 }
 
+pub(super) fn modify_counted_attacker(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    count: crate::game::artifacts::instruction::AttackerCount,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::instruction::AttackerCount;
+    use super::kinship::CreatureTypeSnapshot;
+    let events::TriggerContext::Attack { attacker, .. } = entry.trigger_context else {
+        return Err(invalid_state("creature count requires the declared attacker"));
+    };
+    let Some(subject) = layers::current_characteristics(state, catalog, attacker)?
+        .filter(|facts| facts.zone == Zone::Battlefield) else {
+        return Ok(false);
+    };
+    let types = CreatureTypeSnapshot::from_subtypes(&subject.subtypes, subject.all_creature_types);
+    let mut other = 0i32;
+    for card in state.battlefield() {
+        let candidate = card.reference();
+        if candidate == attacker || card.phased_out { continue; }
+        let Some(facts) = layers::current_characteristics(state, catalog, candidate)? else { continue; };
+        if !facts.has_type(CardType::Creature) { continue; }
+        let matches = match count {
+            AttackerCount::OtherControlledCreatures => facts.controller == entry.object.controller,
+            AttackerCount::OtherAttackersSharingCreatureType => state.combat.is_attacking(candidate)
+                && types.shares_creature_type_with(&CreatureTypeSnapshot::from_subtypes(
+                    &facts.subtypes, facts.all_creature_types,
+                )),
+        };
+        if matches {
+            other = other.checked_add(1).ok_or_else(|| invalid_state("attacker count overflow"))?;
+        }
+    }
+    let toughness = if count == AttackerCount::OtherControlledCreatures { other } else { 0 };
+    modify_bound_attacker_dynamic(state, catalog, entry,
+        &AmountExpr::Fixed(other), &AmountExpr::Fixed(toughness), &[])
+}
+
 /// Resolve dynamic `AmountExpr` stat deltas and apply them with `keywords` until
 /// end of turn strictly to the attacking creature carried in
 /// `events::TriggerContext::Attack` (CR 107.1a, CR 611.2c, CR 613).
@@ -608,6 +646,49 @@ pub(super) fn modify_all_matching_permanents_dynamic_until_end_of_turn(
     )
 }
 
+/// CR 608.2h. Tap the current enchanted object, or the object on the
+/// authenticated departure receipt. Unattachment does not depend on a tap
+/// event, and it affects the Equipment's outgoing edge, never the Aura's.
+pub(super) fn tap_and_unattach_enchanted_equipment(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let source = entry.object.source.ok_or_else(|| invalid_state("missing Aura source"))?;
+    let host = match state.object(source) {
+        Ok(card) if card.zone == Zone::Battlefield && !card.phased_out => {
+            match card.attached_to {
+                Some(AttachmentTarget::Object(object)) => Some(object),
+                _ => None,
+            }
+        }
+        _ => events::departure(state, source)
+            .filter(|receipt| receipt.before.object == source && receipt.before.origin == Zone::Battlefield)
+            .and_then(|receipt| receipt.attached_object_before_departure()),
+    };
+    let Some(host) = host else { return Ok(false) };
+    let Ok(card) = state.object(host) else { return Ok(false) };
+    if card.zone != Zone::Battlefield || card.phased_out {
+        return Ok(false);
+    }
+    let changed = if card.tapped {
+        false
+    } else {
+        !events::commit_ordinary_taps(
+            state, catalog, &[host], true, events::CommittedTapCause::Effect,
+        ).map_err(|error| effect_error(entry, error))?.is_empty()
+    };
+    if !layers::current_characteristics(state, catalog, host)?
+        .is_some_and(|facts| is_live_equipment(&facts))
+    {
+        return Ok(changed);
+    }
+    let Some(link) = attachments::current_object_attachment(state, host)? else {
+        return Ok(changed);
+    };
+    commit_equipment_detach(state, catalog, entry, link)
+}
+
 fn is_live_equipment(facts: &layers::CharacteristicFacts) -> bool {
     facts.zone == Zone::Battlefield
         && facts.has_type(CardType::Artifact)
@@ -728,6 +809,47 @@ fn attach_equipment(
         false,
     )?;
     Ok(true)
+}
+
+/// Recheck both affected slots independently. A remaining legal target lets
+/// the ability resolve, but cannot complete an illegal attachment pair.
+pub(super) fn attach_target_equipment(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    to_source: bool,
+) -> Result<bool, Error> {
+    if entry.object.kind == StackKind::TriggeredAbility {
+        if catalog.schema_version() < 6 || entry.paid_cost.is_some()
+            || entry.triggered_target_groups.len() != if to_source { 1 } else { 2 }
+        {
+            return Err(invalid_state("invalid grouped Equipment trigger"));
+        }
+        // An omitted first group means slot zero can be the recipient. Require
+        // every group before looking up flattened object operands.
+        for id in 0..entry.triggered_target_groups.len() {
+            match bindings::bound_target_group(entry, id as u16)? {
+                [] => return Ok(false),
+                [crate::game::wire::Target::Object { .. }] => {}
+                _ => return Err(invalid_state("invalid Equipment target cardinality")),
+            }
+        }
+    }
+    if catalog.schema_version() < 6 || entry.object.targets.len() != if to_source { 1 } else { 2 } {
+        return Err(invalid_state("invalid Equipment attachment frame"));
+    }
+    let Some(equipment) = bindings::legal_bound_object(state, catalog, entry, 0)? else {
+        return Ok(false);
+    };
+    let recipient = if to_source {
+        entry.object.source.ok_or_else(|| invalid_state("missing attachment source"))?
+    } else {
+        let Some(target) = bindings::legal_bound_object(state, catalog, entry, 1)? else {
+            return Ok(false);
+        };
+        target
+    };
+    attach_equipment(state, catalog, entry, equipment, recipient, AttachmentPurpose::Effect)
 }
 
 /// The Equipment is the trigger's only target. The creature is the exact
@@ -865,12 +987,21 @@ pub(super) fn unattach_source(
     if !legal {
         return Ok(false);
     }
+    commit_equipment_detach(state, catalog, entry, link)
+}
+
+fn commit_equipment_detach(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    link: attachments::AttachmentLink,
+) -> Result<bool, Error> {
     let detached = state
         .detach(link.source)
         .map_err(|error| effect_error(entry, error))?;
     if detached != Some(AttachmentTarget::Object(link.recipient)) {
         return Err(invalid_state(
-            "reconfigure unattach endpoint changed before commit",
+            "equipment unattach endpoint changed before commit",
         ));
     }
     emit_attachment_event(
@@ -1261,6 +1392,36 @@ mod tests {
     }
 
     #[test]
+    fn omitted_equipment_group_never_shifts_the_recipient_into_slot_zero() {
+        use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroupId};
+        use crate::game::state::ObjectKind;
+        use crate::game::wire::Target;
+        let catalog = fixture_catalog_v6(vec![creature_def(), equipment_def()]).unwrap();
+        let owner = SeatId(0);
+        let mut state = State::empty("optional-attachment".into(),7,owner,GameConfig::default(),
+            [("A".into(),40),("B".into(),40)]).unwrap();
+        let mut insert = |id: &str| state.insert_card(FixtureCard {
+            definition:id.into(), owner, controller:owner, zone:Zone::Battlefield, tapped:false, commander:false,
+        }, ObjectKind::Card).unwrap();
+        let source = insert(CREATURE_ID);
+        let equipment = insert(EQUIPMENT_ID);
+        let group = |id, count| DeclaredTargetGroup {
+            group:TargetGroupId(id),count,controllers:vec![],
+        };
+        let mut entry = test_entry(owner, Some(source));
+        for (first,second,object) in [(0,1,source),(1,0,equipment)] {
+            entry.triggered_target_groups = vec![group(0,first),group(1,second)];
+            entry.object.targets = vec![Target::Object { object }];
+            assert!(!attach_target_equipment(&mut state,&catalog,&entry,false).unwrap());
+            assert!(attachments::current_object_attachment(&state,equipment).unwrap().is_none());
+        }
+        entry.object.targets.clear();
+        entry.triggered_target_groups = vec![group(0,0)];
+        assert!(!attach_target_equipment(&mut state,&catalog,&entry,true).unwrap());
+        assert!(attach_target_equipment(&mut state,&catalog,&entry,false).is_err());
+    }
+
+    #[test]
     fn unattach_source_validates_ownership_and_emits_attachment_changed() {
         let catalog = fixture_catalog_v6(vec![creature_def(), equipment_def()]).unwrap();
         let owner = SeatId(0);
@@ -1324,6 +1485,14 @@ mod tests {
             } if source == equipment && target == bear && prev == bear
         )));
         assert!(!unattach_source(&mut state, &catalog, &valid).unwrap());
+
+        // An effect may detach another player's already tapped Equipment.
+        state.attach_to_object(equipment, bear).unwrap();
+        state.set_tapped(equipment, true).unwrap();
+        let link = attachments::current_object_attachment(&state, equipment).unwrap().unwrap();
+        assert!(commit_equipment_detach(&mut state, &catalog, &wrong_controller, link).unwrap());
+        assert!(state.object(equipment).unwrap().attached_to.is_none());
+        assert!(state.object(equipment).unwrap().tapped);
     }
 
     #[test]
@@ -1624,6 +1793,17 @@ mod tests {
             .unwrap();
         assert_eq!((src_facts.power, src_facts.toughness), (Some(2), Some(2)));
         assert_eq!((atk_facts.power, atk_facts.toughness), (Some(4), Some(4)));
+
+        use crate::game::artifacts::instruction::AttackerCount;
+        // Both permanents are creatures. The source counts, the attacker does not.
+        assert!(modify_counted_attacker(&mut state, &catalog, &entry,
+            AttackerCount::OtherControlledCreatures).unwrap());
+        let changed = layers::current_characteristics(&state, &catalog, attacker).unwrap().unwrap();
+        assert_eq!((changed.power, changed.toughness), (Some(5), Some(5)));
+        assert!(!modify_counted_attacker(&mut state, &catalog, &entry,
+            AttackerCount::OtherAttackersSharingCreatureType).unwrap());
+        assert!(modify_counted_attacker(&mut state, &catalog, &wrong_ctx,
+            AttackerCount::OtherControlledCreatures).is_err());
 
         // Duplicate keyword fails closed.
         assert!(

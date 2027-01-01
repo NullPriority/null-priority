@@ -37,7 +37,7 @@
 //! //   LandSelector::SnowLand                        // Into the North, Spirit of the Aldergard
 //! //
 //! // genuinely missing artifact/runtime contracts (cannot be lowered onto existing variants):
-//! //   1. LandPlacement::SplitFirstTwoTappedRemainderHand (Viewpoint Synchronization; general `allocation`, 7 cards)
+//! //   Ordered search allocations now use V6 LibrarySearchDestination and selected ordinals.
 //! //   2. LibrarySelection::SearchLibrary { min_count: u16, .. }
 //! //      CR 701.19b forbids fail-to-find for unrestricted searches (`selector: {}`, min > 0):
 //! //      Entomb, Diabolic Intent, Rune-Scarred Demon, Final Parting, Behold the Beyond (21 cards).
@@ -75,7 +75,7 @@ use _np_rules_native::game::artifacts::instruction::Operation;
 use _np_rules_native::game::artifacts::quantity::AmountExpr;
 use _np_rules_native::game::artifacts::{
     BasicLandDestination, CardType, LandPlacement, LandSearch, LandSelector, LibraryCardFilter,
-    LibraryInstruction, LibrarySearchDestination, LibrarySelection, ManaColor, TokenDefinition,
+    LibraryInstruction, LibrarySearchDestination, LibrarySearchRule, LibrarySelection, ManaColor, TokenDefinition,
 };
 
 use crate::lowering::context::{
@@ -211,6 +211,29 @@ fn require_event_zone_in(
 }
 
 fn require_spell_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
+    if ctx.schema_version >= 6 && ctx.current_ability.is_some_and(crate::lowering::activations::has_loyalty_x) {
+        return Ok(());
+    }
+    if let Some(ability) = ctx.current_ability
+        && ability.event == "activate" && ability.active_zone == "battlefield"
+        && ctx.schema_version >= 6 && ability.has_capability("activation.mana_cost.announced_x")
+        && ability.has_capability("quantity_expression.declared_effect_amount")
+        && ability.has_capability("library.search.fixed_counted")
+    {
+        let raw = ability.cost_schema.as_ref().and_then(Value::as_object)
+            .ok_or_else(|| err("activated search X needs an authenticated cost"))?;
+        let cost = crate::lowering::costs::announced_x::parse_announced_x_activation_cost(ctx.schema_version, raw)?;
+        if cost.announced_x_symbols == 1 && cost.tap_source && !cost.untap_source
+            && !cost.sacrifice_source && !cost.exile_source && !cost.discard_source
+            && cost.life_payment == 0 && cost.energy_payment == 0 && cost.loyalty_delta.is_none()
+            && cost.source_counter_removal_cost.is_none() && cost.choices.is_empty()
+            && cost.announced_x_minimum.is_none() && cost.activation_limit.is_none()
+            && cost.mana.generic == 0 && cost.mana.colored == [0; 6]
+        {
+            return Ok(());
+        }
+        return Err(err("activated library search needs exactly one X and a tap"));
+    }
     if !is_spell_source(ctx) {
         return Err(err(
             "library search announced-X mana-value filter requires a resolving spell",
@@ -247,6 +270,130 @@ fn fallback_schema_version_is_sound(map: &Map<String, Value>) -> bool {
     }
 }
 
+pub(super) fn has_search_rule(map: &Map<String, Value>) -> bool {
+    map.contains_key("different_names") || map.contains_key("conditional_placement")
+        || map.get("qualification").is_some_and(|q| q.get("stat_bound").is_some()
+            || q.get("alternatives").is_some())
+}
+
+fn lower_search_rule(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use LibrarySearchRule::*;
+    use serde_json::json;
+    if ctx.schema_version < 6 || !targets.is_empty() {
+        return Err(err("special library search requires untargeted V6 context"));
+    }
+    let unsupported = || err("unsupported library search rule");
+    let selector = map.get("selector").ok_or_else(unsupported)?;
+    let mut expected = json!({
+        "op":"search", "zone":"library", "selector":selector,
+        "count":{"minimum":1, "maximum":1}, "destination":"hand",
+        "reveal":true, "shuffle_after":true
+    });
+    let rule = if map.contains_key("different_names") {
+        expected["different_names"] = json!(true);
+        expected["shuffle_before_placement"] = json!(false);
+        expected["schema_version"] = json!(2);
+        expected["count"]["minimum"] = json!(0);
+        if selector == &json!({"types":["creature"]}) {
+            require_event_zone_in(ctx, &[("resolve","stack")])?;
+            expected["count"]["maximum"] = json!(2);
+            DistinctCreatures
+        } else if selector == &json!({"subtypes_any":["aura"],"types":["enchantment"]}) {
+            require_event_zone_in(ctx, &[("resolve","stack")])?;
+            expected["count"]["maximum"] = json!(3);
+            expected["instruction"] = json!("Choose up to three Aura cards with different names.");
+            DistinctAuras
+        } else if selector == &json!({"alternatives":[
+            {"supertypes":["basic"],"types":["land"]},{"subtypes_any":["town"],"types":["land"]}
+        ]}) {
+            require_event_zone_in(ctx, &[("resolve","stack")])?;
+            expected["count"]["maximum"] = json!(2);
+            expected["schema_version"] = json!(3);
+            expected["destination"] = json!("battlefield");
+            expected["reveal"] = json!(false);
+            expected["enters_tapped_override"] = json!(true);
+            DistinctBasicLandsOrTowns
+        } else {
+            require_event_zone_in(ctx, &[("permanent.enter.self","battlefield")])?;
+            let name = selector.get("excluded_name").and_then(Value::as_str).ok_or_else(unsupported)?;
+            if selector != &json!({"subtypes_any":["dragon"],"excluded_name":name}) {
+                return Err(unsupported());
+            }
+            expected["count"]["maximum"] = json!(5);
+            DistinctDragonsExcept { name: name.to_owned() }
+        }
+    } else if map.contains_key("conditional_placement") {
+        expected["schema_version"] = json!(4);
+        expected["shuffle_before_placement"] = json!(false);
+        if selector == &json!({"types_any":["creature","land"]}) {
+            require_event_zone_in(ctx, &[("resolve","stack")])?;
+            expected["conditional_placement"] = json!({"kind":"card_type","card_type":"land","enters_tapped":true});
+            LandTappedOtherwiseCreatureToHand
+        } else if selector == &json!({"types":["artifact"]}) {
+            require_event_zone_in(ctx, &[("permanent.enter.self","battlefield")])?;
+            expected["conditional_placement"] = json!({"kind":"mana_value_at_most","maximum":2,"enters_tapped":false});
+            SmallArtifactToBattlefield
+        } else if selector == &json!({"types":["land"],"supertypes":["basic"],"subtypes_any":["plains"]}) {
+            require_event_zone_in(ctx, &[("permanent.enter.self","battlefield")])?;
+            expected["conditional_placement"] = json!({
+                "kind":"public_state", "enters_tapped":true, "condition":{
+                    "kind":"public_fact_at_least","fact":"opponent_has_greater_metric","fact_parameter":"land_count",
+                    "amount":1,"counter_name":null,"predicate":null,"quantity":null,"schema_version":4
+                }
+            });
+            BasicPlainsTappedIfBehind
+        } else {
+            return Err(unsupported());
+        }
+    } else {
+        expected["schema_version"] = json!(7);
+        expected["selector"] = json!({"predicate":"qualified_library_query"});
+        let mut query = json!({
+            "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],
+            "include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,
+            "subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,
+            "types_all":[],"types_any":[],"zones":["library"]
+        });
+        let qualification = map.get("qualification").ok_or_else(unsupported)?;
+        if let Some(bound) = qualification.get("stat_bound") {
+            query["types_all"] = json!(["creature"]);
+            expected["qualification"] = json!({"query":query,"schema_version":2,"stat_bound":bound});
+            if bound == &json!({"characteristic":"power_or_toughness","comparison":"at_least","value":6}) {
+                require_event_zone_in(ctx, &[("creature.dies.self","battlefield")])?;
+                CreaturePowerOrToughnessAtLeastSix
+            } else {
+                require_event_zone_in(ctx, &[("permanent.enter.self","battlefield")])?;
+                if bound == &json!({"characteristic":"power","comparison":"at_most","value":2}) {
+                    CreaturePowerAtMostTwo
+                } else if bound == &json!({"characteristic":"toughness","comparison":"at_most","value":2}) {
+                    CreatureToughnessAtMostTwo
+                } else {
+                    return Err(unsupported());
+                }
+            }
+        } else {
+            require_event_zone_in(ctx, &[("activate","battlefield")])?;
+            expected["qualification"] = json!({
+                "schema_version":4,"query":query,"alternatives":[
+                    {"has_mana_ability":true,"types_all":["artifact"]},
+                    {"supertypes_all":["basic"],"types_all":["land"]}
+                ]
+            });
+            ManaArtifactOrBasicLand
+        }
+    };
+    if expected.as_object() != Some(map) {
+        return Err(unsupported());
+    }
+    let selection = rule.selection();
+    selection.validate().map_err(|e| err(e.detail))?;
+    Ok(Operation::Library { instruction: LibraryInstruction::Selection { selection } })
+}
+
 /// Drop-in handler matching `OPCODE_TABLE`'s `("search", Handler)` signature.
 ///
 /// Preserves every existing V4/V5/V6 `SearchBasicLand` and `LandSelector` fast path
@@ -258,15 +405,37 @@ pub(crate) fn lower_search_w9(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if has_search_rule(map) {
+        return lower_search_rule(ctx, map, targets);
+    }
+    if map.contains_key("allocation") {
+        if !exact_keys(map, &[
+            "op", "zone", "count", "selector", "destination", "reveal", "schema_version",
+            "shuffle_after", "shuffle_before_placement", "allocation",
+        ]) || str_field(map, "op") != Some("search")
+            || str_field(map, "destination") != Some("hand")
+            || str_field(map, "zone") != Some("library")
+            || map["schema_version"].as_u64() != Some(5)
+            || map["shuffle_after"].as_bool() != Some(true)
+            || map["shuffle_before_placement"].as_bool() != Some(false)
+            || !targets.is_empty()
+            || !map["count"].as_object().is_some_and(|c| exact_keys(c, &["minimum", "maximum"]))
+        {
+            return Err(err("unsupported allocation search envelope"));
+        }
+    }
     if let Some(op) = lower_existing_land_search_fast_path(ctx, map, targets)? {
         return Ok(op);
+    }
+    if map.contains_key("allocation") {
+        if let Some(op) = try_lower_degenerate_battlefield_allocation(ctx, map, targets)? {
+            return Ok(op);
+        }
+        return lower_ordered_search(ctx, map);
     }
     match try_lower_search_library_v6(ctx, map, targets) {
         Ok(op) => Ok(op),
         Err(orig_err) => {
-            if let Some(op) = try_lower_degenerate_battlefield_allocation(ctx, map, targets)? {
-                return Ok(op);
-            }
             if !fallback_schema_version_is_sound(map) {
                 return Err(orig_err);
             }
@@ -689,6 +858,62 @@ fn try_lower_qualified_keyword_search_v6(
     }))
 }
 
+/// Selection order binds each card to a destination. Restricted searches may
+/// fail to find. Unrestricted searches must take all available cards up to the cap.
+fn lower_ordered_search(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("ordered library search requires V6"));
+    }
+    require_event_zone_in(ctx, SEARCH_LIBRARY_V6_EVENTS)?;
+    let selector = map["selector"].as_object().ok_or_else(|| err("missing split selector"))?;
+    let reveal = map["reveal"].as_bool().ok_or_else(|| err("missing split reveal policy"))?;
+    let min = as_u16(&map["count"]["minimum"]);
+    let max_count = as_u16(&map["count"]["maximum"]).ok_or_else(|| err("invalid split maximum"))?;
+    let filter = if selector.is_empty() && min == Some(2) && !reveal {
+        LibraryCardFilter::default()
+    } else if min == Some(0) && reveal {
+        lower_library_card_filter(selector)?.0
+    } else {
+        return Err(err("invalid split search bounds or reveal policy"));
+    };
+    let allocation = map["allocation"].as_object().ok_or_else(|| err("missing search allocation"))?;
+    if !exact_keys(allocation, &[
+        "first_count", "first_destination", "first_tapped", "remainder_destination",
+    ]) {
+        return Err(err("unexpected allocation fields"));
+    }
+    let destination = match (
+        as_u16(&allocation["first_count"]),
+        str_field(allocation, "first_destination"),
+        allocation["first_tapped"].as_bool(),
+        str_field(allocation, "remainder_destination"),
+    ) {
+        (Some(1), Some("battlefield"), Some(true), Some("hand")) =>
+            LibrarySearchDestination::FirstTappedRestHand,
+        (Some(2), Some("battlefield"), Some(true), Some("hand")) =>
+            LibrarySearchDestination::FirstTwoTappedRestHand,
+        (Some(1), Some("hand"), Some(false), Some("graveyard")) =>
+            LibrarySearchDestination::FirstHandRestGraveyard,
+        _ => return Err(err("unsupported search allocation")),
+    };
+    let selection = LibrarySelection::SearchLibrary {
+        filter,
+        max_count,
+        destination,
+        reveal,
+        max_count_expr: None,
+        ordered: true,
+        exile_free_cast_this_turn: false,
+    };
+    selection.validate().map_err(|e| err(e.detail))?;
+    Ok(Operation::Library {
+        instruction: LibraryInstruction::Selection { selection },
+    })
+}
+
 /// Lower degenerate `allocation` search ops where `first_count >= max_count` and
 /// `first_destination == "battlefield"` (so `remainder_destination` is mathematically
 /// unreachable), such as `Harrow` and `Dreamscape Artist`.
@@ -738,7 +963,13 @@ fn try_lower_degenerate_battlefield_allocation(
     let Some(max_count) = count.get("maximum").and_then(as_u16) else {
         return Ok(None);
     };
-    if max_count == 0 || min_count > max_count || first_count < max_count {
+    // A basic-land search may fail to find even when the source IR records
+    // a fixed requested count. Both bounds lower to the same restricted search.
+    if first_count != 2 || max_count != 2 || !matches!(min_count, 0 | 2) || first_tapped
+        || str_field(alloc, "remainder_destination") != Some("hand")
+        || map["reveal"].as_bool() != Some(false)
+        || !map["selector"].as_object().is_some_and(is_basic_land_selector)
+    {
         return Ok(None);
     }
     require_event_zone_in(ctx, SEARCH_LIBRARY_V6_EVENTS)?;
@@ -1422,6 +1653,45 @@ mod tests {
     }
 
     #[test]
+    fn activated_search_x_requires_a_paid_tap_symbol_and_matching_filter() {
+        let (record, mut program) = make_ctx("activate", "battlefield", None);
+        program.abilities[0].capability_dependencies = vec![
+            "activation.mana_cost.announced_x".into(), "library.search.fixed_counted".into(),
+            "quantity_expression.declared_effect_amount".into(),
+        ];
+        let price = json!({
+            "announced_x_symbols":1, "choices":[], "complex_symbols":[], "discard_source":false,
+            "energy_payment":0, "exile_source":false, "life_payment":0, "loyalty_delta":null,
+            "mana":{"B":0,"C":0,"G":0,"GENERIC":0,"R":0,"U":0,"W":0},
+            "sacrifice_source":false,"source_counter_removal_cost":null, "tap_source":true,
+            "text":"{X}, {T}", "uncompiled_costs":[], "untap_source":false
+        });
+        let node = json!({
+            "op":"search", "count":{"minimum":1,"maximum":1}, "zone":"library",
+            "destination":"hand", "reveal":true, "schema_version":2, "shuffle_after":true,
+            "shuffle_before_placement":false, "selector":{"types":["creature"],
+                "mana_value":{"maximum":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}}}
+        });
+        for tap in [true, false] {
+            let mut cost = price.clone();
+            cost["tap_source"] = json!(tap);
+            program.abilities[0].cost_schema = Some(cost);
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            let actual = lower_search_w9(&ctx, node.as_object().unwrap(), &[], &mut vec![]);
+            if tap {
+                assert!(matches!(actual.unwrap(), Operation::Library {
+                    instruction: LibraryInstruction::Selection {
+                        selection: LibrarySelection::SearchLibrary { filter, reveal: true, .. }
+                    }
+                } if filter.mana_value_at_most_announced_x));
+            } else {
+                assert!(actual.is_err());
+            }
+        }
+    }
+
+    #[test]
     fn preserves_existing_basic_and_single_subtype_fast_paths() {
         let ramp = json!({
             "op": "search",
@@ -1977,7 +2247,15 @@ mod tests {
                 "remainder_destination": "hand",
             },
         });
-        assert!(lower("resolve", "stack", Some("{4}{G}"), 6, viewpoint, &[]).is_err());
+        assert!(matches!(
+            lower("resolve", "stack", Some("{4}{G}"), 6, viewpoint, &[]).unwrap(),
+            Operation::Library { instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLibrary {
+                    destination: LibrarySearchDestination::FirstTwoTappedRestHand,
+                    max_count: 3, ordered: true, reveal: true, ..
+                },
+            }}
+        ));
 
         // conditional_placement (Archdruid's Charm).
         let charm = json!({
@@ -1992,7 +2270,10 @@ mod tests {
             "shuffle_before_placement": false,
             "schema_version": 4,
         });
-        assert!(lower("resolve", "stack", Some("{G}{G}{G}"), 6, charm, &[]).is_err());
+        assert!(lower("resolve", "stack", Some("{G}{G}{G}"), 6, charm.clone(), &[]).is_ok());
+        let mut bad = charm;
+        bad["conditional_placement"]["enters_tapped"] = json!(false);
+        assert!(lower("resolve", "stack", Some("{G}{G}{G}"), 6, bad, &[]).is_err());
 
         // Hand search without explicit reveal: true (Harrow anomaly).
         let hand_no_reveal = json!({
@@ -2460,6 +2741,40 @@ mod tests {
                 }
             }
         );
+    }
+
+    #[test]
+    fn fixed_count_basic_land_allocation_stays_entirely_on_the_battlefield() {
+        let node = json!({
+            "op": "search", "zone": "library",
+            "count": { "minimum": 2, "maximum": 2 },
+            "selector": { "supertypes": ["basic"], "types": ["land"] },
+            "destination": "hand", "reveal": false, "schema_version": 5,
+            "shuffle_after": true, "shuffle_before_placement": false,
+            "allocation": {
+                "first_count": 2, "first_destination": "battlefield",
+                "first_tapped": false, "remainder_destination": "hand"
+            }
+        });
+        let lower_search = |node| lower("resolve", "stack", Some("{2}{G}"), 6, node, &[]);
+        assert!(matches!(lower_search(node.clone()).unwrap(), Operation::Library {
+            instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLibrary {
+                    max_count: 2, destination: LibrarySearchDestination::Battlefield,
+                    reveal: false, ordered: false, ..
+                },
+            },
+        }));
+        for (pointer, value) in [
+            ("/allocation/first_count", json!(1)),
+            ("/selector", json!({})),
+            ("/count/minimum", json!(3)),
+            ("/shuffle_before_placement", json!(true)),
+        ] {
+            let mut malformed = node.clone();
+            *malformed.pointer_mut(pointer).unwrap() = value;
+            assert!(lower_search(malformed).is_err(), "{pointer}");
+        }
     }
 
     #[test]
@@ -3241,5 +3556,465 @@ mod tests {
             "shuffle_after": true,
         });
         assert!(lower("activate", "battlefield", None, 6, bad_ugin, &[]).is_err());
+    }
+
+    #[test]
+    fn ordered_search_checks_split_bounds_reveal_and_selector() {
+        let basic = json!({"types":["land"],"supertypes":["basic"]});
+        let forest = json!({"types":["land"],"subtypes_any":["forest"]});
+        let basic_forest = json!({"types":["land"],"subtypes_any":["forest"],"supertypes":["basic"]});
+        for (selector, max, to_hand) in [
+            (basic.clone(), 2, true),
+            (json!({"types":["creature"]}), 2, true),
+            (json!({}), 2, true),
+            (forest, 2, false),
+            (basic_forest.clone(), 2, false),
+            (basic_forest, 3, false),
+            (json!({"alternatives":[basic,{"types":["land"],"subtypes_any":["gate"]}]}), 2, false),
+        ] {
+            let reveal = selector != json!({});
+            let node = json!({
+                "op":"search", "zone":"library", "selector":selector,
+                "count":{"minimum":if reveal {0} else {2}, "maximum":max},
+                "destination":"hand", "reveal":reveal, "shuffle_after":true,
+                "shuffle_before_placement":false, "schema_version":5,
+                "allocation":{
+                    "first_count":1, "first_destination":if to_hand {"hand"} else {"battlefield"},
+                    "first_tapped":!to_hand, "remainder_destination":if to_hand {"graveyard"} else {"hand"}
+                }
+            });
+            let check = |value| lower("resolve", "stack", None, 6, value, &[]);
+            let Operation::Library { instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLibrary {
+                    destination, ordered: true, reveal: shown, max_count, ..
+                },
+            }} = check(node.clone()).unwrap() else { panic!("expected ordered search") };
+            assert_eq!(shown, reveal);
+            assert_eq!(max_count, max);
+            assert_eq!(destination, if to_hand {
+                LibrarySearchDestination::FirstHandRestGraveyard
+            } else {
+                LibrarySearchDestination::FirstTappedRestHand
+            });
+            assert!(lower("resolve", "stack", None, 5, node.clone(), &[]).is_err());
+            for (pointer, value) in [
+                ("/reveal", json!(!reveal)),
+                ("/allocation/first_count", json!(0)),
+                ("/allocation/first_tapped", json!(to_hand)),
+                ("/count/maximum", json!(4)),
+                ("/shuffle_after", json!(false)),
+            ] {
+                let mut bad = node.clone();
+                *bad.pointer_mut(pointer).unwrap() = value;
+                assert!(check(bad).is_err(), "{pointer}");
+            }
+            let mut bad = node.clone();
+            bad["allocation"]["ignored"] = json!(true);
+            assert!(check(bad).is_err());
+            let mut bad = node;
+            bad["conditional_placement"] = json!({});
+            assert!(check(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn restricted_library_search_preserves_queries_and_refuses_extra_fields() {
+        for (event, zone, node) in [
+            ("resolve", "stack", json!({
+              "conditional_placement": {
+                "card_type": "land",
+                "enters_tapped": true,
+                "kind": "card_type"
+              },
+              "count": {
+                "maximum": 1,
+                "minimum": 1
+              },
+              "destination": "hand",
+              "op": "search",
+              "reveal": true,
+              "schema_version": 4,
+              "selector": {
+                "types_any": [
+                  "creature",
+                  "land"
+                ]
+              },
+              "shuffle_after": true,
+              "shuffle_before_placement": false,
+              "zone": "library"
+            })),
+            ("permanent.enter.self", "battlefield", json!({
+              "conditional_placement": {
+                "condition": {
+                  "amount": 1,
+                  "counter_name": null,
+                  "fact": "opponent_has_greater_metric",
+                  "fact_parameter": "land_count",
+                  "kind": "public_fact_at_least",
+                  "predicate": null,
+                  "quantity": null,
+                  "schema_version": 4
+                },
+                "enters_tapped": true,
+                "kind": "public_state"
+              },
+              "count": {
+                "maximum": 1,
+                "minimum": 1
+              },
+              "destination": "hand",
+              "op": "search",
+              "reveal": true,
+              "schema_version": 4,
+              "selector": {
+                "subtypes_any": [
+                  "plains"
+                ],
+                "supertypes": [
+                  "basic"
+                ],
+                "types": [
+                  "land"
+                ]
+              },
+              "shuffle_after": true,
+              "shuffle_before_placement": false,
+              "zone": "library"
+            })),
+            ("permanent.enter.self", "battlefield", json!({
+              "conditional_placement": {
+                "enters_tapped": false,
+                "kind": "mana_value_at_most",
+                "maximum": 2
+              },
+              "count": {
+                "maximum": 1,
+                "minimum": 1
+              },
+              "destination": "hand",
+              "op": "search",
+              "reveal": true,
+              "schema_version": 4,
+              "selector": {
+                "types": [
+                  "artifact"
+                ]
+              },
+              "shuffle_after": true,
+              "shuffle_before_placement": false,
+              "zone": "library"
+            })),
+            ("resolve", "stack", json!({
+              "count": {
+                "maximum": 2,
+                "minimum": 0
+              },
+              "destination": "battlefield",
+              "different_names": true,
+              "enters_tapped_override": true,
+              "op": "search",
+              "reveal": false,
+              "schema_version": 3,
+              "selector": {
+                "alternatives": [
+                  {
+                    "supertypes": [
+                      "basic"
+                    ],
+                    "types": [
+                      "land"
+                    ]
+                  },
+                  {
+                    "subtypes_any": [
+                      "town"
+                    ],
+                    "types": [
+                      "land"
+                    ]
+                  }
+                ]
+              },
+              "shuffle_after": true,
+              "shuffle_before_placement": false,
+              "zone": "library"
+            })),
+            ("resolve", "stack", json!({
+              "count": {
+                "maximum": 3,
+                "minimum": 0
+              },
+              "destination": "hand",
+              "different_names": true,
+              "instruction": "Choose up to three Aura cards with different names.",
+              "op": "search",
+              "reveal": true,
+              "schema_version": 2,
+              "selector": {
+                "subtypes_any": [
+                  "aura"
+                ],
+                "types": [
+                  "enchantment"
+                ]
+              },
+              "shuffle_after": true,
+              "shuffle_before_placement": false,
+              "zone": "library"
+            })),
+            ("resolve", "stack", json!({
+              "count": {
+                "maximum": 2,
+                "minimum": 0
+              },
+              "destination": "hand",
+              "different_names": true,
+              "op": "search",
+              "reveal": true,
+              "schema_version": 2,
+              "selector": {
+                "types": [
+                  "creature"
+                ]
+              },
+              "shuffle_after": true,
+              "shuffle_before_placement": false,
+              "zone": "library"
+            })),
+            ("permanent.enter.self", "battlefield", json!({
+              "count": {
+                "maximum": 5,
+                "minimum": 0
+              },
+              "destination": "hand",
+              "different_names": true,
+              "op": "search",
+              "reveal": true,
+              "schema_version": 2,
+              "selector": {
+                "excluded_name": "Excluded",
+                "subtypes_any": [
+                  "dragon"
+                ]
+              },
+              "shuffle_after": true,
+              "shuffle_before_placement": false,
+              "zone": "library"
+            })),
+            ("activate", "battlefield", json!({
+              "count": {
+                "maximum": 1,
+                "minimum": 1
+              },
+              "destination": "hand",
+              "op": "search",
+              "qualification": {
+                "alternatives": [
+                  {
+                    "has_mana_ability": true,
+                    "types_all": [
+                      "artifact"
+                    ]
+                  },
+                  {
+                    "supertypes_all": [
+                      "basic"
+                    ],
+                    "types_all": [
+                      "land"
+                    ]
+                  }
+                ],
+                "query": {
+                  "colors_all": [],
+                  "colors_any": [],
+                  "controller": null,
+                  "exclude_ref": null,
+                  "excluded_types": [],
+                  "include_phased_out": false,
+                  "keywords_all": [],
+                  "known_to_actor": null,
+                  "owner": null,
+                  "subtypes_all": [],
+                  "supertypes_all": [],
+                  "tapped": null,
+                  "token": null,
+                  "types_all": [],
+                  "types_any": [],
+                  "zones": [
+                    "library"
+                  ]
+                },
+                "schema_version": 4
+              },
+              "reveal": true,
+              "schema_version": 7,
+              "selector": {
+                "predicate": "qualified_library_query"
+              },
+              "shuffle_after": true,
+              "zone": "library"
+            })),
+            ("permanent.enter.self", "battlefield", json!({
+              "count": {
+                "maximum": 1,
+                "minimum": 1
+              },
+              "destination": "hand",
+              "op": "search",
+              "qualification": {
+                "query": {
+                  "colors_all": [],
+                  "colors_any": [],
+                  "controller": null,
+                  "exclude_ref": null,
+                  "excluded_types": [],
+                  "include_phased_out": false,
+                  "keywords_all": [],
+                  "known_to_actor": null,
+                  "owner": null,
+                  "subtypes_all": [],
+                  "supertypes_all": [],
+                  "tapped": null,
+                  "token": null,
+                  "types_all": [
+                    "creature"
+                  ],
+                  "types_any": [],
+                  "zones": [
+                    "library"
+                  ]
+                },
+                "schema_version": 2,
+                "stat_bound": {
+                  "characteristic": "power",
+                  "comparison": "at_most",
+                  "value": 2
+                }
+              },
+              "reveal": true,
+              "schema_version": 7,
+              "selector": {
+                "predicate": "qualified_library_query"
+              },
+              "shuffle_after": true,
+              "zone": "library"
+            })),
+            ("creature.dies.self", "battlefield", json!({
+              "count": {
+                "maximum": 1,
+                "minimum": 1
+              },
+              "destination": "hand",
+              "op": "search",
+              "qualification": {
+                "query": {
+                  "colors_all": [],
+                  "colors_any": [],
+                  "controller": null,
+                  "exclude_ref": null,
+                  "excluded_types": [],
+                  "include_phased_out": false,
+                  "keywords_all": [],
+                  "known_to_actor": null,
+                  "owner": null,
+                  "subtypes_all": [],
+                  "supertypes_all": [],
+                  "tapped": null,
+                  "token": null,
+                  "types_all": [
+                    "creature"
+                  ],
+                  "types_any": [],
+                  "zones": [
+                    "library"
+                  ]
+                },
+                "schema_version": 2,
+                "stat_bound": {
+                  "characteristic": "power_or_toughness",
+                  "comparison": "at_least",
+                  "value": 6
+                }
+              },
+              "reveal": true,
+              "schema_version": 7,
+              "selector": {
+                "predicate": "qualified_library_query"
+              },
+              "shuffle_after": true,
+              "zone": "library"
+            })),
+            ("permanent.enter.self", "battlefield", json!({
+              "count": {
+                "maximum": 1,
+                "minimum": 1
+              },
+              "destination": "hand",
+              "op": "search",
+              "qualification": {
+                "query": {
+                  "colors_all": [],
+                  "colors_any": [],
+                  "controller": null,
+                  "exclude_ref": null,
+                  "excluded_types": [],
+                  "include_phased_out": false,
+                  "keywords_all": [],
+                  "known_to_actor": null,
+                  "owner": null,
+                  "subtypes_all": [],
+                  "supertypes_all": [],
+                  "tapped": null,
+                  "token": null,
+                  "types_all": [
+                    "creature"
+                  ],
+                  "types_any": [],
+                  "zones": [
+                    "library"
+                  ]
+                },
+                "schema_version": 2,
+                "stat_bound": {
+                  "characteristic": "toughness",
+                  "comparison": "at_most",
+                  "value": 2
+                }
+              },
+              "reveal": true,
+              "schema_version": 7,
+              "selector": {
+                "predicate": "qualified_library_query"
+              },
+              "shuffle_after": true,
+              "zone": "library"
+            })),
+        ] {
+            let check = |value| lower(event, zone, None, 6, value, &[]);
+            let Operation::Library { instruction: LibraryInstruction::Selection { selection } } =
+                check(node.clone()).unwrap() else { panic!("expected library selection") };
+            selection.validate().unwrap();
+            assert!(matches!(selection, LibrarySelection::SearchLibrary {
+                filter: LibraryCardFilter { search_rule: Some(_), .. }, ..
+            }));
+            assert!(lower(event, zone, None, 5, node.clone(), &[]).is_err());
+            let mut bad = node.clone();
+            bad["selector"]["extra"] = json!(true);
+            assert!(check(bad).is_err());
+            let mut bad = node.clone();
+            bad["count"]["maximum"] = json!(9);
+            assert!(check(bad).is_err());
+            let mut bad = node;
+            if bad.get("qualification").is_some() {
+                bad["qualification"]["query"]["token"] = json!(true);
+            } else if bad.get("conditional_placement").is_some() {
+                bad["conditional_placement"]["extra"] = json!(true);
+            } else {
+                bad["different_names"] = json!(false);
+            }
+            assert!(check(bad).is_err());
+        }
     }
 }

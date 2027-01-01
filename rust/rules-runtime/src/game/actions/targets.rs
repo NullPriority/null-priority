@@ -89,6 +89,20 @@ impl TargetQuery {
         self
     }
 
+    fn bound_target_player(self, state: &State) -> Option<SeatId> {
+        use crate::game::events::{DamageTarget, EventKind, event_at};
+
+        self.target_player.or_else(|| {
+            let TriggerContext::Damage { event } = self.triggered(state)? else { return None };
+            match &event_at(state, event)?.kind {
+                EventKind::Damage {
+                    target: DamageTarget::Player(seat), dealt, combat: true, ..
+                } if *dealt > 0 => Some(*seat),
+                _ => None,
+            }
+        })
+    }
+
     fn triggered(self, state: &State) -> Option<TriggerContext> {
         self.trigger.or_else(|| {
             let id = self.context.source_stack?;
@@ -105,6 +119,134 @@ impl TargetQuery {
     }
 }
 
+/// The initial offer is a superset. Every later check must have an actual X,
+/// including zero, and must retain all non-price predicates.
+#[derive(Clone, Copy)]
+enum ManaValueBinding {
+    Offer,
+    Declared(u32),
+}
+
+fn bind_mana_value(
+    requirement: &TargetRequirement,
+    binding: ManaValueBinding,
+) -> std::borrow::Cow<'_, TargetRequirement> {
+    use std::borrow::Cow;
+    if !requirement.uses_announced_mana_value() {
+        return Cow::Borrowed(requirement);
+    }
+    let mut bound = requirement.clone();
+    let predicate = match &mut bound {
+        TargetRequirement::Object { predicate }
+        | TargetRequirement::StackSpell { predicate: Some(predicate), .. }
+        | TargetRequirement::OwnGraveyard { predicate, .. }
+        | TargetRequirement::AnyGraveyard { predicate, .. } => predicate,
+        _ => return Cow::Borrowed(requirement),
+    };
+    let comparison = predicate.target_predicate.take();
+    if let ManaValueBinding::Declared(x) = binding {
+        predicate.mana_value = Some(match comparison {
+            Some(TargetPredicateFilter::ManaValueEqualsAnnouncedX) => ManaValueFilter::Equal(x),
+            Some(TargetPredicateFilter::ManaValueAtMostAnnouncedX) => ManaValueFilter::AtMost(x),
+            _ => return Cow::Borrowed(requirement),
+        });
+    }
+    Cow::Owned(bound)
+}
+
+fn selection_x(selection: &Selection) -> Result<Option<u32>, Error> {
+    super::payment::single_number(
+        selection, super::declaration::X_SLOT, "A single announced X is required",
+    )
+}
+
+/// The target's own printed X symbols count while that spell is on the stack.
+fn stack_spell_mana_value(
+    frame: &CharacteristicRead<'_>,
+    entry: &crate::game::scheduler::StackEntry,
+) -> Result<Option<u32>, Error> {
+    let Some(source) = entry.object.source else { return Ok(None) };
+    let Some(base) = frame.current(source)?.and_then(|facts| facts.mana_value) else {
+        return Ok(None);
+    };
+    let units = entry.object.program.ability.as_deref()
+        .and_then(|id| frame.catalog().ability(id)).and_then(|ability| ability.costs.as_ref())
+        .map_or(0, |spec| u32::from(spec.x_units));
+    if units == 0 { return Ok(Some(base)); }
+    let Some(x) = super::modal_targets::bound_target_x(entry) else { return Ok(None) };
+    Ok(units.checked_mul(x).and_then(|value| base.checked_add(value)))
+}
+
+/// Payment range is known on activation offers. Do not advertise a permanent if
+/// no affordable choice of X could target it, including the zero-cost case.
+pub(super) fn restrict_affordable_x_targets(
+    frame: &CharacteristicRead<'_>,
+    requirements: &[TargetRequirement],
+    payment: &[ChoiceSlot],
+    choices: &mut [ChoiceSlot],
+) -> Result<bool, Error> {
+    for (index, requirement) in requirements.iter().enumerate() {
+        if !requirement.uses_announced_mana_value() {
+            continue;
+        }
+        let Some(x_slot) = payment.iter().find(|slot| slot.id == super::declaration::X_SLOT)
+        else { return Ok(false) };
+        let [ChoiceValue::NumberRange { minimum, maximum, .. }] = x_slot.options.as_slice()
+        else { return Ok(false) };
+        let Some(slot) = choices.iter_mut().find(|slot| slot.id == target_slot_id(index))
+        else { return Ok(false) };
+        let exact = matches!(requirement,
+            TargetRequirement::Object { predicate }
+            | TargetRequirement::AnyGraveyard { predicate, .. }
+            | TargetRequirement::OwnGraveyard { predicate, .. }
+                if predicate.target_predicate == Some(TargetPredicateFilter::ManaValueEqualsAnnouncedX));
+        let mut legal = Vec::new();
+        for option in &slot.options {
+            if let ChoiceValue::Target { target: Target::Stack { stack: id } } = option {
+                if let Some(entry) = stack(frame.state()).iter().find(|entry| entry.id == *id)
+                    && entry.object.kind == StackKind::Spell
+                    && stack_spell_mana_value(frame, entry)?.is_some_and(|mv| (*minimum..=*maximum).contains(&mv))
+                {
+                    legal.push(option.clone());
+                }
+                continue;
+            }
+            let ChoiceValue::Target { target: Target::Object { object } } = option
+            else { continue };
+            if frame.current(*object)?.and_then(|facts| facts.mana_value)
+                .is_some_and(|mv| mv <= *maximum && (!exact || mv >= *minimum))
+            {
+                legal.push(option.clone());
+            }
+        }
+        if legal.is_empty() {
+            return Ok(false);
+        }
+        slot.options = legal;
+    }
+    Ok(true)
+}
+
+pub(super) fn quoted_x_slots(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    requirements: &[TargetRequirement],
+    prefix: &Selection,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    if !requirements.iter().any(TargetRequirement::uses_announced_mana_value) {
+        return Ok(None);
+    }
+    let Some(x) = selection_x(prefix)? else {
+        return Ok(None);
+    };
+    let bound: Vec<_> = requirements.iter()
+        .map(|requirement| bind_mana_value(requirement, ManaValueBinding::Declared(x)).into_owned())
+        .collect();
+    let slots = scoped_slots(frame, TargetQuery::current(context), &bound)?
+        .ok_or_else(|| invalid_selection("No legal target for the announced X"))?;
+    Ok(Some(slots))
+}
+
 pub fn target_is_legal(
     state: &State,
     catalog: &Catalog,
@@ -112,6 +254,19 @@ pub fn target_is_legal(
     requirement: &TargetRequirement,
     target: &Target,
 ) -> Result<bool, Error> {
+    let bound;
+    let requirement = if requirement.uses_announced_mana_value() {
+        let Some(id) = context.source_stack else { return Ok(false) };
+        let Some(entry) = stack(state).iter().find(|entry| {
+            entry.id == id && entry.object.controller == context.actor
+                && entry.object.source == context.source
+        }) else { return Ok(false) };
+        let Some(x) = super::modal_targets::bound_target_x(entry) else { return Ok(false) };
+        bound = bind_mana_value(requirement, ManaValueBinding::Declared(x));
+        bound.as_ref()
+    } else {
+        requirement
+    };
     target_is_legal_in(
         &CharacteristicRead::new(state, catalog),
         TargetQuery::current(context),
@@ -254,6 +409,9 @@ fn blocked_by_player_target_protection(
     seat: SeatId,
 ) -> Result<bool, Error> {
     let opposing = context.actor != seat;
+    if opposing && state.player(seat).is_ok_and(|player| player.hexproof_until_end_of_turn) {
+        return Ok(true);
+    }
     for permanent in state.battlefield() {
         if permanent.controller != seat {
             continue;
@@ -353,12 +511,32 @@ fn matches_damage_history(
     actor: SeatId,
     filter: DamageHistoryFilter,
 ) -> bool {
-    // Fail closed when the journal lacks event-time history to scope damage to this turn.
+    matches_damage_history_before(state, target_ref, actor, filter, None)
+}
+
+/// Payment restoration must use the turn and incarnation of the departure,
+/// not later damage dealt before the snapshot was loaded.
+pub(crate) fn matches_damage_history_before(
+    state: &State,
+    target_ref: ObjectRef,
+    actor: SeatId,
+    filter: DamageHistoryFilter,
+    before: Option<crate::game::events::EventId>,
+) -> bool {
     if !has_event_time(state) {
         return false;
     }
-    let turn_sequence = state.turn_sequence();
+    let turn_sequence = match before {
+        None => state.turn_sequence(),
+        Some(id) => match event_time(state, id) {
+            Some(stamp) => stamp.turn_sequence,
+            None => return false,
+        },
+    };
     journal(state).iter().any(|row| {
+        if before.is_some_and(|end| row.id >= end) {
+            return false;
+        }
         let matches_kind = match filter {
             DamageHistoryFilter::WasDealtDamage => matches!(
                 row.kind,
@@ -467,9 +645,10 @@ fn matches_controller_three_pirate_damage_this_turn(state: &State, controller: S
     false
 }
 
-fn matches_current_turn_library_arrival(
+fn matches_current_turn_graveyard_arrival(
     state: &State,
     card: &Card,
+    source_zone: Zone,
     require_milled: bool,
 ) -> bool {
     if card.zone != Zone::Graveyard || !has_event_time(state) {
@@ -479,7 +658,7 @@ fn matches_current_turn_library_arrival(
     let turn_sequence = state.turn_sequence();
     journal(state).iter().any(|row| {
         let EventKind::ZoneChanged {
-            origin: Zone::Library,
+            origin,
             destination: Zone::Graveyard,
             to: Some(arrived),
             details,
@@ -488,10 +667,30 @@ fn matches_current_turn_library_arrival(
         else {
             return false;
         };
-        *arrived == target_ref
+        *origin == source_zone && *arrived == target_ref
             && (!require_milled || details.as_ref().is_some_and(|bits| bits.milled))
             && event_time(state, row.id).is_some_and(|ts| ts.turn_sequence == turn_sequence)
     })
+}
+
+fn total_stats_at_most(power: Option<i32>, toughness: Option<i32>, bound: i32) -> bool {
+    power.zip(toughness)
+        .is_some_and(|(p, t)| i64::from(p) + i64::from(t) <= i64::from(bound))
+}
+
+/// Count distinct announced subjects before testing current presence. Do not
+/// discard departed targets first, or recheck an inner targeting restriction.
+fn has_one_permanent_or_player_subject(state: &State, targets: &[Target]) -> bool {
+    let Some((first, rest)) = targets.split_first() else { return false };
+    if rest.iter().any(|other| other != first) {
+        return false;
+    }
+    match first {
+        Target::Object { object } => state.object(*object).is_ok_and(|card|
+            card.zone == Zone::Battlefield && !card.phased_out),
+        Target::Player { seat } => state.player(*seat).is_ok_and(|player| player.in_game),
+        Target::Stack { .. } => false,
+    }
 }
 
 fn matches_target_predicate(
@@ -502,20 +701,65 @@ fn matches_target_predicate(
     filter: TargetPredicateFilter,
 ) -> bool {
     match filter {
+        // Only an authenticated price binding can replace this marker with a static filter.
+        TargetPredicateFilter::ManaValueEqualsAnnouncedX
+        | TargetPredicateFilter::ManaValueAtMostAnnouncedX => false,
+        TargetPredicateFilter::Monocolored => {
+            let mut colors = facts.colors.iter().filter(|color| **color != ManaColor::Colorless);
+            colors.next().is_some_and(|first| colors.all(|other| other == first))
+        }
+        TargetPredicateFilter::AuraOnLand
+        | TargetPredicateFilter::AuraOnCreature
+        | TargetPredicateFilter::AuraOnControlledCreature => {
+            let Some(AttachmentTarget::Object(host)) = card.attached_to else { return false };
+            let Ok(permanent) = frame.state().object(host) else { return false };
+            if permanent.zone != Zone::Battlefield || permanent.phased_out
+                || !permanent.attachments.contains(&card.reference())
+            {
+                return false;
+            }
+            frame.current(host).ok().flatten().is_some_and(|attached| match filter {
+                TargetPredicateFilter::AuraOnLand => attached.has_type(CardType::Land),
+                TargetPredicateFilter::AuraOnCreature => attached.has_type(CardType::Creature),
+                TargetPredicateFilter::AuraOnControlledCreature =>
+                    attached.has_type(CardType::Creature) && attached.controller == actor,
+                _ => false,
+            })
+        }
         TargetPredicateFilter::ControllerControlsIsland => {
             has_controlled_island(frame, card.controller)
         }
         TargetPredicateFilter::ControllerThreePirateDamageThisTurn => {
             matches_controller_three_pirate_damage_this_turn(frame.state(), card.controller)
         }
+        TargetPredicateFilter::CurrentTurnBattlefieldArrival => {
+            card.kind == ObjectKind::Card
+                && matches_current_turn_graveyard_arrival(frame.state(), card, Zone::Battlefield, false)
+        }
         TargetPredicateFilter::CurrentTurnMilled => {
-            matches_current_turn_library_arrival(frame.state(), card, true)
+            matches_current_turn_graveyard_arrival(frame.state(), card, Zone::Library, true)
         }
         TargetPredicateFilter::CurrentTurnLibraryArrival => {
-            matches_current_turn_library_arrival(frame.state(), card, false)
+            matches_current_turn_graveyard_arrival(frame.state(), card, Zone::Library, false)
         }
         TargetPredicateFilter::HasActivatedTapCost => {
             has_active_activated_tap_ability(frame, card.reference(), facts).unwrap_or(false)
+        }
+        TargetPredicateFilter::SinglePermanentOrPlayerSubject => false,
+        TargetPredicateFilter::PhysicalGraveyardArtifact => {
+            card.zone == Zone::Graveyard && card.kind == ObjectKind::Card && card.owner == actor
+        }
+        TargetPredicateFilter::CyclingPermanentCard => {
+            card.zone == Zone::Graveyard && card.kind == ObjectKind::Card && card.owner == actor
+                && frame.catalog().card(&card.definition).is_some_and(|definition|
+                    definition.abilities.iter().any(|ability| matches!(&ability.kind,
+                        AbilityKind::Activated {activation}
+                            if activation.access == crate::game::artifacts::ActivationAccess::CyclingHand)))
+        }
+        TargetPredicateFilter::SharedCreatureType =>
+            card.kind == ObjectKind::Card && card.zone == Zone::Graveyard && card.owner == actor,
+        TargetPredicateFilter::TotalPowerAndToughnessAtMost(bound) => {
+            total_stats_at_most(facts.power, facts.toughness, bound)
         }
         TargetPredicateFilter::PowerAtMostActorIslands => facts.power.is_some_and(|power| {
             let islands = i64::try_from(count_controlled_islands(frame, actor)).unwrap_or(i64::MAX);
@@ -739,6 +983,26 @@ fn matches_object_predicate(
     matches(facts, &normalized, context)
 }
 
+fn player_history_matches(
+    state: &State, context: TargetContext, requirement: &TargetRequirement, seat: SeatId,
+) -> bool {
+    if !has_event_time(state) || state.turn_sequence() == 0 {
+        return false;
+    }
+    journal(state).iter().rev().any(|event| {
+        event_time(state, event.id).is_some_and(|stamp| stamp.turn_sequence == state.turn_sequence())
+            && match requirement {
+                TargetRequirement::PlayerLostLifeThisTurn =>
+                    super::cast_paths::life_loss_event_seat(&event.kind) == Some(seat),
+                TargetRequirement::PlayerDamagedBySourceThisTurn =>
+                    context.source.is_some() && matches!(event.kind, EventKind::Damage {
+                        source, target: DamageTarget::Player(hit), dealt, ..
+                    } if dealt > 0 && hit == seat && source.object == context.source),
+                _ => false,
+            }
+    })
+}
+
 fn target_is_legal_in(
     frame: &CharacteristicRead<'_>,
     query: TargetQuery,
@@ -760,7 +1024,12 @@ fn target_is_legal_in(
                 requirement,
                 TargetRequirement::OpponentPlayer
                     | TargetRequirement::OpponentPlayerOrPlaneswalker
-            ) && *seat != context.actor)
+            ) && *seat != context.actor
+                || matches!(requirement, TargetRequirement::ActiveOpponent)
+                    && *seat != context.actor && state.turn_sequence() > 0 && state.active_player() == *seat
+                || matches!(requirement, TargetRequirement::PlayerLostLifeThisTurn
+                    | TargetRequirement::PlayerDamagedBySourceThisTurn)
+                    && player_history_matches(state, context, requirement, *seat))
                 && state.player(*seat).is_ok_and(|player| player.in_game))
             {
                 return Ok(false);
@@ -778,6 +1047,7 @@ fn target_is_legal_in(
                 TargetRequirement::Player
                     | TargetRequirement::OpponentPlayer
                     | TargetRequirement::TargetController
+                    | TargetRequirement::SingleTargetSpell
                     | TargetRequirement::StackSpell { .. }
                     | TargetRequirement::StackSpellOrAbility { .. }
                     | TargetRequirement::StackAbility { .. }
@@ -889,7 +1159,7 @@ fn target_is_legal_in(
                     &facts,
                     predicate,
                     match_context,
-                    query.target_player,
+                    query.bound_target_player(state),
                     source_power,
                 ),
                 TargetRequirement::ObjectAlternatives { predicates } => {
@@ -900,7 +1170,7 @@ fn target_is_legal_in(
                             &facts,
                             predicate,
                             match_context,
-                            query.target_player,
+                            query.bound_target_player(state),
                             source_power,
                         )
                     })
@@ -930,6 +1200,9 @@ fn target_is_legal_in(
                 return stack_ability_entry_matches(frame, context, entry, &filter);
             }
             let (allow_ability, exclude_self, predicate) = match requirement {
+                TargetRequirement::SingleTargetSpell => (false, false, None),
+                TargetRequirement::Object { .. } if requirement.is_spell_or_battlefield_creature() =>
+                    (false, true, None),
                 TargetRequirement::StackSpell {
                     exclude_self,
                     predicate,
@@ -946,6 +1219,11 @@ fn target_is_legal_in(
             let Some(entry) = stack(state).iter().find(|entry| entry.id == *id) else {
                 return Ok(false);
             };
+            if matches!(requirement, TargetRequirement::SingleTargetSpell)
+                && entry.object.targets.len() != 1
+            {
+                return Ok(false);
+            }
             let kind_ok = if allow_ability {
                 matches!(
                     entry.object.kind,
@@ -964,13 +1242,20 @@ fn target_is_legal_in(
             let Some(predicate) = predicate else {
                 return Ok(true);
             };
+            if predicate.target_predicate == Some(TargetPredicateFilter::SinglePermanentOrPlayerSubject) {
+                return Ok(allow_ability && exclude_self
+                    && has_one_permanent_or_player_subject(state, &entry.object.targets));
+            }
             let Some(source) = entry.object.source else {
                 return Ok(false);
             };
             if entry.object.kind == StackKind::Spell {
-                Ok(frame
-                    .current(source)?
-                    .is_some_and(|facts| matches(&facts, predicate, context.match_context())))
+                let Some(mut facts) = frame.current(source)? else { return Ok(false) };
+                if predicate.mana_value.is_some() {
+                    facts.mana_value = stack_spell_mana_value(frame, entry)?;
+                    if facts.mana_value.is_none() { return Ok(false); }
+                }
+                Ok(matches(&facts, predicate, context.match_context()))
             } else {
                 // CR 112.1 / 112.2: An activated or triggered ability on the stack
                 // is not a spell and carries no card types, subtypes, or colors.
@@ -1630,6 +1915,7 @@ impl DynamicSeatBindings {
             | TriggerContext::Draw { event }
             | TriggerContext::Discard { event }
             | TriggerContext::Tap { event }
+            | TriggerContext::PermanentActivation { event }
             | TriggerContext::Library { event }
             | TriggerContext::Delayed { event } => event_context_player(state, event),
             TriggerContext::SubscribedZone { subject, event }
@@ -1742,6 +2028,8 @@ fn candidates<'a>(
         })
     };
     match requirement {
+        TargetRequirement::PlayerLostLifeThisTurn | TargetRequirement::PlayerDamagedBySourceThisTurn
+        | TargetRequirement::ActiveOpponent => Box::new(players()),
         TargetRequirement::Player | TargetRequirement::TargetController => Box::new(players()),
         TargetRequirement::OpponentPlayer => Box::new(
             state
@@ -1764,6 +2052,10 @@ fn candidates<'a>(
         TargetRequirement::AnyTarget
         | TargetRequirement::PermanentOrPlayer
         | TargetRequirement::PlayerOrPlaneswalker => Box::new(players().chain(battlefield())),
+        TargetRequirement::Object { .. } if requirement.is_spell_or_battlefield_creature() =>
+            Box::new(battlefield().chain(stack(state).iter()
+                .filter(|item| item.object.kind == StackKind::Spell)
+                .map(|item| Target::Stack { stack: item.id }))),
         TargetRequirement::Object { predicate } => Box::new(
             state
                 .cards()
@@ -1809,7 +2101,8 @@ fn candidates<'a>(
                     object: card.reference(),
                 }),
         ),
-        TargetRequirement::StackSpell { .. }
+        TargetRequirement::SingleTargetSpell
+        | TargetRequirement::StackSpell { .. }
         | TargetRequirement::StackSpellOrAbility { .. }
         | TargetRequirement::StackAbility { .. } => {
             Box::new(
@@ -1915,6 +2208,47 @@ pub(crate) fn trigger_target_slots(
     super::modal_targets::trigger_declaration_slots(state, catalog, trigger, ability)
 }
 
+fn valid_creature_pair(frame: &CharacteristicRead<'_>, one: Target, other: Target) -> Result<bool, Error> {
+    let (Target::Object { object: a }, Target::Object { object: b }) = (one, other)
+    else { return Ok(false) };
+    if a == b { return Ok(false) }
+    let (Some(left), Some(right)) = (frame.current(a)?, frame.current(b)?) else { return Ok(false) };
+    Ok(crate::game::layers::share_creature_type(&left, &right))
+}
+
+/// Restrict each offered position to options that have a legal partner.
+/// Reapply this after either modal slot has been quoted.
+pub(super) fn restrict_creature_pair(
+    frame: &CharacteristicRead<'_>,
+    slots: &mut [ChoiceSlot],
+    selection: Option<&Selection>,
+) -> Result<bool, Error> {
+    if slots.len() != 2 { return Ok(false) }
+    for index in 0..2 {
+        let partner = &slots[1 - index];
+        let selected = selection.map_or(&[][..], |values| choice_values(values, &partner.id));
+        if selected.len() > 1 || selected.iter().any(|value| !partner.options.contains(value)) {
+            return Err(invalid_selection("Invalid shared creature type partner"));
+        }
+        let partners = if selected.is_empty() { partner.options.as_slice() } else { selected };
+        let mut valid = Vec::new();
+        for candidate in &slots[index].options {
+            let ChoiceValue::Target { target } = candidate else { continue };
+            for option in partners {
+                if let ChoiceValue::Target { target: other } = option
+                    && valid_creature_pair(frame, *target, *other)?
+                {
+                    valid.push(candidate.clone());
+                    break;
+                }
+            }
+        }
+        if valid.is_empty() { return Ok(false) }
+        slots[index].options = valid;
+    }
+    Ok(true)
+}
+
 fn scoped_slots(
     frame: &CharacteristicRead<'_>,
     query: TargetQuery,
@@ -1924,7 +2258,8 @@ fn scoped_slots(
     let _profile = crate::game::profile::scope("actions.targets");
     let mut slots = Vec::with_capacity(requirements.len());
     for (index, requirement) in requirements.iter().enumerate() {
-        let options = legal_candidates(frame, query, requirement)
+        let envelope = bind_mana_value(requirement, ManaValueBinding::Offer);
+        let options = legal_candidates(frame, query, envelope.as_ref())
             .map(|candidate| candidate.map(|target| ChoiceValue::Target { target }))
             .collect::<Result<Vec<_>, _>>()?;
         if options.is_empty() {
@@ -1936,6 +2271,11 @@ fn scoped_slots(
             max: 1,
             options,
         });
+    }
+    if requirements.iter().any(TargetRequirement::requires_creature_partner)
+        && !restrict_creature_pair(frame, &mut slots, None)?
+    {
+        return Ok(None);
     }
     Ok(Some(slots))
 }
@@ -2004,6 +2344,15 @@ fn announced_in(
                 "Each announced target slot requires one target",
             ));
         };
+        let bound;
+        let requirement = if requirement.uses_announced_mana_value() {
+            let x = selection_x(selection)?
+                .ok_or_else(|| invalid_selection("Mana value target requires an announced X"))?;
+            bound = bind_mana_value(requirement, ManaValueBinding::Declared(x));
+            bound.as_ref()
+        } else {
+            requirement
+        };
         if !target_is_legal_in(&frame, query, requirement, target)? {
             return Err(Error::new(
                 ErrorCode::IllegalAction,
@@ -2011,6 +2360,11 @@ fn announced_in(
             ));
         }
         targets.push(*target);
+    }
+    if requirements.iter().any(TargetRequirement::requires_creature_partner)
+        && (targets.len() != 2 || !valid_creature_pair(&frame, targets[0], targets[1])?)
+    {
+        return Err(invalid_selection("Two distinct cards must share a creature type"));
     }
     Ok(targets)
 }
@@ -2073,12 +2427,59 @@ mod tests {
     }
 
     #[test]
+    fn total_stats_filter_requires_both_stats_and_widens_before_adding() {
+        use super::total_stats_at_most;
+        assert!(total_stats_at_most(Some(2), Some(3), 5));
+        assert!(!total_stats_at_most(Some(3), Some(3), 5));
+        assert!(total_stats_at_most(Some(-2), Some(7), 5));
+        assert!(!total_stats_at_most(Some(i32::MAX), Some(i32::MAX), 5));
+        assert!(!total_stats_at_most(None, Some(1), 5));
+        assert!(!total_stats_at_most(Some(1), None, 5));
+    }
+
+    #[test]
     fn target_index_rejects_noncanonical_slots() {
         assert_eq!(target_index("target_0"), Some(0));
         assert_eq!(target_index("target_12"), Some(12));
         for bad in ["target_", "target_00", "target_01", "target_+1", "other_0"] {
             assert_eq!(target_index(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn shared_creature_pair_filters_unpaired_cards_and_rejects_duplicates() {
+        let mut elf = fixture_creature(CREATURE, "Elf", 1, vec![]);
+        elf.subtypes = vec!["elf".into()];
+        let mut warrior = fixture_creature(SHROUD, "Warrior", 1, vec![]);
+        warrior.subtypes = vec!["elf".into(), "warrior".into()];
+        let mut bird = fixture_creature(HEXPROOF, "Bird", 1, vec![]);
+        bird.subtypes = vec!["bird".into()];
+        let catalog = fixture_catalog_v6(vec![elf, warrior, bird]).unwrap();
+        let actor = SeatId(0);
+        let state = State::from_fixture(&catalog, Fixture {
+            game_id:"type-pair".into(), seed:1, first_player:actor, config:GameConfig::default(),
+            players:vec![FixturePlayer { label:"A".into(), life:40 }, FixturePlayer { label:"B".into(), life:40 }],
+            cards:[CREATURE, SHROUD, HEXPROOF].into_iter().map(|id| FixtureCard {
+                definition:id.into(), owner:actor, controller:actor, zone:Zone::Graveyard,
+                tapped:false, commander:false,
+            }).collect(),
+        }).unwrap();
+        let context = TargetContext {actor, source:None, source_stack:None};
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let req = vec![TargetRequirement::shared_creature_return();2];
+        let mut slots = requirement_slots_in(&frame,context,&req).unwrap().unwrap();
+        assert_eq!(slots[0].options.len(), 2);
+        let mut selection = Selection { choices:vec![crate::game::wire::ChoiceInput {
+            slot:target_slot_id(0),values:vec![slots[0].options[0].clone()],
+        }] };
+        assert!(restrict_creature_pair(&frame,&mut slots,Some(&selection)).unwrap());
+        assert_eq!(slots[1].options.len(),1);
+        selection.choices.push(crate::game::wire::ChoiceInput {
+            slot:target_slot_id(1),values:slots[1].options.clone(),
+        });
+        assert!(announced_requirements(&state,&catalog,context,&req,&selection).is_ok());
+        selection.choices[1].values = selection.choices[0].values.clone();
+        assert!(announced_requirements(&state,&catalog,context,&req,&selection).is_err());
     }
 
     #[test]
@@ -2143,6 +2544,36 @@ mod tests {
             source: None,
             source_stack: None,
         };
+
+        {
+            use crate::game::events;
+            events::enable_event_time(&mut state).unwrap();
+            state.scheduler.turn.number = 1;
+            state.scheduler.turn.active = SeatId(1);
+            let seat = SeatId(1);
+            let legal = |state: &State, source, req| target_is_legal(
+                state, &catalog, TargetContext { source: Some(source), ..self_ctx },
+                &req, &Target::Player { seat },
+            ).unwrap();
+            assert!(legal(&state, clean, TargetRequirement::ActiveOpponent));
+            assert!(!legal(&state, clean, TargetRequirement::PlayerLostLifeThisTurn));
+            events::emit(&mut state, EventKind::LifeChanged { seat, delta:-1 }).unwrap();
+            assert!(legal(&state, clean, TargetRequirement::PlayerLostLifeThisTurn));
+            assert!(!legal(&state, clean, TargetRequirement::PlayerDamagedBySourceThisTurn));
+            let source = events::damage_source_for_object(&state, &catalog, clean).unwrap().unwrap();
+            events::emit(&mut state, EventKind::Damage {
+                source, target: DamageTarget::Player(seat), attempted: 1, dealt: 1,
+                combat:false, assigned_target:None, combat_source:None, affected:Some(seat),
+                equipment:Vec::new(),
+            }).unwrap();
+            assert!(legal(&state, clean, TargetRequirement::PlayerDamagedBySourceThisTurn));
+            assert!(!legal(&state, with_fate, TargetRequirement::PlayerDamagedBySourceThisTurn));
+            state.scheduler.turn.number += 1;
+            state.scheduler.turn.active = SeatId(0);
+            assert!(!legal(&state, clean, TargetRequirement::PlayerLostLifeThisTurn));
+            assert!(!legal(&state, clean, TargetRequirement::PlayerDamagedBySourceThisTurn));
+            assert!(!legal(&state, clean, TargetRequirement::ActiveOpponent));
+        }
 
         // OpponentPlayer excludes self, allows opponent.
         assert!(!target_is_legal(
@@ -2212,6 +2643,57 @@ mod tests {
             &Target::Object { object: with_fate },
         )
         .unwrap());
+
+        // These fixtures cost {1}{G}. Two X symbols must still compare against X itself.
+        use crate::game::wire::ChoiceInput;
+        let priced = |filter| TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                target_predicate: Some(filter),
+                ..ObjectPredicate::default()
+            },
+        };
+        let exact = priced(TargetPredicateFilter::ManaValueEqualsAnnouncedX);
+        let maximum = priced(TargetPredicateFilter::ManaValueAtMostAnnouncedX);
+        let selection = |x: Option<u32>, object| {
+            let mut choices = vec![ChoiceInput {
+                slot: target_slot_id(0),
+                values: vec![ChoiceValue::Target { target: Target::Object { object } }],
+            }];
+            if let Some(value) = x {
+                choices.push(ChoiceInput {
+                    slot: super::super::declaration::X_SLOT.into(),
+                    values: vec![ChoiceValue::Number { value }],
+                });
+            }
+            Selection { choices }
+        };
+        let accepts = |req: &TargetRequirement, x, object| {
+            announced_requirements(
+                &state, &catalog, self_ctx, std::slice::from_ref(req), &selection(x, object),
+            ).is_ok()
+        };
+        assert!(accepts(&exact, Some(2), clean));
+        assert!(!accepts(&exact, None, clean));
+        assert!(!accepts(&exact, Some(0), clean));
+        assert!(!accepts(&exact, Some(1), clean));
+        assert!(!accepts(&exact, Some(3), clean));
+        assert!(!accepts(&exact, Some(2), shrouded));
+        assert!(!accepts(&exact, Some(2), gy));
+        assert!(accepts(&maximum, Some(3), clean));
+        assert!(!accepts(&maximum, Some(1), clean));
+        assert!(!target_is_legal(&state, &catalog, self_ctx, &exact, &Target::Object { object: clean }).unwrap());
+        let frame = CharacteristicRead::new(&state, &catalog);
+        assert!(quoted_x_slots(&frame, self_ctx, std::slice::from_ref(&exact), &selection(Some(1), clean)).is_err());
+        assert!(quoted_x_slots(&frame, self_ctx, std::slice::from_ref(&exact), &selection(Some(2), clean)).unwrap().is_some());
+        let offer = |max| {
+            let requirements = std::slice::from_ref(&exact);
+            let mut choices = requirement_slots_in(&frame, self_ctx, requirements).unwrap().unwrap();
+            let prices = [super::super::declaration::numeric_slot("x".into(), max)];
+            restrict_affordable_x_targets(&frame, requirements, &prices, &mut choices).unwrap()
+        };
+        assert!(!offer(1));
+        assert!(offer(2));
 
         // Mana value checked consistently for both battlefield predicate and OwnGraveyard cap.
         let mv2 = TargetRequirement::Object {
@@ -3658,6 +4140,27 @@ mod tests {
             source: None,
             source_stack: None,
         };
+        let attached = |actor, filter| target_is_legal(
+            &state, &catalog, TargetContext { actor, ..ctx },
+            &TargetRequirement::Object { predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Enchantment],
+                subtypes_any: vec!["aura".into()], target_predicate: Some(filter),
+                ..ObjectPredicate::default()
+            }},
+            &Target::Object { object: *opp_aura },
+        ).unwrap();
+        // The Aura belongs to seat one. The enchanted creature belongs to seat zero.
+        assert!(attached(SeatId(0), TargetPredicateFilter::AuraOnControlledCreature));
+        assert!(!attached(SeatId(1), TargetPredicateFilter::AuraOnControlledCreature));
+        assert!(attached(SeatId(1), TargetPredicateFilter::AuraOnCreature));
+        assert!(!attached(SeatId(0), TargetPredicateFilter::AuraOnLand));
+        let mono = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], target_predicate: Some(TargetPredicateFilter::Monocolored),
+            ..ObjectPredicate::default()
+        }};
+        assert!(target_is_legal(&state, &catalog, ctx, &mono, &Target::Object { object: *opp_aura }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &mono, &Target::Object { object: *opp_equipment }).unwrap());
+
         let modified_req = TargetRequirement::Object {
             predicate: ObjectPredicate {
                 zones: vec![Zone::Battlefield],
@@ -4695,6 +5198,32 @@ mod tests {
         assert!(!target_is_legal_in(&frame, query, &any_ability, &Target::Object { object: *bear_ref }).unwrap());
         assert!(!target_is_legal_in(&frame, query, &any_ability, &Target::Player { seat: SeatId(1) }).unwrap());
 
+        let player = Target::Player { seat: SeatId(0) };
+        let permanent = Target::Object { object: *bear_ref };
+        assert!(has_one_permanent_or_player_subject(&state, &[player, player]));
+        assert!(has_one_permanent_or_player_subject(&state, &[permanent, permanent]));
+        assert!(!has_one_permanent_or_player_subject(&state, &[permanent, player]));
+        assert!(!has_one_permanent_or_player_subject(&state, &[]));
+        assert!(!has_one_permanent_or_player_subject(&state, &[Target::Stack { stack: StackId(1) }]));
+        let noncreature_source = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                types_none: vec![CardType::Creature],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+        };
+        for id in [1, 2] {
+            assert!(target_is_legal_in(&frame, query, &noncreature_source,
+                &Target::Stack { stack: StackId(id) }).unwrap());
+        }
+        assert!(!target_is_legal_in(&frame, query, &noncreature_source,
+            &Target::Stack { stack: StackId(3) }).unwrap());
+        let own_source = TargetQuery::current(TargetContext { source: Some(*art_ref), ..ctx });
+        assert!(!target_is_legal_in(&frame, own_source, &noncreature_source,
+            &Target::Stack { stack: StackId(1) }).unwrap());
+
         let activated_only = TargetRequirement::StackAbility {
             kind: StackAbilityKind::Activated,
             source_predicate: None,
@@ -5133,6 +5662,30 @@ mod tests {
         let damage_ctx = TriggerContext::Damage {
             event: damage_event,
         };
+        let query = TargetQuery {
+            context: TargetContext::announcing(SeatId(0), card_a),
+            trigger: Some(damage_ctx),
+            target_player: None,
+        };
+        let requirement = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                controller_seat: Some(ControllerSeatBinding::TargetPlayer),
+                ..Default::default()
+            },
+        };
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let candidates = |candidate_query| {
+            legal_candidates(&frame, candidate_query, &requirement)
+                .collect::<Result<Vec<_>, _>>().unwrap()
+        };
+        assert_eq!(candidates(query), [Target::Object { object: card_b }]);
+        assert!(candidates(TargetQuery::current(query.context)).is_empty());
+        assert_eq!(
+            candidates(query.with_target_player(Some(SeatId(2)))),
+            [Target::Object { object: card_c }],
+        );
         assert!(matches_target_dynamic_seat(
             &state,
             Some(damage_ctx),
@@ -5364,6 +5917,13 @@ mod tests {
         assert!(target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::Player, &p0_target).unwrap());
         assert!(target_is_legal(&state, &catalog, p1_ability_ctx, &TargetRequirement::Player, &p0_target).unwrap());
         assert!(target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::OpponentPlayer, &p0_target).unwrap());
+
+        state.player_mut(SeatId(0)).unwrap().hexproof_until_end_of_turn = true;
+        assert!(!target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+        assert!(!target_is_legal(&state, &catalog, p1_ability_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+        assert!(target_is_legal(&state, &catalog, p0_spell_ctx, &TargetRequirement::Player, &p0_target).unwrap());
+        state.expire_player_hexproof();
+        assert!(target_is_legal(&state, &catalog, p1_spell_ctx, &TargetRequirement::Player, &p0_target).unwrap());
 
         state.object_mut(mask_ref).unwrap().phased_out = true;
         assert!(target_is_legal(&state, &catalog, p0_spell_ctx, &TargetRequirement::Player, &p1_target).unwrap());

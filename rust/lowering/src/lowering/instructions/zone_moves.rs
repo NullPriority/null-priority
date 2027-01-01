@@ -170,6 +170,35 @@ pub(super) fn lower_destroy(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("resolution_target_color") {
+        use _np_rules_native::game::artifacts::ObjectPredicate;
+        use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+        use _np_rules_native::game::artifacts::quantity::PublicCondition;
+        use _np_rules_native::game::state::Zone;
+        if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+            || targets.len() != 1 || !targets[0].is_battlefield_object()
+        {
+            return Err(err("resolution color destruction requires one permanent target"));
+        }
+        let color = super::control_stack_turns::counterspell::resolution_target_color(
+            map, "destroy", "card",
+        )?;
+        let mut primitive = map.clone();
+        primitive.remove("resolution_target_color");
+        let destroy = lower_destroy_base(ctx, &primitive, targets, derivatives)?;
+        return Ok(Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::TargetMatches {
+                slot: 0,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    colors_any: vec![color],
+                    ..Default::default()
+                },
+            }),
+            then_body: vec![destroy],
+            else_body: Vec::new(),
+        });
+    }
     match lower_destroy_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
@@ -314,6 +343,61 @@ pub(super) fn lower_destroy_all(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(set) = map.get("set").and_then(Value::as_object)
+        && str_field(set, "selection_kind") == Some("attached_permanent_destruction")
+    {
+        use _np_rules_native::game::artifacts::instruction::AttachedDestructionScope as Scope;
+        let fail = || err("attached_permanent_destruction requires its exact selector, target and source");
+        if ctx.schema_version < 6 || ctx.instruction_child_depth != 0
+            || !has_all_caps(ctx, &["permanent.destroy.attached_set", "permanent.destroy.fixed_set"])
+            || str_field(map, "op") != Some("destroy_all")
+            || str_field(map, "source") != Some("$source")
+            || !super::super::context::exact_keys(map, &["op", "set", "source"])
+            || !super::super::context::exact_keys(set, &["schema_version", "scope", "target_ref", "selection_kind"])
+            || as_u16(&set["schema_version"]) != Some(1)
+        {
+            return Err(fail());
+        }
+        let scope = match str_field(set, "scope") {
+            Some("equipment_on_creature") => Scope::EquipmentOnCreature,
+            Some("auras_on_land") => Scope::AurasOnLand,
+            Some("auras_equipment_on_creature") => Scope::AurasEquipmentOnCreature,
+            Some("flying_creature_and_equipment") => Scope::FlyingCreatureAndEquipment,
+            Some("creatures_and_attached") => Scope::CreaturesAndAttached,
+            _ => return Err(fail()),
+        };
+        let ab = require_ability(ctx)?;
+        let exact_body = match scope {
+            Scope::EquipmentOnCreature => is_spell_source(ctx)
+                && ctx.current_instruction_index == Some(1)
+                && matches!(ab.effects.as_slice(), [damage, _] if damage == &serde_json::json!({
+                    "op":"damage","amount":5,"target":"$target.0","source":"$source"
+                })),
+            _ => ctx.current_instruction_index == Some(0)
+                && ab.effects.len() == 1
+                && if scope == Scope::AurasOnLand {
+                    is_event_zone(ctx, "creature.attacks", "battlefield")
+                        && ctx.has_capability("trigger.event.normalized_self_attack")
+                } else {
+                    is_spell_source(ctx)
+                },
+        };
+        let exact_ref = if scope == Scope::CreaturesAndAttached {
+            set["target_ref"].is_null()
+        } else {
+            str_field(set, "target_ref") == Some("$target.0")
+                && ctx.has_capability("target.revalidate_resolution")
+        };
+        if !exact_body || !exact_ref || !scope.accepts_targets(targets) {
+            return Err(fail());
+        }
+        return Ok(Operation::DestroyAttachedSet { scope });
+    }
+    if map.get("set").and_then(|set| set.get("mana_value_filter"))
+        .and_then(|filter| filter.get("value")).is_some_and(Value::is_object)
+    {
+        return lower_dynamic_mana_value_sweep(ctx, map, targets);
+    }
     match lower_destroy_all_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(_) => match destruction::lower_destroy_all(ctx, map, targets, derivatives) {
@@ -348,6 +432,111 @@ pub(super) fn lower_destroy_all(
             }
         },
     }
+}
+
+fn lower_dynamic_mana_value_sweep(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::SweepManaValue;
+    use serde_json::json;
+    let fail = || err("dynamic mana value sweep requires the exact source, count and battlefield set");
+    let ab = require_ability(ctx)?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
+        || ctx.current_instruction_index != Some(0) || ab.effects.len() != 1
+        || !has_all_caps(ctx, &["permanent.destroy.fixed_set", "state_query.permanent.mana_value_filter"])
+        || str_field(map, "op") != Some("destroy_all") || str_field(map, "source") != Some("$source")
+    {
+        return Err(fail());
+    }
+    require_exact_keys(map, &["op", "source", "set"])?;
+    let set = map["set"].as_object().ok_or_else(fail)?;
+    require_exact_keys(set, &["controller_relation", "target_controller", "query",
+        "exclude_source", "mana_value_filter"])?;
+    if str_field(set, "controller_relation") != Some("any") || !set["target_controller"].is_null()
+        || set["exclude_source"].as_bool() != Some(false)
+    {
+        return Err(fail());
+    }
+    let filter = set["mana_value_filter"].as_object().ok_or_else(fail)?;
+    require_exact_keys(filter, &["comparison", "schema_version", "value"])?;
+    if as_u16(&filter["schema_version"]) != Some(1) {
+        return Err(fail());
+    }
+    let comparison = str_field(filter, "comparison");
+    let value = &filter["value"];
+    let bound = if is_event_zone(ctx, "spell.cast", "battlefield")
+        && has_all_caps(ctx, &["quantity_expression.cast_spell_mana_value",
+            "quantity_expression.scalar_effect_amount", "state_query.permanent.cast_spell_mana_value_filter",
+            "trigger.event.normalized_spell_cast"])
+        && comparison == Some("equal")
+        && value == &json!({"kind":"scalar_effect_amount","schema_version":8,
+            "origin":"committed_cast_spell_mana_value","characteristic":"mana_value",
+            "coefficient":1,"binding_id":null,"history_fact":null})
+    {
+        SweepManaValue::CastSpell
+    } else if is_spell_source(ctx)
+        && comparison == Some("at_most")
+        && ctx.has_capability("quantity_expression.declared_effect_amount")
+        && value == &json!({"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1})
+    {
+        if has_all_caps(ctx, &["casting.additional_cost.announced_x_life",
+            "casting.additional_cost.fixed_life_payment"])
+        {
+            if ab.cost_schema.as_ref() != Some(&json!({"additional_costs":[
+                {"kind":"announced_x_life","parameter":"x","schema_version":1}
+            ]})) {
+                return Err(fail());
+            }
+        } else {
+            require_announced_x(ctx)?;
+        }
+        SweepManaValue::AtMostPaidX
+    } else {
+        let cost = ab.cost_schema.as_ref().ok_or_else(fail)?;
+        if !is_event_zone(ctx, "activate", "battlefield")
+            || !ctx.has_capability("activation.source_zone_change.fixed")
+            || cost.get("sacrifice_source").and_then(Value::as_bool) != Some(true)
+        {
+            return Err(fail());
+        }
+        if value == &json!({"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1})
+            && has_all_caps(ctx, &["activation.mana_cost.announced_x",
+                "activation.mana_cost.announced_x_source_sacrifice",
+                "quantity_expression.declared_effect_amount"])
+            && matches!(cost.get("announced_x_symbols").and_then(Value::as_u64), Some(1 | 2))
+        {
+            match comparison {
+                Some("equal") => SweepManaValue::EqualPaidX,
+                Some("at_most") => SweepManaValue::AtMostPaidX,
+                _ => return Err(fail()),
+            }
+        } else {
+            let counter = value.get("counter_name").and_then(Value::as_str).ok_or_else(fail)?;
+            if !ctx.has_capability("quantity_expression.scalar_effect_amount")
+                || comparison != Some("equal")
+                || value != &json!({"kind":"scalar_effect_amount","schema_version":2,
+                    "origin":"source_characteristic","characteristic":null,"counter_name":counter,
+                    "coefficient":1,"binding_id":null,"history_fact":null})
+            {
+                return Err(fail());
+            }
+            match counter {
+                "charge" => SweepManaValue::ChargeCounters,
+                "fuse" => SweepManaValue::FuseCounters,
+                _ => return Err(fail()),
+            }
+        }
+    };
+    let predicate = lower_object_predicate(
+        &set["query"], &[Zone::Battlefield], parse_controller_relation("any")?,
+        false, ctx.schema_version, false, false,
+    )?;
+    if predicate.mana_value.is_some() {
+        return Err(fail());
+    }
+    Ok(Operation::DestroyByManaValue { predicate, bound })
 }
 
 fn lower_destroy_all_base(
@@ -516,6 +705,34 @@ fn lower_bounce_base(
     Err(err(
         "bounce requires a creature or V4+ battlefield permanent target",
     ))
+}
+
+pub(super) fn lower_madness_paid_return(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let ability = require_ability(ctx)?;
+    let expected = serde_json::json!({"categories":["card"],"count":1,"owner_relation":"any",
+        "types_any":["creature"],"zones":["graveyard"]});
+    if ctx.schema_version < 6 || ability.event != "permanent.enter.self"
+        || ability.active_zone != "battlefield" || !ability.has_coverage("madness")
+        || !ability.has_capability("casting.madness.fixed_mana")
+        || ability.target_schema.as_ref() != Some(&expected)
+        || ability.event_condition != Some(serde_json::json!({"field":"madness_cost_paid_entry","op":"eq","value":true}))
+        || targets.len() != 1 || crate::lowering::targets::lower_targets(ctx, &expected)?.as_slice() != targets
+        || serde_json::json!({"op":"etb_if_madness_paid_return_gy","etb_if_madness_paid_return_gy_version":1,
+            "etb_if_madness_paid_return_gy":{"card_filter":"creature","optional":true,"owner_relation":"any"}
+        }).as_object() != Some(map)
+    {
+        return Err(err("madness arrival requires an optional single creature return from any graveyard"));
+    }
+    Ok(Operation::OptionalControlled {
+        optional: _np_rules_native::game::artifacts::recipient::OptionalControlled {
+            actor: RecipientRef::Controller, body: vec![Operation::ReturnToHand { target: 0 }],
+        },
+    })
 }
 
 pub(super) fn lower_return_graveyard_to_hand(
@@ -994,6 +1211,35 @@ pub(super) fn lower_self_zone_move(
         }
         return Ok(Operation::ReturnSourceToHand);
     }
+    if map.get("fixed_source_sacrifice_version").and_then(Value::as_u64) == Some(6) {
+        use _np_rules_native::game::artifacts::ManaColor;
+        require_exact_keys(map, &["op", "destination", "origin", "source_form", "tapped",
+            "fixed_source_sacrifice_version", "unless_paid"])?;
+        if ctx.schema_version < 6 || ctx.instruction_child_depth != 0
+            || ctx.current_instruction_index != Some(0) || !targets.is_empty()
+            || !is_event_zone(ctx, "permanent.enter.self", "battlefield")
+            || require_ability(ctx)?.effects.len() != 1
+            || !has_all_caps(ctx, &["casting.payment.mana_unit_counts",
+                "permanent.sacrifice.fixed_source", "trigger.condition.source_entry_cast",
+                "trigger.event.normalized_zone_change", "zone.self_move.activated"])
+            || str_field(map, "op") != Some("self_zone_move")
+            || str_field(map, "origin") != Some("battlefield")
+            || str_field(map, "destination") != Some("graveyard")
+            || str_field(map, "source_form") != Some("permanent")
+            || map["tapped"].as_bool() != Some(false)
+        {
+            return Err(err("entry sacrifice requires an exact untargeted source entry trigger"));
+        }
+        let color = match str_field(map, "unless_paid") {
+            Some("W") => ManaColor::White,
+            Some("U") => ManaColor::Blue,
+            Some("B") => ManaColor::Black,
+            Some("R") => ManaColor::Red,
+            Some("G") => ManaColor::Green,
+            _ => return Err(err("entry sacrifice requires one colored mana symbol")),
+        };
+        return Ok(Operation::SacrificeSourceUnlessCastWith { color });
+    }
     // Battlefield fixed source sacrifice (V6+, top-level only, exact v1 form).
     if ctx.schema_version >= 6
         && ctx.instruction_child_depth == 0
@@ -1062,14 +1308,27 @@ pub(super) fn lower_self_zone_move(
     if ctx.schema_version >= 6
         && ctx.current_ability.is_some_and(|ab| {
             ab.active_zone == "graveyard"
-                && matches!(
+                && ((ab.event == "card.drawn"
+                    && ctx.instruction_child_depth == 0
+                    && ab.has_capability("trigger.event.normalized_card_draw")
+                    && map.contains_key("triggered_graveyard_battlefield_version")
+                    && map.get("tapped").and_then(Value::as_bool) == Some(true))
+                    || (ab.event == "step.begin"
+                    && ctx.instruction_child_depth == 0
+                    && map.contains_key("triggered_graveyard_battlefield_version")
+                    && ab.has_coverage("intervening_condition"))
+                    || (crate::lowering::triggers::targeting::controller_crime_effect(ctx, "graveyard", true)
+                        && ctx.has_capability("zone.return.triggered_self_graveyard_battlefield")
+                        && map.contains_key("triggered_graveyard_battlefield_version")
+                        && map.get("tapped").and_then(Value::as_bool) == Some(false))
+                    || matches!(
                     ab.event.as_str(),
                     "permanent.enter"
                         | "land.enter"
                         | "artifact.enter"
                         | "creature.dies"
                         | "spell.cast"
-                )
+                ))
         })
         && targets.is_empty()
     {
@@ -1169,6 +1428,35 @@ pub(super) fn lower_self_zone_move(
     }
 }
 
+/// Both lowering sites require the same owner and the same exact two-step body.
+pub(super) fn shuffle_then_owner_draw(
+    ctx: &LoweringContext<'_>,
+    targets: &[TargetRequirement],
+) -> bool {
+    if ctx.schema_version < 6
+        || ctx.instruction_child_depth != 0
+        || !is_spell_source(ctx)
+        || !matches!(targets, [TargetRequirement::Object { predicate }]
+            if predicate.zones == [Zone::Battlefield] && predicate.types_none == [CardType::Land])
+        || !has_all_caps(ctx, &[
+            "resolution.target_owner_information",
+            "target.revalidate_resolution",
+            "zone.single_owner_move.fixed_destination",
+            "zone.draw.library_to_hand",
+        ])
+    {
+        return false;
+    }
+    ctx.current_ability.is_some_and(|ab| {
+        matches!(ab.effects.as_slice(), [shuffle, draw]
+            if shuffle == &serde_json::json!({"op":"shuffle_into_library", "card":"$target.0"})
+                && draw == &serde_json::json!({
+                    "op":"draw", "private":true, "count":2,
+                    "player":{"kind":"target_owner_information","index":0,"schema_version":1}
+                }))
+    })
+}
+
 pub(super) fn lower_shuffle_into_library(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1176,6 +1464,33 @@ pub(super) fn lower_shuffle_into_library(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_exact_keys(map, &["op", "card"])?;
+    if ctx.schema_version >= 6
+        && ctx.instruction_child_depth == 0
+        && ctx.current_instruction_index == Some(0)
+        && str_field(map, "op") == Some("shuffle_into_library")
+        && str_field(map, "card") == Some("$target.0")
+    {
+        let activated = is_event_zone(ctx, "activate", "battlefield")
+            && has_all_caps(ctx, &[
+                "activation.source_zone_change.fixed",
+                "target.revalidate_resolution",
+                "zone.single_owner_move.fixed_destination",
+            ])
+            && matches!(targets, [target] if target.is_battlefield_object())
+            && ctx.current_ability.is_some_and(|ab| {
+                ab.effects.len() == 1
+                    && ab.cost_schema.as_ref().is_some_and(|cost| {
+                        matches!(
+                            (cost.get("sacrifice_source").and_then(Value::as_bool),
+                             cost.get("exile_source").and_then(Value::as_bool)),
+                            (Some(true), Some(false) | None) | (Some(false) | None, Some(true))
+                        )
+                    })
+            });
+        if activated || shuffle_then_owner_draw(ctx, targets) {
+            return Ok(Operation::ShuffleTargetIntoOwnerLibrary { target: 0 });
+        }
+    }
     // Standalone v6+ `shuffle_into_library` on a battlefield permanent target (e.g., Deglamer).
     if ctx.schema_version >= 6
         && is_spell_source(ctx)
@@ -1256,6 +1571,50 @@ pub(super) fn lower_move_public_zone_set(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(set) = map.get("set").and_then(Value::as_object)
+        && set.get("schema_version").and_then(Value::as_u64) == Some(17)
+    {
+        use super::super::quantities::public_count::{
+            BattlefieldControllerMode, PublicZoneDestination, SeatRelationMode,
+            parse_public_zone_battlefield_set_v6,
+        };
+        use _np_rules_native::game::artifacts::instruction::CurrentTurnGraveyardReturn as Return;
+        require_exact_keys(map, &["op", "source", "set"])?;
+        let spec = parse_public_zone_battlefield_set_v6(ctx.schema_version, set)?;
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || ctx.instruction_child_depth != 0
+            || ctx.current_instruction_index != Some(0) || ability.effects.len() != 1
+            || !targets.is_empty() || str_field(map, "op") != Some("move_public_zone_set")
+            || str_field(map, "source") != Some("$source") || spec.battlefield_tapped
+            || !has_all_caps(ctx, &["condition.history.fixed_public_query",
+                "zone.move.current_turn_graveyard_arrivals", "zone.move.fixed_public_set"])
+        {
+            return Err(err("current-turn graveyard return requires one untargeted move"));
+        }
+        let predicate = lower_object_predicate(&set["query"], &[Zone::Graveyard],
+            parse_controller_relation("any")?, false, ctx.schema_version, false, false)?;
+        let cards = ObjectPredicate {
+            zones: vec![Zone::Graveyard], token: Some(false), ..ObjectPredicate::default()
+        };
+        let creatures = ObjectPredicate { types_any: vec![CardType::Creature], ..cards.clone() };
+        let scope = match (spec.destination, spec.seat_relation, spec.battlefield_controller) {
+            (PublicZoneDestination::Battlefield, SeatRelationMode::Any, Some(BattlefieldControllerMode::Actor))
+                if is_spell_source(ctx) && predicate == creatures => Return::AllCreaturesToBattlefield,
+            (PublicZoneDestination::Hand, SeatRelationMode::Actor, None)
+                if predicate == creatures && (is_event_zone(ctx, "step.begin", "battlefield")
+                    || (is_event_zone(ctx, "activate", "battlefield")
+                        && ctx.has_capability("activation.source_zone_change.fixed")
+                        && ability.cost_schema.as_ref().and_then(|cost| cost.get("sacrifice_source"))
+                            .and_then(Value::as_bool) == Some(true))) => Return::OwnCreaturesToHand,
+            (PublicZoneDestination::Hand, SeatRelationMode::Actor, None)
+                if predicate == cards && is_event_zone(ctx, "permanent.enter.self", "battlefield")
+                    => Return::OwnCardsToHand,
+            _ => return Err(err("current-turn return has an unsupported recipient or card filter")),
+        };
+        return Ok(Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::CurrentTurnGraveyard { scope },
+        });
+    }
     match lower_move_public_zone_set_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
@@ -1723,6 +2082,100 @@ mod tests {
     }
 
     #[test]
+    fn shuffle_activation_requires_one_battlefield_target_and_source_payment() {
+        let (record, program) = make_record_and_program();
+        let mut ability = make_ability("activate", "battlefield");
+        let op = json!({"op":"shuffle_into_library","card":"$target.0"});
+        ability.effects = vec![op.clone()];
+        ability.capability_dependencies = vec![
+            "activation.source_zone_change.fixed".into(),
+            "target.revalidate_resolution".into(),
+            "zone.single_owner_move.fixed_destination".into(),
+        ];
+        let map = parse_obj(op);
+        let lower = |ab: &AbilityIR, targets: &[TargetRequirement]| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ab);
+            ctx.current_instruction_index = Some(0);
+            lower_shuffle_into_library(&ctx, &map, targets, &mut Vec::new())
+        };
+        for sacrifice in [true, false] {
+            ability.cost_schema = Some(json!({"sacrifice_source":sacrifice,"exile_source":!sacrifice}));
+            assert_eq!(lower(&ability, &[TargetRequirement::Creature]).unwrap(),
+                Operation::ShuffleTargetIntoOwnerLibrary { target: 0 });
+            assert!(lower(&ability, &[TargetRequirement::Player]).is_err());
+            assert!(lower(&ability, &[]).is_err());
+        }
+        ability.cost_schema = None;
+        assert!(lower(&ability, &[TargetRequirement::Creature]).is_err());
+    }
+
+    #[test]
+    fn shuffle_owner_draw_rejects_changed_recipient_or_extra_effect() {
+        let (record, program) = make_record_and_program();
+        let mut ab = make_ability("resolve", "stack");
+        ab.capability_dependencies = vec![
+            "resolution.target_owner_information".into(),
+            "target.revalidate_resolution".into(),
+            "zone.single_owner_move.fixed_destination".into(),
+            "zone.draw.library_to_hand".into(),
+        ];
+        ab.effects = vec![
+            json!({"op":"shuffle_into_library","card":"$target.0"}),
+            json!({"op":"draw","count":2,"private":true,
+                "player":{"kind":"target_owner_information","index":0,"schema_version":1}}),
+        ];
+        let targets = [TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_none: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            },
+        }];
+        let lower = |ability: &AbilityIR| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ability);
+            ctx.current_instruction_index = Some(0);
+            lower_shuffle_into_library(&ctx, &parse_obj(ability.effects[0].clone()), &targets, &mut Vec::new())
+        };
+        assert_eq!(lower(&ab).unwrap(), Operation::ShuffleTargetIntoOwnerLibrary { target: 0 });
+        ab.effects[1]["player"]["index"] = json!(1);
+        assert!(lower(&ab).is_err());
+        ab.effects[1]["player"]["index"] = json!(0);
+        ab.effects.push(json!({"op":"draw"}));
+        assert!(lower(&ab).is_err());
+    }
+
+    #[test]
+    fn current_turn_graveyard_return_rejects_changed_owner_or_tapped_arrival() {
+        let (record, program) = make_record_and_program();
+        let mut ab = make_ability("resolve", "stack");
+        let mut node = json!({"op":"move_public_zone_set","source":"$source","set":{
+            "schema_version":17, "origin":"graveyard", "destination":"battlefield",
+            "relation_axis":"owner", "seat_relation":"any", "target_seat":null,
+            "exclude_source":false, "battlefield_controller":"actor", "battlefield_tapped":false,
+            "query":{"zones":["graveyard"],"token":false,"types_any":["creature"]}
+        }});
+        ab.effects = vec![node.clone()];
+        ab.capability_dependencies = ["condition.history.fixed_public_query",
+            "zone.move.current_turn_graveyard_arrivals","zone.move.fixed_public_set"]
+            .into_iter().map(String::from).collect();
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        ctx.current_instruction_index = Some(0);
+        let lower = |op: &Value| lower_move_public_zone_set(
+            &ctx, op.as_object().unwrap(), &[], &mut Vec::new());
+        assert!(matches!(lower(&node).unwrap(), Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::CurrentTurnGraveyard { .. }
+        }));
+        node["set"]["seat_relation"] = json!("actor");
+        assert!(lower(&node).is_err());
+        node["set"]["seat_relation"] = json!("any");
+        node["set"]["battlefield_tapped"] = json!(true);
+        assert!(lower(&node).is_err());
+    }
+
+    #[test]
     fn lower_destroy_reuses_destroy_source_attachment() {
         let (record, program) = make_record_and_program();
         let ab = make_ability("activate", "battlefield");
@@ -1765,6 +2218,27 @@ mod tests {
                 required_card_type: None,
             }
         );
+    }
+
+    #[test]
+    fn resolution_color_destroy_uses_live_target_condition() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("resolve", "stack");
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let map = parse_obj(json!({
+            "op": "destroy", "card": "$target.0",
+            "resolution_target_color": {"color": "U", "schema_version": 1}
+        }));
+        let op = lower_destroy(&ctx, &map, &[TargetRequirement::Creature], &mut vec![]).unwrap();
+        assert!(matches!(op, Operation::Conditional {
+            condition: _np_rules_native::game::artifacts::instruction_path::EffectCondition::PublicCondition(
+                _np_rules_native::game::artifacts::quantity::PublicCondition::TargetMatches { slot: 0, predicate }
+            ), then_body, else_body,
+        } if predicate.colors_any == [_np_rules_native::game::artifacts::ManaColor::Blue]
+            && matches!(then_body.as_slice(), [Operation::DestructionBatch { .. }])
+            && else_body.is_empty()));
+        assert!(lower_destroy(&ctx, &map, &[TargetRequirement::Player], &mut vec![]).is_err());
     }
 
     #[test]
@@ -1936,6 +2410,34 @@ mod tests {
     }
 
     #[test]
+    fn entry_sacrifice_requires_the_cast_color_and_self_trigger() {
+        use _np_rules_native::game::artifacts::ManaColor;
+        let (record, program) = make_record_and_program();
+        let mut ab = make_ability("permanent.enter.self", "battlefield");
+        let mut node = json!({"op":"self_zone_move", "origin":"battlefield",
+            "destination":"graveyard","source_form":"permanent","tapped":false,
+            "fixed_source_sacrifice_version":6, "unless_paid":"U"});
+        ab.effects = vec![node.clone()];
+        ab.capability_dependencies = ["casting.payment.mana_unit_counts",
+            "permanent.sacrifice.fixed_source","trigger.condition.source_entry_cast",
+            "trigger.event.normalized_zone_change","zone.self_move.activated"]
+            .into_iter().map(String::from).collect();
+        let lower = |ab: &AbilityIR, op: &Value| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ab);
+            ctx.current_instruction_index = Some(0);
+            lower_self_zone_move(&ctx, op.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        assert_eq!(lower(&ab, &node).unwrap(),
+            Operation::SacrificeSourceUnlessCastWith { color: ManaColor::Blue });
+        let mut wrong = ab.clone();
+        wrong.event = "activate".into();
+        assert!(lower(&wrong, &node).is_err());
+        node["unless_paid"] = json!("C");
+        assert!(lower(&ab, &node).is_err());
+    }
+
+    #[test]
     fn lower_self_zone_move_triggered_graveyard_events_v6() {
         let (record, program) = make_record_and_program();
         let mut derivs = Vec::new();
@@ -1990,6 +2492,46 @@ mod tests {
             Operation::ReanimateSourceUntapped
         );
 
+        let mut draw_ab = make_ability("card.drawn", "graveyard");
+        draw_ab.capability_dependencies = bf_ab.capability_dependencies.clone();
+        draw_ab.capability_dependencies.push("trigger.event.normalized_card_draw".into());
+        let mut draw_ctx = LoweringContext::new(&record, &program, 6);
+        draw_ctx.current_ability = Some(&draw_ab);
+        assert!(lower_self_zone_move(&draw_ctx, &bf_untapped, &[], &mut derivs).is_err());
+        let mut draw_map = bf_untapped.clone();
+        draw_map.insert("tapped".into(), json!(true));
+        assert_eq!(lower_self_zone_move(&draw_ctx, &draw_map, &[], &mut derivs).unwrap(),
+            Operation::ReanimateSourceTapped);
+
+        let mut step_ab = make_ability("step.begin", "graveyard");
+        step_ab.capability_dependencies = bf_ab.capability_dependencies.clone();
+        let mut step_ctx = LoweringContext::new(&record, &program, 6);
+        step_ctx.current_ability = Some(&step_ab);
+        assert!(lower_self_zone_move(&step_ctx, &bf_untapped, &[], &mut derivs).is_err());
+        step_ab.coverage.push("intervening_condition".into());
+        let mut step_ctx = LoweringContext::new(&record, &program, 6);
+        step_ctx.current_ability = Some(&step_ab);
+        assert_eq!(
+            lower_self_zone_move(&step_ctx, &bf_untapped, &[], &mut derivs).unwrap(),
+            Operation::ReanimateSourceUntapped
+        );
+
+        use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+        let mut crime = make_ability("player.committed_crime", "graveyard");
+        crime.capability_dependencies = ["player.action.crime", "trigger.event.normalized_public_action",
+            "zone.return.triggered_self_graveyard_battlefield", "effect.choice.optional_fixed_mana_payment"]
+            .into_iter().map(String::from).collect();
+        crime.event_condition = Some(json!({"field":"player","op":"eq","value":"$source.owner"}));
+        crime.effects = vec![json!({"op":"offer_optional_mana_payment","player":"$controller",
+            "cost":{"GENERIC":0,"W":0,"B":1,"U":0,"G":0,"R":0,"C":0},"effects":[bf_untapped]})];
+        let mut crime_ctx = LoweringContext::new(&record, &program, 6).for_instruction(0);
+        crime_ctx.current_ability = Some(&crime);
+        assert!(lower_self_zone_move(&crime_ctx, &bf_untapped, &[], &mut derivs).is_err());
+        let paid = crime_ctx.with_instruction_child(InstructionBranch::Then, 0);
+        assert_eq!(lower_self_zone_move(&paid, &bf_untapped, &[], &mut derivs).unwrap(),
+            Operation::ReanimateSourceUntapped);
+        assert!(lower_self_zone_move(&paid, &hand_map, &[], &mut derivs).is_err());
+
         // Triggered graveyard->battlefield tapped (creature.dies shape).
         let mut dies_ab = make_ability("creature.dies", "graveyard");
         dies_ab.capability_dependencies =
@@ -2028,6 +2570,103 @@ mod tests {
             lower_self_zone_move(&hand_ctx, &hand_map, &[TargetRequirement::Creature], &mut derivs)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn spell_sweep_requires_printed_x_or_exact_variable_life_cost() {
+        use _np_rules_native::game::artifacts::instruction::SweepManaValue;
+        let (mut record, program) = make_record_and_program();
+        let mut ab = make_ability("resolve", "stack");
+        let mut op = json!({"op":"destroy_all","source":"$source","set":{
+            "controller_relation":"any","exclude_source":false,"target_controller":null,
+            "query":{"zones":["battlefield"],"types_all":["artifact"]},
+            "mana_value_filter":{"comparison":"at_most","schema_version":1,
+                "value":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}}
+        }});
+        ab.effects = vec![op.clone()];
+        ab.capability_dependencies = ["permanent.destroy.fixed_set",
+            "state_query.permanent.mana_value_filter","quantity_expression.declared_effect_amount"]
+            .into_iter().map(String::from).collect();
+        let lower = |record: &CardRecord, ab: &AbilityIR, op: &Value| {
+            let mut ctx = LoweringContext::new(record, &program, 6);
+            ctx.current_ability = Some(ab);
+            ctx.current_instruction_index = Some(0);
+            lower_destroy_all(&ctx, op.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        record.mana_cost = Some("{X}{R}".into());
+        assert!(matches!(lower(&record, &ab, &op).unwrap(), Operation::DestroyByManaValue {
+            bound: SweepManaValue::AtMostPaidX, ..
+        }));
+        record.mana_cost = Some("{R}".into());
+        assert!(lower(&record, &ab, &op).is_err());
+        ab.capability_dependencies.extend(["casting.additional_cost.announced_x_life".into(),
+            "casting.additional_cost.fixed_life_payment".into()]);
+        assert!(lower(&record, &ab, &op).is_err());
+        ab.cost_schema = Some(json!({"additional_costs":[
+            {"kind":"announced_x_life","parameter":"x","schema_version":1}
+        ]}));
+        assert!(lower(&record, &ab, &op).is_ok());
+        op["set"]["mana_value_filter"]["comparison"] = json!("equal");
+        assert!(lower(&record, &ab, &op).is_err());
+    }
+
+    #[test]
+    fn mana_value_sweep_requires_sacrifice_and_exact_dynamic_amount() {
+        use _np_rules_native::game::artifacts::instruction::SweepManaValue;
+        let (record, program) = make_record_and_program();
+        let mut ab = make_ability("activate", "battlefield");
+        let mut op = json!({"op":"destroy_all","source":"$source","set":{
+            "controller_relation":"any","exclude_source":false,"target_controller":null,
+            "query":{"zones":["battlefield"],"types_any":["artifact","creature","enchantment"]},
+            "mana_value_filter":{"comparison":"at_most","schema_version":1,
+                "value":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}}
+        }});
+        ab.effects = vec![op.clone()];
+        ab.cost_schema = Some(json!({"sacrifice_source":true,"announced_x_symbols":1}));
+        ab.capability_dependencies = ["permanent.destroy.fixed_set",
+            "state_query.permanent.mana_value_filter","activation.source_zone_change.fixed",
+            "activation.mana_cost.announced_x","activation.mana_cost.announced_x_source_sacrifice",
+            "quantity_expression.declared_effect_amount"].into_iter().map(String::from).collect();
+        let lower = |ab: &AbilityIR, operation: &Value| {
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(ab);
+            ctx.current_instruction_index = Some(0);
+            lower_destroy_all(&ctx, operation.as_object().unwrap(), &[], &mut Vec::new())
+        };
+        assert!(matches!(lower(&ab, &op).unwrap(), Operation::DestroyByManaValue {
+            bound: SweepManaValue::AtMostPaidX, ..
+        }));
+        let mut missing = ab.clone();
+        missing.cost_schema = None;
+        assert!(lower(&missing, &op).is_err());
+        op["set"]["mana_value_filter"]["value"]["coefficient"] = json!(2);
+        assert!(lower(&ab, &op).is_err());
+    }
+
+    #[test]
+    fn attached_destruction_binds_only_the_declared_host() {
+        use _np_rules_native::game::artifacts::instruction::AttachedDestructionScope;
+        let (record, program) = make_record_and_program();
+        let mut ab = make_ability("resolve", "stack");
+        let node = json!({"op":"destroy_all", "source":"$source", "set":{
+            "schema_version":1, "scope":"auras_equipment_on_creature",
+            "target_ref":"$target.0", "selection_kind":"attached_permanent_destruction"}});
+        ab.effects = vec![node.clone()];
+        ab.capability_dependencies = vec!["permanent.destroy.attached_set".into(),
+            "permanent.destroy.fixed_set".into(), "target.revalidate_resolution".into()];
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        ctx.current_instruction_index = Some(0);
+        let mut map = parse_obj(node);
+        let lower = |m: &Map<String, Value>, targets: &[TargetRequirement]| {
+            lower_destroy_all(&ctx, m, targets, &mut Vec::new())
+        };
+        assert_eq!(lower(&map, &[TargetRequirement::Creature]).unwrap(),
+            Operation::DestroyAttachedSet { scope: AttachedDestructionScope::AurasEquipmentOnCreature });
+        assert!(lower(&map, &[]).is_err());
+        assert!(lower(&map, &[TargetRequirement::Player]).is_err());
+        map.get_mut("set").unwrap()["target_ref"] = json!("$target.1");
+        assert!(lower(&map, &[TargetRequirement::Creature]).is_err());
     }
 
     #[test]

@@ -31,8 +31,8 @@ use crate::lowering::context::{
 ///   `Operation::ProhibitNextUntapEventObject { source: EventObjectRef::DamagedPermanent, steps: 1 }`
 ///   (also admits `controller_untap_step_count` in `1..=2` with `schema_version: 2`).
 ///
-/// Fails closed on other event-bound cards (`$event.block_counterpart`,
-/// `$event.permanent_object`), source-bound cards
+/// Also accepts the exact opposing mana-land and creature block-pair receipts.
+/// Fails closed on unrelated event bindings, source-bound cards
 /// (`$source.zone_object`), target-group bindings (`$target_group.*`),
 /// player-scoped sets (`player` + `scope`), and attacking-creature sets
 /// (`attacking_creatures_next_untap_version`).
@@ -109,6 +109,53 @@ pub(crate) fn lower_prohibit_next_untap(
             }
             Ok(Operation::ProhibitNextUntap { target: 0, steps })
         }
+        "$event.block_counterpart" if targets.is_empty() && map.len() == 2 => {
+            use _np_rules_native::game::artifacts::{AbilityKind, CardType, ObjectPredicate, TriggerEvent};
+            use _np_rules_native::game::events::{Subscription, Timing};
+            use _np_rules_native::game::state::Zone;
+            let ability = ctx.current_ability.ok_or_else(|| err("block counterpart lacks ability"))?;
+            if ability.event != "creature.blocks"
+                || ability.active_zone != "battlefield"
+                || !ctx.has_capability("trigger.event.block_pair_counterpart")
+                || !ctx.has_capability("trigger.event.block_counterpart_characteristics")
+                || !ctx.has_capability("untap.step.prohibit_next_controller")
+                || !matches!(crate::lowering::triggers::lower_trigger(ctx, ability)?,
+                    Some(AbilityKind::Triggered {
+                        event: TriggerEvent::Subscription(Subscription {
+                            timing: Timing::BlockPair { attacker: Some(predicate) },
+                            limit: None,
+                            intervening: None,
+                            ..
+                        }),
+                    }) if predicate == ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    })
+            {
+                return Err(err("untap prohibition requires a creature block-pair receipt"));
+            }
+            Ok(Operation::ProhibitNextUntapEventObject {
+                source: EventObjectRef::BlockCounterpart,
+                steps: 1,
+            })
+        }
+        "$event.permanent_object" if targets.is_empty()
+            && map.len() == 2
+            && ctx.has_capability("untap.step.prohibit_next_controller")
+            && ctx.current_ability.is_some_and(|ability| {
+                ability.event == "land.tapped_for_mana"
+                    && ability.active_zone == "battlefield"
+                    && ability.event_condition.as_ref() == Some(&serde_json::json!({
+                        "field": "player", "op": "ne", "value": "$source.controller"
+                    }))
+            }) =>
+        {
+            Ok(Operation::ProhibitNextUntapEventObject {
+                source: EventObjectRef::PermanentObject,
+                steps: 1,
+            })
+        }
         "$event.damaged_permanent" => {
             if !targets.is_empty() {
                 return Err(err(format!(
@@ -128,6 +175,20 @@ pub(crate) fn lower_prohibit_next_untap(
             op.validate().map_err(|e| err(e.to_string()))?;
             Ok(op)
         }
+        "$source.zone_object" if targets.is_empty() && map.len() == 2
+            && ctx.has_capability("untap.step.prohibit_next_controller")
+            && ctx.has_capability("trigger.event.normalized_self_attack")
+            && ctx.current_ability.is_some_and(|ab| {
+                ab.event == "creature.attacks" && ab.active_zone == "battlefield"
+                    && ab.event_condition.as_ref() == Some(&serde_json::json!({
+                        "field":"card", "op":"eq", "value":"$source.ref"
+                    }))
+                    && ab.effects.len() == 1 && ab.target_schema.as_ref().is_none_or(Value::is_null)
+                    && ab.trigger_limit.as_ref().is_none_or(Value::is_null)
+            }) => Ok(Operation::ProhibitNextUntapEventObject {
+                source: EventObjectRef::AttackingSource,
+                steps: 1,
+            }),
         "$source.zone_object" | "$source" => Err(err(format!(
             "prohibit_next_untap source binding `{card}` requires a source-targeted untap prohibition Operation (target is non-optional u8)"
         ))),
@@ -292,6 +353,81 @@ mod tests {
                 lower_prohibit_next_untap(&ctx, as_map(&bad), &targets, &mut derivs).is_err(),
                 "expected fail-closed error for {bad}"
             );
+        }
+    }
+
+    #[test]
+    fn block_counterpart_prohibition_requires_exact_pair_and_one_step() {
+        let effect = json!({"op":"prohibit_next_untap","card":"$event.block_counterpart"});
+        let (rec, mut prog) = make_ctx_data("creature.blocks", "battlefield", vec![
+            "trigger.event.block_pair_counterpart", "trigger.event.block_counterpart_characteristics",
+            "untap.step.prohibit_next_controller",
+        ], effect.clone());
+        let ability = &mut prog.abilities[0];
+        ability.coverage.push("current_ability_fragment_required".into());
+        ability.event_condition = Some(json!({"all":[
+            {"field":"card","op":"eq","value":"$source.ref"},
+            {"field":"blocked_attacker","op":"truthy","value":true},
+            {"field":"block_counterpart_matches","op":"eq","value":true,
+             "query":{"zones":["battlefield"],"types_all":["creature"]}}
+        ]}));
+        let lower = |program: &CardProgram, raw: &Value| {
+            let base = LoweringContext::new(&rec, program, 6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_prohibit_next_untap(&ctx, as_map(raw), &[], &mut Vec::new())
+        };
+        assert_eq!(lower(&prog, &effect).unwrap(), Operation::ProhibitNextUntapEventObject {
+            source: EventObjectRef::BlockCounterpart, steps: 1,
+        });
+        assert!(lower(&prog, &json!({"op":"prohibit_next_untap","card":"$event.block_counterpart",
+            "schema_version":2,"controller_untap_step_count":2})).is_err());
+        prog.abilities[0].event_condition = Some(json!({"field":"card","op":"eq","value":"$source.ref"}));
+        assert!(lower(&prog, &effect).is_err());
+        prog.abilities[0].event = "creature.attacks".into();
+        assert!(lower(&prog, &effect).is_err());
+    }
+
+    #[test]
+    fn self_attack_prohibits_only_its_original_sources_next_untap() {
+        let effect = json!({"op":"prohibit_next_untap","card":"$source.zone_object"});
+        let (rec, mut prog) = make_ctx_data("creature.attacks", "battlefield",
+            vec!["trigger.event.normalized_self_attack","untap.step.prohibit_next_controller"], effect.clone());
+        for (field, valid) in [("card",true),("controller",false)] {
+            prog.abilities[0].event_condition = Some(json!({"field":field,"op":"eq","value":"$source.ref"}));
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let result = lower_prohibit_next_untap(&ctx, as_map(&effect), &[], &mut vec![]);
+            if valid {
+                assert_eq!(result.unwrap(), Operation::ProhibitNextUntapEventObject {
+                    source: EventObjectRef::AttackingSource, steps: 1,
+                });
+            } else {
+                assert!(result.is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn prohibit_next_untap_binds_only_opposing_mana_land_receipt() {
+        let effect = json!({"op": "prohibit_next_untap", "card": "$event.permanent_object"});
+        let (rec, mut prog) = make_ctx_data(
+            "land.tapped_for_mana", "battlefield",
+            vec!["untap.step.prohibit_next_controller"], effect.clone(),
+        );
+        for op in ["ne", "eq"] {
+            prog.abilities[0].event_condition = Some(json!({
+                "field": "player", "op": op, "value": "$source.controller"
+            }));
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let result = lower_prohibit_next_untap(&ctx, as_map(&effect), &[], &mut Vec::new());
+            if op == "ne" {
+                assert_eq!(result.unwrap(), Operation::ProhibitNextUntapEventObject {
+                    source: EventObjectRef::PermanentObject, steps: 1,
+                });
+            } else {
+                assert!(result.is_err());
+            }
         }
     }
 

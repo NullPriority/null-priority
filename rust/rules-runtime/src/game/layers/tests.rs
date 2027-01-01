@@ -264,6 +264,34 @@ fn growth(catalog: &Catalog) -> Modifier {
 }
 
 #[test]
+fn double_stat_counter_and_zone_keyword_follow_incarnation() {
+    let (catalog, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    state.add_counters(bears, "+2/+2", 1).unwrap();
+    add_zone_object_keywords(&mut state, &catalog, bears, vec![Keyword::Flying]).unwrap();
+    assert_eq!(stats(&state, &catalog, bears), (5, 5));
+    state.change_control(bears, B).unwrap();
+    assert_eq!(stats(&state, &catalog, bears), (4, 4));
+    assert!(effective_creature(&state, &catalog, bears).unwrap().unwrap().has_keyword(Keyword::Flying));
+    let departed = state.move_object(bears, Zone::Graveyard, None).unwrap();
+    let returned = state.move_object(departed, Zone::Battlefield, Some(A)).unwrap();
+    assert_eq!(stats(&state, &catalog, returned), (3, 3));
+    assert!(!effective_creature(&state, &catalog, returned).unwrap().unwrap().has_keyword(Keyword::Flying));
+}
+
+#[test]
+fn regeneration_prohibition_clears_on_cleanup_and_departure() {
+    let (_, mut state) = setup();
+    let bears = permanent(&state, BEARS);
+    state.regeneration_prohibited.push(bears);
+    crate::game::events::expire_regeneration_shields(&mut state);
+    assert!(state.regeneration_prohibited.is_empty());
+    state.regeneration_prohibited.push(bears);
+    state.move_object(bears, Zone::Graveyard, None).unwrap();
+    assert!(!state.regeneration_prohibited.contains(&bears));
+}
+
+#[test]
 fn anthem_and_counters_follow_live_control_and_source_presence() {
     let (catalog, mut state) = setup();
     let anthem = permanent(&state, ANTHEM);
@@ -986,6 +1014,54 @@ fn static_additive_recipient_cannot_read_its_own_power_stage() {
 }
 
 #[test]
+fn counter_defined_stats_follow_the_current_incarnation_in_all_zones() {
+    use crate::game::artifacts::{fixture_catalog_v6, instruction::CounterKind};
+    let mut source = card(ADELINE, "Counter witness", CardType::Creature, ManaColor::Green, 1, 1);
+    let age = QueryQuantity {
+        domain: QueryDomain::SourceCounter { counter: CounterKind::Age },
+        predicate: ObjectPredicate::default(),
+        reduction: QueryReduction::Count,
+    };
+    for characteristic in [EffectiveStat::Power, EffectiveStat::Toughness] {
+        let mut ability = source.abilities[0].clone();
+        ability.id = format!("{ADELINE}:fixture:{characteristic:?}");
+        ability.kind = AbilityKind::StatDefinition {
+            definition: DefinedStat {
+                characteristic,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Sum { terms: vec![age.clone(), age.clone()] },
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                offset: 1,
+            },
+        };
+        source.abilities.push(ability);
+    }
+    let catalog = fixture_catalog_v6(vec![source]).unwrap();
+    let mut initial = fixture();
+    initial.cards = vec![FixtureCard {
+        definition: ADELINE.into(), owner: A, controller: A, zone: Zone::Hand,
+        tapped: false, commander: false,
+    }];
+    let mut state = State::from_fixture(&catalog, initial).unwrap();
+    let hand = state.cards().next().unwrap().reference();
+    let on_stack = casting_characteristics(&state, &catalog, CastingSubject {
+        source: hand, actor: A, origin: Zone::Hand,
+    }).unwrap();
+    assert_eq!((on_stack.power, on_stack.toughness), (Some(1), Some(1)));
+    let first = state.move_object(hand, Zone::Battlefield, Some(A)).unwrap();
+    state.add_counters(first, "age", 2).unwrap();
+    assert_eq!(stats(&state, &catalog, first), (5, 5));
+    let restored: State = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+    assert_eq!(stats(&restored, &catalog, first), (5, 5));
+    let grave = state.move_object(first, Zone::Graveyard, None).unwrap();
+    let returned = state.move_object(grave, Zone::Battlefield, Some(A)).unwrap();
+    assert_ne!(first, returned);
+    assert_eq!(stats(&state, &catalog, returned), (1, 1));
+}
+
+#[test]
 fn defined_power_reads_early_creature_count_and_adds_later_modifiers() {
     let mut cards = witness_cards();
     let mut adeline = card(
@@ -1105,6 +1181,63 @@ fn defined_power_reads_early_creature_count_and_adds_later_modifiers() {
     );
 }
 
+#[test]
+fn live_definitions_deduplicate_land_names_and_add_zones_without_crossing_controllers() {
+    use crate::game::artifacts::{fixture_ability, fixture_catalog_v6, quantity::ZoneScope};
+    let mut source = card(ADELINE, "Stat witness", CardType::Creature, ManaColor::Green, 1, 1);
+    let controlled = ControllerRelation::ContextController;
+    let elves = |zone, controller| QueryQuantity {
+        domain: if zone == Zone::Graveyard {
+            QueryDomain::Graveyard { scope: ZoneScope::Controller }
+        } else { QueryDomain::Battlefield },
+        predicate: ObjectPredicate {
+            zones:vec![zone], controller, subtypes_all:vec!["elf".into()],
+            token:(zone == Zone::Graveyard).then_some(false), ..Default::default()
+        },
+        reduction:QueryReduction::Count,
+    };
+    let names = QueryQuantity {
+        domain:QueryDomain::Battlefield,
+        predicate:ObjectPredicate {
+            zones:vec![Zone::Battlefield], controller:controlled,
+            types_all:vec![CardType::Land], ..Default::default()
+        },
+        reduction:QueryReduction::DistinctPublicNames,
+    };
+    let sum = QueryQuantity {
+        domain:QueryDomain::Sum { terms:vec![
+            elves(Zone::Battlefield, controlled),
+            elves(Zone::Graveyard, ControllerRelation::Any),
+        ]},
+        predicate:ObjectPredicate::default(), reduction:QueryReduction::Count,
+    };
+    for (characteristic, quantity) in [(EffectiveStat::Power, names), (EffectiveStat::Toughness, sum)] {
+        source.abilities.push(fixture_ability(format!("{ADELINE}:fixture:{characteristic:?}"),
+            AbilityKind::StatDefinition {definition:DefinedStat {characteristic, quantity, offset:0}},
+            vec![], vec![]));
+    }
+    let mut definitions = witness_cards();
+    let elf = definitions.iter_mut().find(|card| card.id == BEARS).unwrap();
+    elf.subtypes = vec!["elf".into()];
+    definitions.push(source);
+    let catalog = fixture_catalog_v6(definitions).unwrap();
+    let mut setup = fixture();
+    setup.cards = [
+        (ADELINE,A,Zone::Battlefield),(FOREST,A,Zone::Battlefield),(FOREST,A,Zone::Battlefield),
+        (BEARS,A,Zone::Battlefield),(BEARS,A,Zone::Graveyard),(BEARS,B,Zone::Graveyard),
+    ].into_iter().map(|(id,owner,zone)| FixtureCard {
+        definition:id.into(), owner, controller:owner, zone, tapped:false, commander:false,
+    }).collect();
+    let mut state = State::from_fixture(&catalog,setup).unwrap();
+    let subject = permanent(&state,ADELINE);
+    assert_eq!(stats(&state,&catalog,subject),(1,2));
+    let field_elf = permanent(&state,BEARS);
+    let grave = state.move_object(field_elf, Zone::Graveyard, None).unwrap();
+    assert_eq!(stats(&state,&catalog,subject),(1,2));
+    state.move_object(grave, Zone::Exile, None).unwrap();
+    assert_eq!(stats(&state,&catalog,subject),(1,1));
+}
+
 fn equipment_count() -> QueryQuantity {
     QueryQuantity {
         domain: QueryDomain::AttachedToSource,
@@ -1192,6 +1325,69 @@ fn attachment_count_and_condition_use_the_current_reciprocal_link() {
         .unwrap(),
         None
     );
+}
+
+#[test]
+fn live_doubled_hand_size_and_entry_protection_rebind_after_zone_change() {
+    use crate::game::artifacts::{fixture_catalog_v6,fixture_ability,EntryRule};
+    use crate::game::artifacts::protection::ProtectionQuality;
+    let mut source = card(ADELINE,"Entry witness",CardType::Creature,ManaColor::White,2,1);
+    let count=QueryQuantity {
+        domain:QueryDomain::ControllerHandCount, predicate:ObjectPredicate {
+            zones:vec![Zone::Hand],..Default::default()
+        }, reduction:QueryReduction::Count,
+    };
+    for axis in [EffectiveStat::Power,EffectiveStat::Toughness] {
+        source.abilities.push(fixture_ability(format!("{ADELINE}:fixture:{axis:?}"),
+            AbilityKind::StatDefinition {definition:DefinedStat {
+                characteristic:axis, offset:0, quantity:QueryQuantity {
+                    domain:QueryDomain::Sum {terms:vec![count.clone(),count.clone()]},
+                    predicate:ObjectPredicate::default(),reduction:QueryReduction::Count,
+                }
+            }},vec![],vec![]));
+    }
+    source.abilities.push(fixture_ability(format!("{ADELINE}:fixture:entry"),
+        AbilityKind::Entry {rule:EntryRule::ChooseColor},vec![],vec![]));
+    let modifier=QualifiedContinuousModifier {
+        base: ContinuousModifier {
+            recipients:RecipientBinding::SourceObject {predicate:ObjectPredicate {
+                zones:vec![Zone::Battlefield],..Default::default()
+            }},
+            modifier:Modifier {
+                granted_abilities:vec![], power:0,toughness:0,keywords:vec![],
+                remove_keywords:vec![],protection:vec![],
+            },
+        },
+        condition:None,quantity:None,exclude_recipient_from_quantity:false,recipient_quantity:None,
+        protection:vec![ProtectionQuality::SourceEntryColor],declaration_rules:vec![],
+        form:None,form_changes:vec![],hexproof_from:vec![],hexproof_from_qualities:vec![],
+        granted_abilities:vec![],all_creature_types:false,leveler_bands:None,station_symbols:None,
+        control_change:None,
+    };
+    source.abilities.push(fixture_ability(format!("{ADELINE}:fixture:protection"),
+        AbilityKind::QualifiedContinuous {modifier},vec![],vec![]));
+    let catalog=fixture_catalog_v6(vec![source]).unwrap();
+    let mut setup=fixture();
+    setup.cards=[A,A,A,B].into_iter().map(|owner| FixtureCard {
+        definition:ADELINE.into(),owner,controller:owner,zone:Zone::Hand,tapped:false,commander:false
+    }).collect();
+    let mut state=State::from_fixture(&catalog,setup).unwrap();
+    let hand = state.card(state.objects_in(A,Zone::Hand)[0]).unwrap().reference();
+    let first=state.move_object(hand,Zone::Battlefield,Some(A)).unwrap();
+    state.install_entry_color(first,ManaColor::Blue).unwrap();
+    assert_eq!(stats(&state,&catalog,first),(4,4));
+    let mut restored:State=serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+    assert_eq!(current_characteristics(&restored,&catalog,first).unwrap().unwrap().protection,
+        [ProtectionQuality::Color(ManaColor::Blue)]);
+    let second=restored.card(restored.objects_in(A,Zone::Hand)[0]).unwrap().reference();
+    restored.move_object(second,Zone::Graveyard,None).unwrap();
+    assert_eq!(stats(&restored,&catalog,first),(2,2));
+    let exiled=restored.move_object(first,Zone::Exile,None).unwrap();
+    let returned=restored.move_object(exiled,Zone::Battlefield,Some(A)).unwrap();
+    restored.install_entry_color(returned,ManaColor::Green).unwrap();
+    assert_eq!(current_characteristics(&restored,&catalog,returned).unwrap().unwrap().protection,
+        [ProtectionQuality::Color(ManaColor::Green)]);
+    assert_eq!(restored.chosen_color(first),None);
 }
 
 #[test]

@@ -290,7 +290,11 @@ fn place_trigger(
             state.record_distinct_trigger_mode(source, &ability_id, mode);
         }
     }
-    if !modes.is_empty() || !groups.is_empty() || !damage_shares.is_empty() {
+    if !modes.is_empty() || !groups.is_empty() || !damage_shares.is_empty()
+        || (catalog.schema_version() >= 6
+            && events::has_event_time(state)
+            && super::stack(state).last().is_some_and(|item| !item.object.targets.is_empty()))
+    {
         let entry = top_stack_mut(state, stack.0, "Announced trigger lost its current stack item")?;
         entry.triggered_modes = modes;
         entry.triggered_target_groups = groups;
@@ -308,7 +312,7 @@ fn place_trigger(
         top_stack_mut(state, stack.0, "Trigger declaration lost its matching stack item")?
             .trigger_declaration = Some(declaration);
     }
-    report_stack_added(state, stack, Some(receipt.cause), None)
+    report_stack_added(catalog, state, stack, Some(receipt.cause), None)
 }
 
 pub(super) fn validate_trigger_declaration(
@@ -518,7 +522,7 @@ pub(super) fn publish_action(
                 .note = Some(receipt);
         }
         let cause = if placed_before_payment { announced } else { None };
-        report_stack_added(state, stacked, cause, public_activation)?;
+        report_stack_added(catalog, state, stacked, cause, public_activation)?;
         place_storm_copies(catalog, state, stacked.0)?;
         place_conspire_copies(catalog, state, stacked.0)?;
         place_replicate_copies(catalog, state, stacked.0)?;
@@ -770,7 +774,7 @@ fn place_storm_copies(
         }
         // Copies are not cast (`action_announcement: None`), so
         // `verified_public_announcement` requires `event.cause == None`.
-        report_stack_added(state, copy_stack, None, None)?;
+        report_stack_added(catalog, state, copy_stack, None, None)?;
     }
     Ok(())
 }
@@ -854,10 +858,27 @@ pub(crate) fn copy_stack_item(
         entry.triggered_damage_shares = triggered_damage_shares;
         entry.is_copy = true;
     }
+    if kind == StackKind::TriggeredAbility && catalog.schema_version() >= 6
+        && events::has_event_time(state)
+    {
+        let targets = stack(state).last().ok_or_else(|| invalid_state("Missing trigger copy"))?
+            .object.targets.clone();
+        if !targets.is_empty() {
+            let original = events::journal(state).iter().rev().find(|row| matches!(
+                row.kind,
+                EventKind::Scheduler(SchedulerEvent::StackAdded { stack, .. }) if stack == original_id
+            )).ok_or_else(|| invalid_state("Missing copied trigger placement"))?.id;
+            events::emit_caused(state, original, EventKind::Scheduler(
+                SchedulerEvent::TriggerCopyDeclared {
+                    stack: copy_stack.0, original: original_id, controller, targets,
+                },
+            ))?;
+        }
+    }
     // Copies are not cast or triggered (`action_announcement: None`,
     // `trigger_occurrence: None`), so `report_stack_added` emits with
     // `cause: None` and `public_activation: None`.
-    report_stack_added(state, copy_stack, None, None)?;
+    report_stack_added(catalog, state, copy_stack, None, None)?;
     Ok(Some(copy_stack.0))
 }
 
@@ -1008,6 +1029,7 @@ pub fn stack_note<'a>(state: &'a State, entry: &StackEntry, author: SeatId) -> O
 }
 
 fn report_stack_added(
+    catalog: &Catalog,
     state: &mut State,
     (stack_id, controller): (StackId, SeatId),
     cause: Option<events::EventId>,
@@ -1017,6 +1039,10 @@ fn report_stack_added(
         .last()
         .filter(|entry| entry.id == stack_id)
         .ok_or_else(|| invalid_state("Stack announcement lost its new entry"))?;
+    let check_crime = catalog.schema_version() >= 6
+        && events::has_event_time(state)
+        && !entry.object.targets.is_empty()
+        && (!entry.is_copy || entry.object.kind == StackKind::TriggeredAbility);
     let disclosure = entry.object.source.and_then(|source| {
         let basis = if let Some(event) = public_activation {
             StackDisclosureBasis::PublicActivation { event }
@@ -1055,7 +1081,103 @@ fn report_stack_added(
         top_stack_mut(state, stack_id, "Stack announcement lost its entry")?
             .public_announcement = Some(announced);
     }
+    // Only a completed placement can publish a crime into the waiting APNAP batch.
+    if check_crime {
+        events::occurrences::publish_committed_crime(state, catalog, announced)?;
+    }
     Ok(())
+}
+
+/// CR 115.7. Preserve the original announcement, including any cast-time
+/// payment and crime history. Each change is a later stack mutation.
+pub(crate) fn change_spell_target(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, original: StackId,
+    previous: Target, replacement: Target,
+) -> Result<(), Error> {
+    let actor = entry.object.controller;
+    let announcement = entry.public_announcement
+        .ok_or_else(|| invalid_state("Target change lacks its resolving announcement"))?;
+    let spell = stack(state).iter().find(|item| item.id == original)
+        .ok_or_else(|| invalid_state("Targeted spell disappeared"))?;
+    if stack(state).last() != Some(entry) || !entry.targets_checked
+        || original == entry.id || !live(state, actor)
+        || entry.object.targets != [Target::Stack { stack: original }]
+        || spell.object.kind != StackKind::Spell || spell.targets_checked
+        || spell.object.targets != [previous] || previous == replacement
+        || !entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+            .is_some_and(|ability| matches!(ability.instructions.as_slice(), [payment] if payment.is_retarget_payment()) || matches!(ability.instructions.as_slice(),
+                [Operation::ChangeSingleSpellTarget] | [Operation::ChangeSingleSpellTarget, Operation::LoseLifeForTargetSpellManaValue]))
+        || !effects::legal_single_change(state, catalog, spell, &replacement)?
+    {
+        return Err(invalid_state("Invalid mandatory spell target change"));
+    }
+    validate_public_announcement(state, entry)?;
+    let index = stack(state).iter().position(|item| item.id == original)
+        .ok_or_else(|| invalid_state("Targeted spell is no longer active"))?;
+    events::emit_caused(state, announcement, EventKind::Scheduler(SchedulerEvent::SpellTargetChanged {
+        actor, resolver: entry.id, stack: original, previous, replacement,
+    }))?;
+    state.scheduler.stack[index].object.targets[0] = replacement;
+    Ok(())
+}
+
+fn changed_target(previous: Target, replacement: Target, current: Target) -> Option<Target> {
+    (previous == current && previous != replacement).then_some(replacement)
+}
+
+/// The immutable SpellCast row remains authoritative for the initial target.
+/// Reconstruct the live target through causally bound, distinct resolver events.
+pub(super) fn restored_action_matches(
+    catalog: &Catalog, state: &State, entry: &StackEntry, event: &EventKind,
+) -> bool {
+    let EventKind::SpellCast { targets, .. } = event else { return action_matches(entry, event) };
+    let mut initial = entry.clone();
+    initial.object.targets.clone_from(targets);
+    if !action_matches(&initial, event) { return false; }
+    let mut resolvers = BTreeSet::new();
+    for row in events::journal(state) {
+        let EventKind::Scheduler(SchedulerEvent::SpellTargetChanged {
+            stack, actor, resolver, previous, replacement,
+        }) = &row.kind else { continue };
+        if *stack != entry.id { continue; }
+        let Some(parent) = row.cause.and_then(|id| events::event_at(state, id)) else { return false };
+        let EventKind::Scheduler(SchedulerEvent::StackAdded {
+            stack: added, controller, disclosure: Some(disclosure),
+        }) = &parent.kind else { return false };
+        if *resolver == entry.id || added != resolver || actor != controller
+            || !resolvers.insert(*resolver) || parent.id >= row.id
+            || entry.action_announcement.is_none_or(|id| id >= parent.id)
+            || !disclosure.program.ability.as_deref().and_then(|id| catalog.ability(id))
+                .is_some_and(|ability| matches!(ability.instructions.as_slice(), [payment] if payment.is_retarget_payment()) || matches!(ability.instructions.as_slice(),
+                    [Operation::ChangeSingleSpellTarget] | [Operation::ChangeSingleSpellTarget, Operation::LoseLifeForTargetSpellManaValue]))
+            || matches!(replacement, Target::Stack { stack } if *stack == entry.id)
+        {
+            return false;
+        }
+        let payment = disclosure.program.ability.as_deref().and_then(|id| catalog.ability(id))
+            .is_some_and(|ability| matches!(ability.instructions.as_slice(),
+                [op] if op.is_retarget_payment()));
+        if payment && !events::journal(state).iter().any(|decline| {
+            decline.cause == Some(parent.id) && decline.id < row.id
+                && matches!(decline.kind, EventKind::Scheduler(SchedulerEvent::RetargetPaymentDeclined {
+                    payer, resolver: by, stack: changed,
+                }) if payer == entry.object.controller && by == *resolver && changed == entry.id)
+        }) { return false; }
+        let [current] = initial.object.targets.as_mut_slice() else { return false; };
+        let Some(next) = changed_target(*previous, *replacement, *current) else { return false; };
+        *current = next;
+    }
+    initial.object.targets == entry.object.targets
+}
+
+#[test]
+fn changed_target_chain_rejects_noops_and_reordered_replay() {
+    let a = Target::Player { seat: SeatId(0) };
+    let b = Target::Player { seat: SeatId(1) };
+    let c = Target::Player { seat: SeatId(2) };
+    assert_eq!(changed_target(a, a, a), None);
+    assert_eq!(changed_target(b, c, a), None);
+    assert_eq!(changed_target(b, c, changed_target(a, b, a).unwrap()), Some(c));
 }
 
 pub(super) fn action_matches(entry: &StackEntry, event: &events::EventKind) -> bool {

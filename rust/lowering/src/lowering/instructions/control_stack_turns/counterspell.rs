@@ -165,7 +165,7 @@ pub(crate) fn lower_counter_unless_pay_dynamic_cost(
     match shape {
         DynamicCounterUnlessGeneric::PublicQueryEffectAmount => {
             let amount = crate::lowering::quantities::lower_amount(generic_value, schema_version)?;
-            Ok(Operation::CounterUnlessPaidAmount { target: 0, amount })
+            Ok(Operation::CounterUnlessPaidAmount { target: 0, amount, result: None })
         }
         _ => Err(err(format!(
             "dynamic counter_unless_pay requires runtime {}",
@@ -516,6 +516,35 @@ pub(crate) fn lower_counter_stack_target_native_ext(
     event: &str,
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
+    if map.contains_key("countered_ability_source_destroy_version") {
+        require_schema_v6(schema_version, "countered ability source destruction")?;
+        check_map_exact_keys(
+            map, &["op", "stack", "countered_ability_source_destroy_version"], "counter_stack_target",
+        )?;
+        if map["op"].as_str() != Some("counter_stack_target")
+            || map["stack"].as_str() != Some("$target.0")
+            || map["countered_ability_source_destroy_version"].as_u64() != Some(1)
+            || classify_counter_source_kind(ability_kind, active_zone, event)?
+                != CounterStackSourceKind::TriggeredBattlefieldEnterSelf
+            || !matches!(targets, [target] if target.is_artifact_or_enchantment_ability())
+        {
+            return Err(err("countered-source destruction requires its entry trigger and ability target"));
+        }
+        return Ok(Operation::CounterAbilityAndDestroySource);
+    }
+    if map.contains_key("resolution_target_color") {
+        require_schema_v6(schema_version, "resolution target color")?;
+        if classify_counter_source_kind(ability_kind, active_zone, event)?
+            != CounterStackSourceKind::SpellStack
+            || !matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: None }])
+        {
+            return Err(err("resolution color counter requires one non-self spell target"));
+        }
+        return Ok(Operation::CounterSpellIfColor {
+            target: 0,
+            color: resolution_target_color(map, "counter_stack_target", "stack")?,
+        });
+    }
     let spec = lower_counter_stack_ext(schema_version, map, ability_kind, active_zone, event)?;
     let target_slot: u8 = match (spec.source_kind, &spec.binding) {
         (CounterStackSourceKind::TriggeredHandCycledSelf, _) => {
@@ -573,11 +602,90 @@ pub(crate) fn lower_counter_stack_target_native_ext(
     })
 }
 
+/// Color is a resolution guard, never an announcement restriction.
+pub(crate) fn resolution_target_color(
+    map: &Map<String, Value>,
+    operation: &str,
+    operand: &str,
+) -> LoweringResult<_np_rules_native::game::artifacts::ManaColor> {
+    check_map_exact_keys(map, &["op", operand, "resolution_target_color"], operation)?;
+    if map["op"].as_str() != Some(operation) || map[operand].as_str() != Some("$target.0") {
+        return Err(err("resolution color requires the original single target"));
+    }
+    let guard = map["resolution_target_color"].as_object()
+        .ok_or_else(|| err("resolution target color must be an object"))?;
+    check_map_exact_keys(guard, &["schema_version", "color"], "resolution_target_color")?;
+    let code = exact_str(&guard["color"], "resolution_target_color.color")?;
+    if guard["schema_version"].as_u64() != Some(1)
+        || !matches!(code, "W" | "U" | "B" | "R" | "G")
+    {
+        return Err(err("invalid resolution target color or version"));
+    }
+    crate::lowering::predicates::parse_color(code)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::lowering::triggers::cycling::validate_cycled_self_trigger_envelope;
     use serde_json::json;
+
+    #[test]
+    fn counter_source_destruction_requires_an_exact_ability_target_and_entry_trigger() {
+        use _np_rules_native::game::artifacts::{CardType, ObjectPredicate, StackAbilityKind};
+        use _np_rules_native::game::state::Zone;
+        let targets = [TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                types_any: vec![CardType::Artifact, CardType::Enchantment],
+                exclude_source: true, ..Default::default()
+            }),
+        }];
+        let mut body = json!({"op": "counter_stack_target", "stack": "$target.0",
+            "countered_ability_source_destroy_version": 1});
+        let lower = |value: &Value, event: &str, req: &[TargetRequirement]| {
+            lower_counter_stack_target_native_ext(
+                6, value.as_object().unwrap(), "triggered", "battlefield", event, req,
+            )
+        };
+        assert_eq!(lower(&body, "permanent.enter.self", &targets).unwrap(),
+            Operation::CounterAbilityAndDestroySource);
+        assert!(lower(&body, "spell.cast", &targets).is_err());
+        assert!(lower(&body, "permanent.enter.self", &[TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any, source_predicate: None,
+        }]).is_err());
+        body["countered_ability_source_destroy_version"] = json!(true);
+        assert!(lower(&body, "permanent.enter.self", &targets).is_err());
+    }
+
+    #[test]
+    fn counter_target_color_is_a_resolution_guard_only() {
+        use _np_rules_native::game::artifacts::ManaColor;
+        let targets = [TargetRequirement::StackSpell { exclude_self: true, predicate: None }];
+        let lower = |map: &Value, version| lower_counter_stack_target_native_ext(
+            version, map.as_object().unwrap(), "spell", "stack", "resolve", &targets,
+        );
+        let mut value = json!({
+            "op": "counter_stack_target", "stack": "$target.0",
+            "resolution_target_color": {"color": "R", "schema_version": 1}
+        });
+        assert_eq!(lower(&value, 6).unwrap(), Operation::CounterSpellIfColor {
+            target: 0, color: ManaColor::Red,
+        });
+        assert!(lower(&value, 5).is_err());
+        for guard in [
+            json!({"color": "C", "schema_version": 1}),
+            json!({"color": "U", "schema_version": true}),
+            json!({"color": "U", "schema_version": 1, "extra": false}),
+        ] {
+            let mut malformed = value.clone();
+            malformed["resolution_target_color"] = guard;
+            assert!(lower(&malformed, 6).is_err());
+        }
+        value["stack"] = json!("$target.1");
+        assert!(lower(&value, 6).is_err());
+    }
 
     #[test]
     fn test_counter_stack_ext_accepts_non_spell_and_rejects_bad_schema_or_keys() {
@@ -1265,6 +1373,7 @@ mod tests {
             lowered,
             Operation::CounterUnlessPaidAmount {
                 target: 0,
+                result: None,
                 amount: _np_rules_native::game::artifacts::quantity::AmountExpr::PublicQuery { .. }
             }
         ));

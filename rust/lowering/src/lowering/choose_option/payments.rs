@@ -66,7 +66,20 @@ fn parse_optional_payment_cost_w7(
         }
     }
     match kind {
-        "sacrifice_source" | "source_sacrifice" => Ok(OptionalPaymentCost::SacrificeSource),
+        "sacrifice_source" | "source_sacrifice" => {
+            // A granting Equipment is a different incarnation from its
+            // attacking recipient. Never substitute the creature as the cost.
+            if payment_map.get("source_ref").is_some_and(|value|
+                !matches!(value.as_str(), Some("$source" | "$source.zone_object")))
+                || payment_map.get("amount").is_some_and(|amount| amount.as_u64() != Some(1))
+                || payment_map.get("predicate").is_some_and(|predicate| !predicate.is_null())
+                || !payment_map.keys().all(|key| matches!(key.as_str(),
+                    "kind" | "source_ref" | "amount" | "predicate" | "requirements" | "schema_version"))
+            {
+                return Err(err("optional sacrifice requires the exact resolving source"));
+            }
+            Ok(OptionalPaymentCost::SacrificeSource)
+        }
         "pay_life" | "life" => {
             let amount = payment_map
                 .get("amount")
@@ -395,6 +408,20 @@ mod tests {
 
     fn as_map(value: &Value) -> &Map<String, Value> {
         value.as_object().expect("fixture must be JSON object")
+    }
+
+    #[test]
+    fn source_sacrifice_never_substitutes_the_granted_trigger_host() {
+        let mut cost = json!({"kind":"source_sacrifice", "amount":1,
+            "requirements":null, "predicate":null, "schema_version":7,
+            "source_ref":"$source.zone_object"});
+        assert_eq!(parse_optional_payment_cost_w7(as_map(&cost), 6).unwrap(),
+            OptionalPaymentCost::SacrificeSource);
+        cost["source_ref"] = json!("$granting_attachment.zone_object");
+        assert!(parse_optional_payment_cost_w7(as_map(&cost), 6).is_err());
+        cost["source_ref"] = json!("$source.zone_object");
+        cost["amount"] = json!(2);
+        assert!(parse_optional_payment_cost_w7(as_map(&cost), 6).is_err());
     }
 
     #[test]

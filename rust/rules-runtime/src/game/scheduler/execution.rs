@@ -170,15 +170,15 @@ pub(super) fn run_response(
             let proposals = cards
                 .into_iter()
                 .map(|card| {
-                    ZoneProposal::for_object(state, card, Zone::Graveyard, None)?
-                        .with_discard_actor(actor)
+                    let proposal = ZoneProposal::for_object(state, card, Zone::Graveyard, None)?;
+                    proposal.with_discard_actor(actor)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let arrivals = events::move_zones(state, catalog, proposals)?;
             if !arrivals.is_empty() {
                 events::publish_effect_discard(state, catalog, actor, actor, &arrivals, None)?;
             }
-            finish_cleanup(state)
+            finish_cleanup(catalog, state)
         }
         PendingKind::Combat { prompt, remaining } => {
             combat::submit(catalog, state, actor, prompt, selection)?;
@@ -417,7 +417,7 @@ fn priority_response(
         return Err(invalid_state("Pilot no longer holds priority"));
     }
     match offer.action {
-        Action::Pass => pass(state, actor, false, yield_acceptance),
+        Action::Pass => pass(catalog, state, actor, false, yield_acceptance),
         Action::Concede => concede_at_priority(catalog, state, actor),
         _ => {
             if (stack_has_split_second(catalog, state)
@@ -568,6 +568,7 @@ pub(super) fn concede_at_priority(
 }
 
 pub(super) fn pass(
+    catalog: &Catalog,
     state: &mut State,
     actor: SeatId,
     automatic: bool,
@@ -603,7 +604,7 @@ pub(super) fn pass(
         }
         RoundAdvance::AdvanceStep => {
             retire_priority(state);
-            advance_step(state)
+            advance_step(catalog, state)
         }
     }
 }
@@ -691,7 +692,46 @@ fn begin_turn(catalog: &Catalog, state: &mut State, fixture: bool) -> Result<Wor
     }))
 }
 
-fn advance_step(state: &mut State) -> Result<Work, Error> {
+/// CR 106.4. Recompute the applicable static rules at each actual boundary.
+/// A retained balance never confers a permanent retention flag on its lots.
+fn clear_boundary_mana(
+    catalog: &Catalog,
+    state: &mut State,
+    boundary: ManaClearBoundary,
+) -> Result<(), Error> {
+    use crate::game::artifacts::AbilityKind;
+
+    let mut all = false;
+    let mut keep = std::collections::BTreeMap::<SeatId, [bool; 6]>::new();
+    if catalog.schema_version() >= 6 && state.players().iter().any(|player| player.mana != [0; 6]) {
+        let read = layers::CharacteristicRead::new(state, catalog);
+        for card in state.battlefield() {
+            if card.phased_out || card.face_down || !live(state, card.controller) {
+                continue;
+            }
+            let Some(active) = layers::active_source_abilities(&read, card.reference())? else {
+                continue;
+            };
+            for ability in active.programs {
+                match ability.kind {
+                    AbilityKind::RetainAllPlayersMana
+                        if read.ability_available(card.reference(), &ability.id)? => all = true,
+                    AbilityKind::RetainControllerMana { color }
+                        if read.ability_available(card.reference(), &ability.id)? => {
+                            keep.entry(card.controller).or_default()[color.index()] = true;
+                        }
+                    _ => {}
+                }
+            }
+        }
+    }
+    state.clear_mana_at_boundary(boundary, |seat| {
+        if all { [true; 6] } else { keep.get(&seat).copied().unwrap_or_default() }
+    })?;
+    Ok(())
+}
+
+fn advance_step(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
     let step = turn(state).step;
     if step == Step::Upkeep {
         if let Some((active, own_turn)) = live_active_own_turn(state)? {
@@ -721,7 +761,7 @@ fn advance_step(state: &mut State) -> Result<Work, Error> {
     } else {
         ManaClearBoundary::StepEnd
     };
-    state.clear_mana_at_boundary(mana_boundary)?;
+    clear_boundary_mana(catalog, state, mana_boundary)?;
     Ok(Work::Enter(next))
 }
 
@@ -820,7 +860,7 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
             if live(state, active) && state.config().auto_untap {
                 untap_battlefield(catalog, state, active)?;
             }
-            advance_step(state)
+            advance_step(catalog, state)
         }
         Step::Draw => {
             if live(state, active) && state.config().auto_draw {
@@ -855,7 +895,7 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
                 },
             ))
         }
-        Step::DeclareAttackers => advance_step(state),
+        Step::DeclareAttackers => advance_step(catalog, state),
         Step::DeclareBlockers => {
             let defenders = combat::defenders(state);
             next_blocker(catalog, state, &defenders)
@@ -871,7 +911,7 @@ fn enter_step(catalog: &Catalog, state: &mut State, step: Step) -> Result<Work, 
                     return Ok(Work::Issue(active, PendingKind::CleanupDiscard { count }));
                 }
             }
-            finish_cleanup(state)
+            finish_cleanup(catalog, state)
         }
         Step::EndCombat | Step::End => {
             drain_due_end_cleanups(catalog, state, step, number, step_event)?;
@@ -1346,6 +1386,7 @@ fn apply_untap_step_rules(
     eligible: &mut Vec<ObjectRef>,
 ) -> Result<(), Error> {
     let mut rules: Vec<(ObjectRef, SeatId, bool, &UntapStepRule)> = Vec::new();
+    let characteristics = layers::CharacteristicRead::new(state, catalog);
     for card in state.battlefield() {
         // Phased-out permanents don't exist (CR 702.26b); face-down permanents
         // have no printed static untap-step rules (CR 708.2a); synthetic tokens
@@ -1356,12 +1397,14 @@ fn apply_untap_step_rules(
         {
             continue;
         }
-        let Some(definition) = catalog.card(&card.definition) else {
+        let source = card.reference();
+        let Some(active) = layers::active_source_abilities(&characteristics, source)? else {
             continue;
         };
-        let source = card.reference();
-        for rule in definition.untap_rules() {
-            rules.push((source, card.controller, card.tapped, rule));
+        for ability in active.programs {
+            if let crate::game::artifacts::AbilityKind::UntapStepRule { rule } = &ability.kind {
+                rules.push((source, card.controller, card.tapped, rule));
+            }
         }
     }
     if rules.is_empty() {
@@ -1370,7 +1413,6 @@ fn apply_untap_step_rules(
 
     let mut prohibited = std::collections::BTreeSet::new();
     let mut additional = std::collections::BTreeSet::new();
-    let characteristics = layers::CharacteristicRead::new(state, catalog);
     for (source, controller, tapped, descriptor) in rules {
         if descriptor.source_must_be_untapped() && tapped {
             continue;
@@ -1383,6 +1425,9 @@ fn apply_untap_step_rules(
             UntapStepRuleKind::ProhibitSource { .. } => {
                 prohibited.insert(source);
             }
+            // Absolute attachment restrictions are checked after additional
+            // untaps have joined the cohort, before stun replacement.
+            UntapStepRuleKind::ProhibitAttachedCreatureAlways => {}
             UntapStepRuleKind::ProhibitAttached { filter, .. } => {
                 let subject = UntapSubject::AttachedObject {
                     filter: filter.clone(),
@@ -1493,6 +1538,13 @@ fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Re
     }
     if catalog.schema_version() >= 6 {
         apply_untap_step_rules(catalog, state, active, &mut eligible)?;
+        let mut permitted = Vec::with_capacity(eligible.len());
+        for object in eligible {
+            if !events::attached_untap_prohibited(state, catalog, object)? {
+                permitted.push(object);
+            }
+        }
+        eligible = permitted;
     }
     // Even a permanent now controlled by another player can be included
     // by an additional untap rule. Expire restrictions on the actual step.
@@ -1529,9 +1581,10 @@ fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Re
     Ok(())
 }
 
-fn finish_cleanup(state: &mut State) -> Result<Work, Error> {
+fn finish_cleanup(catalog: &Catalog, state: &mut State) -> Result<Work, Error> {
     state.clear_damage();
     state.clear_saddled_at_cleanup();
+    state.expire_player_hexproof();
     layers::expire_end_of_turn(state);
     // CR 514.2: expire UntilEndOfTurn Layer 2 control effects and revert affected permanents.
     if !state.control_effects.is_empty() {
@@ -1551,7 +1604,9 @@ fn finish_cleanup(state: &mut State) -> Result<Work, Error> {
     state.expire_damage_pairs();
     super::phase_insertion::clear_extra_combats_at_cleanup(state)?;
     state.expire_ability_resolutions();
-    state.clear_mana_at_boundary(ManaClearBoundary::Cleanup)?;
+    // A cleanup can repeat within this turn. Only begin_player_turn
+    // expires the history of modes chosen this turn.
+    clear_boundary_mana(catalog, state, ManaClearBoundary::Cleanup)?;
     Ok(Work::Check(AfterChecks::Cleanup {
         force_priority: false,
     }))
@@ -1682,6 +1737,23 @@ fn finish_instruction(
         })
         .ok_or_else(|| invalid_state("Effect parent changed while resolving"))?;
     match progress {
+        EffectProgress::Complete(InstructionOutcome::ControllerLoses) => {
+            let controller = entry.object.controller;
+            if entry.object.kind != StackKind::TriggeredAbility || !live.targets_checked
+                || live.instruction != 0 || live.previous_effect_result.is_some()
+                || !entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+                    .is_some_and(|ability| matches!(ability.instructions.as_slice(),
+                        [payment] if payment.is_upkeep_loss_payment()))
+            {
+                return Err(invalid_state("unpaid upkeep requires its resolving delayed trigger"));
+            }
+            let next = finish_resolution(catalog, state, entry, true)?;
+            if eliminate(catalog, state, &[controller])? {
+                Ok(Work::Done)
+            } else {
+                Ok(next)
+            }
+        }
         EffectProgress::Complete(InstructionOutcome::Exhausted) => {
             if live.previous_effect_result.is_some() {
                 return Err(invalid_state(
@@ -1991,6 +2063,33 @@ fn resume_entry(
     }
 }
 
+/// Return the announced spell without countering it. The ordinary stack
+/// zone owner still applies departures such as flashback exile.
+pub(crate) fn return_spell_to_hand(
+    catalog: &Catalog, state: &mut State, resolving: &StackEntry, target: StackId,
+) -> Result<bool, Error> {
+    use crate::game::wire::Target;
+    if catalog.schema_version() < 6 || target == resolving.id || !resolving.targets_checked
+        || stack(state).last() != Some(resolving)
+        || !resolving.object.targets.contains(&Target::Stack { stack: target })
+    {
+        return Err(invalid_state("spell return is outside its checked stack binding"));
+    }
+    let Some(index) = stack(state).iter().position(|item| item.id == target) else {
+        return Ok(false);
+    };
+    let item = stack(state)[index].clone();
+    if item.object.kind != StackKind::Spell {
+        return Err(invalid_state("spell return cannot remove an ability"));
+    }
+    placement::validate_public_announcement(state, &item)?;
+    let arrival = move_spell_card(catalog, state, &item, Zone::Hand, None)?;
+    state.scheduler.stack.remove(index);
+    record_stack_terminal(catalog, state, &item, Some(&arrival),
+        SchedulerEvent::StackRemovedByEffect { stack: target, by: resolving.id })?;
+    Ok(true)
+}
+
 pub(crate) fn counter_stack(
     catalog: &Catalog,
     state: &mut State,
@@ -2008,7 +2107,7 @@ pub(crate) fn counter_stack(
     };
     let arrival = match countered.object.kind {
         StackKind::Spell => {
-            if actions::sealed_counter_prohibition(&countered) {
+            if actions::sealed_counter_prohibition(&countered) || state.next_cast_is_uncounterable(&countered) {
                 return Ok(false);
             }
             Some(move_spell_card(
@@ -2455,7 +2554,7 @@ mod tests {
         let target = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
         state.record_distinct_trigger_mode(target, "trigger", ModeId(1));
         for _ in 0..2 {
-            finish_cleanup(&mut state).unwrap();
+            finish_cleanup(&catalog, &mut state).unwrap();
             assert!(state.distinct_trigger_modes_used(target, "trigger").contains(&ModeId(1)));
         }
         state.begin_player_turn(b).unwrap();
@@ -2519,7 +2618,7 @@ mod tests {
                 duration_snapshot: None,
             },
         ];
-        finish_cleanup(&mut state).unwrap();
+        finish_cleanup(&catalog, &mut state).unwrap();
         assert_eq!(state.object(target).unwrap().controller, a);
         assert!(state.control_effects.is_empty());
     }
@@ -2624,6 +2723,121 @@ mod tests {
         let departed = state.move_object(muse_ref, Zone::Graveyard, None).unwrap();
         assert!(state.object(departed).unwrap().skip_untap_for.is_empty());
         assert!(state.prohibit_actor_untap(departed, a).is_err());
+    }
+
+    #[test]
+    fn attached_untap_step_rule_follows_the_current_attachment() {
+        let source_id = "20000000-0000-0000-0000-000000000008";
+        let target_id = "20000000-0000-0000-0000-000000000009";
+        let mut source = creature_def(source_id);
+        source.card_types = vec![CardType::Artifact];
+        source.subtypes = vec!["equipment".into()];
+        source.power = None;
+        source.toughness = None;
+        source.abilities.push(fixture_ability(
+            format!("{source_id}:untap"),
+            AbilityKind::UntapStepRule {
+                rule: UntapStepRule::new(UntapStepRuleKind::ProhibitAttached {
+                    filter: Some(crate::game::artifacts::ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        ..Default::default()
+                    }),
+                    source_must_be_untapped: false,
+                }),
+            },
+            vec![],
+            vec![],
+        ));
+        let catalog =
+            crate::game::artifacts::fixture_catalog_v6(vec![source, creature_def(target_id)])
+                .unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "attached-untap-step".into(),
+                seed: 10,
+                first_player: a,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: source_id.into(),
+                        owner: a,
+                        controller: a,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: target_id.into(),
+                        owner: b,
+                        controller: b,
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let source_ref = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let target_ref = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        state.attach_to_object(source_ref, target_ref).unwrap();
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(state.object(target_ref).unwrap().tapped);
+        state.detach(source_ref).unwrap();
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(!state.object(target_ref).unwrap().tapped);
+    }
+
+    #[test]
+    fn controlled_untap_lock_survives_untap_and_replay_but_not_control_loss() {
+        let id = "20000000-0000-0000-0000-000000000019";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![creature_def(id)]).unwrap();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "control-untap".into(), seed: 9, first_player: a,
+            config: GameConfig::default(),
+            players: ["A","B"].into_iter()
+                .map(|label| FixturePlayer { label: label.into(), life: 40 }).collect(),
+            cards: [a, b].into_iter().map(|owner| FixtureCard {
+                definition: id.into(), owner, controller: owner, zone: Zone::Battlefield,
+                tapped: true, commander: false,
+            }).collect(),
+        }).unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        let source = zone_refs(&state, a, Zone::Battlefield).unwrap()[0];
+        let target = zone_refs(&state, b, Zone::Battlefield).unwrap()[0];
+        assert!(!state.lock_untap_while_source_controlled(target, source, b).unwrap());
+        assert!(state.lock_untap_while_source_controlled(target, source, a).unwrap());
+        let snapshot = state.start_source_continuity(source).unwrap().snapshot();
+        assert!(state.lock_untap_while_source_tapped(target, source, snapshot).unwrap());
+        state.set_tapped(source, false).unwrap();
+        let bytes = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+        let mut state = serde_json::from_slice::<crate::game::state::Snapshot>(&bytes)
+            .unwrap().restore(&catalog).unwrap();
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(state.object(target).unwrap().tapped);
+        assert_eq!(state.object(target).unwrap().untap_locks_while_source_tapped.len(), 1);
+        assert!(!state.lock_untap_while_source_controlled(target, source, a).unwrap());
+        state.change_control(source, b).unwrap();
+        state.change_control(source, a).unwrap();
+        untap_battlefield(&catalog, &mut state, b).unwrap();
+        assert!(!state.object(target).unwrap().tapped);
+        assert!(state.object(target).unwrap().untap_locks_while_source_tapped.is_empty());
     }
 
     #[test]

@@ -16,6 +16,7 @@ pub enum CreatureDamageMode {
     OneSided,
     Fight,
     TrampleExcess,
+    DoublePower,
 }
 
 /// Runtime participant selector for creature power-based damage.
@@ -158,7 +159,10 @@ fn prepare_pair(
     } else {
         2
     });
-    let amount = if mode == CreatureDamageMode::TrampleExcess {
+    let amount = if mode == CreatureDamageMode::DoublePower {
+        first_power.checked_mul(2).ok_or_else(||
+            Error::new(ErrorCode::InvalidState, "doubled creature power overflowed"))?
+    } else if mode == CreatureDamageMode::TrampleExcess {
         if first.controller == second.controller {
             return Ok(Vec::new());
         }
@@ -216,7 +220,8 @@ fn live_recipient(
     }
     Ok(read.current(object)?.filter(|facts| {
         facts.has_type(CardType::Creature)
-            || mode == CreatureDamageMode::OneSided && facts.has_type(CardType::Planeswalker)
+            || matches!(mode, CreatureDamageMode::OneSided | CreatureDamageMode::DoublePower)
+                && facts.has_type(CardType::Planeswalker)
     }))
 }
 
@@ -725,6 +730,16 @@ mod tests {
         );
         let attacker = ref_of(&state, "attacker");
         let blocker = ref_of(&state, "blocker");
+
+        let doubled = prepare_creature_damage(
+            &state, &catalog, Some(attacker), Some(blocker), CreatureDamageMode::DoublePower,
+        ).unwrap();
+        assert_eq!(doubled.len(), 1);
+        assert_eq!(doubled[0].source.object, Some(attacker));
+        assert_eq!((doubled[0].target, doubled[0].amount), (DamageTarget::Object(blocker), 2));
+        assert!(prepare_creature_damage(
+            &state, &catalog, None, Some(blocker), CreatureDamageMode::DoublePower,
+        ).unwrap().is_empty());
 
         // Fight uses power (1 and 2), never toughness (4 and 5).
         let fight = prepare_creature_damage(

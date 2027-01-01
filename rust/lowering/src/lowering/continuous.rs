@@ -29,6 +29,7 @@ pub(crate) mod grants;
 pub(crate) mod attachment;
 mod anthem;
 mod declarations;
+pub(super) use declarations::lower_attack_permission;
 mod conditionals;
 mod graveyard;
 pub(crate) mod land_type;
@@ -223,6 +224,159 @@ pub(super) const CAP_QTY_CONTROLLER_EXPERIENCE: &str = "quantity_expression.cont
 pub(super) const TEMPLATE_CHANGELING: &str = "changeling-all-creature-types-characteristic-definition-v1";
 pub(super) const TEMPLATE_PRINTED_KEYWORDS: &str = "printed-keyword-list-v1";
 
+/// One printed clause protects the controller and separately scoped permanent sets.
+pub(super) fn lower_player_and_permanent_hexproof(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR,
+) -> LoweringResult<Option<(AbilityKind, Vec<AbilityKind>)>> {
+    use _np_rules_native::game::artifacts::{ControllerRelation, Keyword, ObjectPredicate, PlayerTargetProtection};
+    use _np_rules_native::game::artifacts::continuous::RecipientBinding;
+    use _np_rules_native::game::state::Zone;
+    let invalid = || LoweringError::native("unsupported controller and permanent hexproof pair");
+    let base = ObjectPredicate {
+        zones: vec![Zone::Battlefield], controller:ControllerRelation::ContextController,
+        ..Default::default()
+    };
+    let expected = match ability.template_id() {
+        Some("controller-player-human-hexproof-v1") => vec![ObjectPredicate {
+            subtypes_any:vec!["human".into()], ..base
+        }],
+        Some("controller-player-planeswalker-creature-hexproof-v1") => vec![
+            ObjectPredicate {types_all:vec![CardType::Planeswalker], ..base.clone()},
+            ObjectPredicate {types_all:vec![CardType::Creature], exclude_source:true, ..base},
+        ],
+        _ => return Ok(None),
+    };
+    ctx.require_version(6, "controller and permanent protection")?;
+    require_static_shell(ability, EVENT_EVALUATE)?;
+    common::require_capabilities(ability, &["target.player.static_hexproof_shroud",
+        "target.protection.hexproof_permanent", CAP_KEYWORD_GRANT])?;
+    if ability.handlers.len() != expected.len() + 1 {
+        return Err(invalid());
+    }
+    let mut single = ability.clone();
+    single.handlers = vec![ability.handlers[0].clone()];
+    let Some(player @ AbilityKind::ControllerPlayerTargetProtection {
+        protection: PlayerTargetProtection::Hexproof,
+    }) = lower_continuous(ctx, &single)? else { return Err(invalid()) };
+    let mut grants = vec![];
+    for (handler,predicate) in ability.handlers[1..].iter().zip(expected) {
+        if handler["handler_id"] != HANDLER_KEYWORD_GRANT
+            || handler["modifier"] != serde_json::json!({"add_abilities":["Hexproof"]})
+            || handler["condition"]["target_controller"] != "source_controller"
+        {
+            return Err(invalid());
+        }
+        single.handlers = vec![handler.clone()];
+        let grant = lower_continuous(ctx, &single)?.ok_or_else(invalid)?;
+        if !matches!(&grant, AbilityKind::Continuous {modifier}
+            if matches!(&modifier.recipients, RecipientBinding::Battlefield {predicate:actual} if actual == &predicate)
+                && modifier.modifier.keywords == [Keyword::Hexproof])
+        {
+            return Err(invalid());
+        }
+        grants.push(grant);
+    }
+    Ok(Some((player,grants)))
+}
+
+pub(super) fn lower_absolute_attached_restraint(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<(Option<AbilityKind>, AbilityKind)> {
+    use _np_rules_native::game::artifacts::{UntapStepRule, UntapStepRuleKind};
+    use serde_json::json;
+    let invalid = || LoweringError::native("unsupported absolute attached untap restraint");
+    require_static_shell(ability, EVENT_EVALUATE)?;
+    common::require_capabilities(ability, &[
+        "untap.permission.attached_static_restraint",
+        "untap.step.static_participation",
+    ])?;
+    let (types, subtypes) = common::source_face_types(ctx)?;
+    if ctx.schema_version < 6 || !types.iter().any(|t| t == "enchantment")
+        || !subtypes.iter().any(|s| s == "aura")
+        || !ability.modes.is_empty()
+    {
+        return Err(invalid());
+    }
+    let (last, rest) = ability.handlers.split_last().ok_or_else(invalid)?;
+    if last != &json!({
+      "event": "characteristics.evaluate",
+      "fragment": {
+        "kind": "attached_untap_restraint",
+        "value": {
+          "mode": "all_untaps",
+          "schema_version": 1,
+          "types_all": [
+            "creature"
+          ]
+        }
+      },
+      "handler_id": "ability.static.attached-untap-restraint.v1",
+      "schema_version": 1
+    }) {
+        return Err(invalid());
+    }
+    let primary = match rest {
+        [] => None,
+        [modifier] if modifier == &json!({
+          "event": "characteristics.evaluate",
+          "handler_id": "continuous.characteristics.fixed-public-setting.v1",
+          "modifier": {
+            "add_abilities": [],
+            "add_ability_fragments": [],
+            "add_rules_text": [],
+            "base_power": null,
+            "base_toughness": null,
+            "color_operations": [],
+            "power": 0,
+            "quantity": null,
+            "quantity_power": 0,
+            "quantity_toughness": 0,
+            "remove_abilities": [],
+            "remove_all_abilities": true,
+            "toughness": 0,
+            "type_operations": []
+          },
+          "schema_version": 1,
+          "target": {
+            "controller": null,
+            "exclude_source": false,
+            "kind": "attached",
+            "predicate": {
+              "colors_all": [],
+              "colors_any": [],
+              "controller": null,
+              "exclude_ref": null,
+              "excluded_types": [],
+              "include_phased_out": false,
+              "keywords_all": [],
+              "known_to_actor": null,
+              "owner": null,
+              "subtypes_all": [],
+              "supertypes_all": [],
+              "tapped": null,
+              "token": null,
+              "types_all": [
+                "creature"
+              ],
+              "types_any": [],
+              "zones": [
+                "battlefield"
+              ]
+            }
+          }
+        }) => {
+            let mut single = ability.clone();
+            single.handlers = vec![modifier.clone()];
+            Some(lower_continuous(ctx, &single)?.ok_or_else(invalid)?)
+        }
+        _ => return Err(invalid()),
+    };
+    Ok((primary, AbilityKind::UntapStepRule {
+        rule: UntapStepRule::new(UntapStepRuleKind::ProhibitAttachedCreatureAlways),
+    }))
+}
+
 /// Dispatch continuous abilities for both `continuous` (changeling, printed protection,
 /// qualified hexproof, self-query modifiers) and `characteristics.evaluate` (anthems,
 /// public-query & recipient-quantity anthems, attached, paired, conditional, `EquipGrant`,
@@ -231,6 +385,40 @@ pub fn lower_continuous(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if let [handler] = ability.handlers.as_slice()
+        && handler.get("handler_id").and_then(Value::as_str) == Some("rule.player.match-outcome-restriction.v1")
+    {
+        require_static_shell(ability, EVENT_EVALUATE)?;
+        if ctx.schema_version != 6 || !ability.modes.is_empty()
+            || !ability.has_capability("rule.player.static_match_outcome_restriction")
+        {
+            return Err(LoweringError::native("invalid static match outcome restriction"));
+        }
+        let map = common::require_handler(
+            handler, "rule.player.match-outcome-restriction.v1", 1, EVENT_EVALUATE,
+            &["handler_id", "schema_version", "event", "kind"],
+        )?;
+        return match map["kind"].as_str() {
+            Some("controller_cannot_lose") => Ok(Some(AbilityKind::ControllerCannotLose)),
+            Some("controller_cannot_win") => Ok(Some(AbilityKind::ControllerCannotWin)),
+            _ => Err(LoweringError::native("unsupported match outcome restriction")),
+        };
+    }
+    for handler in &ability.handlers {
+        let grants_assignment = handler.get("modifier")
+            .and_then(|m| m.get("add_ability_fragments")).and_then(Value::as_array)
+            .is_some_and(|fragments| fragments.iter().any(|f| {
+                f.get("kind").and_then(Value::as_str) == Some("as_unblocked_assignment")
+            }));
+        if grants_assignment && (ctx.schema_version < 6
+            || !ability.has_capability("combat.damage.assignment.as_unblocked")
+            || !matches!(handler.get("handler_id").and_then(Value::as_str),
+                Some("continuous.attached.fixed-characteristics.v1" |
+                    "continuous.ability.fixed-query-grant.v1")))
+        {
+            return Err(LoweringError::native("unsupported as-unblocked grant frame"));
+        }
+    }
     if ability.event == EVENT_TOKEN_CREATE {
         return lower_token_creation_replacement(ctx, ability).map(Some);
     }
@@ -429,6 +617,63 @@ pub fn lower_continuous(
     )?;
 
     match (handler_id, version) {
+        ("continuous.attached.source-chosen-color-protection.v1", 1) => {
+            use _np_rules_native::game::artifacts::continuous::RecipientBinding;
+            use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+            ctx.require_version(6, "chosen color Aura protection")?;
+            common::require_capabilities(ability, &[
+                "protection.attachment.source_aura_exception",
+                "protection.attachment.source_chosen_color",
+            ])?;
+            let (types, subtypes) = common::source_face_types(ctx)?;
+            if ability.template_id() != Some("continuous-attached-source-chosen-color-protection-v1")
+                || types != ["enchantment"] || subtypes != ["aura"]
+                || handler_obj.len() != 4
+                || handler_obj.get("subject").and_then(Value::as_str) != Some("source_attached_creature")
+            {
+                return Err(LoweringError::native("unsupported chosen color Aura protection"));
+            }
+            common::build_envelope(
+                ctx,
+                RecipientBinding::AttachedObject { predicate: common::bare_creature_predicate() },
+                common::empty_modifier(),
+                common::ContinuousQualifiers {
+                    protection: vec![ProtectionQuality::AttachedSourceChosenColor],
+                    ..Default::default()
+                },
+            ).map(Some)
+        }
+        ("ability.static.crew-and-saddle-power-bonus.v1", 1) if ctx.schema_version >= 6 => {
+            common::require_capabilities(ability, &["activation.saddle.fixed_power_bonus"])?;
+            let map = common::require_handler(
+                handler, handler_id, 1, EVENT_EVALUATE,
+                &["handler_id", "event", "fragment", "schema_version"],
+            )?;
+            let value = common::parse_fragment(
+                &map["fragment"], "crew_power_bonus", "unsupported pilot bonus",
+            )?;
+            let (types, _) = common::source_face_types(ctx)?;
+            if !types.iter().any(|t| t == "creature")
+                || value != &serde_json::json!({"schema_version": 2, "amount": 2, "saddle_mounts": true})
+            {
+                return Err(LoweringError::native("unsupported self crew and saddle bonus"));
+            }
+            use _np_rules_native::game::artifacts::continuous::{GrantedAbility, RecipientBinding};
+            common::build_envelope(
+                ctx,
+                RecipientBinding::SourceObject { predicate: common::bare_creature_predicate() },
+                common::empty_modifier(),
+                common::ContinuousQualifiers {
+                    granted_abilities: vec![GrantedAbility::CrewPowerBonus { amount: 2, saddle_mounts: true }],
+                    ..Default::default()
+                },
+            ).map(Some)
+        }
+        ("continuous.attached.combat-counterpart-first-strike.v1"
+            | "ability.static.enchanted-player-attack.v1"
+            | "continuous.characteristics.enchanted-player.v1", 1) => {
+            attachment::lower_relationship_grant(ctx, ability, handler, handler_id).map(Some)
+        }
         (HANDLER_CONDITIONAL, 1) if ctx.schema_version >= 3 => {
             lower_conditional(ctx, ability, handler).map(Some)
         }
@@ -438,10 +683,44 @@ pub fn lower_continuous(
         (HANDLER_PUBLIC_STATE_KEYWORDS, 7) if ctx.schema_version >= 6 => {
             lower_public_state_keywords_v7(ctx, ability, handler).map(Some)
         }
+        ("continuous.characteristics.cross-zone-type-addition.v1"
+            | "continuous.characteristics.cross-zone-chosen-creature-type.v1", 1)
+            if ctx.schema_version >= 6 =>
+        {
+            conditionals::lower_cross_zone_addition(ctx, ability, handler, handler_id).map(Some)
+        }
         (HANDLER_FIXED_SETTING_V1, 1) => {
             lower_fixed_setting(ctx, ability, handler, false).map(Some)
         }
+        ("continuous.characteristics.type-replacement-grant.v2", 2) if ctx.schema_version >= 6 => {
+            attachment::lower_type_replacement_grant(ctx, ability, handler).map(Some)
+        }
         (HANDLER_FIXED_SETTING_V2, 2) => lower_fixed_setting(ctx, ability, handler, true).map(Some),
+        ("continuous.characteristics.linked-color-protection.v1", 1) => {
+            use _np_rules_native::game::artifacts::protection::ProtectionQuality;
+            ctx.require_version(6,"source entry color protection")?;
+            common::require_capabilities(ability, &[
+                "continuous.characteristics.linked_entry_color_protection",
+                "protection.typed.debt", "zone.entry.public_designation",
+            ])?;
+            let (types, _) = common::source_face_types(ctx)?;
+            if handler_obj.len() != 3 || !types.iter().any(|ty| ty == "creature")
+                || ability.template_id() != Some("linked-entry-color-protection-v1")
+                || !ctx.program.abilities.iter().any(|entry| {
+                    entry.resolved_face_id() == ability.resolved_face_id()
+                        && entry.handlers.as_slice() == [serde_json::json!({
+                            "event":"zone.change", "designation":"color", "schema_version":1,
+                            "handler_id":"replacement.zone.entry-designation.v1"
+                        })] && entry.has_capability("zone.entry.public_designation")
+                })
+            {
+                return Err(LoweringError::native("unbound or malformed source entry color protection"));
+            }
+            common::build_envelope(ctx, common::source_object_recipient(), common::empty_modifier(),
+                common::ContinuousQualifiers {
+                    protection: vec![ProtectionQuality::SourceEntryColor], ..Default::default()
+                }).map(Some)
+        }
         (HANDLER_QUALIFIED_ATTACHED, 1) => {
             lower_qualified_attached(ctx, ability, handler).map(Some)
         }
@@ -460,6 +739,10 @@ pub fn lower_continuous(
         }
         (HANDLER_OPPONENT_KEYWORD_PROHIBITION, 1) => {
             lower_opponent_keyword_prohibition(ctx, ability, handler).map(Some)
+        }
+        (declarations::LANDWALK_PERMISSION | declarations::BOUNDED_BLOCK, 1) => {
+            declarations::lower_block_permission(ctx, ability, handler, handler_id)
+                .map(|modifier| Some(AbilityKind::QualifiedContinuous { modifier }))
         }
         (HANDLER_BOUND_DECLARATION_RULES, 1) => {
             if ctx.schema_version >= 6
@@ -529,8 +812,173 @@ pub fn lower_continuous(
         (HANDLER_UNLIMITED_HAND_SIZE, 1) if ctx.schema_version >= 5 => {
             lower_unlimited_hand_size(ability, handler).map(Some)
         }
+        ("rule.cleanup.fixed-hand-size-setting.v1", 1) => {
+            use _np_rules_native::game::artifacts::EntryRule;
+
+            if ctx.schema_version < 6 || !ability.modes.is_empty()
+                || !ability.has_capability(CAP_FIXED_HAND_SIZE_ADJUSTMENT)
+                || !ability.has_coverage("runtime_static_handler")
+            {
+                return Err(LoweringError::native("unsupported fixed cleanup hand-size scope"));
+            }
+            let map = common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
+                &["handler_id", "event", "schema_version", "spec"])?;
+            if map["spec"] == serde_json::json!({"amount": 2, "schema_version": 1}) {
+                return Ok(Some(AbilityKind::FixedHandSize { maximum: 2 }));
+            }
+            let invalid = || LoweringError::native("unsupported linked opponent hand size setting");
+            if map["spec"] != serde_json::json!({
+                "amount": 4, "player_scope": "linked_opponent", "schema_version": 2
+            }) {
+                return Err(invalid());
+            }
+            common::require_capabilities(ability, &["zone.entry.public_designation"])?;
+            let mut entries = ctx.program.abilities.iter().filter(|entry| {
+                entry.resolved_face_id() == ability.resolved_face_id()
+                    && entry.handlers.iter().any(|handler| {
+                        handler["handler_id"] == "replacement.zone.linked-entry-opponent.v1"
+                    })
+            });
+            let entry = entries.next().ok_or_else(invalid)?;
+            if entries.next().is_some()
+                || entry.requires_arbiter || entry.trust_level != "trusted" || !entry.modes.is_empty()
+                || !matches!(
+                    crate::lowering::entry::lower_entry_rules(&ctx.for_ability(entry)?, entry)?.as_deref(),
+                    Some([AbilityKind::Entry {
+                        rule: EntryRule::ChooseOpponent {
+                            changes_entry_controller: false, counter_per_controlled_creature: None,
+                        },
+                    }])
+                )
+            {
+                return Err(invalid());
+            }
+            Ok(Some(AbilityKind::LinkedOpponentHandSize { amount: 4 }))
+        }
         (HANDLER_FIXED_HAND_SIZE_ADJUSTMENT, 1) => {
             lower_fixed_hand_size_adjustment(ability, handler).map(Some)
+        }
+        ("ability.static.crew-power-bonus.v1" | "ability.static.crew-toughness-contribution.v1", 1)
+            if ctx.schema_version >= 6 =>
+        {
+            use _np_rules_native::game::artifacts::continuous::{GrantedAbility, RecipientBinding};
+            let map = common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
+                &["handler_id", "event", "schema_version", "fragment"])?;
+            let (types, _) = common::source_face_types(ctx)?;
+            if !types.iter().any(|ty| ty == "creature") {
+                return Err(LoweringError::native("crew contribution requires a creature source"));
+            }
+            let grant = if handler_id == "ability.static.crew-power-bonus.v1" {
+                common::require_capabilities(ability, &["activation.crew.fixed_power_bonus"])?;
+                if map["fragment"] != serde_json::json!({
+                    "kind":"crew_power_bonus","value":{"schema_version":1,"amount":2}
+                }) {
+                    return Err(LoweringError::native("unsupported crew bonus"));
+                }
+                GrantedAbility::CrewPowerBonus { amount: 2, saddle_mounts: false }
+            } else {
+                common::require_capabilities(ability, &["activation.crew.toughness_contribution"])?;
+                if map["fragment"] != serde_json::json!({
+                    "kind":"crew_toughness_contribution","value":{"schema_version":1,"saddle_mounts":false}
+                }) {
+                    return Err(LoweringError::native("unsupported crew toughness contribution"));
+                }
+                GrantedAbility::CrewWithToughness
+            };
+            common::build_envelope(ctx, RecipientBinding::SourceObject {
+                predicate: common::bare_creature_predicate()
+            }, common::empty_modifier(), common::ContinuousQualifiers {
+                granted_abilities: vec![grant], ..Default::default()
+            }).map(Some)
+        }
+        ("continuous.keyword.nontoken-riot-grant.v1" | "continuous.keyword.other-spider-riot-grant.v1", 1)
+            if ctx.schema_version >= 6 =>
+        {
+            use _np_rules_native::game::artifacts::{ControllerRelation, Keyword};
+            use _np_rules_native::game::artifacts::continuous::RecipientBinding;
+            common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
+                &["event", "handler_id", "schema_version"])?;
+            let mut predicate = common::bare_creature_predicate();
+            predicate.controller = ControllerRelation::ContextController;
+            let grant = if handler_id == "continuous.keyword.nontoken-riot-grant.v1" {
+                predicate.token = Some(false);
+                "continuous.ability.nontoken_riot_grant"
+            } else {
+                predicate.exclude_source = true;
+                predicate.subtypes_any = vec!["spider".into()];
+                "continuous.ability.other_spider_riot_grant"
+            };
+            common::require_capabilities(ability, &[grant, "counter.producer.riot", "counter.placement.prohibition.static"])?;
+            common::build_envelope(ctx, RecipientBinding::Battlefield { predicate },
+                common::build_modifier(0, 0, vec![Keyword::Riot], &[], &[])?,
+                Default::default()).map(Some)
+        }
+        ("continuous.ability.owned-off-battlefield-flash.v1", 1) if ctx.schema_version >= 6 => {
+            common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
+                &["event", "handler_id", "schema_version"])?;
+            common::require_capabilities(ability, &["continuous.ability.owned_off_battlefield_flash"])?;
+            Ok(Some(AbilityKind::OwnedCreatureFlash))
+        }
+        ("continuous.characteristics.controlled-enchantment-animation.v1", 1) if ctx.schema_version >= 6 => {
+            use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+            use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition,
+                QueryDomain, QueryQuantity, QueryReduction};
+            let m = common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
+                &["event","handler_id","schema_version","source_condition"])?;
+            common::require_capabilities(ability, &["continuous.characteristics.controlled_enchantment_animation",
+                "continuous.characteristics.fixed_public_setting", CAP_CONDITIONAL])?;
+            let expected = PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                minimum: 5,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    reduction: QueryReduction::Count,
+                    predicate: ObjectPredicate {
+                        controller:ControllerRelation::ContextController,
+                        zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+                        types_all:vec![CardType::Enchantment], ..Default::default()
+                    },
+                },
+            };
+            if conditionals::lower_continuous_public_condition(&m["source_condition"], ctx.schema_version, false)? != expected {
+                return Err(LoweringError::native("unsupported enchantment animation threshold"));
+            }
+            Ok(Some(AbilityKind::ControlledEnchantmentAnimation))
+        }
+        ("continuous.characteristics.fixed-controlled-aura-recipient-setting.v1", 1)
+            if ctx.schema_version >= 6 =>
+        {
+            use _np_rules_native::game::artifacts::{ControllerRelation, Keyword};
+            use _np_rules_native::game::artifacts::continuous::{RecipientBinding, AttachedFormChange};
+            let map = common::require_handler(handler, handler_id, 1, EVENT_EVALUATE,
+                &["event","handler_id","schema_version","target","modifier"])?;
+            common::require_capabilities(ability, &["continuous.characteristics.fixed_public_setting", "combat.block.flying"])?;
+            let target = has_exact_keys(&map["target"], &["kind","controller","predicate","exclude_source"],
+                "unsupported controlled Aura recipient")?;
+            let mut predicate = common::bare_creature_predicate();
+            predicate.controller = ControllerRelation::ContextController;
+            predicate.exclude_source = true;
+            let (parsed,guard) = query::lower_conditional_receiver(
+                &target["predicate"], predicate.controller, true, ctx.schema_version, false)?;
+            let m = has_exact_keys(&map["modifier"], common::ATTACHMENT_MODIFIER_KEYS, "controlled Aura setting")?;
+            attachment::require_attachment_defaults(m, &["base_power","base_toughness"], "controlled Aura setting")?;
+            if target["kind"].as_str() != Some("fixed_query") || target["controller"].as_str() != Some("source_controller")
+                || target["exclude_source"].as_bool() != Some(true) || parsed != predicate || guard.is_some()
+                || m["base_power"].as_i64() != Some(4) || m["base_toughness"].as_i64() != Some(4)
+                || m["power"].as_i64() != Some(0) || m["toughness"].as_i64() != Some(0)
+                || m["add_abilities"] != serde_json::json!(["Flying"]) || !attachment::is_empty_array(&m["add_ability_fragments"])
+            { return Err(LoweringError::native("unsupported controlled Aura setting")); }
+            common::build_envelope(ctx, RecipientBinding::SourceControlledAuraRecipient { predicate },
+                common::build_modifier(0,0,vec![Keyword::Flying],&[],&[])?,
+                common::ContinuousQualifiers {
+                    form_changes: vec![AttachedFormChange::SetBasePowerToughness { base_power: 4, base_toughness: 4 }],
+                    ..Default::default()
+                }).map(Some)
+        }
+        ("continuous.characteristics.linked-exile-modifier.v1"
+            | "continuous.characteristics.linked-exile-creature.v1", 1) if ctx.schema_version >= 6 =>
+        {
+            conditionals::lower_linked_exile_form(ctx, ability, handler, handler_id).map(Some)
         }
         (HANDLER_TRIGGER_MULTIPLIER, 1) if ctx.schema_version >= 6 => {
             lower_trigger_multiplier(handler).map(Some)
@@ -1400,6 +1848,31 @@ mod token_replacement_tests {
             capability_dependencies: vec![capability.to_string()],
             handlers: vec![handler],
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn static_match_outcomes_have_exact_scope_and_capability() {
+        let (record, program) = test_ctx();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        for (kind, expected) in [
+            ("controller_cannot_lose", AbilityKind::ControllerCannotLose),
+            ("controller_cannot_win", AbilityKind::ControllerCannotWin),
+        ] {
+            let mut ability = make_ability("rule.player.static_match_outcome_restriction", json!({
+                "handler_id":"rule.player.match-outcome-restriction.v1",
+                "event":EVENT_EVALUATE, "schema_version":1, "kind":kind
+            }));
+            ability.event = EVENT_EVALUATE.into();
+            assert_eq!(lower_continuous(&ctx, &ability).unwrap(), Some(expected.clone()));
+            let wire = serde_json::to_value(&expected).unwrap();
+            assert_eq!(serde_json::from_value::<AbilityKind>(wire).unwrap(), expected);
+            assert!(lower_continuous(&LoweringContext::new(&record,&program,5), &ability).is_err());
+            let mut bad = ability.clone();
+            bad.handlers[0]["extra"] = json!(false);
+            assert!(lower_continuous(&ctx, &bad).is_err());
+            ability.capability_dependencies.clear();
+            assert!(lower_continuous(&ctx, &ability).is_err());
         }
     }
 

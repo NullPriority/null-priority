@@ -157,10 +157,18 @@ pub enum DamageHistoryFilter {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TargetPredicateFilter {
+    Monocolored,
+    AuraOnLand,
+    AuraOnCreature,
+    AuraOnControlledCreature,
+    ManaValueEqualsAnnouncedX,
+    ManaValueAtMostAnnouncedX,
     /// Battlefield permanent's controller controls a phased-in permanent with subtype `island`.
     ControllerControlsIsland,
     /// Battlefield permanent's controller was dealt combat damage by three or more distinct Pirates this turn (CR 120.3 / 400.7 / 608.2h).
     ControllerThreePirateDamageThisTurn,
+    /// A physical card whose exact graveyard incarnation arrived from the battlefield this turn.
+    CurrentTurnBattlefieldArrival,
     /// Graveyard card's current incarnation was milled from a library into a graveyard this turn (CR 701.13 / 400.7).
     CurrentTurnMilled,
     /// Graveyard card's current incarnation was put into a graveyard from a library this turn (CR 400.7).
@@ -169,6 +177,13 @@ pub enum TargetPredicateFilter {
     HasActivatedTapCost,
     /// Battlefield creature's power is less than or equal to the number of phased-in Islands the actor controls.
     PowerAtMostActorIslands,
+    SinglePermanentOrPlayerSubject,
+    PhysicalGraveyardArtifact,
+    /// One member of an announced pair of creature cards with a common creature type.
+    SharedCreatureType,
+    CyclingPermanentCard,
+    /// Evaluate the sum of the two completed signed characteristics at target validation.
+    TotalPowerAndToughnessAtMost(i32),
 }
 
 /// Minimum count filter for a normalized counter name on a permanent.
@@ -595,14 +610,74 @@ impl ObjectPredicate {
         }
         if let Some(filter) = self.target_predicate {
             match filter {
+                TargetPredicateFilter::SinglePermanentOrPlayerSubject => {
+                    if *self != (Self { zones: vec![Zone::Stack], target_predicate: Some(filter),
+                                       ..Self::default() }) {
+                        return Err(invalid_predicate("single-subject stack predicate cannot carry other filters"));
+                    }
+                }
+                TargetPredicateFilter::PhysicalGraveyardArtifact => {
+                    if self.zones != [Zone::Graveyard] || self.types_any != [CardType::Artifact] {
+                        return Err(invalid_predicate("physical artifact requires the graveyard artifact domain"));
+                    }
+                }
+                TargetPredicateFilter::ManaValueEqualsAnnouncedX if self.zones == [Zone::Stack] => {
+                    if self != &(Self {
+                        zones: vec![Zone::Stack],
+                        target_predicate: Some(TargetPredicateFilter::ManaValueEqualsAnnouncedX),
+                        ..Self::default()
+                    }) {
+                        return Err(invalid_predicate("stack X cannot combine other predicates"));
+                    }
+                }
+                TargetPredicateFilter::ManaValueEqualsAnnouncedX
+                | TargetPredicateFilter::ManaValueAtMostAnnouncedX => {
+                    if !matches!(self.zones.as_slice(), [Zone::Battlefield] | [Zone::Graveyard])
+                        || self.mana_value.is_some()
+                        || !self.any_of.is_empty()
+                    {
+                        return Err(invalid_predicate(
+                            "announced X needs one public target zone and no other mana value bound",
+                        ));
+                    }
+                }
+                TargetPredicateFilter::Monocolored => {
+                    if !matches!(self.zones.as_slice(), [Zone::Battlefield] | [Zone::Graveyard])
+                        || self.minimum_color_count.is_some() || self.colorless.is_some()
+                    {
+                        return Err(invalid_predicate("monocolored requires a single public object zone"));
+                    }
+                }
+                TargetPredicateFilter::AuraOnLand
+                | TargetPredicateFilter::AuraOnCreature
+                | TargetPredicateFilter::AuraOnControlledCreature => {
+                    if self.zones != [Zone::Battlefield] || self.types_any != [CardType::Enchantment]
+                        || self.subtypes_any.len() != 1 || self.subtypes_any[0] != "aura"
+                    {
+                        return Err(invalid_predicate("Aura attachment requires a battlefield Aura"));
+                    }
+                }
                 TargetPredicateFilter::ControllerControlsIsland
                 | TargetPredicateFilter::ControllerThreePirateDamageThisTurn
                 | TargetPredicateFilter::HasActivatedTapCost
-                | TargetPredicateFilter::PowerAtMostActorIslands => {
+                | TargetPredicateFilter::PowerAtMostActorIslands
+                | TargetPredicateFilter::TotalPowerAndToughnessAtMost(_) => {
                     if self.zones.as_slice() != [Zone::Battlefield] {
                         return Err(invalid_predicate(
                             "battlefield target_predicate requires an exact battlefield zone scope",
                         ));
+                    }
+                }
+                TargetPredicateFilter::CurrentTurnBattlefieldArrival |
+                TargetPredicateFilter::CyclingPermanentCard => {
+                    if self.zones != [Zone::Graveyard] {
+                        return Err(invalid_predicate("cycling permanent requires graveyard scope"));
+                    }
+                }
+                TargetPredicateFilter::SharedCreatureType => {
+                    if *self != (Self { zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature],
+                        target_predicate: Some(filter), ..Default::default() }) {
+                        return Err(invalid_predicate("shared type requires a graveyard creature"));
                     }
                 }
                 TargetPredicateFilter::CurrentTurnMilled

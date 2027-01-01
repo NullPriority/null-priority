@@ -571,6 +571,40 @@ pub fn validate_saga_lore_entry(
     Ok(())
 }
 
+/// A Read Ahead entry plan replaces the intrinsic lore amount. A capture
+/// carrying that rule alone still needs the ordinary Saga lore baseline.
+pub(super) fn ensure_read_ahead_lore(abilities: &mut Vec<AbilityDefinition>) {
+    if abilities.iter().any(is_intrinsic_saga_lore_entry) {
+        return;
+    }
+    let Some(entry) = abilities.iter().find(|ab| matches!(&ab.kind,
+        AbilityKind::Entry { rule: EntryRule::ReadAhead { .. } })) else { return };
+    let mut lore = entry.clone();
+    lore.id = format!("{}:intrinsic-lore", entry.id);
+    lore.kind = AbilityKind::Entry { rule: EntryRule::IntrinsicCounter {
+        counter: CounterKind::Lore, amount: 1, required_type: Some(IntrinsicCounterType::Saga),
+    }};
+    abilities.push(lore);
+}
+
+/// A Read Ahead choice must cover exactly the authored chapter numbers.
+pub(super) fn has_complete_read_ahead(abilities: &[AbilityDefinition]) -> bool {
+    let mut choices = abilities.iter().filter_map(|ability| match &ability.kind {
+        AbilityKind::Entry { rule: EntryRule::ReadAhead { chapters } } => Some(chapters),
+        _ => None,
+    });
+    let Some(chapters) = choices.next() else { return false };
+    let authored: BTreeSet<u8> = abilities.iter().filter_map(|ability| match &ability.kind {
+        AbilityKind::Triggered { event: TriggerEvent::SagaChapter { chapter } } => Some(*chapter),
+        _ => None,
+    }).collect();
+    choices.next().is_none()
+        && !chapters.is_empty()
+        && chapters.iter().copied().eq(authored)
+        && chapters.iter().enumerate().all(|(index, chapter)| usize::from(*chapter) == index + 1)
+        && validate_saga_lore_entry(true, abilities, 6).is_ok()
+}
+
 /// Validate a lowered card's Saga invariants and return its computed `saga_final_chapter`.
 ///
 /// Checks:
@@ -703,6 +737,23 @@ mod tests {
             allow_repeat_modes: false,
             target_groups: vec![],
         }
+    }
+
+    #[test]
+    fn read_ahead_closure_requires_exact_chapter_coverage_and_lore() {
+        let mut read = lore_entry_def();
+        read.kind = AbilityKind::Entry { rule: EntryRule::ReadAhead { chapters: vec![1, 2, 3] } };
+        let mut abilities = vec![lore_entry_def(), read.clone(), chapter_def("I", 1), chapter_def("II", 2)];
+        assert!(!has_complete_read_ahead(&abilities));
+        abilities.push(chapter_def("III", 3));
+        assert!(has_complete_read_ahead(&abilities));
+        assert!(!has_complete_read_ahead(&abilities[1..]));
+        let mut implicit = abilities[1..].to_vec();
+        ensure_read_ahead_lore(&mut implicit);
+        ensure_read_ahead_lore(&mut implicit);
+        assert!(has_complete_read_ahead(&implicit));
+        abilities.push(read);
+        assert!(!has_complete_read_ahead(&abilities));
     }
 
     #[test]

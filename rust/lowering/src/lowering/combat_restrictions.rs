@@ -64,6 +64,15 @@ const TEMPLATE_SOURCE_POWER_EVASION: &str = "source-power-evasion-v1";
 const TEMPLATE_MINIMUM_BLOCKERS: &str = "intrinsic-minimum-blockers-v1";
 const TEMPLATE_ATTACK_PROHIBITION: &str = "intrinsic-attack-prohibition-v1";
 const TEMPLATE_ATTACK_BLOCK_PROHIBITION: &str = "intrinsic-attack-block-prohibition-v1";
+const ATTACK_ONLY_ALONE: &str = "intrinsic-attack-only-alone-v1";
+const OTHER_DECLARATIONS_MINIMUM: &str = "intrinsic-other-declarations-minimum-v1";
+const ATTACKED_PLAYER_THIS_TURN: &str = "intrinsic-already-attacked-player-this-turn-v1";
+const ATTACHED_CONTROLLER_ATTACK: &str = "attached-source-controller-attack-v1";
+const ATTACHED_CONTROLLER_BLOCK: &str = "attached-source-controller-block-v1";
+const GLOBAL_ONE_ATTACK: &str = "global-maximum-1-attack-v1";
+const GLOBAL_TWO_ATTACK: &str = "global-maximum-2-attack-v1";
+const GLOBAL_ONE_BLOCK: &str = "global-maximum-1-block-v1";
+const GLOBAL_TWO_BLOCK: &str = "global-maximum-2-block-v1";
 const TEMPLATE_ATTACK_NOT_ALONE: &str = "intrinsic-attack-not-alone-v1";
 const TEMPLATE_ATTACK_BLOCK_NOT_ALONE: &str = "intrinsic-attack-block-not-alone-v1";
 const TEMPLATE_BLOCK_NOT_ALONE: &str = "intrinsic-block-not-alone-v1";
@@ -106,6 +115,7 @@ const TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS: &str =
     "intrinsic-cast-noncreature-spell-this-turn-attack-unless-v1";
 const TEMPLATE_CAST_CREATURE_ATTACK_UNLESS: &str =
     "intrinsic-cast-creature-spell-this-turn-attack-unless-v1";
+const TEMPLATE_DEFENDER_EVASION: &str = "intrinsic-defending-player-conditional-unblockable-v1";
 const TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS: &str =
     "intrinsic-public-state-evasion-as-long-as-v1";
 const TEMPLATE_PUBLIC_STATE_EVASION_IF: &str = "intrinsic-public-state-evasion-if-v1";
@@ -441,6 +451,11 @@ fn is_supported_static_shell(
     let expected_attack: BTreeSet<&str> = COVERAGE_ATTACK.iter().copied().collect();
     let expected_participation: BTreeSet<&str> = COVERAGE_PARTICIPATION.iter().copied().collect();
     let expected_coverage = match ability.template_id() {
+        Some(OTHER_DECLARATIONS_MINIMUM) if ability.handlers.first()
+            .and_then(|h| h.pointer("/fragment/value/declarations/0"))
+            .and_then(Value::as_str) == Some("attack") => expected_attack,
+        Some(ATTACK_ONLY_ALONE | ATTACKED_PLAYER_THIS_TURN | ATTACHED_CONTROLLER_ATTACK
+            | GLOBAL_ONE_ATTACK | GLOBAL_TWO_ATTACK) => expected_attack,
         Some(
             TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS
             | TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_IF
@@ -778,6 +793,67 @@ fn lower_attack_block_prohibition(
     )
 }
 
+fn lower_participation_rule(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+    template: &str,
+) -> LoweringResult<AbilityKind> {
+    use DeclarationRestriction as Rule;
+    let attack = val.get("declarations").and_then(Value::as_array)
+        .and_then(|items| items.first()).and_then(Value::as_str) == Some("attack");
+    let (scope, mode, count, action, rule) = match template {
+        ATTACK_ONLY_ALONE => ("self", "maximum_total_selections", 1, "attack", Rule::AttackOnlyAlone),
+        OTHER_DECLARATIONS_MINIMUM if attack =>
+            ("self", "minimum_total_selections", 3, "attack", Rule::RequiresTwoOtherAttackers),
+        OTHER_DECLARATIONS_MINIMUM =>
+            ("self", "minimum_total_selections", 3, "block", Rule::RequiresTwoOtherBlockers),
+        ATTACKED_PLAYER_THIS_TURN =>
+            ("self", "prohibit", 0, "attack", Rule::CantAttackSamePlayerThisTurn),
+        GLOBAL_ONE_ATTACK | GLOBAL_TWO_ATTACK => {
+            let maximum = if template == GLOBAL_ONE_ATTACK { 1 } else { 2 };
+            ("global", "maximum_total_selections", u64::from(maximum), "attack", Rule::MaxTotalAttackers { maximum })
+        }
+        GLOBAL_ONE_BLOCK | GLOBAL_TWO_BLOCK => {
+            let maximum = if template == GLOBAL_ONE_BLOCK { 1 } else { 2 };
+            ("global", "maximum_total_selections", u64::from(maximum), "block", Rule::MaxTotalBlockers { maximum })
+        }
+        ATTACHED_CONTROLLER_ATTACK => ("attached", "prohibit", 0, "attack", Rule::CantAttackSourceController),
+        ATTACHED_CONTROLLER_BLOCK => ("attached", "prohibit", 0, "block", Rule::CantBlockSourceControllerCreatures),
+        _ => return Err(LoweringError::native("unrecognized declaration template")),
+    };
+    let history = template == ATTACKED_PLAYER_THIS_TURN;
+    let attached = scope == "attached";
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if ctx.schema_version != 6 || val.len() != 12
+        || val.get("template_id").and_then(Value::as_str) != Some(template)
+        || val.get("scope").and_then(Value::as_str) != Some(scope)
+        || val.get("mode").and_then(Value::as_str) != Some(mode)
+        || val.get("count").and_then(Value::as_u64) != Some(count)
+        || val.get("declarations") != Some(&serde_json::json!([action]))
+        || val.get("applies_when_condition").and_then(Value::as_bool) != Some(true)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(attached && attack)
+        || val.get("option_relation") != Some(&if attached { Value::from("source_controller") } else { Value::Null })
+        || val.get("condition") != Some(&if history {
+            serde_json::json!({"fact": "attacked_player", "kind": "turn_history", "player": null})
+        } else { Value::Null })
+        || ![subject, opposing, matching].into_iter().all(|p| is_default_declaration_predicate(p, false, false))
+    {
+        return Err(LoweringError::native("invalid participation restriction envelope"));
+    }
+    if scope == "global" {
+        return battlefield_declaration_ability(ctx.schema_version, battlefield_creature_predicate(), vec![rule]);
+    }
+    let mut ability = self_declaration_ability(ctx.schema_version, rule)?;
+    if attached {
+        let AbilityKind::QualifiedContinuous { modifier } = &mut ability else {
+            return Err(LoweringError::native("missing attachment declaration modifier"));
+        };
+        modifier.base.recipients = RecipientBinding::AttachedObject { predicate: battlefield_creature_predicate() };
+        modifier.validate(ctx.schema_version).map_err(|err| LoweringError::native(err.to_string()))?;
+    }
+    Ok(ability)
+}
+
 fn lower_attack_not_alone(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
@@ -848,16 +924,20 @@ fn lower_attack_block_not_alone(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
 ) -> LoweringResult<AbilityKind> {
-    if !has_expected_envelope(
-        val,
-        TEMPLATE_ATTACK_BLOCK_NOT_ALONE,
-        "self",
-        "minimum_total_selections",
-        2,
-        "attack_or_block",
-        true,
-        true,
-    ) {
+    // The combined template carries two ordered declarations, not a single action.
+    if val.len() != 12
+        || val.get("template_id").and_then(Value::as_str) != Some(TEMPLATE_ATTACK_BLOCK_NOT_ALONE)
+        || val.get("scope").and_then(Value::as_str) != Some("self")
+        || val.get("mode").and_then(Value::as_str) != Some("minimum_total_selections")
+        || val.get("count").and_then(Value::as_u64) != Some(2)
+        || !val.get("declarations").and_then(Value::as_array).is_some_and(|d| {
+            d.len() == 2 && d[0].as_str() == Some("attack") && d[1].as_str() == Some("block")
+        })
+        || !val.get("condition").is_some_and(Value::is_null)
+        || val.get("applies_when_condition").and_then(Value::as_bool) != Some(true)
+        || !val.get("option_relation").is_some_and(Value::is_null)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
+    {
         return Err(LoweringError::native(
             "unsupported intrinsic attack-block-not-alone envelope",
         ));
@@ -3563,6 +3643,59 @@ fn lower_public_state_evasion_if(
     )
 }
 
+fn lower_defender_evasion(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if ctx.schema_version != 6 || val.len() != 12
+        || !has_expected_envelope(val, TEMPLATE_DEFENDER_EVASION, "source_option",
+            "prohibit", 0, "block", true, false)
+        || ![subject, opposing, matching].into_iter().all(|p| is_default_declaration_predicate(p, false, false))
+    {
+        return Err(LoweringError::native("invalid defending-player evasion envelope"));
+    }
+    let condition = val.get("condition").and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("missing defending-player battlefield condition"))?;
+    if condition.len() != 7
+        || condition.get("kind").and_then(Value::as_str) != Some("battlefield_count")
+        || condition.get("player").and_then(Value::as_str) != Some("defending_player")
+        || !condition.get("compare_player").is_some_and(Value::is_null)
+        || !condition.get("maximum").is_some_and(Value::is_null)
+        || condition.get("minimum").and_then(Value::as_u64) != Some(1)
+        || condition.get("exclude_source").and_then(Value::as_bool) != Some(false)
+    {
+        return Err(LoweringError::native("unsupported defending-player battlefield count"));
+    }
+    let filter = condition.get("predicates_any").and_then(Value::as_array)
+        .filter(|list| list.len() == 1).and_then(|list| list[0].as_object())
+        .ok_or_else(|| LoweringError::native("expected one defending-player predicate"))?;
+    let mut rest = filter.clone();
+    let types = rest.insert("types_any".into(), Value::Array(Vec::new()));
+    let tapped = rest.insert("tapped".into(), Value::Null);
+    let kind = types.as_ref().and_then(Value::as_array)
+        .filter(|list| list.len() == 1).and_then(|list| list[0].as_str());
+    let (card_type, tapped) = match (kind, tapped) {
+        (Some("Land"), Some(Value::Bool(false))) => (CardType::Land, Some(false)),
+        (Some("Artifact"), Some(Value::Null)) => (CardType::Artifact, None),
+        (Some("Enchantment"), Some(Value::Null)) => (CardType::Enchantment, None),
+        _ => return Err(LoweringError::native("unsupported defending-player permanent filter")),
+    };
+    if !is_default_declaration_predicate(&rest, false, false) {
+        return Err(LoweringError::native("unrepresented defending-player predicate rider"));
+    }
+    self_declaration_ability(ctx.schema_version, DeclarationRestriction::CantBeBlockedWhileDefendingPlayerControls {
+        predicates_any: vec![ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![card_type],
+            tapped,
+            ..ObjectPredicate::default()
+        }],
+        minimum: 1,
+        blocker_filter: None,
+    })
+}
+
 fn lower_public_state_evasion_as_long_as(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
@@ -3599,6 +3732,79 @@ fn lower_public_state_evasion_as_long_as(
         .get("condition")
         .and_then(Value::as_object)
         .ok_or_else(|| LoweringError::native("conditional evasion condition must be an object"))?;
+    if val.len() == 12 {
+        let captured = &val["condition"];
+        let scope = ZoneScope::Controller;
+        let threshold = match cond.get("kind").and_then(Value::as_str) {
+            Some("controller_draw_count_at_least") if captured == &serde_json::json!({
+                "kind": "controller_draw_count_at_least", "amount": 2,
+                "schema_version": 1, "counter_name": null
+            }) => Some((TurnMetric::CardsDrawn { scope }, 2)),
+            Some("controller_instant_sorcery_cast_count_at_least") if captured == &serde_json::json!({
+                "kind": "controller_instant_sorcery_cast_count_at_least", "amount": 1,
+                "schema_version": 1, "counter_name": null
+            }) => Some((TurnMetric::InstantOrSorcerySpellsCast { scope }, 1)),
+            _ => None,
+        };
+        if let Some((metric, minimum)) = threshold {
+            return conditional_self_declaration_ability(ctx.schema_version, PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(metric),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                minimum,
+            }, DeclarationRestriction::CantBeBlocked);
+        }
+        if captured == &serde_json::json!({
+            "kind": "query_count_at_least", "schema_version": 2, "amount": 7,
+            "counter_name": null, "predicate": null,
+            "quantity": {
+                "schema_version": 2, "scope": "controller_zone", "reduction": "object_count",
+                "counter_name": null, "exclude_attached_object": false, "exclude_source": false,
+                "mana_colors": [], "multiplier": 1, "offset": 0,
+                "query": {
+                    "colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null,
+                    "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+                    "known_to_actor": null, "owner": null, "subtypes_all": [], "supertypes_all": [],
+                    "tapped": null, "token": false, "types_all": [], "types_any": [], "zones": ["graveyard"]
+                }
+            }
+        }) {
+            let (quantity, minimum) = lower_public_state_query_quantity(cond, "graveyard evasion")?;
+            return conditional_self_declaration_ability(ctx.schema_version, PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source, quantity, minimum,
+            }, DeclarationRestriction::CantBeBlocked);
+        }
+        if captured == &serde_json::json!({
+            "kind": "source_matches_query", "schema_version": 2, "counter_name": null,
+            "quantity": null, "amount": null,
+            "predicate": {
+                "colorless": null, "colors_all": [], "colors_any": [], "controller": null,
+                "exclude_ref": null, "excluded_subtypes": [], "excluded_types": [],
+                "include_phased_out": false, "keywords_all": [], "known_to_actor": null, "owner": null,
+                "state_predicate": {
+                    "attacking": null, "blocking": null, "counter_name": null, "enchanted": true,
+                    "entered_this_turn": false, "equipped": null, "minimum_counter_count": null,
+                    "modified": null, "monstrous": null, "tapped": null
+                },
+                "subtypes_all": [], "subtypes_any": [], "supertypes_all": [], "tapped": null,
+                "token": null, "types_all": [], "types_any": [], "zones": ["battlefield"]
+            }
+        }) {
+            return conditional_self_declaration_ability(ctx.schema_version, PublicCondition::ObjectMatches {
+                subject: ConditionSubject::Source,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    state_predicate: Some(ObjectStatePredicate {
+                        enchanted: Some(true), ..ObjectStatePredicate::default()
+                    }),
+                    ..ObjectPredicate::default()
+                },
+            }, DeclarationRestriction::CantBeBlocked);
+        }
+    }
     if cond.get("kind").and_then(Value::as_str)
         != Some("controller_noncreature_spell_cast_count_at_least")
         || !cond.get("counter_name").is_none_or(Value::is_null)
@@ -3765,6 +3971,10 @@ fn lower_declaration_restriction_fragment(
     template_id: Option<&str>,
 ) -> LoweringResult<AbilityKind> {
     match template_id {
+        Some(template @ (ATTACK_ONLY_ALONE | ATTACKED_PLAYER_THIS_TURN | OTHER_DECLARATIONS_MINIMUM
+            | GLOBAL_ONE_ATTACK | GLOBAL_TWO_ATTACK | GLOBAL_ONE_BLOCK | GLOBAL_TWO_BLOCK
+            | ATTACHED_CONTROLLER_ATTACK | ATTACHED_CONTROLLER_BLOCK)) =>
+            lower_participation_rule(ctx, val, template),
         Some(TEMPLATE_POWER_EVASION) => lower_blocker_stat_evasion(ctx, val),
         Some(TEMPLATE_SOURCE_STAT_EVASION) => {
             lower_source_stat_evasion(ctx, val, TEMPLATE_SOURCE_STAT_EVASION)
@@ -3847,6 +4057,7 @@ fn lower_declaration_restriction_fragment(
             lower_cast_noncreature_attack_unless(ctx, val)
         }
         Some(TEMPLATE_CAST_CREATURE_ATTACK_UNLESS) => lower_cast_creature_attack_unless(ctx, val),
+        Some(TEMPLATE_DEFENDER_EVASION) => lower_defender_evasion(ctx, val),
         Some(TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS) => {
             lower_public_state_evasion_as_long_as(ctx, val)
         }
@@ -4545,14 +4756,22 @@ pub fn lower_declaration_restriction(
                 "source_block_pair requires strictly { kind, schema_version: 1 } or { kind, schema_version: 2, required: true }",
             ));
         }
-        let role = if required { "requirement" } else { "prohibition" };
-        return Err(LoweringError::native(format!(
-            "source_block_pair ({role}) requires a duration-bound directed (attacker, blocker) runtime declaration rule"
-        )));
+        return Ok(DeclarationRestriction::SourceBlockPair { required });
     }
 
     let restriction: DeclarationRestriction = serde_json::from_value(raw.clone())
         .map_err(|err| LoweringError::native(format!("invalid declaration restriction: {err}")))?;
+    if matches!(restriction,
+        DeclarationRestriction::AttackOnlyAlone
+        | DeclarationRestriction::RequiresTwoOtherAttackers
+        | DeclarationRestriction::RequiresTwoOtherBlockers
+        | DeclarationRestriction::CantAttackSamePlayerThisTurn
+        | DeclarationRestriction::CantBlockSourceControllerCreatures
+        | DeclarationRestriction::MaxTotalAttackers { .. }
+        | DeclarationRestriction::MaxTotalBlockers { .. })
+    {
+        return Err(LoweringError::native("participation template cannot be granted as a temporary restriction"));
+    }
     validate_restriction(restriction, schema_version)
 }
 
@@ -5344,6 +5563,112 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[test]
+    fn participation_templates_bind_scope_action_count_and_condition() {
+        use DeclarationRestriction as Rule;
+        let (record, program) = make_record();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let older = LoweringContext::new(&record, &program, 5);
+        for (template, action, scope, count, rule) in [
+            (ATTACK_ONLY_ALONE, "attack", "self", 1, Rule::AttackOnlyAlone),
+            (OTHER_DECLARATIONS_MINIMUM, "attack", "self", 3, Rule::RequiresTwoOtherAttackers),
+            (OTHER_DECLARATIONS_MINIMUM, "block", "self", 3, Rule::RequiresTwoOtherBlockers),
+            (ATTACKED_PLAYER_THIS_TURN, "attack", "self", 0, Rule::CantAttackSamePlayerThisTurn),
+            (GLOBAL_ONE_ATTACK, "attack", "global", 1, Rule::MaxTotalAttackers { maximum: 1 }),
+            (GLOBAL_TWO_ATTACK, "attack", "global", 2, Rule::MaxTotalAttackers { maximum: 2 }),
+            (GLOBAL_ONE_BLOCK, "block", "global", 1, Rule::MaxTotalBlockers { maximum: 1 }),
+            (GLOBAL_TWO_BLOCK, "block", "global", 2, Rule::MaxTotalBlockers { maximum: 2 }),
+            (ATTACHED_CONTROLLER_ATTACK, "attack", "attached", 0, Rule::CantAttackSourceController),
+            (ATTACHED_CONTROLLER_BLOCK, "block", "attached", 0, Rule::CantBlockSourceControllerCreatures),
+        ] {
+            let condition = if template == ATTACKED_PLAYER_THIS_TURN {
+                json!({"kind":"turn_history", "fact":"attacked_player", "player":null})
+            } else { Value::Null };
+            let mut ab = static_ability("oracle-1", template, action, scope,
+                empty_pred(Value::Null, json!([])), empty_pred(Value::Null, json!([])), condition, true);
+            let value = &mut ab.handlers[0]["fragment"]["value"];
+            value["count"] = json!(count);
+            value["mode"] = json!(match count {
+                0 => "prohibit",
+                3 => "minimum_total_selections",
+                _ => "maximum_total_selections",
+            });
+            if scope == "attached" {
+                value["option_relation"] = json!("source_controller");
+                value["includes_planeswalkers"] = json!(action == "attack");
+            }
+            let Some(AbilityKind::QualifiedContinuous { modifier }) =
+                lower_combat_restriction(&ctx, &ab).unwrap() else { panic!("expected a declaration rule") };
+            let wire = serde_json::to_value(&rule).unwrap();
+            if template != ATTACHED_CONTROLLER_ATTACK {
+                assert!(lower_declaration_restriction(&wire, 6).is_err());
+            }
+            assert_eq!(modifier.declaration_rules, vec![rule]);
+            assert!(matches!((scope, modifier.base.recipients),
+                ("self", RecipientBinding::SourceObject { .. })
+                | ("global", RecipientBinding::Battlefield { .. })
+                | ("attached", RecipientBinding::AttachedObject { .. })));
+            assert!(lower_combat_restriction(&older, &ab).is_err());
+            for (key, bad) in [
+                ("count", json!(count + 1)),
+                ("declarations", json!(["attack", "block"])),
+                ("condition", json!({"kind":"turn_history", "fact":"attacked_player", "player":"$controller"})),
+                ("scope", json!("any")), ("extra", json!(1)),
+            ] {
+                let mut malformed = ab.clone();
+                malformed.handlers[0]["fragment"]["value"][key] = bad;
+                assert!(lower_combat_restriction(&ctx, &malformed).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn combined_not_alone_requires_both_declarations_and_exact_count() {
+        let (record, program) = make_record();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ability = static_ability(
+            "oracle-1",
+            TEMPLATE_ATTACK_BLOCK_NOT_ALONE,
+            "attack",
+            "self",
+            empty_pred(json!(null), json!([])),
+            empty_pred(json!(null), json!([])),
+            Value::Null,
+            true,
+        );
+        ability.coverage = COVERAGE_PARTICIPATION.iter().map(|s| (*s).into()).collect();
+        let value = &mut ability.handlers[0]["fragment"]["value"];
+        value["declarations"] = json!(["attack", "block"]);
+        value["mode"] = json!("minimum_total_selections");
+        value["count"] = json!(2);
+        let Some(AbilityKind::QualifiedContinuous { modifier }) =
+            lower_combat_restriction(&ctx, &ability).unwrap()
+        else {
+            panic!("missing participation modifier");
+        };
+        assert_eq!(
+            modifier.declaration_rules,
+            vec![
+                DeclarationRestriction::RequiresAnotherAttacker,
+                DeclarationRestriction::RequiresAnotherBlocker,
+            ]
+        );
+        let v5 = LoweringContext::new(&record, &program, 5);
+        assert!(lower_combat_restriction(&v5, &ability).is_err());
+        for (field, replacement) in [
+            ("declarations", json!(["attack_or_block"])),
+            ("declarations", json!(["attack"])),
+            ("declarations", json!(["block", "attack"])),
+            ("declarations", json!(["attack", "attack"])),
+            ("count", json!(3)),
+            ("extra", json!(true)),
+        ] {
+            let mut bad = ability.clone();
+            bad.handlers[0]["fragment"]["value"][field] = replacement;
+            assert!(lower_combat_restriction(&ctx, &bad).is_err());
+        }
     }
 
     #[test]
@@ -6704,20 +7029,12 @@ mod tests {
             );
         }
 
-        // Valid v1 prohibition and v2 requirement are distinguished and fail at the missing
-        // directed pair runtime variant (never conflating must-block with cannot-block).
-        let err_prohibit = lower_declaration_restriction(&prohibition, 6)
-            .expect_err("awaiting directed runtime rule");
-        assert!(
-            err_prohibit.to_string().contains("source_block_pair (prohibition)"),
-            "unexpected prohibition error: {err_prohibit}"
-        );
-        let err_require = lower_declaration_restriction(&requirement, 6)
-            .expect_err("awaiting directed runtime rule");
-        assert!(
-            err_require.to_string().contains("source_block_pair (requirement)"),
-            "unexpected requirement error: {err_require}"
-        );
+        for (spec, required) in [(&prohibition, false), (&requirement, true)] {
+            assert_eq!(
+                lower_declaration_restriction(spec, 6).unwrap(),
+                DeclarationRestriction::SourceBlockPair { required }
+            );
+        }
 
         // Adjacent allowed block restrictions remain unaffected.
         assert_eq!(
@@ -6926,6 +7243,159 @@ mod tests {
             }),
         );
         assert!(lower_combat_restriction(&ctx_v6, &relic_golem).is_err());
+    }
+
+    #[test]
+    fn conditional_evasion_checks_defender_and_live_controller_predicates() {
+        let (record, program) = make_record();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let older = LoweringContext::new(&record, &program, 5);
+        let make = |template: &str, cond: Value| static_ability(
+            "oracle-1", template, "block", "source_option",
+            empty_pred(Value::Null, json!([])), empty_pred(Value::Null, json!([])), cond, true,
+        );
+        for (name, kind, tapped) in [
+            ("Artifact", CardType::Artifact, None),
+            ("Enchantment", CardType::Enchantment, None),
+            ("Land", CardType::Land, Some(false)),
+        ] {
+            let mut filter = empty_pred(Value::Null, json!([]));
+            filter["types_any"] = json!([name]);
+            filter["tapped"] = json!(tapped);
+            let cond = json!({
+                "kind":"battlefield_count", "player":"defending_player", "minimum":1,
+                "maximum":null, "exclude_source":false, "compare_player":null, "predicates_any":[filter]
+            });
+            let ab = make(TEMPLATE_DEFENDER_EVASION, cond.clone());
+            let Some(AbilityKind::QualifiedContinuous { modifier }) =
+                lower_combat_restriction(&ctx, &ab).unwrap() else { panic!("missing rule") };
+            assert_eq!(modifier.declaration_rules, vec![DeclarationRestriction::CantBeBlockedWhileDefendingPlayerControls {
+                predicates_any: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_all: vec![kind], tapped, ..ObjectPredicate::default()
+                }],
+                minimum: 1, blocker_filter: None,
+            }]);
+            assert!(lower_combat_restriction(&older, &ab).is_err());
+            for (field, replacement) in [("player", json!("opponent")), ("minimum", json!(2)), ("extra", json!(false))] {
+                let mut wrong = cond.clone();
+                wrong[field] = replacement;
+                assert!(lower_combat_restriction(&ctx, &make(TEMPLATE_DEFENDER_EVASION, wrong)).is_err());
+            }
+            let mut wrong = cond;
+            wrong["predicates_any"][0]["tapped"] = json!(true);
+            assert!(lower_combat_restriction(&ctx, &make(TEMPLATE_DEFENDER_EVASION, wrong)).is_err());
+        }
+        for (cond, minimum) in [
+            (json!({"amount":2,"counter_name":null,"kind":"controller_draw_count_at_least","schema_version":1}), 2),
+            (json!({"amount":1,"counter_name":null,"kind":"controller_instant_sorcery_cast_count_at_least","schema_version":1}), 1),
+            (json!({
+                "amount": 7,
+                "counter_name": null,
+                "kind": "query_count_at_least",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "mana_colors": [],
+                    "multiplier": 1,
+                    "offset": 0,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": false,
+                        "types_all": [],
+                        "types_any": [],
+                        "zones": [
+                            "graveyard"
+                        ]
+                    },
+                    "reduction": "object_count",
+                    "schema_version": 2,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 2
+            }), 7),
+            (json!({
+                "amount": null,
+                "counter_name": null,
+                "kind": "source_matches_query",
+                "predicate": {
+                    "colorless": null,
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_subtypes": [],
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "state_predicate": {
+                        "attacking": null,
+                        "blocking": null,
+                        "counter_name": null,
+                        "enchanted": true,
+                        "entered_this_turn": false,
+                        "equipped": null,
+                        "minimum_counter_count": null,
+                        "modified": null,
+                        "monstrous": null,
+                        "tapped": null
+                    },
+                    "subtypes_all": [],
+                    "subtypes_any": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": [],
+                    "types_any": [],
+                    "zones": [
+                        "battlefield"
+                    ]
+                },
+                "quantity": null,
+                "schema_version": 2
+            }), 0),
+        ] {
+            let ab = make(TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS, cond.clone());
+            let Some(AbilityKind::QualifiedContinuous { modifier }) =
+                lower_combat_restriction(&ctx, &ab).unwrap() else { panic!("missing rule") };
+            assert_eq!(modifier.declaration_rules, vec![DeclarationRestriction::CantBeBlocked]);
+            match modifier.condition.unwrap() {
+                PublicCondition::QuantityAtLeast { minimum: n, quantity, .. } => {
+                    assert_eq!(minimum, n);
+                    match minimum {
+                        2 => assert!(matches!(quantity.domain, QueryDomain::TurnHistory(TurnMetric::CardsDrawn { scope: ZoneScope::Controller }))),
+                        1 => assert!(matches!(quantity.domain, QueryDomain::TurnHistory(TurnMetric::InstantOrSorcerySpellsCast { scope: ZoneScope::Controller }))),
+                        7 => {
+                            assert_eq!(quantity.domain, QueryDomain::Graveyard { scope: ZoneScope::Controller });
+                            assert_eq!(quantity.predicate.token, Some(false));
+                        }
+                        _ => panic!("unexpected threshold"),
+                    }
+                }
+                PublicCondition::ObjectMatches { predicate, .. } if minimum == 0 => {
+                    assert_eq!(predicate.state_predicate.unwrap().enchanted, Some(true));
+                }
+                _ => panic!("unexpected condition"),
+            }
+            assert!(lower_combat_restriction(&older, &ab).is_err());
+            let mut wrong = cond;
+            wrong["amount"] = json!(3);
+            assert!(lower_combat_restriction(&ctx, &make(TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS, wrong)).is_err());
+        }
     }
 
     #[test]

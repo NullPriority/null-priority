@@ -4,7 +4,7 @@ use super::context::keyword_from_name;
 use super::input::{CardProgram, CardRecord};
 use super::{AbilityFinding, CardProjection, CardStatus, lower_card_record};
 use _np_rules_native::game::artifacts::projection::{
-    self, ProjectionCardSlots, ProjectionSlotRepresentation, ProjectionSourceSlot,
+    self, DerivativeAbilityKind, ProjectionCardSlots, ProjectionSlotRepresentation, ProjectionSourceSlot,
     ProjectionSourceSlotReceipt,
 };
 use _np_rules_native::game::artifacts::{
@@ -41,12 +41,15 @@ pub struct ProgramMetadata {
     /// Derived independently from the physical front's printed cost before
     /// receipt emission. Never infer X multiplicity from the lowered spell.
     pub printed_front_x: Option<(String, artifacts::ManaCost, u16)>,
+    multikicker_price: Option<(String, u32, artifacts::ManaCost)>,
+    nonlegendary_partner: Option<(String, u32, String)>,
     pub compiler_version: Option<String>,
     pub schema_version: Option<u16>,
     pub capability_profile: Option<String>,
     pub capability_registry_fingerprint: Option<String>,
     pub stock_preflight_program_fingerprint: Option<String>,
     pub token_trigger: Option<TokenTriggerSource>,
+    pub derivative_abilities: Vec<DerivativeAbilitySource>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -55,6 +58,17 @@ pub struct TokenTriggerSource {
     parent: String,
     token: String,
     amount: i32,
+    wire_sha256: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DerivativeAbilitySource {
+    key: String,
+    face: String,
+    line: u32,
+    parent: String,
+    token: String,
+    child: DerivativeAbilityKind,
     wire_sha256: String,
 }
 
@@ -720,7 +734,10 @@ fn extract_program_metadata(program: &Value) -> ProgramMetadata {
     ProgramMetadata {
         compiler_version: non_empty_string_field(Some(program), "compiler_version"),
         printed_front_x: None,
+        multikicker_price: None,
+        nonlegendary_partner: None,
         token_trigger: None,
+        derivative_abilities: Vec::new(),
         schema_version: program
             .get("schema_version")
             .and_then(Value::as_u64)
@@ -896,6 +913,118 @@ fn token_trigger_source(input: &ProjectionInput, projected: &CardProjection, ver
     })
 }
 
+fn derivative_ability_sources(
+    input: &ProjectionInput,
+    projected: &CardProjection,
+    version: u16,
+) -> Vec<DerivativeAbilitySource> {
+    let Some(card) = projected.card.as_ref() else { return vec![] };
+    if version != 6 || card.token || card.id != input.record.oracle_id
+        || card.id != input.program.oracle_id
+    {
+        return vec![];
+    }
+    let ctx = super::context::LoweringContext::new(&input.record, &input.program, version);
+    projected.derivatives.iter().flat_map(|token| {
+        derivative_creator_sources(input, card, &ctx, token).unwrap_or_default()
+    }).collect()
+}
+
+fn derivative_creator_sources(
+    input: &ProjectionInput,
+    card: &CardDefinition,
+    ctx: &super::context::LoweringContext<'_>,
+    token: &TokenDefinition,
+) -> Option<Vec<DerivativeAbilitySource>> {
+    use DerivativeAbilityKind::{EquipmentEquip, EquipmentStatic, Triggered};
+    let mut parents = input.program.abilities.iter().filter(|ab| ab.key == token.parent_ability);
+    let parent = parents.next()?;
+    let face = parent.resolved_face_id()?;
+    let parent_line = parent.source_line()?;
+    if parents.next().is_some() || token.parent_card != card.id || token.instruction_path.is_some()
+        || parent.key != format!("{}:{}", card.id, parent.ability_id)
+    {
+        return None;
+    }
+    let abilities = match &card.secondary_face {
+        Some(secondary) if secondary.face_id == face => &secondary.abilities,
+        _ if projection::primary_slot_face(card, ctx.schema_version).ok()? == face => &card.abilities,
+        _ => return None,
+    };
+    let creator = abilities.iter().find(|ability| ability.id == parent.key)?;
+    let root = Triggered.creator_root(creator, &token.id)
+        .or_else(|| EquipmentStatic.creator_root(creator, &token.id))?;
+    let creation = parent.effects.get(root)?;
+    let fragments = creation.pointer("/characteristics/ability_fragments")?.as_array()?;
+    let roles: &[DerivativeAbilityKind] = match fragments.as_slice() {
+        [fragment] if fragment["kind"] == "granted_triggered" => &[Triggered],
+        [component, equip] if component["kind"] == "static_component"
+            && equip["kind"] == "granted_activated" => &[EquipmentStatic, EquipmentEquip],
+        _ => return None,
+    };
+    if parent.effects.len() != creator.instructions.len()
+        || creation["op"] != "create_token" || creation["controller"] != "$controller"
+        || !roles.iter().all(|role| role.creator_root(creator, &token.id) == Some(root))
+    {
+        return None;
+    }
+    let parent_span = &parent.provenance["source_span"];
+    let mut sources = Vec::new();
+    for (&child, fragment) in roles.iter().zip(fragments) {
+        let value = &fragment["value"];
+        let key = value["semantic_key"].as_str()?;
+        let mut siblings = input.program.abilities.iter().filter(|ab| ab.key == key);
+        let sibling = siblings.next()?;
+        let line = sibling.source_line()?;
+        let span = &sibling.provenance["source_span"];
+        let expected_event = match child {
+            Triggered => value["event"].as_str()?,
+            EquipmentStatic => "characteristics.evaluate",
+            EquipmentEquip => "activate",
+        };
+        if siblings.next().is_some()
+            || !child.parent_line_matches(creator, parent_line, line)
+            || sibling.resolved_face_id() != Some(face) || sibling.active_zone != "battlefield"
+            || sibling.event != expected_event || sibling.provenance["granted_only"] != true
+            || sibling.trust_level != "trusted" || sibling.requires_arbiter
+            || sibling.ability_id != child.source_ability_id(face, line)
+            || key != format!("{}:{}", card.id, sibling.ability_id)
+            || span["start"].as_u64()? < parent_span["start"].as_u64()?
+            || span["end"].as_u64()? != parent_span["end"].as_u64()?
+            || (line == parent_line && span != parent_span)
+            || (child != EquipmentStatic && value["ability_id"].as_str()? != sibling.ability_id)
+        {
+            return None;
+        }
+        let index = child.child_index(token, key)?;
+        if token.abilities[index].id == format!("{}:triggered:0", token.id)
+            && (sibling.effects != [serde_json::json!({"op":"life","delta":1,"player":"$controller"})]
+                || sibling.target_schema.is_some() || sibling.event_condition.is_some()
+                || sibling.trigger_limit.is_some() || sibling.cost_schema.is_some()
+                || !sibling.handlers.is_empty() || !sibling.modes.is_empty())
+        {
+            return None;
+        }
+        sources.push(DerivativeAbilitySource {
+            key: key.into(), face: face.into(), line, parent: parent.key.clone(),
+            token: token.id.clone(), child,
+            wire_sha256: projection::canonical_json_sha256(&token.abilities[index], "").ok()?,
+        });
+    }
+    // Re-enter the same instruction lowering used by the creator, with its
+    // original operand and declared target roles. Both emitted wire bodies
+    // must match the retained projection.
+    let creator_ctx = ctx.for_ability(parent).ok()?.for_instruction(root);
+    let mut derivatives = Vec::new();
+    let expected = super::instructions::lower_instruction_with_groups(
+        &creator_ctx, creation, &creator.targets, &creator.target_groups, &mut derivatives,
+    ).ok()?;
+    if expected != creator.instructions[root] || derivatives.as_slice() != std::slice::from_ref(token) {
+        return None;
+    }
+    Some(sources)
+}
+
 fn printed_front_x(input: &ProjectionInput, version: u16) -> Option<(String, artifacts::ManaCost, u16)> {
     let [front] = input.program.faces.as_slice() else { return None };
     let printed = input.record.mana_cost.as_deref()?;
@@ -911,6 +1040,44 @@ fn printed_front_x(input: &ProjectionInput, version: u16) -> Option<(String, art
     (units > 0).then(|| (input.record.oracle_id.clone(), ordinary, units))
 }
 
+fn front_static_source<'a>(input: &'a ProjectionInput, template: &str, version: u16)
+    -> Option<(&'a super::input::FaceIR, &'a super::input::AbilityIR, u32)>
+{
+    let [front] = input.program.faces.as_slice() else { return None };
+    if version != 6 || input.record.layout != "normal" || !input.record.faces.is_empty()
+        || input.program.oracle_id != input.record.oracle_id || front.face_id != "front"
+    {
+        return None;
+    }
+    let mut sources = input.program.abilities.iter().filter(|ability| ability.template_id() == Some(template));
+    let source = sources.next()?;
+    let line = source.source_line().filter(|line| *line != 0)?;
+    (sources.next().is_none() && source.resolved_face_id() == Some("front")
+        && source.ability_id == format!("static:front:n{line}")
+        && source.key == format!("{}:{}", input.record.oracle_id, source.ability_id))
+        .then_some((front, source, line))
+}
+
+fn verified_multikicker_price(input: &ProjectionInput, version: u16)
+    -> Option<(String, u32, artifacts::ManaCost)>
+{
+    let (front, source, line) = front_static_source(input, "fixed-mana-multikicker-v1", version)?;
+    let ctx = super::LoweringContext::new(&input.record, &input.program, version).with_face(front);
+    let addon = super::costs::repeatable_addon(&ctx, source).ok()??;
+    Some((source.key.clone(), line, addon.mana))
+}
+
+fn verified_partner_source(input: &ProjectionInput, version: u16) -> Option<(String, u32, String)> {
+    let (_, source, line) = front_static_source(input, "commander-pairing-eligibility-v1", version)?;
+    if source.event != "game.setup" || source.active_zone != "all"
+        || source.capability_dependencies != ["format.commander.pairing.partner_with"]
+    {
+        return None;
+    }
+    let name = super::parse_partner_with_handler(source, &input.record.name).ok()?;
+    Some((source.key.clone(), line, name))
+}
+
 fn project_one_full(
     input: &ProjectionInput,
     metadata: ProgramMetadata,
@@ -920,7 +1087,10 @@ fn project_one_full(
         lower_card_record(&input.record, &input.program, options.schema_version);
     let mut metadata = metadata;
     metadata.printed_front_x = printed_front_x(input, options.schema_version);
+    metadata.multikicker_price = verified_multikicker_price(input, options.schema_version);
+    metadata.nonlegendary_partner = verified_partner_source(input, options.schema_version);
     metadata.token_trigger = token_trigger_source(input, &projection, options.schema_version);
+    metadata.derivative_abilities = derivative_ability_sources(input, &projection, options.schema_version);
     let mut status = projection.status;
     let mut card_issue = projection.card_issue;
     let mut strict_issues = Vec::new();
@@ -1549,6 +1719,89 @@ fn cycling_companion<'a>(
         .then_some(host.key.as_str())
 }
 
+/// Stock checked these source lines once. Bind each known production to its
+/// full native composition without fabricating additional finding rows.
+fn checked_static_composition(finding: &AbilityFinding) -> Option<projection::StaticComposition> {
+    use projection::StaticComposition::*;
+    let (event, zone, native, composition, handlers, caps):
+        (&str, &str, &str, _, &[&str], &[&str]) = match finding.template_id.as_deref()? {
+        "attached-object-untap-activation-prohibition-v1" => (
+            "activation.permission", "battlefield", "attached_activation_rule", AttachedActivationAndUntap,
+            &["restriction.activation.fixed-public.v1"],
+            &["activation.restriction.fixed_public_query", "untap.step.static_participation"]),
+        "attached-static-untap-restraint-v1" if finding.native_kind.as_deref() == Some("continuous") => (
+            "characteristics.evaluate", "battlefield", "continuous", AttachedStatsAndUntap,
+            &["continuous.attached.fixed-characteristics.v1", "ability.static.attached-untap-restraint.v1"],
+            &["continuous.attached.fixed_characteristics", "untap.permission.attached_static_restraint",
+              "untap.step.static_participation"]),
+        "attached-static-untap-restraint-v1" => (
+            "characteristics.evaluate", "battlefield", "qualified_continuous", AttachedAbilityRemovalAndUntap,
+            &["continuous.characteristics.fixed-public-setting.v1", "ability.static.attached-untap-restraint.v1"],
+            &["continuous.characteristics.fixed_public_setting", "untap.permission.attached_static_restraint",
+              "untap.step.static_participation"]),
+        "static-fixed-target-prohibition-v1" => (
+            "characteristics.evaluate", "battlefield", "continuous", AttachedStatsAndSpellProhibition,
+            &["continuous.attached.fixed-characteristics.v1", "ability.static.target-prohibition.v1"],
+            &["continuous.attached.fixed_characteristics", "target.prohibition.fixed_source_quality"]),
+        "static-attached-restraint-rules-v2" => (
+            "characteristics.evaluate", "battlefield", "qualified_continuous", AttachedCombatAndActivation,
+            &["ability.static.declaration-restriction-component.v1", "ability.static.attached-activation-rule.v1"],
+            &["activation.restriction.attached_static_rule", "combat.declaration.typed_components"]),
+        "static-toughness-assignment-composition-v1" if finding.native_kind.as_deref() == Some("continuous") => (
+            "characteristics.evaluate", "battlefield", "continuous", AttachedToughnessAssignment,
+            &["continuous.attached.fixed-characteristics.v1", "ability.static.toughness-assignment.v1"],
+            &["combat.damage.assignment.toughness", "continuous.attached.fixed_characteristics"]),
+        "static-toughness-assignment-composition-v1" => (
+            "characteristics.evaluate", "battlefield", "qualified_continuous", DefenderToughnessAssignment,
+            &["continuous.ability.fixed-query-grant.v1", "ability.static.toughness-assignment.v1"],
+            &["combat.attack.defender_permission", "combat.damage.assignment.toughness",
+              "continuous.ability.fixed_query_grant"]),
+        "controller-player-human-hexproof-v1" => (
+            "characteristics.evaluate", "battlefield", "controller_player_target_protection", PlayerAndHumanHexproof,
+            &["ability.static.controller-player-target-protection.v1", "continuous.ability.fixed-query-keyword-grant.v1"],
+            &["continuous.ability.fixed_query_keyword_grant", "target.player.static_hexproof_shroud",
+              "target.protection.hexproof_permanent"]),
+        "controller-player-planeswalker-creature-hexproof-v1" => (
+            "characteristics.evaluate", "battlefield", "controller_player_target_protection",
+            PlayerAndPlaneswalkerCreatureHexproof,
+            &["ability.static.controller-player-target-protection.v1", "continuous.ability.fixed-query-keyword-grant.v1",
+              "continuous.ability.fixed-query-keyword-grant.v1"],
+            &["continuous.ability.fixed_query_keyword_grant", "target.player.static_hexproof_shroud",
+              "target.protection.hexproof_permanent"]),
+        "read-ahead-saga-entry-choice-v1" => (
+            "zone.change", "all", "entry", ReadAheadLore, &["replacement.entry.read-ahead.v1"],
+            &["counter.producer.saga_lore", "state_based.saga_final_chapter"]),
+        _ => return None,
+    };
+    (finding.event == event && finding.active_zone == zone
+        && finding.native_kind.as_deref() == Some(native)
+        && finding.handler_ids.iter().map(String::as_str).eq(handlers.iter().copied())
+        && finding.capabilities.iter().map(String::as_str).eq(caps.iter().copied())
+        && finding.effect_ops.is_empty() && finding.native_ops.is_empty() && finding.keywords.is_empty()
+        && finding.qualified_keyword_tags.is_empty() && finding.nonfunctional_ability_word.is_none()
+        && finding.reason.is_none())
+        .then_some(composition)
+}
+
+fn printed_combat_keyword(finding: &AbilityFinding) -> Option<projection::PrintedCombatKeyword> {
+    use projection::PrintedCombatKeyword::{Bushido, Dethrone, Melee, Mentor, Training};
+    let [tag] = finding.qualified_keyword_tags.as_slice() else { return None; };
+    let (keyword, handler, capability, operation) = match tag.as_str() {
+        "bushido" => (Bushido, "ability.trigger.bushido.v1", "combat.trigger.bushido", "modify_source"),
+        "dethrone" => (Dethrone, "ability.trigger.dethrone.v1", "counter.producer.dethrone", "add_source_counters"),
+        "melee" => (Melee, "ability.trigger.melee.v1", "combat.trigger.melee", "modify_source_per_distinct_defending_player"),
+        "mentor" => (Mentor, "ability.trigger.mentor.v1", "counter.producer.mentor", "add_counters"),
+        "training" => (Training, "ability.trigger.training.v1", "counter.producer.training", "add_source_counters"),
+        _ => return None,
+    };
+    (finding.template_id.as_deref() == Some("printed-keyword-list-v1")
+        && finding.native_kind.as_deref() == Some("triggered")
+        && finding.event == "continuous" && finding.active_zone == "battlefield"
+        && finding.handler_ids == [handler] && finding.capabilities == [capability]
+        && finding.native_ops == [operation] && finding.effect_ops.is_empty()
+        && finding.keywords.is_empty()).then_some(keyword)
+}
+
 fn build_card_slots_for_projection(
     card: &CardDefinition,
     findings: &[AbilityFinding],
@@ -1582,6 +1835,7 @@ fn build_card_slots_for_projection(
     let goad_findings = attached_goad_slots(card, findings, schema_version)?;
     let findings = goad_findings.as_ref();
     let mut slots = Vec::with_capacity(findings.len());
+    let mut printed_x_claimed = false;
 
     for finding in findings {
         if finding.status != CardStatus::Lowered {
@@ -1624,24 +1878,115 @@ fn build_card_slots_for_projection(
         }
         let slot_keywords: Vec<Keyword> = slot_keywords_set.into_iter().collect();
 
-        // This source consumes the printed X. The implicit spell itself is
-        // not a CardProgram ability, so it must not invent a second source key.
-        if let Some((oracle_id, printed_mana, x_units)) = &metadata.printed_front_x
-            && oracle_id == &card.id && face_id == "front"
-            && finding.native_kind.as_deref() == Some("entry")
-            && finding.template_id.as_deref() == Some("dynamic-self-entry-counter-v1")
-            && finding.handler_ids.as_slice() == ["replacement.zone.dynamic-self-entry-counter.v1"]
-            && finding.capabilities.as_slice() == ["counter.producer.dynamic_self_entry"]
-            && finding.event == "zone.change" && finding.active_zone == "all"
-            && finding.key == format!("{}:{}", card.id, finding.ability_id)
+        let digest = |ability: &artifacts::AbilityDefinition| -> Result<String, String> {
+            let raw = serde_json::to_value(ability).map_err(|error| error.to_string())?;
+            projection::canonical_json_sha256(&raw, "").map_err(|error| error.to_string())
+        };
+        if schema_version == 6 && face_id == "front"
+            && let Some((key, line, price)) = &metadata.multikicker_price
+            && finding.key == *key && finding.line == Some(*line)
+            && finding.event == "cast.cost" && finding.active_zone == "all"
+            && finding.native_kind.is_none() && finding.native_ops.is_empty()
             && finding.keywords.is_empty() && finding.effect_ops.is_empty()
+            && finding.capabilities == ["casting.multikicker.fixed_mana"]
+            && finding.handler_ids == ["casting.multikicker.fixed-mana.v1"]
+            && let Some(spell) = ability_by_id.get(implicit_spell_id.as_str())
+        {
+            slots.push(ProjectionSourceSlot {
+                key: key.clone(), face_id: face_id.to_owned(), source_line: finding.line,
+                representation: ProjectionSlotRepresentation::RepeatableCastPrice {
+                    ability: spell.id.clone(), price: *price, spell_wire_sha256: digest(spell)?,
+                },
+            });
+            continue;
+        }
+        if schema_version == 6 && face_id == "front" && !card.legendary
+            && let Some((key, line, partner)) = &metadata.nonlegendary_partner
+            && finding.key == *key && finding.line == Some(*line)
+            && finding.event == "game.setup" && finding.active_zone == "all"
+            && finding.native_kind.is_none() && finding.effect_ops.is_empty()
+            && finding.handler_ids == ["ability.static.partner-with.v1"]
+        {
+            let companion = format!("{}:trigger:front:n{line}", card.id);
+            let trigger = ability_by_id.get(companion.as_str()).ok_or_else(||
+                format!("{}: partner-with has no matching entry search", card.id))?;
+            slots.push(ProjectionSourceSlot {
+                key: key.clone(), face_id: face_id.to_owned(), source_line: finding.line,
+                representation: ProjectionSlotRepresentation::NonlegendaryPartnerWith {
+                    companion, partner: partner.clone(), wire_sha256: digest(trigger)?,
+                },
+            });
+            continue;
+        }
+        if schema_version == 6 && face_id == "front" && finding.line.is_some()
+            && finding.native_kind.as_deref() == Some("triggered")
+            && finding.event == "permanent.enter.self" && finding.active_zone == "battlefield"
+            && finding.capabilities.iter().any(|cap| cap == "keyword.squad.fixed_mana_and_discard")
+            && finding.handler_ids.is_empty() && finding.native_ops == ["create_token_copy"]
+            && finding.key == format!("{}:{}", card.id, finding.ability_id)
             && let Some(entry) = ability_by_id.get(finding.key.as_str())
             && let Some(spell) = ability_by_id.get(implicit_spell_id.as_str())
         {
-            let digest = |ability: &artifacts::AbilityDefinition| -> Result<String, String> {
-                let raw = serde_json::to_value(ability).map_err(|error| error.to_string())?;
-                projection::canonical_json_sha256(&raw, "").map_err(|error| error.to_string())
-            };
+            slots.push(ProjectionSourceSlot {
+                key: finding.key.clone(), face_id: face_id.to_owned(), source_line: finding.line,
+                representation: ProjectionSlotRepresentation::DiscardSquadPrice {
+                    wire_sha256: digest(entry)?, spell_wire_sha256: digest(spell)?,
+                },
+            });
+            represented_ids.insert(entry.id.as_str());
+            continue;
+        }
+
+        if let Some(composition) = checked_static_composition(finding)
+            && (composition != projection::StaticComposition::ReadAheadLore
+                || ability_by_id.contains_key(format!("{}:intrinsic-lore", finding.key).as_str()))
+        {
+            let invalid = || format!("{}: static composition differs from checked source {}", card.id, finding.key);
+            let line = finding.line.ok_or_else(invalid)?;
+            if finding.ability_id != format!("static:front:n{line}") {
+                return Err(invalid());
+            }
+            let members = projection::static_composition_members(
+                card, &finding.key, face_id, line, composition, schema_version,
+            ).ok_or_else(invalid)?;
+            let wire_sha256 = members.iter().copied().map(digest)
+                .collect::<Result<Vec<_>, _>>()?;
+            if members.into_iter().any(|ability| !represented_ids.insert(ability.id.as_str())) {
+                return Err(invalid());
+            }
+            slots.push(ProjectionSourceSlot {
+                key: finding.key.clone(), face_id: face_id.to_owned(), source_line: Some(line),
+                representation: ProjectionSlotRepresentation::StaticComposition { composition, wire_sha256 },
+            });
+            continue;
+        }
+
+        // One exact entry source binds the implicit spell's printed X. Further
+        // X consumers retain their own ordinary ability slots and wire digests.
+        if !printed_x_claimed
+            && let Some((oracle_id, printed_mana, x_units)) = &metadata.printed_front_x
+            && oracle_id == &card.id && face_id == "front"
+            && finding.key == format!("{}:{}", card.id, finding.ability_id)
+            && ((finding.native_kind.as_deref() == Some("entry")
+                && finding.event == "zone.change" && finding.active_zone == "all"
+                && finding.keywords.is_empty() && finding.effect_ops.is_empty()
+                && ((finding.template_id.as_deref() == Some("dynamic-self-entry-counter-v1")
+                    && finding.handler_ids == ["replacement.zone.dynamic-self-entry-counter.v1"]
+                    && (finding.capabilities == ["counter.producer.dynamic_self_entry"]
+                        || finding.capabilities == ["casting.payment.mana_unit_counts", "counter.producer.dynamic_self_entry"]))
+                    || (finding.template_id.as_deref() == Some("sunburst-cast-entry-counter-v1")
+                        && finding.handler_ids == ["replacement.zone.sunburst.v1"]
+                        && finding.capabilities == ["counter.producer.sunburst"])))
+                || (finding.native_kind.as_deref() == Some("triggered")
+                    && finding.event == "permanent.enter.self" && finding.active_zone == "battlefield"
+                    && finding.handler_ids.is_empty() && finding.keywords.is_empty()
+                    && finding.capabilities.iter().any(|cap| cap == "quantity_expression.source_entry_x")
+                    && ((finding.effect_ops == ["damage"] && finding.native_ops == ["damage_amount"])
+                        || (finding.effect_ops == ["place_counters"]
+                            && finding.native_ops == ["counter_enchanted_permanent_by_entry_x"]))))
+            && let Some(entry) = ability_by_id.get(finding.key.as_str())
+            && let Some(spell) = ability_by_id.get(implicit_spell_id.as_str())
+        {
             slots.push(ProjectionSourceSlot {
                 key: finding.key.clone(),
                 face_id: face_id.to_owned(),
@@ -1654,6 +1999,7 @@ fn build_card_slots_for_projection(
                 },
             });
             represented_ids.insert(entry.id.as_str());
+            printed_x_claimed = true;
             continue;
         }
         let key = finding.key.as_str();
@@ -1713,6 +2059,22 @@ fn build_card_slots_for_projection(
                 representation: ProjectionSlotRepresentation::TokenGrantedTrigger {
                     parent: proof.parent.clone(), token: proof.token.clone(),
                     amount: proof.amount, wire_sha256: proof.wire_sha256.clone(),
+                },
+            });
+        } else if let Some(proof) = metadata.derivative_abilities.iter().find(|proof|
+            proof.key == finding.key && proof.face == face_id && Some(proof.line) == finding.line)
+            && finding.keywords.is_empty() && finding.qualified_keyword_tags.is_empty()
+            && finding.native_kind.as_deref() == Some(match proof.child {
+                DerivativeAbilityKind::Triggered => "triggered",
+                DerivativeAbilityKind::EquipmentStatic | DerivativeAbilityKind::EquipmentEquip =>
+                    "equipment_token_child",
+            })
+        {
+            slots.push(ProjectionSourceSlot {
+                key: finding.key.clone(), face_id: face_id.into(), source_line: finding.line,
+                representation: ProjectionSlotRepresentation::DerivativeAbility {
+                    parent: proof.parent.clone(), token: proof.token.clone(), child: proof.child,
+                    wire_sha256: proof.wire_sha256.clone(),
                 },
             });
         } else if finding.native_kind.as_deref() == Some("spell_granted_triggered") {
@@ -1778,11 +2140,34 @@ fn build_card_slots_for_projection(
                     equip: false,
                 },
             });
+        } else if schema_version == 6 && !card.token && face_id == "front"
+            && let Some(keyword) = printed_combat_keyword(finding)
+        {
+            let bad = || format!("{}: inconsistent printed combat keyword source {}", card.id, finding.key);
+            let line = finding.line.ok_or_else(bad)?;
+            if finding.ability_id != format!("static:front:n{line}")
+                || finding.key != format!("{}:{}", card.id, finding.ability_id)
+            {
+                return Err(bad());
+            }
+            let child_id = format!("{}:{}", finding.key, keyword.suffix());
+            let child = ability_by_id.get(child_id.as_str()).ok_or_else(bad)?;
+            if !represented_ids.insert(child.id.as_str()) {
+                return Err(bad());
+            }
+            let raw = serde_json::to_value(child).map_err(|_| bad())?;
+            slots.push(ProjectionSourceSlot {
+                key: finding.key.clone(), face_id: face_id.to_owned(), source_line: finding.line,
+                representation: ProjectionSlotRepresentation::PrintedCombatTrigger {
+                    keyword, wire_sha256: projection::canonical_json_sha256(&raw, "").map_err(|_| bad())?,
+                },
+            });
         } else if schema_version == 6 && !card.token
             && face_id == "front" && finding.active_zone == "all"
             && finding.keywords.is_empty() && finding.effect_ops.is_empty() && finding.native_ops.is_empty()
             && matches!(finding.template_id.as_deref(), Some("intrinsic-tapped-entry-color-composition-v1"
-                | "continuous-query-power-toughness-definition-v1"))
+                | "continuous-query-power-toughness-definition-v1"
+                | "continuous-linked-opponent-characteristic-definition-v1"))
         {
             use artifacts::entry::EntryRule;
             let bad = || format!("{}: inconsistent derived static source {}", card.id, finding.key);
@@ -1820,11 +2205,32 @@ fn build_card_slots_for_projection(
                         tapped_sha256: claim("tapped")?, color_sha256: claim("entry")?, excluded,
                     }
                 }
-                Some("continuous-query-power-toughness-definition-v1")
+                Some(template @ ("continuous-query-power-toughness-definition-v1"
+                    | "continuous-linked-opponent-characteristic-definition-v1"))
                     if finding.event == "continuous" && finding.native_kind.as_deref() == Some("stat_definition")
                         && finding.handler_ids == ["ability.static.query-power-toughness-definition.v1"]
                         && finding.capabilities.iter().any(|c| c == "continuous.characteristics.query_power_toughness_definition") =>
                 {
+                    if template == "continuous-linked-opponent-characteristic-definition-v1" {
+                        let prior = line.checked_sub(1).filter(|line| *line != 0).ok_or_else(bad)?;
+                        let entry_key = format!("{}:static:front:n{prior}", card.id);
+                        if finding.capabilities != ["continuous.characteristics.query_power_toughness_definition",
+                            "zone.entry.public_designation"]
+                            || !child("power").is_some_and(|ability| matches!(&ability.kind,
+                                artifacts::AbilityKind::StatDefinition { definition }
+                                    if matches!(definition.quantity.domain, artifacts::quantity::QueryDomain::LinkedOpponentDefinition(_))))
+                            || !findings.iter().any(|source| source.key == entry_key
+                                && source.ability_id == format!("static:front:n{prior}")
+                                && source.template_id.as_deref() == Some("linked-entry-opponent-v1")
+                                && source.face_id == finding.face_id && source.line == Some(prior)
+                                && source.event == "zone.change" && source.active_zone == "all"
+                                && source.native_kind.as_deref() == Some("entry")
+                                && source.capabilities == ["zone.entry.public_designation"]
+                                && source.handler_ids == ["replacement.zone.linked-entry-opponent.v1"])
+                        {
+                            return Err(bad());
+                        }
+                    }
                     ProjectionSlotRepresentation::DerivedStat {
                         power_sha256: child("power").map(|_| claim("power")).transpose()?,
                         toughness_sha256: child("toughness").map(|_| claim("toughness")).transpose()?,
@@ -1875,35 +2281,60 @@ fn build_card_slots_for_projection(
         return Err(format!("{}: ordinary Equip lacks its printed source slot", card.id));
     }
 
-    // A delayed boundary is a second native program owned by the
-    // original instruction, not an independent printed ability.
-    if schema_version == 6
-        && let Some(parent) = ability_by_id.get(implicit_spell_id.as_str())
-        && matches!(parent.kind, artifacts::AbilityKind::Spell)
-        && let [_, artifacts::Operation::ScheduleDelayedTrigger { ability_id, .. }] =
-            parent.instructions.as_slice()
-        && *ability_id == format!("{}:delayed:1", parent.id)
-    {
-        let fail = || format!("{}: invalid delayed companion {ability_id}", card.id);
-        let source = findings.iter().find(|finding| finding.key == parent.id)
-            .ok_or_else(fail)?;
-        let child = ability_by_id.get(ability_id.as_str()).ok_or_else(fail)?;
-        if source.face_id.as_deref() != Some("front") || source.line.is_none()
-            || source.event != "resolve" || source.active_zone != "stack"
-            || source.native_kind.as_deref() != Some("spell")
-            || source.effect_ops.len() != 2 || source.effect_ops[1] != "delayed_trigger"
-            || !represented_ids.insert(child.id.as_str())
-        {
-            return Err(fail());
+    // Delayed companions borrow the audited printed line, with independent wire digests.
+    if schema_version == 6 {
+        for child in &card.abilities {
+            if !matches!(child.kind, artifacts::AbilityKind::Triggered {
+                event: artifacts::TriggerEvent::DelayedBoundary,
+            }) {
+                continue;
+            }
+            let fail = || format!("{}: invalid delayed companion {}", card.id, child.id);
+            let (parent_key, index) = child.id.rsplit_once(":delayed:").ok_or_else(fail)?;
+            let source = findings.iter().find(|finding| finding.key == parent_key).ok_or_else(fail)?;
+            let line = source.line.ok_or_else(fail)?;
+            let source_bound_death = ability_by_id.get(parent_key).is_some_and(|parent|
+                matches!(parent.instructions.as_slice(), [artifacts::Operation::ScheduleDelayedTrigger {
+                    object_binding: Some(artifacts::instruction::DelayedObjectBinding::SmallOwnedDeathArrival), ..
+                }]));
+            if source_bound_death && source.event != "permanent.graveyard" {
+                return Err(fail());
+            }
+            let (zone, kind, expected_source) = match (source.event.as_str(), index, source.effect_ops.as_slice()) {
+                ("resolve", "1", [_, schedule]) if schedule == "delayed_trigger" =>
+                    ("stack", "spell", "spell:front".to_owned()),
+                ("activate", "0", [schedule]) if schedule == "schedule_fixed_object_action" =>
+                    ("battlefield", "activated", format!("ability:ab{line}")),
+                ("permanent.graveyard.self", "0", [schedule]) if schedule == "schedule_fixed_object_action" =>
+                    ("battlefield", "triggered", format!("trigger:front:n{line}")),
+                ("permanent.graveyard", "0", [schedule]) if source_bound_death
+                    && schedule == "schedule_fixed_object_action" && source.native_ops == ["schedule_delayed_trigger", "optional_controlled"]
+                    && ["effect.choice.optional_fixed", "trigger.delayed.fixed_object_action",
+                        "trigger.delayed.source_bound_graveyard_return"].into_iter()
+                        .all(|proof| source.capabilities.iter().any(|capability| capability == proof)) =>
+                    ("battlefield", "triggered", format!("trigger:front:n{line}")),
+                ("permanent.enter.self", "0", [schedule]) if schedule == "delayed_trigger" =>
+                    ("battlefield", "triggered", format!("trigger:front:n{line}")),
+                ("card.discarded.opponent_effect.self", "1", [life, schedule])
+                    if life == "life" && schedule == "schedule_fixed_object_action" =>
+                    ("public_discard_destination", "triggered", format!("trigger:front:n{line}")),
+                _ => return Err(fail()),
+            };
+            if source.face_id.as_deref() != Some("front") || source.active_zone != zone || source.native_kind.as_deref() != Some(kind)
+                || source.ability_id != expected_source || parent_key != format!("{}:{expected_source}", card.id)
+                || !represented_ids.contains(parent_key) || !represented_ids.insert(child.id.as_str())
+            {
+                return Err(fail());
+            }
+            let raw = serde_json::to_value(child).map_err(|_| fail())?;
+            slots.push(ProjectionSourceSlot {
+                key: child.id.clone(), face_id: "front".to_owned(), source_line: Some(line),
+                representation: ProjectionSlotRepresentation::Ability {
+                    keywords: Vec::new(), equip: false, scry: false, cycling: false,
+                    wire_sha256: projection::canonical_json_sha256(&raw, "").map_err(|_| fail())?,
+                },
+            });
         }
-        let raw = serde_json::to_value(child).map_err(|_| fail())?;
-        slots.push(ProjectionSourceSlot {
-            key: child.id.clone(), face_id: "front".to_owned(), source_line: source.line,
-            representation: ProjectionSlotRepresentation::Ability {
-                keywords: Vec::new(), equip: false, scry: false, cycling: false,
-                wire_sha256: projection::canonical_json_sha256(&raw, "").map_err(|_| fail())?,
-            },
-        });
     }
 
     if let Some(face) = secondary {
@@ -2196,7 +2627,10 @@ mod tests {
         ProgramMetadata {
             compiler_version: Some("oracle-ir-v1301".to_owned()),
             printed_front_x: None,
+            multikicker_price: None,
+            nonlegendary_partner: None,
             token_trigger: None,
+            derivative_abilities: Vec::new(),
             schema_version: Some(2),
             capability_profile: Some("commander_review".to_owned()),
             capability_registry_fingerprint: Some(HEX64_D.to_owned()),
@@ -2230,6 +2664,29 @@ mod tests {
             nonfunctional_ability_word: None,
             reason: None,
         }
+    }
+
+    #[test]
+    fn static_composition_requires_the_checked_template_handlers_and_capabilities() {
+        let mut finding = sample_finding(
+            "a:static:front:n1", "front", Some(1), Some("entry"), vec![],
+        );
+        finding.ability_id = "static:front:n1".into();
+        finding.active_zone = "all".into();
+        finding.event = "zone.change".into();
+        finding.template_id = Some("read-ahead-saga-entry-choice-v1".into());
+        finding.handler_ids = vec!["replacement.entry.read-ahead.v1".into()];
+        finding.capabilities = vec!["counter.producer.saga_lore".into(),
+            "state_based.saga_final_chapter".into()];
+        assert_eq!(checked_static_composition(&finding), Some(projection::StaticComposition::ReadAheadLore));
+        let mut wrong_kind = finding.clone();
+        wrong_kind.native_kind = Some("continuous".into());
+        assert_eq!(checked_static_composition(&wrong_kind), None);
+        let mut wrong_handler = finding.clone();
+        wrong_handler.handler_ids.push("replacement.entry.read-ahead.v1".into());
+        assert_eq!(checked_static_composition(&wrong_handler), None);
+        finding.capabilities.pop();
+        assert_eq!(checked_static_composition(&finding), None);
     }
 
     fn sample_card(
@@ -2300,6 +2757,119 @@ mod tests {
             allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
+    }
+
+    #[test]
+    fn printed_combat_keyword_binds_kind_source_line_and_digest() {
+        use artifacts::{CounterKind, TriggerEvent};
+        use _np_rules_native::game::events::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
+        let id = "4a6b254e-76fb-4712-ac34-5e26c311b2e4";
+        let key = format!("{id}:static:front:n2");
+        let mut finding = sample_finding(&key, "front", Some(2), Some("triggered"), vec![]);
+        finding.ability_id = "static:front:n2".into();
+        finding.event = "continuous".into();
+        finding.template_id = Some("printed-keyword-list-v1".into());
+        finding.capabilities = vec!["counter.producer.training".into()];
+        finding.handler_ids = vec!["ability.trigger.training.v1".into()];
+        finding.qualified_keyword_tags = vec!["training".into()];
+        finding.native_ops = vec!["add_source_counters".into()];
+
+        let mut child = sample_implicit_spell(id, "front");
+        child.id = format!("{key}:training");
+        child.kind = AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Attack { subject: AttackSubject::SourceWithStrongerCoAttacker },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        }) };
+        child.instructions = vec![Operation::AddSourceCounters {
+            kind: CounterKind::PlusOnePlusOne,
+            count: 1,
+        }];
+        let make = |child| sample_card(id, "Printed training", vec![CardType::Creature], false, false, vec![child], vec![]);
+        let card = make(child.clone());
+        let issue = |card: &CardDefinition, source: &AbilityFinding| {
+            build_card_slots_for_projection(card, std::slice::from_ref(source), &sample_metadata(), 6)
+        };
+        issue(&card, &finding).unwrap();
+        let mut wrong = finding.clone();
+        wrong.line = Some(3);
+        assert!(issue(&card, &wrong).is_err());
+        wrong = finding.clone();
+        wrong.face_id = Some("back".into());
+        assert!(issue(&card, &wrong).is_err());
+        wrong = finding.clone();
+        wrong.handler_ids = vec!["ability.trigger.dethrone.v1".into()];
+        assert!(issue(&card, &wrong).is_err());
+
+        let slot = ProjectionSourceSlot {
+            key, face_id: "front".into(), source_line: Some(2),
+            representation: ProjectionSlotRepresentation::PrintedCombatTrigger {
+                keyword: projection::PrintedCombatKeyword::Training, wire_sha256: HEX64_A.into(),
+            },
+        };
+        assert!(projection::build_card_source_slots(&card, HEX64_B.into(), false, vec![slot], 6).is_err());
+        child.kind = AbilityKind::Triggered { event: TriggerEvent::SelfAttacked };
+        assert!(issue(&make(child), &finding).is_err());
+    }
+
+    #[test]
+    fn linked_opponent_static_slot_requires_its_exact_entry_and_axes() {
+        use artifacts::{DefinedStat, EffectiveStat, EntryRule};
+        use artifacts::quantity::{LinkedOpponentMetric, QueryDomain, QueryQuantity, QueryReduction};
+        let id = "4a6b254e-76fb-4712-ac34-5e26c311b2e4";
+        let entry_key = format!("{id}:static:front:n1");
+        let stat_key = format!("{id}:static:front:n2");
+        let mut entry_finding = sample_finding(&entry_key, "front", Some(1), Some("entry"), vec![]);
+        entry_finding.ability_id = "static:front:n1".into();
+        entry_finding.event = "zone.change".into();
+        entry_finding.active_zone = "all".into();
+        entry_finding.template_id = Some("linked-entry-opponent-v1".into());
+        entry_finding.capabilities = vec!["zone.entry.public_designation".into()];
+        entry_finding.handler_ids = vec!["replacement.zone.linked-entry-opponent.v1".into()];
+        let mut stat_finding = sample_finding(&stat_key, "front", Some(2), Some("stat_definition"), vec![]);
+        stat_finding.ability_id = "static:front:n2".into();
+        stat_finding.event = "continuous".into();
+        stat_finding.active_zone = "all".into();
+        stat_finding.template_id = Some("continuous-linked-opponent-characteristic-definition-v1".into());
+        stat_finding.capabilities = vec!["continuous.characteristics.query_power_toughness_definition".into(),
+            "zone.entry.public_designation".into()];
+        stat_finding.handler_ids = vec!["ability.static.query-power-toughness-definition.v1".into()];
+
+        let mut entry = sample_implicit_spell(id, "front");
+        entry.id = entry_key;
+        entry.kind = AbilityKind::Entry { rule: EntryRule::ChooseOpponent {
+            changes_entry_controller: false, counter_per_controlled_creature: None,
+        } };
+        let axis = |suffix, characteristic| {
+            let mut child = sample_implicit_spell(id, "front");
+            child.id = format!("{stat_key}:{suffix}");
+            child.kind = AbilityKind::StatDefinition { definition: DefinedStat {
+                characteristic, offset: 1,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::LinkedOpponentDefinition(LinkedOpponentMetric::Creatures),
+                    predicate: Default::default(), reduction: QueryReduction::Count,
+                },
+            } };
+            child
+        };
+        let axes = [axis("power", EffectiveStat::Power), axis("toughness", EffectiveStat::Toughness)];
+        let mut card = sample_card(id, "Chosen-opponent statistic", vec![CardType::Creature],
+            false, false, vec![entry, axes[0].clone(), axes[1].clone()], vec![]);
+        card.power = None;
+        card.toughness = None;
+        let findings = vec![entry_finding, stat_finding];
+        let check = |card: &CardDefinition, findings: &[AbilityFinding]| build_card_slots_for_projection(card, findings, &sample_metadata(), 6);
+        check(&card, &findings).unwrap();
+        assert!(check(&card, &findings[1..]).is_err());
+        card.abilities[0].kind = AbilityKind::Entry { rule: EntryRule::Tapped };
+        assert!(check(&card, &findings).is_err());
+        card.abilities[0].kind = AbilityKind::Entry { rule: EntryRule::ChooseOpponent {
+            changes_entry_controller: false, counter_per_controlled_creature: None,
+        } };
+        card.abilities.pop();
+        assert!(check(&card, &findings).is_err());
     }
 
     #[test]
@@ -3120,6 +3690,15 @@ mod tests {
                 target: 0, power: AmountExpr::Fixed(2), toughness: AmountExpr::Fixed(0),
                 keywords: vec![], up_to: None, condition: None,
             }, DelayedScheduleTiming::NextAnyUpkeep, vec![Operation::Draw { amount: 1 }]),
+            ("resolve_fixed_object_action", Operation::BecomeBlocked { target: 0 },
+                DelayedScheduleTiming::NextAnyUpkeep, vec![Operation::Draw { amount: 1 }]),
+            ("counter_stack_target", Operation::CounterStackTarget {
+                target: 0, destination: artifacts::instruction::CounterTargetDestination::Graveyard,
+            }, DelayedScheduleTiming::NextOwnUpkeep, vec![Operation::OfferOptionalManaPayment {
+                payer: artifacts::RecipientRef::Controller,
+                price: artifacts::ManaCost { generic: 3, colored: [0, 2, 0, 0, 0, 0] },
+                then_body: vec![], else_body: vec![Operation::LoseOnUnpaidUpkeep],
+            }]),
             ("grant_cast_permission", Operation::GrantCastPermission {
                 grant: CastPermissionGrant::TemporaryTiming {
                     scope: TemporaryCastTimingScope::SorcerySpells, until_controller_next_turn: false,
@@ -3131,6 +3710,10 @@ mod tests {
             let mut spell = parent.clone();
             if matches!(timing, DelayedScheduleTiming::NextAnyUpkeep) {
                 spell.targets.push(artifacts::TargetRequirement::Creature);
+            } else if matches!(timing, DelayedScheduleTiming::NextOwnUpkeep) {
+                spell.targets.push(artifacts::TargetRequirement::StackSpell {
+                    exclude_self: true, predicate: None,
+                });
             }
             let child = AbilityDefinition {
                 id: format!("{}:delayed:1", parent.id),
@@ -3162,6 +3745,86 @@ mod tests {
             missing.abilities.pop();
             assert!(verify(&missing, &finding, 6).is_err());
         }
+    }
+
+    #[test]
+    fn source_bound_graveyard_delay_requires_exact_trigger_and_optional_return() {
+        use artifacts::instruction::{DelayedFixedObjectAction, DelayedObjectBinding, DelayedScheduleTiming};
+        use artifacts::object_predicate::{PowerBound, SeatRelation};
+        use artifacts::recipient::OptionalControlled;
+        use artifacts::{ObjectPredicate, RecipientRef, TriggerEvent};
+        use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use _np_rules_native::game::state::Zone;
+
+        let id = "40000000-0000-0000-0000-000000000015";
+        let spell = sample_implicit_spell(id, "front");
+        let parent_key = format!("{id}:trigger:front:n1");
+        let child_key = format!("{parent_key}:delayed:0");
+        let make_card = |power, actor, bind_source, use_union| {
+            let creature_type = vec![CardType::Creature];
+            let (types_all, types_any) = if use_union { (vec![], creature_type) } else { (creature_type, vec![]) };
+            let parent = AbilityDefinition {
+                id: parent_key.clone(),
+                kind: AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::PutIntoGraveyard, subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield], types_all, types_any,
+                            owner: Some(SeatRelation::ContextController), power: Some(PowerBound::AtMost(power)),
+                            ..Default::default()
+                        },
+                        token: None, mana_value_at_most: None, equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember, limit: None, intervening: None,
+                }) },
+                instructions: vec![Operation::ScheduleDelayedTrigger {
+                    timing: DelayedScheduleTiming::NextEndStep, ability_id: child_key.clone(), bind_source,
+                    object_binding: Some(DelayedObjectBinding::SmallOwnedDeathArrival),
+                }],
+                ..spell.clone()
+            };
+            let child = AbilityDefinition {
+                id: child_key.clone(),
+                kind: AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary },
+                instructions: vec![Operation::OptionalControlled { optional: OptionalControlled {
+                    actor, body: vec![Operation::ApplyDelayedReferredObject {
+                        action: DelayedFixedObjectAction::ReturnWhileSourcePresent,
+                    }],
+                } }],
+                ..spell.clone()
+            };
+            sample_card(id, "Delayed return", vec![CardType::Creature], false, false,
+                vec![spell.clone(), parent, child], vec![])
+        };
+        let mut finding = sample_finding(&parent_key, "front", Some(1), Some("triggered"), vec![]);
+        finding.ability_id = "trigger:front:n1".into();
+        finding.event = "permanent.graveyard".into();
+        finding.active_zone = "battlefield".into();
+        finding.effect_ops = vec!["schedule_fixed_object_action".into()];
+        finding.native_ops = vec!["schedule_delayed_trigger".into(), "optional_controlled".into()];
+        finding.capabilities = ["effect.choice.optional_fixed", "trigger.delayed.fixed_object_action",
+            "trigger.delayed.source_bound_graveyard_return"].into_iter().map(str::to_owned).collect();
+        let verify = |card: &CardDefinition, finding: &AbilityFinding| build_card_slots_for_projection(
+            card, std::slice::from_ref(finding), &sample_metadata(), 6,
+        );
+        for use_union in [false, true] {
+            assert!(verify(&make_card(1, RecipientRef::Controller, true, use_union), &finding).is_ok());
+        }
+        for card in [make_card(2, RecipientRef::Controller, true, false),
+            make_card(1, RecipientRef::ContextPlayer, true, false),
+            make_card(1, RecipientRef::Controller, false, false)] {
+            assert!(verify(&card, &finding).is_err());
+        }
+        let good = make_card(1, RecipientRef::Controller, true, false);
+        let mut wrong_line = finding.clone();
+        wrong_line.line = Some(2);
+        assert!(verify(&good, &wrong_line).is_err());
+        let mut wrong_event = finding.clone();
+        wrong_event.event = "permanent.graveyard.self".into();
+        assert!(verify(&good, &wrong_event).is_err());
+        finding.capabilities.pop();
+        assert!(verify(&good, &finding).is_err());
     }
 
     #[test]
@@ -3298,6 +3961,73 @@ mod tests {
     }
 
     #[test]
+    fn paired_source_slots_reject_foreign_partner_and_unpaid_squad() {
+        use artifacts::cost::{CostSlotId, PaidEntryCopyCostSpec, PaidEntryCopyKeyword, RepeatableAddon};
+        use artifacts::instruction::CopySpecOrigin;
+        use artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use artifacts::{AbilityKind, CostSpec, ManaCost, Operation, TargetRequirement, TriggerEvent};
+        use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+
+        let id = "00000000-0000-0000-0000-000000000095";
+        let static_key = format!("{id}:static:front:n1");
+        let trigger_key = format!("{id}:trigger:front:n1");
+        let mut trigger = sample_implicit_spell(id, "front");
+        trigger.id = trigger_key.clone();
+        trigger.kind = AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield };
+        trigger.targets = vec![TargetRequirement::Player];
+        trigger.instructions = vec![Operation::SearchTargetNamedLibrary {
+            slot: 0, name: "Companion Creature".into(), optional: true,
+        }];
+        let mut row = sample_finding(&trigger_key, "front", Some(1), Some("triggered"), vec![]);
+        row.ability_id = "trigger:front:n1".into();
+        row.event = "permanent.enter.self".into();
+        let mut companion_row = sample_finding(&static_key, "front", Some(1), None, vec![]);
+        companion_row.ability_id = "static:front:n1".into();
+        companion_row.event = "game.setup".into();
+        companion_row.active_zone = "all".into();
+        companion_row.handler_ids = vec!["ability.static.partner-with.v1".into()];
+        let mut metadata = sample_metadata();
+        metadata.nonlegendary_partner = Some((static_key, 1, "Companion Creature".into()));
+        let spell = sample_implicit_spell(id, "front");
+        let mut card = sample_card(id, "Paired Creature", vec![CardType::Creature], false, false,
+            vec![spell, trigger], vec![]);
+        let rows = vec![companion_row, row.clone()];
+        assert!(build_card_slots_for_projection(&card, &rows, &metadata, 6).is_ok());
+        let mut wrong_partner = metadata.clone();
+        wrong_partner.nonlegendary_partner.as_mut().unwrap().2 = "Another Creature".into();
+        assert!(build_card_slots_for_projection(&card, &rows, &wrong_partner, 6).is_err());
+        let mut wrong_line = rows;
+        wrong_line[1].line = Some(2);
+        assert!(build_card_slots_for_projection(&card, &wrong_line, &metadata, 6).is_err());
+
+        let slot = CostSlotId(0);
+        card.abilities[0].costs = Some(CostSpec {
+            addons: vec![RepeatableAddon { slot, mana: ManaCost { generic: 1, colored: [0; 6] } }],
+            paid_entry_copy: Some(PaidEntryCopyCostSpec {
+                instance_id: trigger_key.clone(), keyword: PaidEntryCopyKeyword::SquadWithDiscard, slot,
+            }),
+            ..CostSpec::default()
+        });
+        let trigger = &mut card.abilities[1];
+        trigger.kind = AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield, cardinality: Cardinality::EachMember, limit: None,
+            intervening: None, timing: Timing::PaidEntryCopyEntry { instance_id: trigger_key },
+        }) };
+        trigger.targets.clear();
+        trigger.instructions = vec![Operation::CreateTokenCopy {
+            target: 0, amount: AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount),
+            recipient: None, tapped: false, attacking: false, cleanup: None, origin: CopySpecOrigin::Source,
+            copy_exception: None, temporary_keywords: vec![], keyword_duration: None,
+        }];
+        row.capabilities = vec!["keyword.squad.fixed_mana_and_discard".into()];
+        row.native_ops = vec!["create_token_copy".into()];
+        let rows = [row];
+        assert!(build_card_slots_for_projection(&card, &rows, &metadata, 6).is_ok());
+        card.abilities[0].costs.as_mut().unwrap().paid_entry_copy.as_mut().unwrap().keyword = PaidEntryCopyKeyword::Squad;
+        assert!(build_card_slots_for_projection(&card, &rows, &metadata, 6).is_err());
+    }
+
+    #[test]
     fn printed_x_entry_receipt_binds_printed_units_and_reopens_the_pack() {
         use artifacts::quantity::{AmountExpr, BoundAmountRef};
         use artifacts::{CostSpec, CounterKind, EntryRule};
@@ -3377,6 +4107,174 @@ mod tests {
             altered.abilities[1].kind = AbilityKind::Entry { rule: EntryRule::Counters { counter, amount: 1 } };
             assert!(verify(&altered, &finding, &projected.metadata).is_err());
         }
+    }
+
+    #[test]
+    fn printed_x_receipt_preserves_aura_cast_target_and_multiple_entry_consumers() {
+        use artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use artifacts::{AuraEnchant, CostSpec, CounterKind, EntryRule, ManaCost, ObjectPredicate, Operation, TargetRequirement, TriggerEvent};
+        use _np_rules_native::game::state::Zone;
+
+        let id = "00000000-0000-0000-0000-000000000096";
+        let mana = ManaCost { generic: 1, colored: [0; 6] };
+        let mut metadata = sample_metadata();
+        metadata.printed_front_x = Some((id.into(), mana, 1));
+        let mut spell = sample_implicit_spell(id, "front");
+        spell.costs = Some(CostSpec { x_units: 1, ..CostSpec::default() });
+        let mut trigger = sample_implicit_spell(id, "front");
+        trigger.id = format!("{id}:trigger:front:n2");
+        trigger.kind = AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield };
+        trigger.instructions = vec![Operation::CounterEnchantedPermanentByEntryX];
+        let mut trigger_row = sample_finding(&trigger.id, "front", Some(2), Some("triggered"), vec![]);
+        trigger_row.ability_id = "trigger:front:n2".into();
+        trigger_row.event = "permanent.enter.self".into();
+        trigger_row.capabilities = vec!["quantity_expression.source_entry_x".into()];
+        trigger_row.effect_ops = vec!["place_counters".into()];
+        trigger_row.native_ops = vec!["counter_enchanted_permanent_by_entry_x".into()];
+        let aura = AuraEnchant {
+            ability: format!("{id}:static:front:n1"), player: None,
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Artifact, CardType::Creature],
+                ..ObjectPredicate::default()
+            }),
+        };
+        spell.targets = vec![aura.target_requirement()];
+        let mut aura_card = sample_card(id, "Printed X Aura", vec![CardType::Enchantment], false, false,
+            vec![spell.clone(), trigger.clone()], vec![]);
+        aura_card.subtypes = vec!["aura".into()];
+        aura_card.mana_cost = Some(mana);
+        let enchant_row = sample_finding(&aura.ability, "front", Some(1), None, vec![]);
+        aura_card.aura_enchant = Some(aura);
+        let rows = [enchant_row, trigger_row.clone()];
+        let verify = |card: &CardDefinition, rows: &[AbilityFinding]| build_card_slots_for_projection(card, rows, &metadata, 6);
+        assert!(verify(&aura_card, &rows).is_ok());
+        let mut missing = aura_card.clone();
+        missing.abilities[0].targets.clear();
+        assert!(verify(&missing, &rows).is_err());
+        aura_card.abilities[0].targets = vec![TargetRequirement::Creature];
+        assert!(verify(&aura_card, &rows).is_err());
+
+        spell.targets.clear();
+        trigger.targets = vec![TargetRequirement::OpponentPlayer];
+        trigger.instructions = vec![Operation::DamageAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::SourceEntryX), target: 0,
+        }];
+        trigger_row.effect_ops = vec!["damage".into()];
+        trigger_row.native_ops = vec!["damage_amount".into()];
+        let mut entry = sample_implicit_spell(id, "front");
+        entry.id = format!("{id}:static:front:n1");
+        entry.kind = AbilityKind::Entry { rule: EntryRule::DynamicCounters {
+            counter: CounterKind::PlusOnePlusOne, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            coefficient: 1, offset: 0,
+        } };
+        let mut entry_row = sample_finding(&entry.id, "front", Some(1), Some("entry"), vec![]);
+        entry_row.ability_id = "static:front:n1".into();
+        entry_row.event = "zone.change".into();
+        entry_row.active_zone = "all".into();
+        entry_row.template_id = Some("dynamic-self-entry-counter-v1".into());
+        entry_row.capabilities = vec!["counter.producer.dynamic_self_entry".into()];
+        entry_row.handler_ids = vec!["replacement.zone.dynamic-self-entry-counter.v1".into()];
+        let mut creature_card = sample_card(id, "Printed X Creature", vec![CardType::Creature], false, false,
+            vec![spell, entry, trigger], vec![]);
+        creature_card.mana_cost = Some(mana);
+        assert!(verify(&creature_card, &[entry_row.clone(), trigger_row.clone()]).is_ok());
+        let trigger_first = [trigger_row, entry_row];
+        assert!(verify(&creature_card, &trigger_first).is_ok());
+        creature_card.abilities[2].targets = vec![TargetRequirement::Player];
+        assert!(verify(&creature_card, &trigger_first).is_err());
+    }
+
+    #[test]
+    fn derivative_source_binds_flat_token_at_the_second_spell_instruction() {
+        use super::super::input::{AbilityIR, FaceIR};
+        use artifacts::quantity::{AmountArithmetic, AmountExpr, BoundAmountRef};
+        use artifacts::recipient::RegenerationPolicy;
+
+        let id = "00000000-0000-0000-0000-000000000093";
+        let parent_key = format!("{id}:spell:front");
+        let child_id = "trigger:front:n1:granted:token:1";
+        let child_key = format!("{id}:{child_id}");
+        let parent = AbilityIR {
+            ability_id: "spell:front".into(), key: parent_key.clone(), face_id: Some("front".into()),
+            event: "resolve".into(), active_zone: "stack".into(),
+            capability_dependencies: [
+                "quantity_expression.declared_effect_amount",
+                "token.creation.fixed_definition",
+                "token.creation.typed_ability_definition",
+            ].into_iter().map(str::to_owned).collect(),
+            effects: vec![
+                json!({"op":"destroy_targets","cards":"$targets","announced_target_count":true,
+                    "maximum_targets":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}}),
+                json!({"op":"create_token","name":"Fixture Creature Token","controller":"$controller",
+                    "quantity":{"kind":"cast_x_effect_amount","coefficient":2,"schema_version":2},
+                    "characteristics":{"type_line":"Token Creature \u{2014} Pest","colors":["G"],
+                        "power":"1","toughness":"1","literal_token_name_version":1,
+                        "ability_fragments":[{"kind":"granted_triggered","value":{
+                            "ability_id":child_id,"semantic_key":child_key,"schema_version":1,
+                            "event":"creature.dies.self","label":"When this token dies, you gain 1 life."
+                        }}]}}),
+            ],
+            provenance: json!({"source_span":{"line":1,"start":0,"end":160}}),
+            ..Default::default()
+        };
+        let child = AbilityIR {
+            ability_id: child_id.into(), key: child_key.clone(), face_id: Some("front".into()),
+            event: "creature.dies.self".into(), active_zone: "battlefield".into(),
+            trust_level: "trusted".into(),
+            effects: vec![json!({"op":"life","delta":1,"player":"$controller"})],
+            provenance: json!({"granted_only":true,"source_span":{"line":1,"start":0,"end":160}}),
+            ..Default::default()
+        };
+        let input = ProjectionInput {
+            record: CardRecord { oracle_id: id.into(), mana_cost: Some("{X}{X}{G}".into()), ..Default::default() },
+            program: CardProgram { oracle_id: id.into(), abilities: vec![parent,child],
+                faces: vec![FaceIR { face_id: "front".into(), type_line: "Sorcery".into(),
+                    ..Default::default() }], ..Default::default() },
+        };
+        let parent = &input.program.abilities[0];
+        let ctx = super::super::context::LoweringContext::new(&input.record, &input.program, 6)
+            .for_ability(parent).unwrap().for_instruction(1);
+        let mut tokens = Vec::new();
+        let creation = super::super::instructions::lower_instruction_with_groups(
+            &ctx, &parent.effects[1], &[], &[], &mut tokens,
+        ).unwrap();
+        let [token] = tokens.as_slice() else { panic!("expected one derivative") };
+        assert_eq!(token.id, format!("token:{parent_key}:1"));
+        assert!(token.instruction_path.is_none());
+        assert!(matches!(&creation, Operation::CreateTokenAmount {
+            amount: AmountExpr::Adjusted {
+                expr, arithmetic: AmountArithmetic { multiplier: 2, .. },
+            }, ..
+        } if **expr == AmountExpr::Captured(BoundAmountRef::AnnouncedX)));
+        let mut ability = sample_token_spell(id, &token.id);
+        ability.instructions = vec![
+            Operation::DestroyTargets { targets: vec![], regeneration: RegenerationPolicy::Allowed,
+                announced_target_count: true },
+            creation,
+        ];
+        ability.costs = Some(artifacts::CostSpec { x_units: 2, ..Default::default() });
+        let card = sample_card(id, "Fixture", vec![CardType::Sorcery], false, false, vec![ability], vec![]);
+        let mut projected = CardProjection {
+            oracle_id: id.into(), name: "Fixture".into(), status: CardStatus::Lowered,
+            card: Some(card.clone()), derivatives: tokens, findings: vec![], card_issue: None,
+        };
+        let proof = derivative_ability_sources(&input, &projected, 6);
+        let [proof] = proof.as_slice() else { panic!("expected one exact child source") };
+        assert_eq!(proof.key, child_key);
+        assert_eq!(proof.parent, parent_key);
+        assert_eq!(proof.line, 1);
+        assert_eq!(proof.face, "front");
+        assert_eq!(proof.wire_sha256,
+            projection::canonical_json_sha256(&projected.derivatives[0].abilities[0], "").unwrap());
+
+        let mut bad = input.clone();
+        bad.program.abilities[1].effects[0]["delta"] = json!(2);
+        assert!(derivative_ability_sources(&bad, &projected, 6).is_empty());
+        bad.program.abilities[1] = input.program.abilities[1].clone();
+        bad.program.abilities[1].provenance["source_span"]["line"] = json!(2);
+        assert!(derivative_ability_sources(&bad, &projected, 6).is_empty());
+        projected.card.as_mut().unwrap().abilities[0].instructions.swap(0, 1);
+        assert!(derivative_ability_sources(&input, &projected, 6).is_empty());
     }
 
     #[test]

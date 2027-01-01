@@ -257,6 +257,15 @@ impl OptionalPaymentRequest {
                 "optional payment requires a non-empty then or else body",
             ));
         }
+        if matches!(cost, OptionalPaymentCost::PayEnergy { .. })
+            && matches!(then_body.as_slice(), [Operation::ChooseOption { .. }])
+            && events::journal(state).iter().any(|row| matches!(&row.kind,
+                events::EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::EnergyChoicePaid {
+                    stack, path, ..
+                }) if *stack == entry.id && *path == self.path))
+        {
+            return Err(invalid_state("Energy choice already paid"));
+        }
         self.validate(state, entry, payer, cost)
     }
 
@@ -494,7 +503,28 @@ impl OptionalPaymentRequest {
                 "optional payment requires a non-empty then or else body",
             ));
         }
+        let energy_choice = if let OptionalPaymentCost::PayEnergy { amount } = cost
+            && matches!(then_body.as_slice(), [Operation::ChooseOption { .. }])
+        {
+            Some((state.player_energy(actor)?, *amount))
+        } else {
+            None
+        };
         let outcome = self.commit_payment(state, catalog, entry, payer, cost, actor, selection)?;
+        if matches!(outcome, OptionalPaymentOutcome::Paid)
+            && let Some((before, amount)) = energy_choice
+        {
+            if before.checked_sub(u32::from(amount)) != Some(state.player_energy(actor)?) {
+                return Err(invalid_state("Energy choice lost its committed payment"));
+            }
+            let receipt = events::EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::EnergyChoicePaid {
+                actor, stack: entry.id, path: self.path.clone(), before, amount,
+            });
+            match entry.public_announcement {
+                Some(id) => events::emit_caused(state, id, receipt),
+                None => events::emit(state, receipt),
+            }?;
+        }
         let selected_body = match outcome {
             OptionalPaymentOutcome::Paid => then_body.as_slice(),
             OptionalPaymentOutcome::Declined => else_body.as_slice(),
@@ -585,6 +615,13 @@ fn live_controlled_source(state: &State, entry: &StackEntry, payer: SeatId) -> O
         .then_some(source)
 }
 
+/// Calculate from the payer's current life at resolution, including life
+/// changes since the ability triggered. Negative costs are treated as zero.
+fn half_life_rounded_up(state: &State, payer: SeatId) -> Result<u32, Error> {
+    let life = state.player(payer).map_err(Error::from)?.life;
+    Ok((life.max(0) as u32).div_ceil(2))
+}
+
 fn inspect_cost(
     state: &State,
     catalog: &Catalog,
@@ -599,6 +636,12 @@ fn inspect_cost(
         });
     }
     match cost {
+        OptionalPaymentCost::PayHalfCurrentLifeRoundedUp => Ok(CostAvailability {
+            payable: events::can_pay_life_with_catalog(
+                state, catalog, payer, half_life_rounded_up(state, payer)?,
+            ).map_err(Error::from)?,
+            object_requirement: None,
+        }),
         OptionalPaymentCost::PayLife { amount } => Ok(CostAvailability {
             payable: events::can_pay_life_with_catalog(state, catalog, payer, u32::from(*amount)).map_err(Error::from)?,
             object_requirement: None,
@@ -626,6 +669,10 @@ fn inspect_cost(
                 object_requirement: None,
             })
         }
+        OptionalPaymentCost::DiscardOneAtRandom => Ok(CostAvailability {
+            payable: !state.objects_in(payer, Zone::Hand).is_empty(),
+            object_requirement: None,
+        }),
         OptionalPaymentCost::Discard { predicate, amount } => {
             let candidates = hand_candidates(state, catalog, entry, payer, predicate)?;
             let required = usize::from(*amount);
@@ -785,7 +832,12 @@ fn commit_cost(
     chosen: Vec<ObjectRef>,
 ) -> Result<(), Error> {
     match cost {
-        OptionalPaymentCost::PayLife { amount } => {
+        OptionalPaymentCost::PayLife { .. } | OptionalPaymentCost::PayHalfCurrentLifeRoundedUp => {
+            let amount = if let OptionalPaymentCost::PayLife { amount } = cost {
+                u32::from(*amount)
+            } else {
+                half_life_rounded_up(state, payer)?
+            };
             let source = match entry.object.source {
                 Some(object) => events::damage_source_for_object(state, catalog, object)
                     .map_err(|error| effect_error(entry, error))?,
@@ -795,7 +847,7 @@ fn commit_cost(
                 state,
                 catalog,
                 payer,
-                u32::from(*amount),
+                amount,
                 source,
                 cause(entry),
             )
@@ -839,6 +891,19 @@ fn commit_cost(
             events::commit_counters_with_catalog(state, catalog, prepared)
                 .map_err(|error| effect_error(entry, error))?;
             Ok(())
+        }
+        OptionalPaymentCost::DiscardOneAtRandom => {
+            // Inspect and quote never sample. Only a validated affirmative
+            // reply advances the same deterministic stream as random discard.
+            let hand = state.hand_objects(payer).map_err(Error::from)?;
+            if hand.is_empty() || !chosen.is_empty() {
+                return Err(invalid_selection("random discard cannot select an object"));
+            }
+            let index = if hand.len() == 1 { 0 } else {
+                state.random_below(Some("discard-random"), hand.len() as u64).map_err(Error::from)? as usize
+            };
+            commit_zone_cost(state, catalog, entry, payer, vec![hand[index]], Zone::Graveyard,
+                PaidDepartureKind::Discard, CostSlotId(0))
         }
         OptionalPaymentCost::Discard { .. } => commit_zone_cost(
             state,
@@ -1230,6 +1295,38 @@ mod tests {
                         .collect(),
                 },
             ],
+        }
+    }
+
+    #[test]
+    fn half_current_life_payment_rounds_up_at_commit_and_validates_actor() {
+        let cost = OptionalPaymentCost::PayHalfCurrentLifeRoundedUp;
+        let payer = RecipientRef::Controller;
+        let then_body = vec![Operation::Draw { amount: 1 }];
+        let op = Operation::OfferOptionalPayment {
+            payer: payer.clone(), cost: cost.clone(),
+            then_body: then_body.clone(), else_body: vec![], mandatory: false,
+        };
+        let catalog = fixture_catalog_v6(vec![fixture_card(
+            SOURCE_ID, "Payment source", vec![CardType::Enchantment],
+            Some((vec![], vec![op])),
+        )]).unwrap();
+        for (life, answer, expected) in [(11, PAY, 5), (10, PAY, 5), (11, DECLINE, 11), (1, PAY, 0)] {
+            let (mut state, source) = setup_state(&catalog, life, 40, vec![]);
+            let entry = sample_entry(source, vec![]);
+            let request = OptionalPaymentRequest::prepare(
+                &state, &entry, InstructionPath::flat(0).unwrap(), &payer,
+                &cost, &then_body, &[], false,
+            ).unwrap().unwrap();
+            assert!(request.commit_payment(
+                &mut state, &catalog, &entry, &payer, &cost, OPPONENT, &answer_selection(PAY),
+            ).is_err());
+            assert_eq!(state.player(CONTROLLER).unwrap().life, life);
+            let outcome = request.commit_payment(
+                &mut state, &catalog, &entry, &payer, &cost, CONTROLLER, &answer_selection(answer),
+            ).unwrap();
+            assert_eq!(outcome == OptionalPaymentOutcome::Paid, answer == PAY);
+            assert_eq!(state.player(CONTROLLER).unwrap().life, expected);
         }
     }
 
@@ -1905,6 +2002,194 @@ mod tests {
         )
         .unwrap();
         assert!(state.object(source).is_err());
+    }
+
+    #[test]
+    fn opponent_entry_cost_collects_in_apnap_order_before_simultaneous_sacrifice() {
+        use crate::game::artifacts::private_selection::{ApnapAction,ApnapSelection,ApnapZone};
+        use crate::game::effects::private_selection::{ApnapChoice,ApnapStep};
+        use crate::game::scheduler::NativeDecisionReceipt;
+        let c=SeatId(2);
+        let spec=ApnapSelection {
+            players:RecipientRef::Opponents,zone:ApnapZone::Battlefield,
+            predicate:ObjectPredicate { zones:vec![Zone::Battlefield], ..Default::default() },
+            count:1, minimum:None, count_expr:None, alternative_discard:None,hidden:false,
+            action:ApnapAction::SacrificeUnlessPay {generic:2},
+        };
+        let catalog=fixture_catalog_v6(vec![
+            fixture_card(SOURCE_ID,"Tax",vec![CardType::Creature],Some((vec![],vec![
+                Operation::ChooseCardsApnap {selection:spec}
+            ]))),
+            fixture_card(CREATURE_ID,"Subject",vec![CardType::Creature],None),
+        ]).unwrap();
+        let mut state=State::from_fixture(&catalog,Fixture {
+            game_id:"opponent-payment".into(),seed:77,first_player:CONTROLLER,
+            config:GameConfig::default(),
+            players:["A","B","C"].into_iter().map(|label| FixturePlayer {label:label.into(),life:40}).collect(),
+            cards:[(CONTROLLER,SOURCE_ID),(OPPONENT,CREATURE_ID),(c,CREATURE_ID)]
+                .into_iter().map(|(owner,id)| FixtureCard {
+                    definition:id.into(),owner,controller:owner,zone:Zone::Battlefield,tapped:false,commander:false
+                }).collect(),
+        }).unwrap();
+        let source=state.card(state.objects_in(CONTROLLER,Zone::Battlefield)[0]).unwrap().reference();
+        let entry=sample_entry(source,vec![]);
+        state.scheduler.stack.push(entry.clone());
+        let mut step=ApnapChoice::begin(&state,&catalog,&entry,InstructionPath::flat(0).unwrap()).unwrap();
+        for actor in [OPPONENT,c] {
+            for payment in [true,false] {
+                let ApnapStep::AwaitingSeat(request)=step else {panic!("lost APNAP choice")};
+                assert_eq!(request.actor(),actor);
+                assert_eq!(request.mana_request().is_some(),payment);
+                let slots=request.slots(&state,&catalog,&entry).unwrap();
+                assert_eq!(slots[0].options.len(),1);
+                let selection=Selection {choices:vec![ChoiceInput {
+                    slot:slots[0].id.clone(),values:slots[0].options.clone()
+                }]};
+                let grant:NativeDecisionReceipt=serde_json::from_value(serde_json::json!({
+                    "actor":actor,"decision":1,"revision":0,"approved_optional":false,"event":null
+                })).unwrap();
+                let restored:ApnapChoice=serde_json::from_slice(&serde_json::to_vec(&request).unwrap()).unwrap();
+                step=restored.commit_reply(&mut state,&catalog,&entry,&selection,grant).unwrap();
+                if actor == OPPONENT || payment { assert_eq!(state.battlefield().count(),3); }
+            }
+        }
+        assert!(matches!(step,ApnapStep::Complete(true)));
+        assert_eq!(state.battlefield().count(),1);
+        assert!(state.object(source).is_ok());
+        assert_eq!(events::journal(&state).iter().filter(|row| matches!(&row.kind,
+            events::EventKind::ZoneChanged {details:Some(details),..} if details.sacrificed)).count(),2);
+    }
+
+    #[test]
+    fn opponent_sacrifice_payment_checks_seat_price_and_resume_without_double_payment() {
+        use crate::game::artifacts::private_selection::{ApnapAction,ApnapSelection,ApnapZone};
+        use crate::game::effects::private_selection::{ApnapChoice,ApnapStep};
+        use crate::game::scheduler::NativeDecisionReceipt;
+        use crate::game::wire::ChoiceValue;
+        let spec = ApnapSelection {
+            players:RecipientRef::Opponents,zone:ApnapZone::Battlefield,
+            predicate:ObjectPredicate { zones:vec![Zone::Battlefield], ..Default::default() },
+            count:1, minimum:None, count_expr:None, alternative_discard:None, hidden:false,
+            action:ApnapAction::SacrificeUnlessPay {generic:1},
+        };
+        spec.validate().unwrap();
+        let mut bad = spec.clone();
+        bad.players = RecipientRef::AllPlayers;
+        assert!(bad.validate().is_err());
+        bad = spec.clone();
+        bad.action = ApnapAction::SacrificeUnlessPay {generic:0};
+        assert!(bad.validate().is_err());
+        let catalog = fixture_catalog_v6(vec![
+            fixture_card(SOURCE_ID,"Tax",vec![CardType::Creature],Some((vec![],vec![
+                Operation::ChooseCardsApnap {selection:spec}
+            ]))),
+            fixture_card(CREATURE_ID,"Sacrifice",vec![CardType::Creature],None),
+        ]).unwrap();
+        let (mut state,source) = setup_state(&catalog,40,40,vec![FixtureCard {
+            definition:CREATURE_ID.into(), owner:OPPONENT,controller:OPPONENT,
+            zone:Zone::Battlefield,tapped:false,commander:false,
+        }]);
+        state.set_mana(OPPONENT,[0,0,0,0,0,1]).unwrap();
+        let entry = sample_entry(source,vec![]);
+        state.scheduler.stack.push(entry.clone());
+        let ApnapStep::AwaitingSeat(request) = ApnapChoice::begin(&state,&catalog,&entry,
+            InstructionPath::flat(0).unwrap()).unwrap() else {panic!("missing payment")};
+        assert_eq!(request.actor(),OPPONENT);
+        let slots = request.slots(&state,&catalog,&entry).unwrap();
+        assert_eq!(slots[0].id,"resolution_payment");
+        let answer = |id:&str| Selection { choices:vec![ChoiceInput {
+            slot:slots[0].id.clone(),values:vec![ChoiceValue::Option {id:id.into()}]
+        }]};
+        let receipt = |actor:SeatId| -> NativeDecisionReceipt {
+            serde_json::from_value(serde_json::json!({
+                "actor":actor,"decision":1,"revision":0,"approved_optional":false,"event":null
+            })).unwrap()
+        };
+        let before = state.clone();
+        assert!(request.clone().commit_reply(&mut state,&catalog,&entry,
+            &answer("pay"),receipt(CONTROLLER)).is_err());
+        assert_eq!(state,before);
+        let mut paid = state.clone();
+        assert!(matches!(request.clone().commit_reply(&mut paid,&catalog,&entry,
+            &answer("pay"),receipt(OPPONENT)).unwrap(),ApnapStep::Complete(true)));
+        assert_eq!(paid.player(OPPONENT).unwrap().mana,[0;6]);
+        assert_eq!(paid.battlefield().count(),2);
+        let ApnapStep::AwaitingSeat(choice) = request.commit_reply(&mut state,&catalog,&entry,
+            &answer("decline"),receipt(OPPONENT)).unwrap() else {panic!("missing sacrifice")};
+        assert!(choice.mana_request().is_none());
+        let restored: ApnapChoice = serde_json::from_slice(&serde_json::to_vec(&choice).unwrap()).unwrap();
+        let options = restored.slots(&state,&catalog,&entry).unwrap();
+        assert_eq!(options[0].options.len(),1);
+        let pick = Selection { choices:vec![ChoiceInput {
+            slot:options[0].id.clone(), values:options[0].options.clone(),
+        }]};
+        assert!(matches!(restored.commit_reply(&mut state,&catalog,&entry,&pick,
+            receipt(OPPONENT)).unwrap(),ApnapStep::Complete(true)));
+        assert_eq!(state.battlefield().count(),1);
+        assert_eq!(state.player(OPPONENT).unwrap().mana,[0,0,0,0,0,1]);
+        assert!(state.object(source).is_ok());
+        assert!(events::journal(&state).iter().any(|event| matches!(&event.kind,
+            events::EventKind::ZoneChanged {details:Some(details),..} if details.sacrificed)));
+    }
+
+    #[test]
+    fn entry_random_discard_offers_only_an_answer_and_replays_the_paid_card() {
+        let cost = OptionalPaymentCost::DiscardOneAtRandom;
+        let payer = RecipientRef::Controller;
+        let decline = vec![Operation::SacrificeSource];
+        let op = Operation::OfferOptionalPayment {
+            payer:payer.clone(), cost:cost.clone(), then_body:vec![], else_body:decline.clone(),
+            mandatory:false,
+        };
+        assert!(Operation::OfferOptionalPayment {
+            payer:RecipientRef::Opponents, cost:cost.clone(), then_body:vec![],
+            else_body:decline.clone(), mandatory:false,
+        }.validate().is_err());
+        let catalog = fixture_catalog_v6(vec![
+            fixture_card(SOURCE_ID, "Entry", vec![CardType::Creature], Some((vec![],vec![op]))),
+            fixture_card(SPELL_ID, "Fodder", vec![CardType::Instant], None),
+        ]).unwrap();
+        let held = |count| {
+            let cards = (0..count).map(|_| FixtureCard {
+                definition:SPELL_ID.into(), owner:CONTROLLER, controller:CONTROLLER,
+                zone:Zone::Hand, tapped:false, commander:false,
+            }).collect();
+            let (mut state,source) = setup_state(&catalog,40,40,cards);
+            let entry = sample_entry(source,vec![]);
+            state.scheduler.stack.push(entry.clone());
+            let request = OptionalPaymentRequest::prepare(&state,&entry,
+                InstructionPath::flat(0).unwrap(),&payer,&cost,&[],&decline,false).unwrap().unwrap();
+            (state,entry,request,source)
+        };
+        let (mut state,entry,request,source) = held(3);
+        let before = state.clone();
+        let slots = request.slots(&state,&catalog,&entry,&payer,&cost).unwrap();
+        assert_eq!(slots.len(),1);
+        assert_eq!(slots[0].options.len(),2);
+        let hand = state.hand_objects(CONTROLLER).unwrap();
+        assert!(request.clone().resume(&mut state,&catalog,&entry,CONTROLLER,
+            &pay_with_objects(&hand[..1])).is_err());
+        assert!(request.clone().resume(&mut state,&catalog,&entry,OPPONENT,
+            &answer_selection(PAY)).is_err());
+        assert_eq!(state,before);
+        let mut replay: State = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+        let saved: OptionalPaymentRequest = serde_json::from_slice(&serde_json::to_vec(&request).unwrap()).unwrap();
+        request.resume(&mut state,&catalog,&entry,CONTROLLER,&answer_selection(PAY)).unwrap();
+        saved.resume(&mut replay,&catalog,&entry,CONTROLLER,&answer_selection(PAY)).unwrap();
+        assert_eq!(state,replay);
+        assert_eq!(state.objects_in(CONTROLLER,Zone::Hand).len(),2);
+        assert!(state.object(source).is_ok());
+        assert!(state.rng_position(Some("discard-random")) > before.rng_position(Some("discard-random")));
+        let (mut empty,entry,request,source) = held(0);
+        let before = empty.clone();
+        assert!(request.clone().resume(&mut empty,&catalog,&entry,CONTROLLER,&answer_selection(PAY)).is_err());
+        assert_eq!(empty,before);
+        request.resume(&mut empty,&catalog,&entry,CONTROLLER,&answer_selection(DECLINE)).unwrap();
+        assert!(empty.object(source).is_err());
+        assert_eq!(empty.rng_position(Some("discard-random")),before.rng_position(Some("discard-random")));
+        assert!(events::journal(&empty).iter().any(|event| matches!(&event.kind,
+            events::EventKind::ZoneChanged {from:Some(previous),details:Some(details),..}
+                if *previous == source && details.sacrificed)));
     }
 
     #[test]

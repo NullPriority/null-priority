@@ -232,6 +232,17 @@ pub(super) fn lower_protection_quality(fragment: &Value) -> LoweringResult<Prote
     .as_object()
     .ok_or_else(|| LoweringError::native("protection fragment value must be an object"))?;
 
+    // Attachment legality may ignore only this grant from this incarnation.
+    // Ordinary protection would remove the Aura; suppressing the entire
+    // quality would also suppress grants from other sources.
+    if value.get("schema_version").and_then(Value::as_u64) == Some(3)
+        && value.contains_key("exempt_aura_incarnation")
+    {
+        return Err(LoweringError::native(
+            "protection requires an incarnation-bound Aura exemption for attachment legality",
+        ));
+    }
+
     if value.len() == 3
         && value.contains_key("quality")
         && value.contains_key("quality_kind")
@@ -340,6 +351,14 @@ pub(super) fn lower_granted_ability_fragment(fragment: &Value) -> LoweringResult
                         ],
                         "ward v2 fragment",
                     )?;
+                    if obj["generic_cost"].is_null()
+                        && obj["life_payment"].is_null()
+                        && obj["discard_cards"].as_u64() == Some(1)
+                    {
+                        return Err(LoweringError::native(
+                            "discard ward requires an authored grant and a scheduled discard-payment trigger",
+                        ));
+                    }
                     if !obj["generic_cost"].is_null()
                         || exact_u64(&obj["discard_cards"], "ward.discard_cards")? != 0
                     {
@@ -480,11 +499,13 @@ pub(super) fn lower_granted_ability_fragment(fragment: &Value) -> LoweringResult
         "static_component" => Err(LoweringError::native(
             "unsupported continuous granted ability fragment kind \"static_component\"",
         )),
-        // Split fail-closed: `GrantedAbility` has no variant for combat damage
-        // assignment as though unblocked.
-        "as_unblocked_assignment" => Err(LoweringError::native(
-            "unsupported continuous granted ability fragment kind \"as_unblocked_assignment\"",
-        )),
+        "as_unblocked_assignment" => {
+            let fields = has_exact_keys(val, &["schema_version"], "as-unblocked assignment")?;
+            if !is_version_one(&fields["schema_version"]) {
+                return Err(LoweringError::native("unsupported as-unblocked assignment version"));
+            }
+            Ok(GrantedAbility::AssignCombatDamageAsUnblocked)
+        }
         other => Err(LoweringError::native(format!(
             "unsupported continuous granted ability fragment kind {other:?}"
         ))),
@@ -657,13 +678,18 @@ pub(super) fn try_lower_equip_grant(
         return Ok(None);
     }
     let query = lower_fixed_query_target(target, Some("source_controller"), Some(false))?;
-    let (recipients, _) = lower_conditional_receiver(
+    let (recipients, guard) = lower_conditional_receiver(
         &query["predicate"],
         ControllerRelation::ContextController,
         false,
         ctx.schema_version,
         false,
     )?;
+    if guard.is_some() {
+        return Err(LoweringError::native(
+            "equip grant cannot discard a recipient condition",
+        ));
+    }
     let condition = lower_public_condition_ext(condition_raw, ctx.schema_version, false)?;
     let grant = EquipGrant {
         recipients,
@@ -759,7 +785,20 @@ mod tests {
                 "schema_version": 3
             }
         });
-        assert!(lower_protection_quality(&prot_v3).is_err());
+        for (kind, quality) in [
+            ("color", "W"), ("color", "U"), ("color", "B"), ("color", "R"),
+            ("color", "G"), ("card_type", "enchantment"),
+        ] {
+            let mut exempt = prot_v3.clone();
+            exempt["value"]["quality_kind"] = json!(kind);
+            exempt["value"]["quality"] = json!(quality);
+            let error = lower_protection_quality(&exempt).unwrap_err();
+            assert!(error.to_string().contains("incarnation-bound Aura exemption"));
+            exempt["value"]["exempt_aura_incarnation"] = json!("$target.0");
+            assert!(lower_protection_quality(&exempt).is_err());
+            exempt["value"].as_object_mut().unwrap().remove("exempt_aura_incarnation");
+            assert!(lower_protection_quality(&exempt).is_err());
+        }
 
         let prot_v2_max_mv = json!({
             "kind": "protection",
@@ -868,6 +907,13 @@ mod tests {
         let err = lower_granted_ability_fragment(&v2_discard).unwrap_err();
         assert_eq!(err.to_string(), "unsupported ward v2 payment shape");
 
+        let mut discard = v2_discard.clone();
+        discard["value"]["life_payment"] = Value::Null;
+        assert!(lower_granted_ability_fragment(&discard).unwrap_err()
+            .to_string().contains("scheduled discard-payment trigger"));
+        discard["value"]["life_payment"] = json!(2);
+        assert!(lower_granted_ability_fragment(&discard).is_err());
+
         let v2_mixed = json!({
             "kind": "ward",
             "value": {
@@ -885,10 +931,13 @@ mod tests {
         });
         let err = lower_granted_ability_fragment(&v3_creature).unwrap_err();
         assert_eq!(err.to_string(), "unsupported ward v3 sacrifice scope");
+        let mut positive_mv = v3_creature;
+        positive_mv["value"]["sacrifice_scope"] = json!("permanent_with_positive_mana_value");
+        assert!(lower_granted_ability_fragment(&positive_mv).is_err());
     }
 
     #[test]
-    fn static_component_and_as_unblocked_assignment_stay_fail_closed() {
+    fn as_unblocked_assignment_requires_exact_v1_and_static_component_is_denied() {
         let static_component = json!({
             "kind": "static_component",
             "value": { "schema_version": 1, "semantic_key": "synthetic:static:front:n1" }
@@ -903,10 +952,12 @@ mod tests {
             "kind": "as_unblocked_assignment",
             "value": { "schema_version": 1 }
         });
-        let err = lower_granted_ability_fragment(&as_unblocked).unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "unsupported continuous granted ability fragment kind \"as_unblocked_assignment\""
-        );
+        assert_eq!(lower_granted_ability_fragment(&as_unblocked).unwrap(),
+            GrantedAbility::AssignCombatDamageAsUnblocked);
+        let mut malformed = as_unblocked;
+        malformed["value"]["optional"] = json!(false);
+        assert!(lower_granted_ability_fragment(&malformed).is_err());
+        malformed["value"] = json!({"schema_version":2});
+        assert!(lower_granted_ability_fragment(&malformed).is_err());
     }
 }

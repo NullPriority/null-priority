@@ -216,11 +216,14 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// Active untap-step prohibition tied to a source permanent remaining on the
-/// battlefield, phased in, and continuously tapped since resolution (CR 611.2a).
+/// Untap-step prohibition tied to continuous tapping or continuous control
+/// of this source incarnation since resolution (CR 611.2a).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct UntapSourceLock {
+    /// Absent for the original continuously tapped lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller: Option<SeatId>,
     pub source: ObjectRef,
     pub snapshot: super::layers::SourceContinuitySnapshot,
 }
@@ -442,6 +445,12 @@ pub struct Player {
     mana_lots: Vec<ManaSourceLot>,
     pub turns_begun: u64,
     pub last_turn_started_at: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) hexproof_until_end_of_turn: bool,
+    /// Controllers barred from attacking this player and their planeswalkers
+    /// until this player's next actual turn.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) attack_truces: BTreeSet<SeatId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     upkeep_boundary: Option<UpkeepBoundary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -534,6 +543,8 @@ impl Player {
             mana_lots: Vec::new(),
             turns_begun: 0,
             last_turn_started_at: 0,
+            hexproof_until_end_of_turn: false,
+            attack_truces: BTreeSet::new(),
             upkeep_boundary: None,
             imported_last_upkeep: None,
             land_plays_remaining: 1,
@@ -903,6 +914,8 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emblems: Vec<EmblemObject>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) regeneration_prohibited: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) death_exile_marks: Vec<super::events::DeathExileMark>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) earthbend_return_marks: Vec<crate::game::effects::earthbend::EarthbendReturnMark>,
@@ -1246,6 +1259,7 @@ impl State {
             detain_designations: Vec::new(),
             forced_attack_targets: Vec::new(),
             emblems: Vec::new(),
+            regeneration_prohibited: Vec::new(),
             death_exile_marks: Vec::new(),
             earthbend_return_marks: Vec::new(),
             damage_pairs_this_turn: Vec::new(),
@@ -1522,6 +1536,12 @@ impl State {
         self.first_player
     }
 
+    pub(crate) fn expire_player_hexproof(&mut self) {
+        for player in &mut self.players {
+            player.hexproof_until_end_of_turn = false;
+        }
+    }
+
     pub fn players(&self) -> &[Player] {
         &self.players
     }
@@ -1661,6 +1681,7 @@ impl State {
         let timestamp = self.next_timestamp()?;
         let player = self.player_mut(seat)?;
         player.turns_begun = count;
+        player.attack_truces.clear();
         player.last_turn_started_at = timestamp;
         player.land_plays_remaining = 1;
         // CR 514.3a. Cleanup can create another priority window and repeat
@@ -1761,6 +1782,9 @@ impl State {
             .collect();
         for battle in retired_protectors {
             self.object_mut(battle)?.battle_protector = None;
+        }
+        for player in &mut self.players {
+            player.attack_truces.retain(|seat| !cohort.contains(seat) && !cohort.contains(&player.id));
         }
         for seat in seats {
             self.forget_player_play_permissions(*seat);

@@ -272,6 +272,8 @@ fn battlefield_change(state: &State, kind: &EventKind) -> bool {
         | EventKind::RegenerationShieldCreated { .. }
         | EventKind::RegenerationSourceShieldCreated { .. }
         | EventKind::PermanentPhased { .. }
+        | EventKind::AttackerBecameBlocked { .. }
+        | EventKind::CreatureKept { .. }
         | EventKind::PermanentGoaded { .. }
         | EventKind::Mutated { .. }
         | EventKind::ClassLevelChanged { .. } => true,

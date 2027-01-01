@@ -1082,6 +1082,16 @@ mod tests {
         assert_eq!(j.completed_count(), 1);
         assert_eq!(j.completed_dungeon_count(DungeonId::LostMine), 1);
 
+        let mut replay = state.clone();
+        replay.set_dungeon_state(serde_json::from_slice(&serde_json::to_vec(&ds).unwrap()).unwrap());
+        let gate = crate::game::artifacts::quantity::PublicCondition::ControllerCompletedDungeon;
+        for (seat, expected) in [(ALICE,true),(BOB,false)] {
+            assert_eq!(crate::game::layers::public_condition_holds(
+                &replay, &_catalog, &gate,
+                crate::game::layers::MatchContext { controller:seat, source:None }, None,
+            ).unwrap(), expected);
+        }
+
         // 5. Next venture starts incarnation 2.
         let req = match begin_venture(&mut ds, &state, ALICE, VentureMode::Ordinary).unwrap() {
             VentureProgress::Pending(req) => req,

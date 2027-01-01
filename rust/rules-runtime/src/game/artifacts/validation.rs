@@ -227,11 +227,15 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::BlockerRestriction { .. }
         | AbilityKind::AttackTax { .. }
         | AbilityKind::UntapStepRule { .. }
+        | AbilityKind::ProhibitOpponentActivationsDuringControllerTurn
+        | AbilityKind::RetainAllPlayersMana
+        | AbilityKind::RetainControllerMana { .. }
         | AbilityKind::TurnStepSkipRule { .. }
         | AbilityKind::DeckConstructionRule { .. }
         | AbilityKind::StaticActionPermission { .. }
         | AbilityKind::CastStaticRule { .. }
-        | AbilityKind::HandSizeAdjustment { .. }
+        | AbilityKind::FixedHandSize { .. }
+        | AbilityKind::ConditionalTriggerGrant { .. } | AbilityKind::ControlledEnchantmentAnimation | AbilityKind::LastLinkedCreature | AbilityKind::OwnedCreatureFlash | AbilityKind::LinkedOpponentHandSize { .. } | AbilityKind::HandSizeAdjustment { .. }
         | AbilityKind::TriggerMultiplier { .. }
         | AbilityKind::TriggerMultiplierV2 { .. }
         | AbilityKind::TriggerProhibition { .. }
@@ -239,6 +243,9 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::CounterProhibition { .. }
         | AbilityKind::ToughnessAssignment { .. }
         | AbilityKind::AssignCombatDamageAsUnblocked
+        | AbilityKind::ProhibitArtifactActivations
+        | AbilityKind::ControllerCannotLose
+        | AbilityKind::ControllerCannotWin
         | AbilityKind::AttachedActivationRule { .. }
         | AbilityKind::AttachedGoad { .. }
         | AbilityKind::ExertAsAttacks { .. }
@@ -414,6 +421,9 @@ fn is_v6_non_creature_keyword_allowed(card: &CardDefinition, keyword: super::Key
     // Keyword additions default to rejected on non-creatures.
     let instant_or_sorcery = card.has_type(CardType::Instant) || card.has_type(CardType::Sorcery);
     let vehicle = card.has_type(CardType::Artifact) && has_subtype(card, "vehicle");
+    if keyword.allows_dormant_combat(&card.card_types, &card.abilities) {
+        return true;
+    }
     match keyword {
         super::Keyword::Flash
         | super::Keyword::SplitSecond
@@ -619,7 +629,9 @@ fn validate_card_types(
             ));
         }
         let target = enchant.target_requirement();
-        if card
+        let derivative_role = version >= 6 && card.token && (card.subtypes == ["aura", "role"] || card.subtypes == ["aura"])
+            && super::token::is_valid_token_card_for_pack(card, version);
+        if !derivative_role && card
             .spell_ability()
             .is_none_or(|spell| spell.targets.as_slice() != [target])
         {
@@ -842,6 +854,28 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
     )).count() > 1 {
         return Err(invalid("duplicate deck copy limit"));
     }
+    let linked_stats = |modifier: &super::QualifiedContinuousModifier| {
+        modifier.recipient_quantity.as_ref().is_some_and(|q| matches!(q.kind,
+            super::continuous::RecipientQuantityKind::LinkedExileStats { .. }))
+    };
+    if card.abilities.iter().any(|ability| match &ability.kind {
+        AbilityKind::LastLinkedCreature => true,
+        AbilityKind::QualifiedContinuous { modifier } => linked_stats(modifier),
+        AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.iter().any(linked_stats),
+        _ => false,
+    }) {
+        let mut setups = 0;
+        for ability in &card.abilities {
+            super::instruction_path::visit_instruction_paths(&ability.instructions, |_, op| {
+                if matches!(op, super::Operation::LinkedExileSetup {
+                    lifetime: crate::game::state::ExileLinkLifetime::LinkedSourceEffect, ..
+                }) { setups += 1; }
+            }).map_err(invalid)?;
+        }
+        if setups != 1 {
+            return Err(invalid("linked stats require one unambiguous linked exile setup"));
+        }
+    }
     let mut spell_count = 0;
     let mut mana_count = 0;
     let mut entry_axes = BTreeSet::new();
@@ -873,6 +907,16 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             }
         )
     });
+    let check_cross_zone = |modifier: &super::QualifiedContinuousModifier| {
+        use super::continuous::CrossZoneTypeAddition;
+        if !has_creature_type_designation && matches!(modifier.cross_zone_addition(),
+            Some(CrossZoneTypeAddition::ChosenCreatureType
+                | CrossZoneTypeAddition::ChosenTypeOnSliversOrNontokenCreatures))
+        {
+            return Err(invalid("cross-zone chosen type requires its own entry designation"));
+        }
+        Ok(())
+    };
     let has_bestow = version >= 6
         && card.abilities.iter().any(|ability| {
             matches!(
@@ -887,6 +931,13 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
         && equipped_source
         && card.abilities.iter().any(opponent_attachment_activation);
     let attachment_form_for = |binding: &RecipientBinding| {
+        match binding {
+            RecipientBinding::EnchantedPlayerCreatures { .. } => {
+                return aura && card.aura_enchant.as_ref().is_some_and(|enchant| enchant.player.is_some());
+            }
+            RecipientBinding::EquippedCombatCounterpart { .. } => return has_equip,
+            _ => {}
+        }
         has_attachment_form || (attaches_to_creature && matches!(
             binding,
             RecipientBinding::AttachedObject { predicate } if *predicate == ObjectPredicate {
@@ -985,10 +1036,71 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 }
                 cast_permissions.push(kind);
             }
+            AbilityKind::ConditionalTriggerGrant { ability: key, condition } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "conditional trigger grant requires schema-v6", &invalid)?;
+                condition.validate_stable().map_err(|error| invalid(&error.to_string()))?;
+                let Some(AbilityKind::Triggered { event }) = card.abilities.iter()
+                    .find(|sibling| &sibling.id == key).map(|sibling| &sibling.kind)
+                else { return Err(invalid("conditional trigger grant lost its same-card program")); };
+                let supported = match event {
+                    super::TriggerEvent::SpellCast { .. }
+                    | super::TriggerEvent::SpellCastObserved { .. }
+                    | super::TriggerEvent::DiesObserverFiltered { .. } => true,
+                    super::TriggerEvent::Subscription(sub) =>
+                        sub.source == crate::game::events::SourceRoster::Battlefield
+                        && matches!(sub.timing, crate::game::events::Timing::SpellCast { .. }
+                            | crate::game::events::Timing::Zone {
+                                transition: crate::game::events::ZoneTiming::Dies, ..
+                            }
+                            | crate::game::events::Timing::ZoneFiltered {
+                                transition: crate::game::events::ZoneTiming::Dies, ..
+                            }),
+                    _ => false,
+                };
+                if !supported || !matches!(condition, super::quantity::PublicCondition::QuantityAtLeast {
+                    subject: super::quantity::ConditionSubject::Source, ..
+                }) || card.abilities.iter().filter(|sibling| matches!(&sibling.kind,
+                    AbilityKind::ConditionalTriggerGrant { ability, .. } if ability == key)).count() != 1
+                {
+                    return Err(invalid("unsupported conditional trigger authority"));
+                }
+            }
+            AbilityKind::ControlledEnchantmentAnimation => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "enchantment animation requires schema-v6", &invalid)?;
+            }
+            AbilityKind::LastLinkedCreature => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 6 || !creature { return Err(invalid("last linked creature requires a v6 creature")); }
+            }
+            AbilityKind::OwnedCreatureFlash => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "owned creature flash requires schema-v6", &invalid)?;
+            }
+            AbilityKind::LinkedOpponentHandSize { amount } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 6 || *amount != 4 || !card.abilities.iter().any(|entry| matches!(
+                    entry.kind, AbilityKind::Entry {
+                        rule: super::EntryRule::ChooseOpponent {
+                            changes_entry_controller: false,
+                            counter_per_controlled_creature: None,
+                        }
+                    }
+                )) {
+                    return Err(invalid("fixed maximum requires its same-source chosen opponent"));
+                }
+            }
             AbilityKind::UnlimitedHandSize => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 if version < 5 {
                     return Err(invalid("hand-size authority requires schema-v5"));
+                }
+            }
+            AbilityKind::FixedHandSize { maximum } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 6 || *maximum != 2 {
+                    return Err(invalid("unsupported fixed cleanup hand limit"));
                 }
             }
             AbilityKind::HandSizeAdjustment {
@@ -1072,6 +1184,20 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 rule.validate().map_err(|e| invalid(e.message()))?;
             }
             AbilityKind::Activated { activation } => {
+                if activation.access == super::ActivationAccess::BattlefieldAnyPlayer
+                    && (version < 6 || !ability.targets.is_empty() || !ability.target_groups.is_empty()
+                        || ability.has_mode_shape() || ability.costs.is_some()
+                        || !matches!(ability.instructions.as_slice(), [
+                            Operation::DestroySource,
+                            Operation::ScheduleTurnSkip {
+                                recipient: super::RecipientRef::Controller,
+                                boundary: crate::game::scheduler::SkippableBoundary::NextTurn,
+                                count:1, scope:super::instruction::TurnSkipScope::Next,
+                            },
+                        ]))
+                {
+                    return Err(invalid("public activation requires destruction then one skipped turn"));
+                }
                 let spell_side_admitted = (version >= 4
                     && activation.access == super::ActivationAccess::CyclingHand)
                     || (version >= 5
@@ -1092,6 +1218,16 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 activation
                     .validate_for_version(ability.costs.as_ref(), version)
                     .map_err(invalid)?;
+                if activation.requirements.source_payment == Some(
+                    super::activation_requirements::ActivationSourcePayment::PlaceMinusOneMinusOne,
+                ) && (!card.card_types.contains(&CardType::Creature)
+                    || !ability.targets.is_empty()
+                    || !ability.target_groups.is_empty()
+                    || ability.has_mode_shape()
+                    || ability.instructions.as_slice() != [Operation::UntapSource])
+                {
+                    return Err(invalid("source counter placement price requires exactly self untap"));
+                }
                 if version < 4
                     && (activation.access != super::ActivationAccess::BattlefieldController
                         || activation.spend_restriction.is_some())
@@ -1176,6 +1312,15 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             }
                             output.validate().map_err(&invalid)?;
                             match amount {
+                                super::activation::ScalarManaAmount::BasicLandTypeCombination => {
+                                    if !activation.cost.tap_source || activation.cost.sacrifice_source
+                                        || activation.cost.costs_mana() || activation.cost.has_non_mana_payment()
+                                        || !activation.requirements.is_empty() || ability.costs.is_some()
+                                        || activation.spend_restriction.is_some()
+                                    {
+                                        return Err(invalid("domain combination requires an unmodified tap"));
+                                    }
+                                }
                                 super::activation::ScalarManaAmount::Quantity { quantity } => {
                                     check_quantity_version(
                                         quantity,
@@ -1253,9 +1398,10 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                                 .as_ref()
                                 .is_none_or(|cost| cost.objects.is_empty())
                             && !(version >= 4 && has_equip && ordinary_equip(ability))
-                            && !(version >= 6
-                                && activation.access
-                                    == super::ActivationAccess::BattlefieldController) =>
+                            && !(version >= 6 && matches!(activation.access,
+                                super::ActivationAccess::BattlefieldController
+                                | super::ActivationAccess::BattlefieldAnyPlayer
+                            )) =>
                     {
                         return Err(invalid(
                             "zero stack payment requires the exact V4 ordinary Equip result or schema-v6 battlefield activation",
@@ -1269,10 +1415,18 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     && !matches!(
                         event,
                         TriggerEvent::DelayedBoundary
+                            | TriggerEvent::SelfDiscardedByOpponentEffect
                             | TriggerEvent::SelfCardDiscarded
                             | TriggerEvent::SelfMutated
                             | TriggerEvent::SelfClassLevelChanged { .. }
                     )
+                    && !(version >= 6
+                        && matches!(event, TriggerEvent::SelfSpellCast)
+                        && ability.targets.is_empty()
+                        && ability.target_groups.is_empty()
+                        && !ability.has_mode_shape()
+                        && ability.costs.is_none()
+                        && matches!(ability.instructions.as_slice(), [Operation::OfferLifeToCounterCast { .. }]))
                     && !matches!(
                         event,
                         TriggerEvent::Subscription(sub)
@@ -1302,7 +1456,13 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                                         }
                                         _ => false,
                                     })
-                    ))
+                    )
+                    && !(version >= 6
+                        && ability.is_recover_trigger()
+                        && matches!(
+                            ability.instructions.as_slice(),
+                            [Operation::OfferOptionalManaPayment { .. }]
+                        )))
                     || (ability.instructions.is_empty() && ability.modes.is_empty())
                     || !event.is_closed()
                     || (version < 4 && event.requires_v4())
@@ -1410,6 +1570,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     && !matches!(
                         rule,
                         super::EntryRule::MadnessDiscard { .. }
+                            | super::EntryRule::SelfGraveyardShuffle
                             | super::EntryRule::DrawReplacement {
                                 rule: super::DrawReplacementRule::Dredge { .. }
                             }
@@ -1440,6 +1601,17 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 )?;
             }
             AbilityKind::QualifiedContinuous { modifier } => {
+                if modifier.protection.contains(&super::protection::ProtectionQuality::AttachedSourceChosenColor)
+                    && (!aura || !card.abilities.iter().any(|candidate| matches!(
+                        candidate.kind, AbilityKind::Entry { rule: super::EntryRule::ChooseColor }
+                    )) || !card.aura_enchant.as_ref().is_some_and(|restriction| {
+                        restriction.predicate.as_ref() == Some(&super::attachment::creature_predicate(
+                            super::ControllerRelation::Any, true,
+                        ))
+                    }))
+                {
+                    return Err(invalid("chosen color protection requires Enchant creature and a color entry choice"));
+                }
                 let kindred_changeling_ok = version >= 6
                     && card.has_type(CardType::Kindred)
                     && matches!(
@@ -1457,6 +1629,14 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 modifier
                     .validate(version)
                     .map_err(|error| invalid(&error.to_string()))?;
+                check_cross_zone(modifier)?;
+                if modifier.protection.contains(&super::protection::ProtectionQuality::SourceEntryColor)
+                    && (!creature || !card.abilities.iter().any(|a| matches!(
+                        a.kind, AbilityKind::Entry { rule:super::EntryRule::ChooseColor }
+                    )))
+                {
+                    return Err(invalid("source protection lacks its creature entry color choice"));
+                }
                 if version < 4 && modifier.requires_v4() {
                     return Err(invalid("qualified modifier requires schema-v4"));
                 }
@@ -1513,8 +1693,26 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 if version < 6 {
                     return Err(invalid("untap step rule requires schema-v6"));
                 }
+                if matches!(rule.rule, super::UntapStepRuleKind::ProhibitAttachedCreatureAlways)
+                    && (!aura || !card.aura_enchant.as_ref().is_some_and(|enchant|
+                        enchant.predicate.as_ref().is_some_and(|p| p.types_all == [CardType::Creature])))
+                {
+                    return Err(invalid("absolute attached untap restraint requires enchant creature"));
+                }
                 rule.validate()
                     .map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::ProhibitOpponentActivationsDuringControllerTurn => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 6 {
+                    return Err(invalid("opponent activation restriction requires schema-v6"));
+                }
+            }
+            AbilityKind::RetainAllPlayersMana | AbilityKind::RetainControllerMana { .. } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                if version < 6 {
+                    return Err(invalid("mana step retention requires schema-v6"));
+                }
             }
             AbilityKind::TurnStepSkipRule { rule } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
@@ -1589,6 +1787,10 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 super::QualifiedContinuousModifier::validate_group(modifiers, version)
                     .map_err(|error| invalid(&error.to_string()))?;
                 for modifier in modifiers {
+                    check_cross_zone(modifier)?;
+                    if matches!(modifier.base.recipients, RecipientBinding::SourceControlledAuraRecipient { .. }) {
+                        return Err(invalid("controlled Aura setting requires a single static descriptor"));
+                    }
                     validate_recipient_binding(
                         &modifier.base.recipients,
                         version,
@@ -1707,6 +1909,12 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     "as-unblocked combat damage assignment requires schema-v6",
                     &invalid,
                 )?;
+            }
+            AbilityKind::ProhibitArtifactActivations
+            | AbilityKind::ControllerCannotLose
+            | AbilityKind::ControllerCannotWin => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "static prohibition requires schema-v6", &invalid)?;
             }
             AbilityKind::AttachedActivationRule { .. } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
@@ -1907,12 +2115,16 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::ActivationCost { .. }
                             | AbilityKind::AttackTax { .. }
                             | AbilityKind::UntapStepRule { .. }
+                            | AbilityKind::ProhibitOpponentActivationsDuringControllerTurn
+                            | AbilityKind::RetainAllPlayersMana
+                            | AbilityKind::RetainControllerMana { .. }
                             | AbilityKind::TurnStepSkipRule { .. }
                             | AbilityKind::DeckConstructionRule { .. }
                             | AbilityKind::StaticActionPermission { .. }
                             | AbilityKind::CastStaticRule { .. }
                             | AbilityKind::UnlimitedHandSize
-                            | AbilityKind::HandSizeAdjustment { .. }
+                            | AbilityKind::FixedHandSize { .. }
+                            | AbilityKind::ConditionalTriggerGrant { .. } | AbilityKind::ControlledEnchantmentAnimation | AbilityKind::LastLinkedCreature | AbilityKind::OwnedCreatureFlash | AbilityKind::LinkedOpponentHandSize { .. } | AbilityKind::HandSizeAdjustment { .. }
                             | AbilityKind::TriggerMultiplier { .. }
                             | AbilityKind::TriggerMultiplierV2 { .. }
                             | AbilityKind::TriggerProhibition { .. }
@@ -1920,6 +2132,9 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::CounterProhibition { .. }
                             | AbilityKind::ToughnessAssignment { .. }
                             | AbilityKind::AssignCombatDamageAsUnblocked
+                            | AbilityKind::ProhibitArtifactActivations
+                            | AbilityKind::ControllerCannotLose
+                            | AbilityKind::ControllerCannotWin
                             | AbilityKind::AttachedActivationRule { .. }
                             | AbilityKind::AttachedGoad { .. }
                             | AbilityKind::ExertAsAttacks { .. }
@@ -2003,7 +2218,9 @@ fn validate_delayed_trigger_companions(
                 if error.is_some() {
                     return;
                 }
-                if let Operation::ScheduleDelayedTrigger { ability_id, .. } = operation {
+                if let Operation::ScheduleDelayedTrigger {
+                    ability_id, timing, bind_source, object_binding,
+                } = operation {
                     if version < 6 {
                         error = Some(invalid(
                             "delayed trigger scheduling requires schema-v6",
@@ -2014,9 +2231,31 @@ fn validate_delayed_trigger_companions(
                         .abilities
                         .iter()
                         .filter(|sibling| sibling.id == *ability_id);
+                    if let Operation::ScheduleDelayedTrigger {
+                        timing: super::instruction::DelayedScheduleTiming::SameTurnNextAttack,
+                        bind_source, object_binding, ..
+                    } = operation
+                    {
+                        if *bind_source || object_binding.is_some()
+                            || !matches!(&ability.kind, AbilityKind::Triggered {
+                                event: TriggerEvent::Subscription(crate::game::events::Subscription {
+                                    intervening: Some(crate::game::events::InterveningCondition::ControllerOwnMainPhase), ..
+                                }),
+                            })
+                            || !card.abilities.iter().any(|candidate| candidate.id == *ability_id
+                                && matches!(candidate.instructions.as_slice(), [Operation::UntapControlledCreaturesOnAttack]))
+                        {
+                            error = Some(invalid("next-attack delay needs the own-main trigger and untap companion"));
+                            return;
+                        }
+                    }
                     match (matches.next(), matches.next()) {
                         (Some(companion), None)
                             if companion.id != ability.id
+                                && (matches!(timing, super::instruction::DelayedScheduleTiming::NextOwnUpkeep)
+                                    == matches!(companion.instructions.as_slice(), [op] if op.is_upkeep_loss_payment()))
+                                && (!matches!(timing, super::instruction::DelayedScheduleTiming::NextOwnUpkeep)
+                                    || (!*bind_source && object_binding.is_none() && matches!(ability.kind, AbilityKind::Spell)))
                                 && matches!(
                                     companion.kind,
                                     AbilityKind::Triggered {
@@ -2075,6 +2314,25 @@ fn validate_ability_costs(
     if version < 6 && cost.requires_v6() {
         return Err(invalid("selected or repeatable price requires schema-v6"));
     }
+    if cost.loyalty_x {
+        use super::{LibraryInstruction, Operation};
+        use super::quantity::{AmountExpr, BoundAmountRef};
+        use super::action_targets::TargetCount;
+        let valid = match ability.instructions.as_slice() {
+            [Operation::DamageBatch { batch }] => ability.target_groups.is_empty()
+                && matches!(&batch.amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
+            [Operation::Library { instruction: LibraryInstruction::Selection {
+                selection,
+            }}] => ability.target_groups.is_empty() && selection.is_loyalty_x_artifact_search(),
+            [Operation::SetAnnouncedTargetsTapped { tapped:false }] =>
+                matches!(ability.target_groups.as_slice(), [group]
+                    if matches!(group.count, TargetCount::AnnouncedX { minimum:0, coefficient:1, up_to:false })),
+            _ => false,
+        };
+        if !valid || !ability.targets.is_empty() || ability.has_mode_shape() {
+            return Err(invalid("loyalty X requires an exact bound result"));
+        }
+    }
     let checked = match &ability.kind {
         AbilityKind::Spell => cost.validate(),
         AbilityKind::Activated { activation }
@@ -2083,7 +2341,7 @@ fn validate_ability_costs(
                 && cost.kicker.is_none()
                 && (!cost.objects.is_empty()
                     || (version >= 6
-                        && (cost.x_units > 0
+                        && (cost.x_units > 0 || cost.loyalty_x
                             || (cost.random_discard > 0
                                 && activation.access
                                     == super::ActivationAccess::BattlefieldController)))) =>
@@ -2235,6 +2493,52 @@ fn validate_ability_targets(
         ));
     }
     for target in ability.all_targets() {
+        if ability.allow_repeat_modes && matches!(target,
+            TargetRequirement::OwnGraveyard { predicate, .. } if predicate.target_predicate
+                == Some(super::object_predicate::TargetPredicateFilter::Monocolored))
+        {
+            return Err(invalid(
+                "repeated monocolored graveyard targets require occurrence-local mode slots",
+            ));
+        }
+        if matches!(target, TargetRequirement::PlayerLostLifeThisTurn
+            | TargetRequirement::PlayerDamagedBySourceThisTurn)
+            && (!matches!(&ability.kind, AbilityKind::Activated { activation }
+                if activation.result == ActivationResult::Stack
+                    && activation.access == super::ActivationAccess::BattlefieldController)
+                || ability.targets.len() != 1 || !ability.target_groups.is_empty()
+                || ability.has_mode_shape()
+                || !matches!(ability.instructions.as_slice(), [Operation::LifeBatch { .. }]))
+        {
+            return Err(invalid("history-qualified player needs one activated life-loss instruction"));
+        }
+        if ability.all_target_groups().any(|group| group.requirement.requires_creature_partner()) {
+            return Err(invalid("shared creature type requires a paired modal declaration"));
+        }
+        if target.uses_announced_mana_value() {
+            if let TargetRequirement::StackSpell { exclude_self, .. } = target
+                && (!*exclude_self || !matches!(ability.kind, AbilityKind::Spell)
+                    || !matches!(ability.instructions.as_slice(), [Operation::CounterStackTarget { target: 0, .. }]))
+            {
+                return Err(invalid("stack X requires an ordinary non-self spell counter"));
+            }
+            let source = matches!(&ability.kind, AbilityKind::Spell)
+                || matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.access == super::ActivationAccess::BattlefieldController
+                        && activation.result == ActivationResult::Stack);
+            if version < 6
+                || !source
+                || !ability.costs.as_ref().is_some_and(|cost| cost.x_units > 0)
+                || ability.all_target_groups().any(|group| group.requirement.uses_announced_mana_value())
+                || matches!(target, TargetRequirement::OwnGraveyard { maximum_mana_value: Some(_), .. }
+                    | TargetRequirement::AnyGraveyard { maximum_mana_value: Some(_), .. })
+                || ability.effective_mode_bounds().is_some_and(|(_, maximum)| maximum > 1)
+            {
+                return Err(invalid(
+                    "announced mana value requires a paid X and an independently bound target slot",
+                ));
+            }
+        }
         if matches!(target, TargetRequirement::PermanentOrPlayer)
             && (version < 6
                 || ability.targets != [TargetRequirement::PermanentOrPlayer]
@@ -2480,7 +2784,9 @@ fn validate_recipient_binding(
                 "chosen-creature-type modifier requires the same source's entry designation",
             ));
         }
-        RecipientBinding::AttachedObject { .. } if !has_attachment_form => {
+        RecipientBinding::AttachedObject { .. }
+        | RecipientBinding::EnchantedPlayerCreatures { .. }
+        | RecipientBinding::EquippedCombatCounterpart { .. } if !has_attachment_form => {
             return Err(invalid(
                 "attached continuous ability requires a complete native Equipment or Aura source",
             ));
@@ -2523,6 +2829,12 @@ fn validate_entry_rule(
             return Err(invalid(
                 "intrinsic entry counter disagrees with the card's printed types or subtypes",
             ));
+        }
+        super::EntryRule::KeywordCounterChoice { .. } if !card.has_type(CardType::Creature) => {
+            return Err(invalid("a keyword counter entry choice must belong to a creature"));
+        }
+        super::EntryRule::SacrificeLandAsEntry { .. } if !card.has_type(CardType::Land) => {
+            return Err(invalid("a land entry sacrifice must belong to a land"));
         }
         super::EntryRule::IfKickedCounters { .. } => {
             check_schema_min(
@@ -2958,7 +3270,41 @@ pub(super) fn materialize_tokens(
                         .find(|ability| ability.id == token.parent_ability)
                 })
             })
+            .or_else(|| {
+                // A single, direct token trigger can itself create a token.
+                // Prove that the owner derivative belongs to this same card,
+                // has a physical root, and names this exact companion key.
+                if version != 6 || !token.parent_ability.starts_with(&format!("{}:trigger:", parent.id))
+                    || !token.parent_ability.contains(":granted:token:") {
+                    return None;
+                }
+                let mut owners = tokens.iter().filter(|owner| {
+                    owner.parent_card == token.parent_card && owner.id != token.id
+                        && parent.abilities.iter().any(|root| root.id == owner.parent_ability)
+                }).flat_map(|owner| owner.abilities.iter().filter(move |ability| {
+                    ability.id == format!("{}:granted:{}", owner.id, token.parent_ability)
+                        && matches!(ability.kind, AbilityKind::Triggered { .. })
+                        && ability.targets.is_empty() && ability.target_groups.is_empty()
+                        && ability.modes.is_empty() && ability.costs.is_none()
+                        && matches!(ability.instructions.as_slice(), [Operation::CreateToken { token: actual, .. }]
+                            if actual == &token.id)
+                }));
+                let owner = owners.next()?;
+                owners.next().is_none().then_some(owner)
+            })
             .ok_or_else(|| invalid("parent ability unavailable"))?;
+        if token.subtypes == ["aura", "role"]
+            && !ability.instructions.iter().any(|op| matches!(op,
+                Operation::CreateAttachedRoleToken { token: id, target: 0 } if id == &token.id))
+        {
+            return Err(invalid("Role derivative requires attached creation"));
+        }
+        if token.subtypes == ["aura"]
+            && !matches!(ability.instructions.as_slice(),
+                [Operation::CreateAttachedArmorToken { token:id, target:0 }] if id==&token.id)
+        {
+            return Err(invalid("armor derivative requires attached creation"));
+        }
         let mut matches = false;
         if matches!(
             super::derivative_address::parse_derivative_id(&token.id),
@@ -2999,6 +3345,16 @@ pub(super) fn materialize_tokens(
                 &ability.instructions,
                 |candidate, operation| {
                     if *candidate == path {
+                        if matches!(operation, Operation::SelectFromHand {
+                            instruction: super::HandSelection::RecruitDiscard { .. }
+                        }) && (token.name != "Human Soldier Token"
+                            || token.card_types != [CardType::Creature] || token.legendary
+                            || token.subtypes != ["human","soldier"] || token.colors != [super::ManaColor::White]
+                            || token.power != Some(1) || token.toughness != Some(1)
+                            || !token.keywords.is_empty() || !token.abilities.is_empty())
+                        {
+                            return;
+                        }
                         matches = operation.token_definition() == Some(&token.id);
                     }
                 },
@@ -3030,11 +3386,37 @@ pub(super) fn materialize_tokens(
             colors: token.colors.clone(),
             color_identity: Vec::new(),
             mana_cost: None,
-            aura_enchant: None,
+            aura_enchant: if token.subtypes == ["aura"] {
+                Some(super::token::armor_enchant(&token.id))
+            } else {
+                (token.subtypes == ["aura", "role"]).then(|| super::token::role_enchant(&token.id))
+            },
             abilities: token.abilities.clone(),
             source,
             saga_final_chapter: None,
         });
+    }
+    // Check the reverse edge too. Omitting an entire generated token must
+    // fail admission even though no row would visit the forward validation.
+    for owner in tokens {
+        for ability in &owner.abilities {
+            let Some(key) = ability.id.strip_prefix(&format!("{}:granted:", owner.id)) else {
+                continue;
+            };
+            if !matches!(ability.kind, AbilityKind::Triggered { .. }) {
+                continue;
+            }
+            for instruction in &ability.instructions {
+                if let Some(child_id) = instruction.token_definition()
+                    && !tokens.iter().any(|child| child.id == *child_id
+                        && child.parent_ability == key && child.parent_card == owner.parent_card)
+                {
+                    return Err(ArtifactError::new(format!(
+                        "{}: unbound token trigger derivative {child_id}", ability.id
+                    )));
+                }
+            }
+        }
     }
     for card in cards {
         for ability in &card.abilities {
@@ -4236,6 +4618,27 @@ mod tests {
             non_creature.keywords = vec![keyword];
             assert!(validate_keyword_gating(&non_creature, false, 6, &invalid).is_err());
         }
+    }
+
+    #[test]
+    fn dormant_combat_keywords_require_their_permanent_and_animation_scope() {
+        use super::super::Keyword;
+        let land = base_card(vec![CardType::Land]);
+        assert!(is_v6_non_creature_keyword_allowed(&land,Keyword::Vigilance));
+        assert!(!is_v6_non_creature_keyword_allowed(&land,Keyword::Flying));
+        let mut artifact = base_card(vec![CardType::Artifact]);
+        assert!(!is_v6_non_creature_keyword_allowed(&artifact,Keyword::Flying));
+        let mut activation = super::super::ActivationSpec::from_v1(super::super::ManaColor::Blue);
+        activation.result = super::super::ActivationResult::Stack;
+        artifact.abilities.push(super::super::fixture_ability("animate",
+            AbilityKind::Activated {activation},vec![],vec![
+            serde_json::from_value::<super::super::Operation>(serde_json::json!({
+                "op":"modify_source_characteristics","card_types":["artifact","creature"],
+                "base_power":1,"base_toughness":1
+            })).unwrap()
+        ]));
+        assert!(is_v6_non_creature_keyword_allowed(&artifact,Keyword::Flying));
+        assert!(!is_v6_non_creature_keyword_allowed(&artifact,Keyword::Vigilance));
     }
 
     #[test]
@@ -5660,6 +6063,27 @@ mod tests {
         assert_eq!(rows[1].id, mode1_id);
         assert!(rows.iter().all(|row| row.token && !row.source.commander_legal));
 
+        let key = format!("{CARD_A}:trigger:front:n1:granted:token:1");
+        let child_id = format!("token:{key}:0");
+        let mut child = make_token(child_id.clone(), None);
+        child.parent_ability = key.clone();
+        child.definition_sha256 = fingerprint(&child, "definition_sha256").unwrap();
+        let mut owner = token0.clone();
+        owner.abilities.push(AbilityDefinition {
+            id: format!("{}:granted:{key}", owner.id),
+            kind: AbilityKind::Triggered { event: crate::game::artifacts::TriggerEvent::SelfAttacked },
+            targets: vec![], instructions: vec![create_token(child_id)],
+            costs: None, modes: vec![], mode_count: None, min_modes: None,
+            max_modes: None, allow_repeat_modes: false, target_groups: vec![],
+        });
+        owner.definition_sha256 = fingerprint(&owner, "definition_sha256").unwrap();
+        let mut nested = vec![child, owner, token1.clone()];
+        assert!(materialize_tokens(std::slice::from_ref(&card), &nested, 6).is_ok());
+        assert!(materialize_tokens(std::slice::from_ref(&card), &nested[1..], 6).is_err());
+        nested[1].abilities[0].id.push_str(":other");
+        nested[1].definition_sha256 = fingerprint(&nested[1], "definition_sha256").unwrap();
+        assert!(materialize_tokens(std::slice::from_ref(&card), &nested, 6).is_err());
+
         // Modal derivative identities require schema-v6.
         assert!(
             materialize_tokens(
@@ -5718,6 +6142,42 @@ mod tests {
                 .to_string()
                 .contains("invalid authored parent instruction address")
         );
+    }
+
+    #[test]
+    fn announced_mana_value_targets_require_paid_x_and_v6() {
+        use crate::game::artifacts::object_predicate::{ManaValueFilter, TargetPredicateFilter};
+        let invalid = |reason: &str| ArtifactError::new(reason.to_string());
+        let mut ability = AbilityDefinition {
+            id: format!("{CARD_A}:spell:x"),
+            kind: AbilityKind::Spell,
+            targets: vec![TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    target_predicate: Some(TargetPredicateFilter::ManaValueEqualsAnnouncedX),
+                    ..ObjectPredicate::default()
+                },
+            }],
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        assert!(validate_ability_targets(&ability, 6, &invalid).is_err());
+        ability.costs = Some(crate::game::artifacts::cost::CostSpec {
+            x_units: 2,
+            ..Default::default()
+        });
+        assert!(validate_ability_targets(&ability, 5, &invalid).is_err());
+        assert!(validate_ability_targets(&ability, 6, &invalid).is_ok());
+        if let TargetRequirement::Object { predicate } = &mut ability.targets[0] {
+            predicate.mana_value = Some(ManaValueFilter::AtMost(2));
+        }
+        assert!(validate_ability_targets(&ability, 6, &invalid).is_err());
     }
 
     #[test]
@@ -6317,6 +6777,7 @@ mod tests {
                     id: format!("{CARD_A}:static:front:0"),
                     kind: AbilityKind::CastCost {
                         modifier: CastCostModifier {
+                            rule: None,
                             predicate,
                             generic_reduction: 1,
                             generic_increase: 0,

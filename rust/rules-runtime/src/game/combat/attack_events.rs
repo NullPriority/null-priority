@@ -24,6 +24,12 @@ pub struct DeclaredCommander {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredAttack {
+    /// Sources with an active self-or-host trigger at the declaration boundary.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attached_attack_sources: Vec<(ObjectRef, SeatId)>,
+    /// Retain counter presence only when a player-attack observer needs it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub had_counter: bool,
     pub facts: CharacteristicFacts,
     pub recipient: AttackRecipient,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,6 +82,7 @@ pub(super) fn publish(
                     })?;
                 let card = state.object(assignment.attacker)?;
                 Ok(DeclaredAttack {
+                    attached_attack_sources: Vec::new(),
                     facts,
                     recipient: assignment.recipient(),
                     commander: declared_commander_for(state, card),
@@ -83,6 +90,7 @@ pub(super) fn publish(
                         .records_exact_token_history()
                         .then_some(card.kind == crate::game::state::ObjectKind::Token),
                     equipment: Vec::new(),
+                    had_counter: false,
                     saddled: state.is_saddled(assignment.attacker),
                 })
             })

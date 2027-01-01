@@ -22,6 +22,78 @@ use super::catalog::{
     SELECTED_ZONE_CHANGE_CAPABILITY,
 };
 
+use _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment;
+
+/// A mandatory source price never opens an object selector. Both authored
+/// declarations must identify the same payment and the ability must own it.
+pub(super) fn activation_source_payment(
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+    version: u16,
+) -> LoweringResult<Option<(&'static str, ActivationSourcePayment)>> {
+    let mut result = None;
+    const PLACEMENT: &str = "source_counter_placement_cost";
+    let declared = ability.cost_schema.as_ref().and_then(|schema| schema.get(PLACEMENT));
+    if declared.is_some() || raw.contains_key(PLACEMENT) {
+        let descriptor = json!({
+            "schema_version": 1, "counter_name": "-1/-1", "recipient_scope": "source"
+        });
+        if version != 6
+            || declared != Some(&descriptor)
+            || raw.get(PLACEMENT) != declared
+            || !ability.has_capability("activation.source_counter_placement.fixed")
+            || !ability.has_capability("permanent.untap.effect")
+            || ability.active_zone != "battlefield"
+            || ability.event != "activate"
+            || ability.target_schema.is_some()
+            || !ability.modes.is_empty()
+            || ability.effects.as_slice() != [json!({"op":"untap","card":"$source.zone_object"})]
+        {
+            return Err(LoweringError::native("invalid self counter placement activation"));
+        }
+        result = Some((PLACEMENT, ActivationSourcePayment::PlaceMinusOneMinusOne));
+    }
+    for (field, capability, payment) in [
+        ("source_hand_return", "activation.source_zone_change.owner_hand", ActivationSourcePayment::ReturnToOwnerHand),
+        ("exert_source", "untap.step.exert_player", ActivationSourcePayment::Exert),
+        ("discard_hand", "zone.discard.whole_hand", ActivationSourcePayment::DiscardHand),
+        ("mill_library_cost", "activation.library_mill.fixed_cost", ActivationSourcePayment::MillOne),
+        ("fractional_life_payment", "cost.life.half_current_resolution", ActivationSourcePayment::HalfLifeUp),
+    ] {
+        let declared = ability.cost_schema.as_ref().and_then(|schema| schema.get(field));
+        let catalog = raw.get(field);
+        if declared.is_none() && catalog.is_none() {
+            continue;
+        }
+        let expected = match payment {
+            ActivationSourcePayment::MillOne => json!(1),
+            ActivationSourcePayment::HalfLifeUp => json!({
+                "kind":"half_current_payer_life","schema_version":1,
+                "quantity":{"kind":"half_quantity","divisor":2,"rounding":"up","schema_version":1},
+            }),
+            _ => Value::Bool(true),
+        };
+        if version < 6
+            || result.is_some()
+            || catalog != Some(&expected)
+            || declared != catalog
+            || !ability.has_capability(capability)
+            || (matches!(payment, ActivationSourcePayment::Exert | ActivationSourcePayment::MillOne
+                | ActivationSourcePayment::DiscardHand) && raw.get("tap_source") != Some(&Value::Bool(true)))
+            || (payment == ActivationSourcePayment::DiscardHand && !ability.has_capability("zone.change.destination_replacement"))
+            || (payment == ActivationSourcePayment::MillOne && (ability.target_schema.is_some()
+                || !ability.has_capability("mana.production.fixed_resolution")
+                || ability.effects != [json!({"op":"mana","player":"$controller","source":"$source","amount":1,"color":"C"})]))
+        {
+            return Err(LoweringError::native(format!(
+                "unsupported or inconsistent source activation payment: {field}"
+            )));
+        }
+        result = Some((field, payment));
+    }
+    Ok(result)
+}
+
 struct SelectedCostRow {
     ir_kind: &'static str,
     operation: SelectedOperation,
@@ -315,13 +387,16 @@ fn lower_selected_predicate(
                 .get("subtypes_any")
                 .and_then(Value::as_array)
                 .is_some_and(|arr| !arr.is_empty());
-            if subtypes_all.len() != 1 || has_any {
-                return Err(LoweringError::native(
-                    "selected activation cost requires a single subtype or subtypes_any",
-                ));
+            if has_any || (subtypes_all.len() != 1
+                && !(schema_version >= 6 && zone == Zone::Battlefield && payer_field == "controller"
+                    && subtypes_all.len() == 2 && subtypes_all[0] != subtypes_all[1]))
+            {
+                return Err(LoweringError::native("unsupported selected activation subtype conjunction"));
             }
-            native.remove("subtypes_all");
-            native.insert("subtypes_any".into(), Value::Array(subtypes_all.clone()));
+            if subtypes_all.len() == 1 {
+                native.remove("subtypes_all");
+                native.insert("subtypes_any".into(), Value::Array(subtypes_all.clone()));
+            }
         }
     }
     let predicate = lower_object_predicate_ext(
@@ -688,6 +763,9 @@ fn lower_predicate_union(
     for raw_branch in raw_branches {
         let (mut branch, branch_excludes_source) =
             lower_selected_predicate(raw_branch, zone, zone_name, payer_field, schema_version)?;
+        if !branch.subtypes_all.is_empty() {
+            return Err(LoweringError::native("compound subtypes cannot be used as a predicate union"));
+        }
         if branch_excludes_source {
             if union_version < 3 {
                 return Err(LoweringError::native(
@@ -885,6 +963,11 @@ pub(super) fn lower_single_selected_choice(
         }
         let (mut pred, pred_excludes_source) =
             lower_selected_predicate(raw_pred, zone, row.zone, row.payer_field, schema_version)?;
+        if pred.subtypes_all.len() == 2 && (row.operation != SelectedOperation::Sacrifice
+            || !matches!(count,1|2) || has_predicate_union || has_sacrifice_name)
+        {
+            return Err(LoweringError::native("unsupported compound subtype payment"));
+        }
         if has_predicate_union {
             if pred_excludes_source {
                 return Err(LoweringError::native(
@@ -1053,6 +1136,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn source_price_requires_matching_cost_capability_and_tap() {
+        let mut ability = test_ability(&["untap.step.exert_player", "activation.source_zone_change.owner_hand"]);
+        for (field, payment) in [
+            ("source_hand_return", ActivationSourcePayment::ReturnToOwnerHand),
+            ("exert_source", ActivationSourcePayment::Exert),
+        ] {
+            let mut raw = Map::new();
+            raw.insert(field.into(), Value::Bool(true));
+            raw.insert("tap_source".into(), Value::Bool(true));
+            ability.cost_schema = Some(Value::Object(raw.clone()));
+            assert_eq!(activation_source_payment(&ability, &raw, 6).unwrap(), Some((field, payment)));
+            assert!(activation_source_payment(&ability, &raw, 5).is_err());
+            let mut no_cap = ability.clone();
+            no_cap.capability_dependencies.clear();
+            assert!(activation_source_payment(&no_cap, &raw, 6).is_err());
+            raw.insert("tap_source".into(), Value::Bool(false));
+            assert_eq!(activation_source_payment(&ability, &raw, 6).is_err(), field == "exert_source");
+            raw.remove(field);
+            assert!(activation_source_payment(&ability, &raw, 6).is_err());
+        }
+        let both = json!({"tap_source":true,"exert_source":true,"source_hand_return":true});
+        ability.cost_schema = Some(both.clone());
+        assert!(activation_source_payment(&ability, both.as_object().unwrap(), 6).is_err());
+    }
+
     fn choice_map(kind: &str, card_type: &str) -> Map<String, Value> {
         json!({
             "kind": kind,
@@ -1217,6 +1326,19 @@ mod tests {
             "types_any": [],
             "zones": ["battlefield"],
         })
+    }
+
+    #[test]
+    fn selected_cost_preserves_both_required_subtypes() {
+        let mut raw = base_bf_pred();
+        raw["subtypes_all"] = json!(["eldrazi","scion"]);
+        let lower = |v: &Value, version| lower_selected_predicate(v, Zone::Battlefield,"battlefield","controller",version);
+        let (predicate, exclude) = lower(&raw,6).unwrap();
+        assert!(!exclude && predicate.subtypes_any.is_empty());
+        assert_eq!(predicate.subtypes_all, ["eldrazi","scion"]);
+        assert!(lower(&raw,5).is_err());
+        raw["subtypes_any"] = json!(["goblin"]);
+        assert!(lower(&raw,6).is_err());
     }
 
     #[test]

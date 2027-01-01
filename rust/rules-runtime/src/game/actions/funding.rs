@@ -19,7 +19,7 @@ use crate::mana_solver::{
     solve_mana_plan,
 };
 
-const MAX_ORDERED_VISITS: usize = 200_000;
+pub(super) const MAX_ORDERED_VISITS: usize = 200_000;
 const MAX_UNPRICED_VISITS: usize = 200_000;
 
 enum SearchOutcome<T> {
@@ -70,7 +70,7 @@ impl FundingStep {
         self.after_scoped(Funds::ordinary(pool)).map(Funds::total)
     }
 
-    fn output_lots(
+    pub(super) fn output_lots(
         &self,
     ) -> impl Iterator<Item = (ManaBundle, Option<ManaSpendRestriction>, bool)> + '_ {
         self.quoted_lots
@@ -1251,6 +1251,29 @@ mod tests {
             assert_eq!(payable_scoped_with_snow(start, &[&source], demand, scope, 0), legal);
             assert_eq!(automatic_scoped_with_snow(start, &[&source], demand, scope, 0, false).is_ok(), legal);
         }
+    }
+
+    #[test]
+    fn waterbend_selected_taps_cannot_fund_the_balance() {
+        use crate::game::actions::payment::{PaymentWindow, Price, MANA_SOURCES, PAYMENT};
+        use crate::game::artifacts::ManaCost;
+        use crate::game::wire::{ChoiceInput, Selection};
+        let groups = [group(1, &[ManaColor::Red]), group(2, &[ManaColor::Blue])];
+        let price = Price::new(&ManaCost { generic: 2, colored: [0; 6] }, 0);
+        let window = PaymentWindow::new([0; 6], price, &groups, None, false).unwrap()
+            .with_waterbend(&[groups[0].source]).unwrap();
+        let plan = window.plan(&Selection::default()).unwrap();
+        assert_eq!(plan.steps.len(), 1);
+        assert_eq!(plan.steps[0].source, groups[1].source);
+        let manual = |index: usize| Selection { choices: vec![
+            ChoiceInput { slot: PAYMENT.into(), values: vec![ChoiceValue::Option { id: "manual".into() }] },
+            ChoiceInput { slot: MANA_SOURCES.into(), values: vec![groups[index].modes[0].choice(false)] },
+        ] };
+        assert!(window.plan(&manual(0)).is_err());
+        assert!(window.plan(&manual(1)).is_ok());
+        let blocked = PaymentWindow::new([0; 6], price, &groups, Some(groups[1].source), false).unwrap()
+            .with_waterbend(&[groups[0].source]).unwrap();
+        assert!(!blocked.payable());
     }
 
     #[test]

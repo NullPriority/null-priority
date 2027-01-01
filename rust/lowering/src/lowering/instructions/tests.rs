@@ -184,6 +184,139 @@ fn dynamic_selection_modifier_supports_announced_x_with_omitted_keywords() {
 }
 
 #[test]
+fn mutation_counters_require_the_exact_self_event_and_source() {
+    let raw = json!({"op":"place_counters","card":"$source.zone_object","source":"$source",
+        "counter":"+1/+1","amount":2});
+    let caps = vec!["trigger.event.normalized_public_action","counter.producer.fixed_effect",
+        "counter.producer.fixed_event_trigger","counter.producer.fixed_public_source_event"];
+    let (record, program) = make_ctx_data("permanent.mutated.self","battlefield",None,caps,vec![raw.clone()]);
+    let lower = |raw:&Value, version| {
+        let ctx = LoweringContext::new(&record,&program,version)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        super::counters_tokens::lower_place_counters(&ctx,raw.as_object().unwrap(),&[],&mut vec![])
+    };
+    assert!(matches!(lower(&raw,6).unwrap(),Operation::AddSourceCounters { count:2, .. }));
+    assert!(lower(&raw,5).is_err());
+    let mut bad = raw.clone();
+    bad["source"] = json!("$opponent");
+    assert!(lower(&bad,6).is_err());
+    bad = raw;
+    bad["extra"] = json!(true);
+    assert!(lower(&bad,6).is_err());
+}
+
+#[test]
+fn held_hand_count_and_converge_pin_recipient_and_amount_authority() {
+    let mut raw = json!({"op":"draw","player":"$controller","private":true,"count":{
+        "schema_version":4,"kind":"scalar_effect_amount","origin":"target_player_hand_count",
+        "coefficient":1,"binding_id":null,"history_fact":null,"characteristic":null
+    }});
+    let caps = vec!["zone.draw.library_to_hand","target.revalidate_resolution",
+        "quantity_expression.scalar_effect_amount","quantity_expression.spent_mana_color_count",
+        "quantity_expression.target_player_hand_count"];
+    let (rec,prog) = make_ctx_data("resolve","stack",Some("{2}{U}"),caps,vec![raw.clone()]);
+    let ctx = LoweringContext::new(&rec,&prog,6).for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+    let lower = |raw:&Value, roles:&[TargetRequirement]| {
+        super::damage_life::lower_draw(&ctx,raw.as_object().unwrap(),roles,&mut vec![])
+    };
+    assert!(matches!(lower(&raw,&[TargetRequirement::OpponentPlayer]).unwrap(),
+        Operation::DrawAmount { amount:AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot:0 }) }));
+    assert!(lower(&raw,&[TargetRequirement::Creature]).is_err());
+    raw["count"]["schema_version"] = json!(6);
+    raw["count"]["origin"] = json!("cast_mana_color_count");
+    assert!(matches!(lower(&raw,&[]).unwrap(),
+        Operation::DrawAmount { amount:AmountExpr::Captured(BoundAmountRef::CastManaColorCount) }));
+    raw["count"]["coefficient"] = json!(3);
+    assert!(lower(&raw,&[]).is_err());
+}
+
+#[test]
+fn activation_damage_binds_one_validated_sacrifice_and_rejects_extra_members() {
+    use _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic;
+    let mut raw = json!({"op":"damage","source":"$source","target":"$target.0","amount":{
+        "kind":"scalar_effect_amount","origin":"paid_activation_creature_stat","schema_version":13,
+        "characteristic":"power","binding_id":null,"history_fact":null,"coefficient":1
+    }});
+    let (rec,mut prog) = make_ctx_data("activate","battlefield",Some("{3}"),vec![
+        "activation.selected_zone_change.fixed","damage.amount.positive","damage.source.stack_current_or_lki",
+        "quantity_expression.scalar_effect_amount","quantity_expression.paid_activation_creature_stat",
+        "quantity_expression.paid_activation_damage_mana_value"
+    ],vec![raw.clone()]);
+    prog.abilities[0].cost_schema = Some(json!({"choices":[{
+        "k":"sacrifice_one","n":1,"z":"battlefield","q":{"zones":["battlefield"],"types_any":["creature"]}
+    }]}));
+    let lower = |prog: &CardProgram, raw: &Value| {
+        let ctx = LoweringContext::new(&rec,prog,6).for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        super::damage_life::lower_damage(&ctx,raw.as_object().unwrap(),
+            &[TargetRequirement::AnyTarget], &mut vec![])
+    };
+    assert!(matches!(lower(&prog,&raw).unwrap(), Operation::DamageAmount {
+        amount:AmountExpr::Captured(BoundAmountRef::PaidObject { characteristic:PaidObjectCharacteristic::Power,.. }), ..
+    }));
+    raw["amount"]["schema_version"] = json!(20);
+    raw["amount"]["origin"] = json!("paid_activation_damage_mana_value");
+    raw["amount"]["characteristic"] = json!("mana_value");
+    raw["amount"]["offset"] = json!(0);
+    assert!(matches!(lower(&prog,&raw).unwrap(), Operation::DamageAmount {
+        amount:AmountExpr::Captured(BoundAmountRef::PaidObject { characteristic:PaidObjectCharacteristic::ManaValue,.. }), ..
+    }));
+    prog.abilities[0].cost_schema.as_mut().unwrap()["choices"][0]["n"] = json!(2);
+    assert!(lower(&prog,&raw).is_err());
+}
+
+#[test]
+fn source_entry_damage_requires_an_x_spell_and_self_entry_trigger() {
+    let mut raw = json!({"op":"damage","source":"$source","target":"$target.0",
+        "amount":{"kind":"source_entry_x_amount","schema_version":1,"coefficient":1}});
+    let (rec, mut prog) = make_ctx_data("permanent.enter.self","battlefield",Some("{X}{R}"),
+        vec!["damage.source.stack_current_or_lki","quantity_expression.source_entry_x",
+            "quantity_expression.declared_effect_amount"],vec![raw.clone()]);
+    prog.abilities[0].coverage.push("current_ability_fragment_required".into());
+    let lower = |record: &CardRecord, effect:&Value| {
+        let ctx = LoweringContext::new(record,&prog,6).for_ability(&prog.abilities[0]).unwrap();
+        super::damage_life::lower_damage(&ctx,effect.as_object().unwrap(),
+            &[TargetRequirement::AnyTarget], &mut vec![])
+    };
+    assert!(matches!(lower(&rec,&raw).unwrap(), Operation::DamageAmount {
+        amount: AmountExpr::Captured(BoundAmountRef::SourceEntryX), target:0
+    }));
+    let mut unpriced = rec;
+    unpriced.mana_cost = Some("{R}".into());
+    assert!(lower(&unpriced,&raw).is_err());
+    raw["amount"]["extra"] = json!(true);
+    unpriced.mana_cost = Some("{X}{R}".into());
+    assert!(lower(&unpriced,&raw).is_err());
+}
+
+#[test]
+fn multikicker_amount_requires_matching_face_carrier_and_instance() {
+    let term = json!({"instance_id":"front:multikicker:line:1","schema_version":1,
+        "requirements":{"B":0,"C":0,"G":1,"GENERIC":0,"R":0,"U":0,"W":0}});
+    let mut value = json!({"kind":"scalar_effect_amount","schema_version":5,"origin":"multikicker_count",
+        "coefficient":1,"binding_id":null,"characteristic":null,"history_fact":null,"multikicker":term});
+    let (rec,mut program) = make_ctx_data("permanent.enter.self","battlefield",Some("{G}"),vec![
+        "quantity_expression.multikicker_count","casting.multikicker.fixed_mana",
+        "quantity_expression.scalar_effect_amount","quantity_expression.declared_effect_amount"
+    ],vec![]);
+    program.abilities.push(AbilityIR {
+        key:"card-1:static:front:n1".into(),ability_id:"static:front:n1".into(),face_id:Some("front".into()),
+        event:"cast.cost".into(),active_zone:"all".into(),trust_level:"trusted".into(),
+        capability_dependencies:vec!["casting.multikicker.fixed_mana".into()],
+        handlers:vec![json!({"event":"cast.cost","schema_version":1,
+            "handler_id":"casting.multikicker.fixed-mana.v1","requires_complete_card_program":true,"multikicker":term})],
+        ..Default::default()
+    });
+    let ctx = LoweringContext::new(&rec,&program,6).for_ability(&program.abilities[0]).unwrap();
+    assert!(matches!(lower_batch_amount(&ctx,&value,"quantity").unwrap(),
+        AmountExpr::Captured(BoundAmountRef::PaidAddonCount { .. })));
+    value["coefficient"] = json!(2);
+    assert!(matches!(lower_unbound_positive_amount(&ctx,&value,"life gain").unwrap(),
+        AmountExpr::Adjusted { arithmetic, .. } if arithmetic.multiplier == 2));
+    value["multikicker"]["instance_id"] = json!("front:other");
+    assert!(lower_unbound_positive_amount(&ctx,&value,"life gain").is_err());
+}
+
+#[test]
 fn expanded_source_counter_events_lower_in_v6() {
     for event in ["creature.enter", "card.drawn", "spell.cast"] {
         let effect = json!({
@@ -210,6 +343,28 @@ fn expanded_source_counter_events_lower_in_v6() {
             Operation::AddSourceCounters { count: 1, .. }
         ));
     }
+}
+
+#[test]
+fn recruit_binds_nested_soldier_to_the_authorized_discard() {
+    use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
+    let effect = json!({"op":"recruit","player":"$controller","version":1});
+    let (record, program) = make_ctx_data("permanent.enter.self","battlefield",None,vec![
+        "hand.recruit.fixed_controller","trigger.placement.apnap","trigger.event.normalized_zone_change"
+    ],vec![effect.clone()]);
+    let ctx = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+    let mut defs = vec![];
+    let Operation::Sequence { body } = lower_instruction_with_derivatives(&ctx,&effect,&[],&mut defs).unwrap()
+        else { panic!("expected ordered recruit") };
+    assert!(matches!(body[0],Operation::Draw { amount:1 }));
+    assert_eq!(body[1].token_definition(),Some(&defs[0].id));
+    assert_eq!(defs[0].instruction_path,ctx.with_instruction_child(InstructionBranch::Sequence,1).instruction_path());
+    assert_eq!(defs[0].subtypes,["human","soldier"]);
+    assert_eq!(defs[0].power,Some(1));
+    let mut bad = effect;
+    bad["version"] = json!(2);
+    assert!(lower_instruction_with_derivatives(&ctx,&bad,&[],&mut defs).is_err());
+    assert_eq!(defs.len(),1);
 }
 
 #[test]

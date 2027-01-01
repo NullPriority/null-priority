@@ -151,6 +151,7 @@ pub fn read_quantity_wide(
         | QueryDomain::AttachedObjectManaValue
         | QueryDomain::OwnedCommandersMaxManaValue
         | QueryDomain::SourceLinkedExile
+        | QueryDomain::LinkedOpponentDefinition(_)
         | QueryDomain::LinkedOpponentHand
         | QueryDomain::Sum { .. }
         | QueryDomain::CreaturesAttackingController
@@ -730,6 +731,24 @@ pub fn read_quantity_wide(
             }
             Ok(Some(count))
         }
+        QueryDomain::LinkedOpponentDefinition(metric) => {
+            quantity.validate()?;
+            // A CDA applies in every zone. Without a current entry choice
+            // the count is zero and the defining offset still applies.
+            let Some(opponent) = context.source
+                .and_then(|source| state.chosen_opponent(source))
+                .filter(|seat| state.player(*seat).is_ok_and(|player| player.in_game))
+            else {
+                return Ok(Some(0));
+            };
+            read_quantity_wide(
+                state,
+                catalog,
+                &metric.collection(),
+                MatchContext { controller: opponent, ..context },
+                stage,
+            )
+        }
         QueryDomain::LinkedOpponentHand => {
             quantity.validate()?;
             let Some(source) = context.source else {
@@ -939,6 +958,15 @@ pub fn count_zone_objects(
             let Some(card) = state.card(id) else {
                 return Ok(None);
             };
+            if zone == Zone::Exile && card.face_down
+                && (!predicate.types_any.is_empty() || !predicate.types_all.is_empty())
+            {
+                return Ok(None);
+            }
+            // A face-down exiled card cannot supply a public creature type.
+            if zone == Zone::Exile && card.face_down && predicate.types_all.contains(&CardType::Creature) {
+                return Ok(None);
+            }
             if zone == Zone::Battlefield && card.phased_out {
                 return Ok(None);
             }
@@ -1301,6 +1329,94 @@ pub(crate) fn reduce_extended<'a>(
     })
 }
 
+/// Read live seats and current characteristics for both CR 603.4 checks
+/// and for the resolution-time recipient. A tied maximum selects no one.
+pub(crate) fn unique_player_maximum(
+    state: &State,
+    catalog: &Catalog,
+    metric: &PlayerMaximumMetric,
+) -> Result<Option<SeatId>, Error> {
+    let mut counts = BTreeMap::<SeatId, i64>::new();
+    for player in state.players() {
+        if player.in_game {
+            counts.insert(player.id, 0);
+        }
+    }
+    if counts.len() < 2 {
+        return Ok(None);
+    }
+    match metric {
+        PlayerMaximumMetric::Life => {
+            for player in state.players() {
+                if let Some(slot) = counts.get_mut(&player.id) {
+                    *slot = i64::from(player.life);
+                }
+            }
+        }
+        PlayerMaximumMetric::HandCount => {
+            for player in state.players() {
+                if let Some(slot) = counts.get_mut(&player.id) {
+                    *slot = i64::try_from(state.objects_in(player.id, Zone::Hand).len())
+                        .map_err(|_| {
+                            invalid_state("hand count exceeds the supported integer range")
+                        })?;
+                }
+            }
+        }
+        PlayerMaximumMetric::CreatureCount => {
+            let frame = CharacteristicRead::new(state, catalog);
+            for card in state.battlefield() {
+                if card.phased_out {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                if !facts.has_type(CardType::Creature) {
+                    continue;
+                }
+                if let Some(slot) = counts.get_mut(&facts.controller) {
+                    *slot = checked_add_i64(*slot, 1, "creature count overflow")?;
+                }
+            }
+        }
+        PlayerMaximumMetric::Subtype { subtype } => {
+            if !is_valid_player_maximum_subtype(subtype) {
+                return Err(unsupported(
+                    "unique player maximum subtype must be a normalized lowercase name",
+                ));
+            }
+            let frame = CharacteristicRead::new(state, catalog);
+            for card in state.battlefield() {
+                if card.phased_out {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                let matches_subtype = facts
+                    .subtypes
+                    .iter()
+                    .any(|actual| actual.eq_ignore_ascii_case(subtype))
+                    || (facts.all_creature_types
+                        && (facts.has_type(CardType::Creature)
+                            || facts.has_type(CardType::Kindred))
+                        && super::forms::is_creature_subtype(subtype));
+                if !matches_subtype {
+                    continue;
+                }
+                if let Some(slot) = counts.get_mut(&facts.controller) {
+                    *slot = checked_add_i64(*slot, 1, "subtype count overflow")?;
+                }
+            }
+        }
+    }
+    let Some(&maximum) = counts.values().max() else { return Ok(None) };
+    let mut leaders = counts.into_iter().filter(|(_, value)| *value == maximum);
+    let first = leaders.next().map(|(seat, _)| seat);
+    Ok(if leaders.next().is_none() { first } else { None })
+}
+
 /// Evaluate an admitted source or recipient condition before additive P/T.
 pub fn public_condition_holds(
     state: &State,
@@ -1318,6 +1434,61 @@ pub fn public_condition_holds(
             state,
             context.controller,
         )),
+        PublicCondition::ControllerHasLargestHand => Ok(
+            unique_player_maximum(state, catalog, &PlayerMaximumMetric::HandCount)?
+                == Some(context.controller)
+        ),
+        PublicCondition::ControllerPutPlusOneOnSourceThisTurn => {
+            let source = context.source.ok_or_else(|| invalid_state("missing source for counter history"))?;
+            Ok(current_turn_events(state)?.into_iter().any(|row| matches!(
+                &row.kind, EventKind::CounterPlaced {
+                    subject, counter, amount, actor: Some(actor), ..
+                } if *subject == source && *actor == context.controller && *amount > 0
+                    && counter == counter_name(CounterKind::PlusOnePlusOne)
+            )))
+        }
+        PublicCondition::ControlledSubtypeEnteredThisTurn { subtype } => {
+            if !is_valid_player_maximum_subtype(subtype) || super::forms::is_non_creature_subtype(subtype) {
+                return Err(unsupported("invalid creature subtype for entry history"));
+            }
+            for event in current_turn_events(state)? {
+                let EventKind::ZoneChanged { origin, destination: Zone::Battlefield, to, entry, .. }
+                    = &event.kind else { continue };
+                if *origin == Zone::Battlefield { continue; }
+                let facts = entry.as_ref().filter(|facts| {
+                    Some(facts.reference) == *to && facts.zone == Zone::Battlefield
+                }).ok_or_else(|| invalid_state("controlled subtype entry lacks its arrival facts"))?;
+                if facts.controller == context.controller
+                    && zone_change_has_subtype(state, catalog, *to, Some(facts), subtype)
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        PublicCondition::ControllerCompletedDungeon => Ok(
+            state.player(context.controller).is_ok_and(|player| player.in_game)
+                && state.dungeon_journey(context.controller).is_some_and(|journey| journey.has_completed_any())
+        ),
+        PublicCondition::OpponentHasLargerHand => {
+            let own = state.objects_in(context.controller, Zone::Hand).len();
+            Ok(state.live_seats().any(|seat| seat != context.controller && state.objects_in(seat, Zone::Hand).len() > own))
+        }
+        PublicCondition::AnyLibraryCountAtMost { maximum } => Ok(state.live_seats()
+            .any(|seat| state.objects_in(seat, Zone::Library).len() <= usize::from(*maximum))),
+        PublicCondition::AnyGraveyardCountAtLeast { minimum } => Ok(state.live_seats()
+            .any(|seat| state.objects_in(seat, Zone::Graveyard).len() >= usize::from(*minimum))),
+        PublicCondition::ControllerAttackedWithTwoDistinctCreatures => {
+            let mut seen = BTreeSet::new();
+            for event in current_turn_events(state)? {
+                if let EventKind::Combat(CombatEvent::AttackersDeclared { player, attackers, .. }) = &event.kind
+                    && *player == context.controller
+                {
+                    seen.extend(attackers.iter().map(|assignment| assignment.attacker));
+                }
+            }
+            Ok(seen.len() >= 2)
+        }
         PublicCondition::ControllerAttackedThisTurn => {
             let Some(active) = active_controller(
                 state,
@@ -1356,7 +1527,8 @@ pub fn public_condition_holds(
                 catalog,
                 card,
                 &early,
-                false,
+                super::predicates::ExtendedObjectFilters::from_object_predicate(predicate)
+                    .needs_attachment_facts(),
                 predicate.combat_state.is_some(),
                 context.source,
             )
@@ -1398,6 +1570,7 @@ pub fn public_condition_holds(
                 | QueryDomain::AttachedObjectManaValue
                 | QueryDomain::OwnedCommandersMaxManaValue
                 | QueryDomain::SourceLinkedExile
+                | QueryDomain::LinkedOpponentDefinition(_)
                 | QueryDomain::LinkedOpponentHand
                 | QueryDomain::Sum { .. }
                 | QueryDomain::CreaturesAttackingController
@@ -1481,6 +1654,10 @@ pub fn public_condition_holds(
                 .map_err(|_| invalid_state("max speed condition requires a known seat"))?;
             Ok(player.in_game && player.speed == Some(4))
         }
+        PublicCondition::SourceRenowned => {
+            let source = context.source.ok_or_else(|| invalid_state("renown requires a source"))?;
+            Ok(battlefield_object(state, source)?.is_some() && state.is_renowned(source))
+        }
         PublicCondition::SourceEnteredThisTurn => {
             let source = context.source.ok_or_else(|| {
                 invalid_state("entered-this-turn condition requires its exact source")
@@ -1551,6 +1728,17 @@ pub fn public_condition_holds(
         PublicCondition::AbilityResolutionOrdinal { .. } => Err(unsupported(
             "ability resolution ordinal condition requires an ordinal counter",
         )),
+        PublicCondition::ControllerLostLifePreviousTurn => {
+            let Some(rows) = previous_turn_events(state)? else { return Ok(false) };
+            Ok(rows.iter().any(|row| match &row.kind {
+                EventKind::LifeLost { seat, amount, .. }
+                | EventKind::EntryLifePaid { seat, amount }
+                | EventKind::ActivationLifePaid { seat, amount, .. } =>
+                    *seat == context.controller && *amount > 0,
+                EventKind::LifeChanged { seat, delta } => *seat == context.controller && *delta < 0,
+                _ => false,
+            }))
+        }
         PublicCondition::PreviousTurnSpellCondition { mode } => {
             let Some(prev_rows) = previous_turn_events(state)? else {
                 return Ok(false);
@@ -1729,85 +1917,7 @@ pub fn public_condition_holds(
             ))
         }
         PublicCondition::UniquePlayerMaximum { metric } => {
-            let mut counts = BTreeMap::<SeatId, i64>::new();
-            for player in state.players() {
-                if player.in_game {
-                    counts.insert(player.id, 0);
-                }
-            }
-            if counts.len() < 2 {
-                return Ok(false);
-            }
-            match metric {
-                PlayerMaximumMetric::Life => {
-                    for player in state.players() {
-                        if let Some(slot) = counts.get_mut(&player.id) {
-                            *slot = i64::from(player.life);
-                        }
-                    }
-                }
-                PlayerMaximumMetric::HandCount => {
-                    for player in state.players() {
-                        if let Some(slot) = counts.get_mut(&player.id) {
-                            *slot = i64::try_from(state.objects_in(player.id, Zone::Hand).len())
-                                .map_err(|_| {
-                                    invalid_state("hand count exceeds the supported integer range")
-                                })?;
-                        }
-                    }
-                }
-                PlayerMaximumMetric::CreatureCount => {
-                    let frame = CharacteristicRead::new(state, catalog);
-                    for card in state.battlefield() {
-                        if card.phased_out {
-                            continue;
-                        }
-                        let Some(facts) = frame.current(card.reference())? else {
-                            continue;
-                        };
-                        if !facts.has_type(CardType::Creature) {
-                            continue;
-                        }
-                        if let Some(slot) = counts.get_mut(&facts.controller) {
-                            *slot = checked_add_i64(*slot, 1, "creature count overflow")?;
-                        }
-                    }
-                }
-                PlayerMaximumMetric::Subtype { subtype } => {
-                    if !is_valid_player_maximum_subtype(subtype) {
-                        return Err(unsupported(
-                            "unique player maximum subtype must be a normalized lowercase name",
-                        ));
-                    }
-                    let frame = CharacteristicRead::new(state, catalog);
-                    for card in state.battlefield() {
-                        if card.phased_out {
-                            continue;
-                        }
-                        let Some(facts) = frame.current(card.reference())? else {
-                            continue;
-                        };
-                        let matches_subtype = facts
-                            .subtypes
-                            .iter()
-                            .any(|actual| actual.eq_ignore_ascii_case(subtype))
-                            || (facts.all_creature_types
-                                && (facts.has_type(CardType::Creature)
-                                    || facts.has_type(CardType::Kindred))
-                                && !super::forms::is_non_creature_subtype(subtype));
-                        if !matches_subtype {
-                            continue;
-                        }
-                        if let Some(slot) = counts.get_mut(&facts.controller) {
-                            *slot = checked_add_i64(*slot, 1, "subtype count overflow")?;
-                        }
-                    }
-                }
-            }
-            let Some(&max_value) = counts.values().max() else {
-                return Ok(false);
-            };
-            Ok(counts.values().filter(|&&value| value == max_value).count() == 1)
+            Ok(unique_player_maximum(state, catalog, metric)?.is_some())
         }
         PublicCondition::SourceDealtDamageToOpponentThisTurn { require_combat } => {
             let source = context.source.ok_or_else(|| {
@@ -1887,6 +1997,21 @@ pub fn public_condition_holds(
                 }
             }
             Ok(counts.values().any(|&count| count >= i64::from(*minimum)))
+        }
+        PublicCondition::ControllerPutPlusOneOnCreatureThisTurn => {
+            let mut found = false;
+            for event in current_turn_events(state)? {
+                let EventKind::CounterPlaced {
+                    counter, actor: Some(actor), amount, was_creature, ..
+                } = &event.kind else { continue };
+                if *actor != context.controller || *amount == 0
+                    || counter != counter_name(CounterKind::PlusOnePlusOne)
+                {
+                    continue;
+                }
+                found |= was_creature.ok_or_else(|| unsupported("counter lacks placement-time type"))?;
+            }
+            Ok(found)
         }
         PublicCondition::SourceReceivedCounterThisTurn => {
             let source = context.source.ok_or_else(|| {
@@ -2191,6 +2316,33 @@ pub fn public_condition_holds(
             let max_named = subtype_counts.values().copied().max().unwrap_or(0);
             Ok(max_named.saturating_add(changelings) >= *minimum)
         }
+        PublicCondition::NamedEquipmentOnControlledCreature { name } => {
+            condition.validate_stable()?;
+            for card in state.battlefield() {
+                if card.phased_out || card.attached_to.is_none() {
+                    continue;
+                }
+                let equipment = early_facts(state, catalog, card)?;
+                if !equipment.has_type(CardType::Artifact)
+                    || !equipment.has_subtype("equipment")
+                    || !equipment.name().eq_ignore_ascii_case(name)
+                {
+                    continue;
+                }
+                let Some(link) = current_object_attachment(state, card.reference())? else {
+                    continue;
+                };
+                let Some(wearer) = battlefield_object(state, link.recipient)? else {
+                    continue;
+                };
+                if wearer.controller == context.controller
+                    && early_facts(state, catalog, wearer)?.has_type(CardType::Creature)
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
         PublicCondition::ControllerHasOtherNamedCreature { name } => {
             if !is_valid_card_name(name) {
                 return Err(unsupported(
@@ -2216,6 +2368,28 @@ pub fn public_condition_holds(
                 }
             }
             Ok(false)
+        }
+        PublicCondition::AttachedControllerHasOtherCreature { required } => {
+            let source = context.source.ok_or_else(|| invalid_state("missing attachment source"))?;
+            let Some(link) = current_object_attachment(state, source)? else { return Ok(false) };
+            if recipient != Some(link.recipient) {
+                return Ok(false);
+            }
+            let Some(host) = battlefield_object(state, link.recipient)? else { return Ok(false) };
+            if !early_facts(state, catalog, host)?.has_type(CardType::Creature) {
+                return Ok(false);
+            }
+            // Layer 6 depends only on the recipient's controller and Layer 4
+            // types. Reading completed characteristics here would recurse.
+            for other in state.battlefield() {
+                if !other.phased_out && other.controller == host.controller
+                    && other.reference() != link.recipient
+                    && early_facts(state, catalog, other)?.has_type(CardType::Creature)
+                {
+                    return Ok(*required);
+                }
+            }
+            Ok(!*required)
         }
         PublicCondition::AttachedCreatureHasGreatestPower => {
             let source = context.source.ok_or_else(|| {
@@ -2251,6 +2425,12 @@ pub fn public_condition_holds(
                 max_power = Some(max_power.map_or(power, |prior| prior.max(power)));
             }
             Ok(max_power.is_some_and(|max| host_power >= max))
+        }
+        PublicCondition::ControllerLacksRingBearer => {
+            let player = state.player(context.controller)
+                .map_err(|_| invalid_state("Ring-bearer condition lost its controller"))?;
+            Ok(player.in_game && player.ring_state.as_ref()
+                .and_then(|ring| ring.current_ring_bearer(state, context.controller)).is_none())
         }
         PublicCondition::NoCurrentMonarch => Ok(state
             .monarch()
@@ -2315,6 +2495,9 @@ pub(super) fn base_values(
     contextual_controller: SeatId,
 ) -> Result<ResultValues, Error> {
     let mut values = ResultValues::printed(early.printed);
+    if early.has_type(CardType::Creature) && super::owned_creature_flash(state, catalog, card)? {
+        grant_keywords(&mut values.keywords, &[crate::game::artifacts::Keyword::Flash]);
+    }
     if card.zone == Zone::Battlefield && card.permanent_statuses().unearthed {
         grant_keywords(&mut values.keywords, &[crate::game::artifacts::Keyword::Haste]);
     }
@@ -2339,16 +2522,27 @@ pub(super) fn base_values(
         let AbilityKind::StatDefinition { definition } = &ability.kind else {
             continue;
         };
-        let quantity = read_quantity(
-            state,
-            catalog,
-            &definition.quantity,
-            context,
-            ReadStage::StablePublic,
-        )?
-        .ok_or_else(|| {
-            invalid_state("characteristic definition requires available public facts")
-        })?;
+        // A CDA reads the precise current card even off the battlefield.
+        // Ordinary resolving SourceCounter operands still need a live permanent.
+        let read_term = |term: &QueryQuantity| -> Result<i32, Error> {
+            if let QueryDomain::SourceCounter { counter } = term.domain {
+                let count = card.counters.get(counter_name(counter)).copied().unwrap_or(0);
+                return i32::try_from(count).map_err(|_| invalid_state("stat counter overflow"));
+            }
+            read_quantity(state, catalog, term, context, ReadStage::StablePublic)?
+                .ok_or_else(|| invalid_state("characteristic definition requires available public facts"))
+        };
+        let quantity = match &definition.quantity.domain {
+            QueryDomain::Sum { terms } => {
+                let mut total = 0i32;
+                for term in terms {
+                    total = total.checked_add(read_term(term)?)
+                        .ok_or_else(|| invalid_state("stat sum overflow"))?;
+                }
+                total
+            }
+            _ => read_term(&definition.quantity)?,
+        };
         let value = quantity
             .checked_add(definition.offset)
             .ok_or_else(|| invalid_state("stat definition offset overflow"))?;
@@ -2626,6 +2820,13 @@ fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
     match metric {
         TurnMetric::OpponentsAttacked
         | TurnMetric::ControlsGreatestPowerCreature
+        | TurnMetric::NontokenCreaturesDied
+        | TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard
+        | TurnMetric::PermanentsOfSubtypeDied { .. }
+        | TurnMetric::ControlledSubtypeEntries { .. }
+        | TurnMetric::ControlledNontokenCreaturesEntered
+        | TurnMetric::OpponentsWhoDrewAtLeastTwo
+        | TurnMetric::OpponentsWhoHadTwoLandsEnter
         | TurnMetric::PlayersWhoDiscarded => None,
         TurnMetric::SpellsCast { scope }
         | TurnMetric::CreatureSpellsCast { scope }
@@ -2662,7 +2863,23 @@ fn scope_matches(controller: SeatId, scope: ZoneScope, seat: SeatId) -> bool {
     }
 }
 
-fn current_turn_events(state: &State) -> Result<Vec<&Event>, Error> {
+/// Exact declared player attacks by the same object incarnation in the current turn.
+pub(crate) fn players_attacked_by_source(
+    state: &State,
+    source: crate::game::state::ObjectRef,
+) -> Result<std::collections::BTreeSet<crate::game::state::SeatId>, Error> {
+    let mut players = std::collections::BTreeSet::new();
+    for event in current_turn_events(state)? {
+        if let EventKind::Combat(CombatEvent::AttackersDeclared { attackers, .. }) = &event.kind {
+            players.extend(attackers.iter().filter(|attack| {
+                attack.attacker == source && attack.permanent.is_none()
+            }).map(|attack| attack.defender));
+        }
+    }
+    Ok(players)
+}
+
+pub(crate) fn current_turn_events(state: &State) -> Result<Vec<&Event>, Error> {
     let current_turn = state.turn_sequence();
     let journal = events::journal(state);
     if events::has_event_time(state) {
@@ -2777,7 +2994,7 @@ fn zone_change_has_subtype(
             .any(|actual| actual.eq_ignore_ascii_case(subtype))
             || (facts.all_creature_types
                 && (facts.has_type(CardType::Creature) || facts.has_type(CardType::Kindred))
-                && !super::forms::is_non_creature_subtype(subtype));
+                && super::forms::is_creature_subtype(subtype));
     }
     object_ref
         .and_then(|reference| state.card(reference.id))
@@ -2901,10 +3118,14 @@ fn read_turn_history(
             };
             return Ok(Some(i64::from(committed)));
         }
+        // This fact is cumulative across the game. The current journey can
+        // be absent after completion, so consult the persistent seat history.
+        TurnMetric::CompletedDungeon { scope: ZoneScope::Controller } => {
+            return Ok(Some(i64::from(state.dungeon_journey(active)
+                .is_some_and(|journey| journey.has_completed_any()))));
+        }
         TurnMetric::CompletedDungeon { .. } => {
-            return Err(unsupported(
-                "completed dungeon turn history requires a dungeon completion ledger",
-            ));
+            return Err(unsupported("dungeon completion requires the controller"));
         }
         _ => {}
     }
@@ -3201,6 +3422,106 @@ fn read_turn_history(
                     .ok_or_else(|| invalid_state("life lost total overflow"))?;
             }
             by_seat.into_values().max().unwrap_or(0)
+        }
+        TurnMetric::NontokenCreaturesDied
+        | TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard
+        | TurnMetric::PermanentsOfSubtypeDied { .. } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                let EventKind::ZoneChanged {
+                    origin: Zone::Battlefield, destination: Zone::Graveyard,
+                    from, to, details, ..
+                } = &row.kind else { continue };
+                let (Some(from), Some(to), Some(details)) = (from, to, details) else {
+                    return Err(invalid_state("filtered death lacks public move identity"));
+                };
+                let before = details.before.as_ref().filter(|facts| {
+                    facts.zone == Zone::Battlefield && facts.reference == *from
+                        && from.id == to.id && from.incarnation.checked_add(1) == Some(to.incarnation)
+                }).ok_or_else(|| invalid_state("filtered death lacks exact last-known facts"))?;
+                let counts = if let TurnMetric::PermanentsOfSubtypeDied { subtype } = metric {
+                    if super::forms::is_non_creature_subtype(subtype) {
+                        return Err(unsupported("death history requires a creature subtype"));
+                    }
+                    zone_change_has_subtype(state, catalog, Some(*from), Some(before), subtype)
+                } else if details.token || !before.has_type(CardType::Creature) {
+                    false
+                } else if matches!(metric, TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard) {
+                    state.retained_object_owner(from.id)
+                        .ok_or_else(|| invalid_state("death history lacks the graveyard owner"))? == active
+                } else {
+                    true
+                };
+                if counts {
+                    count = count.checked_add(1).ok_or_else(|| invalid_state("death count overflow"))?;
+                }
+            }
+            count
+        }
+        TurnMetric::OpponentsWhoDrewAtLeastTwo | TurnMetric::OpponentsWhoHadTwoLandsEnter => {
+            let mut counts = BTreeMap::<SeatId, u8>::new();
+            for row in turn_rows {
+                let seat = match (metric, &row.kind) {
+                    (TurnMetric::OpponentsWhoDrewAtLeastTwo, EventKind::CardDrawn { seat, .. }) => *seat,
+                    (TurnMetric::OpponentsWhoHadTwoLandsEnter, EventKind::ZoneChanged {
+                        origin, destination: Zone::Battlefield, entry, to, ..
+                    }) if *origin != Zone::Battlefield => {
+                        let facts = entry.as_ref().filter(|facts| {
+                            facts.zone == Zone::Battlefield && Some(facts.reference) == *to
+                        }).ok_or_else(|| invalid_state("land event lacks entry facts"))?;
+                        if !facts.has_type(CardType::Land) { continue; }
+                        facts.controller
+                    }
+                    _ => continue,
+                };
+                let player = state.player(seat)
+                    .map_err(|_| invalid_state("opponent threshold has an unknown player"))?;
+                if seat != active && player.in_game {
+                    let n = counts.entry(seat).or_default();
+                    *n = n.saturating_add(1).min(2);
+                }
+            }
+            i64::try_from(counts.values().filter(|&&count| count == 2).count())
+                .map_err(|_| invalid_state("opponent threshold count overflow"))?
+        }
+        TurnMetric::ControlledSubtypeEntries { subtype } => {
+            if !is_valid_player_maximum_subtype(subtype) || super::forms::is_non_creature_subtype(subtype) {
+                return Err(unsupported("invalid controlled subtype history"));
+            }
+            let mut count = 0i64;
+            for row in turn_rows {
+                let EventKind::ZoneChanged {
+                    origin, destination: Zone::Battlefield, to, entry, ..
+                } = &row.kind else { continue };
+                if *origin == Zone::Battlefield { continue; }
+                let facts = entry.as_ref().filter(|facts| {
+                    facts.zone == Zone::Battlefield && Some(facts.reference) == *to
+                }).ok_or_else(|| invalid_state("controlled subtype history lost its arrival facts"))?;
+                if facts.controller == active
+                    && zone_change_has_subtype(state, catalog, *to, Some(facts), subtype)
+                {
+                    count = checked_add_i64(count, 1, "subtype entry count overflow")?;
+                }
+            }
+            count
+        }
+        TurnMetric::ControlledNontokenCreaturesEntered => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                let EventKind::ZoneChanged {
+                    origin, destination: Zone::Battlefield, to, entry, details, ..
+                } = &row.kind else { continue };
+                if *origin == Zone::Battlefield { continue; }
+                let details = details.as_ref().ok_or_else(|| invalid_state("entry lacks token identity"))?;
+                if details.token { continue; }
+                let facts = entry.as_ref().filter(|facts| {
+                    facts.zone == Zone::Battlefield && Some(facts.reference) == *to
+                }).ok_or_else(|| invalid_state("entry history lacks committed characteristics"))?;
+                if facts.controller == active && facts.has_type(CardType::Creature) {
+                    count = count.checked_add(1).ok_or_else(|| invalid_state("entry count overflow"))?;
+                }
+            }
+            count
         }
         TurnMetric::CreaturesDied { scope } => {
             let mut count = 0i64;
@@ -3792,6 +4113,18 @@ mod tests {
             controller: A,
             source: None,
         };
+        let mut hidden = state.clone();
+        let original = hidden.card(hidden.objects_in(A, Zone::Battlefield)[1]).unwrap().reference();
+        let exiled = hidden.move_object(original, Zone::Exile, None).unwrap();
+        let creatures = ObjectPredicate {
+            zones: vec![Zone::Exile], types_all: vec![CardType::Creature], ..Default::default()
+        };
+        let count_exiled = |s:&State| count_zone_objects(
+            s, &catalog, Some(A), Zone::Exile, &creatures, ctx, ReadStage::StablePublic,
+        ).unwrap();
+        assert_eq!(count_exiled(&hidden), Some(1));
+        hidden.object_mut(exiled).unwrap().face_down = true;
+        assert_eq!(count_exiled(&hidden), Some(0));
         let any_exile = ObjectPredicate {
             zones: vec![Zone::Exile],
             ..ObjectPredicate::default()
@@ -4265,7 +4598,7 @@ mod tests {
 
     #[test]
     fn extended_public_conditions_evaluate_live_state_and_fail_closed_for_blessing() {
-        let catalog = fixture_catalog(vec![def(
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def(
             SMALL_CREATURE,
             "Grizzly",
             vec![CardType::Creature],
@@ -4329,6 +4662,9 @@ mod tests {
             controller: A,
             source: Some(source_ref),
         };
+        assert!(!public_condition_holds(&state, &catalog, &PublicCondition::SourceRenowned, ctx, None).unwrap());
+        state.commit_permanent_status_change(source_ref, crate::game::layers::PermanentStatusChange::BecomeRenowned).unwrap();
+        assert!(public_condition_holds(&state, &catalog, &PublicCondition::SourceRenowned, ctx, None).unwrap());
         let holds = |cond: &PublicCondition| {
             public_condition_holds(&state, &catalog, cond, ctx, None).unwrap()
         };
@@ -4742,6 +5078,86 @@ mod tests {
     }
 
     #[test]
+    fn linked_opponent_definition_tracks_only_the_current_entry_choice() {
+        const PLAINS_ID: &str = "30000000-0000-0000-0000-000000000091";
+        let seat_c = SeatId(2);
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def(
+            PLAINS_ID,
+            "Plains",
+            vec![CardType::Land],
+            vec!["plains"],
+            vec![],
+            None,
+            None,
+            AbilityKind::Activated {
+                activation: ActivationSpec::from_v1(ManaColor::White),
+            },
+        )])
+        .unwrap();
+        let land = |owner: SeatId| FixtureCard {
+            definition: PLAINS_ID.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let make_state = |cards: Vec<FixtureCard>| {
+            State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "fixture-linked-opponent".into(),
+                    seed: 19,
+                    first_player: A,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "Alice".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Bob".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Carol".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards,
+                },
+            )
+            .unwrap()
+        };
+        use crate::game::artifacts::quantity::LinkedOpponentMetric;
+        let mut state = make_state(vec![
+            FixtureCard { zone: Zone::Hand, ..land(A) },
+            FixtureCard { tapped: true, ..land(B) },
+            land(B),
+            FixtureCard { tapped: true, ..land(seat_c) },
+            FixtureCard { zone: Zone::Hand, ..land(B) },
+            FixtureCard { zone: Zone::Hand, ..land(seat_c) },
+        ]);
+        let initial = state.card(state.objects_in(A, Zone::Hand)[0]).unwrap().reference();
+        let source = state.move_object(initial, Zone::Battlefield, Some(A)).unwrap();
+        let read = |state: &State, metric| {
+            read_quantity(state, &catalog, &QueryQuantity {
+                domain: QueryDomain::LinkedOpponentDefinition(metric),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            }, MatchContext { controller: A, source: Some(source) }, ReadStage::StablePublic)
+                .unwrap()
+        };
+        assert_eq!(read(&state, LinkedOpponentMetric::TappedLands), Some(0));
+        state.install_entry_opponent(source, B).unwrap();
+        assert_eq!(read(&state, LinkedOpponentMetric::TappedLands), Some(1));
+        assert_eq!(read(&state, LinkedOpponentMetric::HandSize), Some(1));
+        assert_eq!(read(&state, LinkedOpponentMetric::Creatures), Some(0));
+        state.player_mut(B).unwrap().in_game = false;
+        assert_eq!(read(&state, LinkedOpponentMetric::HandSize), Some(0));
+    }
+
+    #[test]
     fn opponents_with_more_lands_counts_live_phased_in_opponents() {
         const PLAINS_ID: &str = "30000000-0000-0000-0000-000000000091";
         let seat_c = SeatId(2);
@@ -5036,6 +5452,131 @@ mod tests {
     }
 
     #[test]
+    fn filtered_deaths_use_departure_facts_and_replay_after_reentry() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::artifacts::instruction::Operation;
+        use crate::game::artifacts::quantity::{AmountExpr, ObjectRead};
+        let quantity = |metric| QueryQuantity {
+            domain: QueryDomain::TurnHistory(metric),
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        let mut spell = def(ENCHANTMENT_CARD, "Memories", vec![CardType::Sorcery], vec![],
+            vec![], Some(ManaCost { generic: 1, colored: [0; 6] }), None, AbilityKind::Spell);
+        spell.abilities[0].instructions = vec![Operation::DrawAmount {
+            amount: AmountExpr::PublicQuery {
+                quantity: quantity(TurnMetric::NontokenCreaturesDied), read: ObjectRead::Current,
+            },
+        }];
+        let body = def(SMALL_CREATURE, "Test Bear", vec![CardType::Creature], vec!["bear"],
+            vec![], Some(ManaCost { generic: 1, colored: [0; 6] }), Some((2, 2)), AbilityKind::Spell);
+        let catalog = fixture_catalog_v6(vec![spell, body]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "filtered-history".into(), seed: 42, first_player: A,
+            config: GameConfig::default(),
+            players: [A, B].map(|seat| FixturePlayer { label: format!("P{}", seat.0), life: 40 }).to_vec(),
+            cards: vec![FixtureCard {
+                definition: SMALL_CREATURE.into(), owner: A, controller: B,
+                zone: Zone::Battlefield, tapped: false, commander: false,
+            }],
+        }).unwrap();
+        let prior = state.battlefield().next().unwrap().reference();
+        let run = |state: &mut State| {
+            let death = events::ZoneProposal::for_object(state, prior, Zone::Graveyard, None).unwrap();
+            let grave = events::move_zone(state, &catalog, death).unwrap().object;
+            let reenter = events::ZoneProposal::for_object(state, grave, Zone::Battlefield, Some(A)).unwrap();
+            events::move_zone(state, &catalog, reenter).unwrap();
+            for seat in [A, A, B, B, B] {
+                events::emit(state, EventKind::CardDrawn { seat, facts: None }).unwrap();
+            }
+            let read = |controller, metric| read_quantity_wide(
+                state, &catalog, &quantity(metric), MatchContext { controller, source: None },
+                ReadStage::StablePublic,
+            ).unwrap();
+            assert_eq!(read(A, TurnMetric::OpponentsWhoDrewAtLeastTwo), Some(1));
+            assert_eq!(read(A, TurnMetric::OpponentsWhoHadTwoLandsEnter), Some(0));
+            assert_eq!(read(A, TurnMetric::NontokenCreaturesDied), Some(1));
+            assert_eq!(read(A, TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard), Some(1));
+            assert_eq!(read(B, TurnMetric::NontokenCreaturesDiedIntoOwnGraveyard), Some(0));
+            assert_eq!(read(B, TurnMetric::CreaturesDied { scope: ZoneScope::Controller }), Some(1));
+            assert_eq!(read(A, TurnMetric::PermanentsOfSubtypeDied { subtype: "bear".into() }), Some(1));
+            assert_eq!(read(A, TurnMetric::PermanentsOfSubtypeDied { subtype: "elf".into() }), Some(0));
+            assert_eq!(read(A, TurnMetric::ControlledSubtypeEntries { subtype: "bear".into() }), Some(1));
+            assert_eq!(read(B, TurnMetric::ControlledSubtypeEntries { subtype: "bear".into() }), Some(0));
+            assert_eq!(read(A, TurnMetric::ControlledSubtypeEntries { subtype: "elf".into() }), Some(0));
+            assert_eq!(read(A, TurnMetric::ControlledNontokenCreaturesEntered), Some(1));
+            assert_eq!(read(B, TurnMetric::ControlledNontokenCreaturesEntered), Some(0));
+            serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap()
+        };
+        let mut replay = state.clone();
+        assert_eq!(run(&mut state), run(&mut replay));
+
+        // Start a fresh turn to ensure the previous death is no longer counted.
+        let next = state.turn_sequence() + 1;
+        state.scheduler.turn.number = next;
+        events::emit(&mut state, EventKind::Scheduler(SchedulerEvent::TurnBegan {
+            active: A, number: next,
+        })).unwrap();
+        let query = quantity(TurnMetric::NontokenCreaturesDied);
+        let read = |state: &State| read_quantity_wide(
+            state, &catalog, &query, MatchContext { controller: A, source: None }, ReadStage::StablePublic,
+        );
+        assert_eq!(read(&state).unwrap(), Some(0));
+        // A missing before image must not borrow printed stats from a new incarnation.
+        events::emit(&mut state, EventKind::ZoneChanged {
+            from: Some(prior), origin: Zone::Battlefield, to: None,
+            destination: Zone::Graveyard, entry: None, details: None,
+        }).unwrap();
+        assert!(read(&state).is_err());
+    }
+
+    #[test]
+    fn hand_lead_and_placed_counter_are_controller_and_incarnation_specific() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        let catalog = fixture_catalog_v6(vec![def(
+            SMALL_CREATURE, "Test", vec![CardType::Creature], vec!["frog"], vec![],
+            Some(ManaCost { generic: 1, colored: [0; 6] }), Some((2, 2)), AbilityKind::Spell,
+        )]).unwrap();
+        let make = |seat, zone| FixtureCard {
+            definition: SMALL_CREATURE.into(), owner: seat, controller: seat,
+            zone, tapped: false, commander: false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id:"condition-replay".into(), seed: 19, first_player:A,
+            config:GameConfig::default(),
+            players:[A,B].map(|seat|FixturePlayer {label:format!("P{}",seat.0),life:40}).to_vec(),
+            cards:vec![make(A, Zone::Hand), make(B, Zone::Hand), make(A, Zone::Battlefield)],
+        }).unwrap();
+        let source = state.battlefield().next().unwrap().reference();
+        let holds = |state: &State, controller, source, condition| {
+            public_condition_holds(state, &catalog, &condition, MatchContext {
+                controller, source:Some(source)
+            }, None).unwrap()
+        };
+        assert!(!holds(&state, A, source, PublicCondition::ControllerHasLargestHand));
+        let hand = state.card(state.objects_in(B, Zone::Hand)[0]).unwrap().reference();
+        let proposal = events::ZoneProposal::for_object(&state, hand, Zone::Battlefield, Some(B)).unwrap();
+        events::move_zone(&mut state, &catalog, proposal).unwrap();
+        assert!(holds(&state, A, source, PublicCondition::ControllerHasLargestHand));
+        assert!(!holds(&state, B, source, PublicCondition::ControllerHasLargestHand));
+        let subtype = PublicCondition::ControlledSubtypeEnteredThisTurn { subtype:"frog".into() };
+        assert!(!holds(&state, A, source, subtype.clone()));
+        assert!(holds(&state, B, source, subtype));
+        for actor in [B, A] {
+            let prepared = events::prepare_resolved_counters_with_actor(
+                &state, vec![events::ResolvedCounterLeg {
+                    object: source, counter: CounterKind::PlusOnePlusOne,
+                    direction: events::CounterDirection::Place, amount: 1, cause: None,
+                }], Some(actor),
+            ).unwrap();
+            events::commit_counters_with_catalog(&mut state, &catalog, prepared).unwrap();
+            assert_eq!(holds(&state, A, source, PublicCondition::ControllerPutPlusOneOnSourceThisTurn), actor == A);
+        }
+        let next = ObjectRef { incarnation: source.incarnation + 1, ..source };
+        assert!(!holds(&state, A, next, PublicCondition::ControllerPutPlusOneOnSourceThisTurn));
+    }
+
+    #[test]
     fn v6_zone_history_metrics_and_raid_attack_condition_evaluate_current_turn_events() {
         use crate::game::artifacts::fixture_catalog_v6;
         use crate::game::combat::{
@@ -5234,6 +5775,22 @@ mod tests {
         )
         .unwrap();
 
+        let placed = |state: &State| public_condition_holds(
+            state, &catalog, &PublicCondition::ControllerPutPlusOneOnCreatureThisTurn, ctx_a, None,
+        );
+        for (actor, name, was_creature, expected) in [
+            (B, "+1/+1", Some(true), Some(false)),
+            (A, "charge", Some(true), Some(false)),
+            (A, "+1/+1", Some(false), Some(false)),
+            (A, "+1/+1", Some(true), Some(true)),
+            (A, "+1/+1", None, None),
+        ] {
+            events::emit(&mut state, EventKind::CounterPlaced {
+                subject: obj(20, 0), actor: Some(actor), amount: 1, counter: name.into(), was_creature,
+            }).unwrap();
+            assert_eq!(placed(&state).ok(), expected);
+        }
+
         // B's enchantment enters battlefield from hand (nonland, not a creature).
         let ench_ref = state
             .battlefield()
@@ -5424,6 +5981,32 @@ mod tests {
             ),
             Some(1)
         );
+
+        assert_eq!(read(ctx_a, TurnMetric::PermanentsEntered {
+            scope: ZoneScope::Controller, card_type: Some(CardType::Land), exclude_lands: false,
+        }), Some(1));
+        assert_eq!(read(ctx_b, TurnMetric::PermanentsEntered {
+            scope: ZoneScope::Controller, card_type: Some(CardType::Land), exclude_lands: false,
+        }), Some(0));
+
+        assert!(!public_condition_holds(&state, &catalog,
+            &PublicCondition::ControllerCompletedDungeon, ctx_a, None).unwrap());
+        assert!(public_condition_holds(&state, &catalog,
+            &PublicCondition::AnyLibraryCountAtMost { maximum: 20 }, ctx_a, None).unwrap());
+        assert!(!public_condition_holds(&state, &catalog,
+            &PublicCondition::AnyGraveyardCountAtLeast { minimum: 20 }, ctx_a, None).unwrap());
+        let mut combats = state.clone();
+        for (id, expected) in [(30, false), (30, false), (31, true)] {
+            events::emit(&mut combats, EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: A, attackers: vec![AttackAssignment {
+                    attacker: obj(id, 0), defender: B, permanent: None,
+                }], declaration: None,
+            })).unwrap();
+            assert_eq!(public_condition_holds(&combats, &catalog,
+                &PublicCondition::ControllerAttackedWithTwoDistinctCreatures, ctx_a, None).unwrap(), expected);
+            assert!(!public_condition_holds(&combats, &catalog,
+                &PublicCondition::ControllerAttackedWithTwoDistinctCreatures, ctx_b, None).unwrap());
+        }
 
         // Raid: false before attackers declared, true even when attacking a planeswalker.
         assert!(
@@ -6293,6 +6876,10 @@ mod tests {
             }),
         )
         .unwrap();
+        assert_eq!(players_attacked_by_source(&state, big_ref).unwrap(), std::collections::BTreeSet::from([B]));
+        let mut returned = big_ref;
+        returned.incarnation += 1;
+        assert!(players_attacked_by_source(&state, returned).unwrap().is_empty());
         assert!(
             public_condition_holds(
                 &state,
@@ -6490,7 +7077,7 @@ mod tests {
             Some(1)
         );
 
-        // Crime ledger is now wired (returns 0 crimes in empty state); dungeon ledger remains fail-closed.
+        // Check an empty crime ledger and cumulative controller dungeon history.
         assert_eq!(
             read_metric(
                 &state,
@@ -6502,15 +7089,16 @@ mod tests {
             .unwrap(),
             Some(0)
         );
-        let err = read_metric(
-            &state,
-            A,
-            TurnMetric::CompletedDungeon {
-                scope: ZoneScope::Controller,
-            },
-        )
-        .unwrap_err();
-        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        let completed = TurnMetric::CompletedDungeon { scope: ZoneScope::Controller };
+        assert_eq!(read_metric(&state, A, completed.clone()).unwrap(), Some(0));
+        let mut after = state.clone();
+        let mut history = after.take_dungeon_state();
+        history.journey_mut(A).completed = 2;
+        after.set_dungeon_state(history);
+        assert_eq!(read_metric(&after, A, completed.clone()).unwrap(), Some(1));
+        assert_eq!(read_metric(&after, B, completed.clone()).unwrap(), Some(0));
+        after.scheduler.turn.number += 1;
+        assert_eq!(read_metric(&after, A, completed).unwrap(), Some(1));
         for metric in [
             TurnMetric::CommittedCrime {
                 scope: ZoneScope::TargetPlayer,
@@ -6862,6 +7450,20 @@ mod tests {
             )
             .unwrap()
         );
+
+        // The Aura is controlled by A. Its wearer is B's sole creature.
+        let other = |state: &State, host, required| public_condition_holds(
+            state, &catalog, &PublicCondition::AttachedControllerHasOtherCreature { required },
+            aura_ctx, Some(host),
+        ).unwrap();
+        assert!(other(&state, giant_ref, false));
+        assert!(!other(&state, giant_ref, true));
+        assert!(!other(&state, bear_ref, false));
+        let mut switched = state.clone();
+        switched.change_control(bear_ref, B).unwrap();
+        assert!(other(&switched, giant_ref, true));
+        switched.object_mut(bear_ref).unwrap().phased_out = true;
+        assert!(!other(&switched, giant_ref, true));
 
         // NoCurrentMonarch: unclaimed -> true, after acquiring -> false.
         assert!(

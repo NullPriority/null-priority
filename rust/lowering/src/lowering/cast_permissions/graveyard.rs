@@ -40,19 +40,40 @@ pub(crate) fn lower_cast_targeted_graveyard_spell(
 /// `effects::optional_payment` permit empty `then_body` when `else_body` is non-empty.
 
 pub(crate) fn lower_grant_owned_graveyard_turn_play(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if !targets.is_empty() {
-        return Err(err("`grant_owned_graveyard_turn_play` must be untargeted"));
+    use _np_rules_native::game::artifacts::instruction::CastPermissionGrant;
+    let bad = || err("graveyard turn play needs an exact V6 permission, payment and replacement");
+    let ability = ctx.current_ability.ok_or_else(bad)?;
+    if ctx.schema_version < 6 || !targets.is_empty() || ctx.instruction_child_depth != 0
+        || !matches!(ability.effects.as_slice(), [node] if node.as_object() == Some(map))
+        || !ability.has_capability("zone.change.destination_replacement")
+    {
+        return Err(bad());
     }
     let spec = crate::lowering::cast_permissions::graveyard_graveyard_hand_ext::parse_grant_owned_graveyard_turn_play(map)?;
-    Err(err(format!(
-        "`grant_owned_graveyard_turn_play` (sv={}) requires missing native artifact variant `Operation::GrantOwnedGraveyardTurnPlay` (turn-scoped play-from-graveyard permission)",
-        spec.schema_version
-    )))
+    let exile_instead = ability.has_capability("casting.permission.owned_graveyard_until_cleanup_with_exile");
+    let cost = ability.cost_schema.as_ref();
+    let grant = match (spec.schema_version, ability.event.as_str(), ability.active_zone.as_str()) {
+        (1, "resolve", "stack") if exile_instead && cost.is_none_or(Value::is_null)
+            && ability.destination.as_deref() == Some("graveyard") => CastPermissionGrant::OwnedGraveyardTurnWithExile,
+        (3, "activate", "battlefield") if exile_instead
+            && ability.has_capability("casting.permission.activated_self_exile_graveyard_until_cleanup")
+            && cost.is_some_and(|c| c["tap_source"] == true && c["exile_source"] == true
+                && c["sacrifice_source"] == false) => CastPermissionGrant::OwnedGraveyardTurnWithExile,
+        (4, "activate", "battlefield") if !exile_instead
+            && ability.has_capability("casting.permission.owned_legendary_graveyard_until_cleanup")
+            && cost.and_then(|c| c["choices"].as_array()).is_some_and(|items|
+                matches!(items.as_slice(), [term] if term["k"] == "exile_one_from_graveyard"
+                    && term["n"].as_u64() == Some(2) && term["z"] == "graveyard"
+                    && term["q"]["owner"] == "$actor" && term["q"]["supertypes_all"] == serde_json::json!(["legendary"])))
+                => CastPermissionGrant::CurrentOwnedLegendaryGraveyardCards,
+        _ => return Err(bad()),
+    };
+    Ok(Operation::GrantCastPermission { grant })
 }
 
 // ---------------------------------------------------------------------------
@@ -90,3 +111,52 @@ pub(crate) fn validate_source_granted_escape_gap(
 // ---------------------------------------------------------------------------
 // 12. opponent_land_prefix_to_graveyard (dist=2, solo=2, ex: Mirko Vosk, Mind Drinker)
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod turn_play_tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use crate::lowering::instructions::lower_instruction;
+    use _np_rules_native::game::artifacts::instruction::CastPermissionGrant;
+    use serde_json::json;
+
+    #[test]
+    fn graveyard_turn_play_versions_preserve_payment_and_replacement() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let lower = |ab: &AbilityIR, version| {
+            let mut ctx = LoweringContext::new(&record, &program, version);
+            ctx.current_ability = Some(ab);
+            lower_instruction(&ctx, &ab.effects[0], &[])
+        };
+        let mut ab = AbilityIR {
+            event: "resolve".into(), active_zone:"stack".into(), destination:Some("graveyard".into()),
+            effects: vec![json!({"op":"grant_owned_graveyard_turn_play","player":"$controller","schema_version":1})],
+            capability_dependencies: vec!["zone.change.destination_replacement".into(),
+                "casting.permission.owned_graveyard_until_cleanup_with_exile".into()],
+            ..Default::default()
+        };
+        assert!(matches!(lower(&ab,6), Ok(Operation::GrantCastPermission {
+            grant: CastPermissionGrant::OwnedGraveyardTurnWithExile })));
+        assert!(lower(&ab,5).is_err());
+        ab.effects[0]["schema_version"] = json!(2);
+        assert!(lower(&ab,6).is_err());
+        ab.effects[0]["schema_version"] = json!(3);
+        ab.event = "activate".into();
+        ab.active_zone = "battlefield".into();
+        ab.destination = None;
+        ab.capability_dependencies.push("casting.permission.activated_self_exile_graveyard_until_cleanup".into());
+        assert!(lower(&ab,6).is_err());
+        ab.cost_schema = Some(json!({"tap_source":true,"exile_source":true,"sacrifice_source":false}));
+        assert!(lower(&ab,6).is_ok());
+        ab.effects[0]["schema_version"] = json!(4);
+        ab.capability_dependencies = vec!["zone.change.destination_replacement".into(),
+            "casting.permission.owned_legendary_graveyard_until_cleanup".into()];
+        ab.cost_schema = Some(json!({"choices":[{"k":"exile_one_from_graveyard","n":2,"z":"graveyard",
+            "q":{"owner":"$actor","supertypes_all":["legendary"]}}]}));
+        assert!(matches!(lower(&ab,6), Ok(Operation::GrantCastPermission {
+            grant: CastPermissionGrant::CurrentOwnedLegendaryGraveyardCards })));
+        ab.cost_schema.as_mut().unwrap()["choices"][0]["n"] = json!(1);
+        assert!(lower(&ab,6).is_err());
+    }
+}

@@ -11,6 +11,35 @@ use crate::lowering::context::{
     require_v6, str_field,
 };
 
+pub(crate) fn lower_phase_out_group(
+    ctx: &LoweringContext<'_>,
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+    effect: &Value,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+    let Some(ab) = ctx.current_ability else { return Err(err("phase group lacks an ability")); };
+    let other_creatures = match (ab.event.as_str(), ab.active_zone.as_str()) {
+        ("resolve", "stack") => false,
+        ("permanent.enter.self", "battlefield") => true,
+        _ => return Err(err("unsupported phase group source")),
+    };
+    if ctx.schema_version != 6 || ab.effects.as_slice() != std::slice::from_ref(effect)
+        || groups != [TargetGroup::controlled_phase_out_group(other_creatures)]
+        || !["target.cardinality.any_number", "target.permanent.characteristic_predicate",
+            "target.revalidate_resolution", "permanent.phasing.any_number_target_set",
+            "permanent.phasing.fixed_phase_out", "untap.phasing.keyword"]
+            .iter().all(|cap| ab.has_capability(cap))
+        || effect != &serde_json::json!({
+            "op":"phase_out_permanent", "subject":"target_set", "schema_version":3,
+            "announced_target_count":true, "cards":"$targets",
+            "maximum_targets":{"kind":"selected_target_count","schema_version":1}
+        })
+    {
+        return Err(err("phase-out requires the exact controlled any-number target group"));
+    }
+    Ok(Operation::PhaseOutTargets {})
+}
+
 fn bool_field(map: &Map<String, Value>, key: &str) -> Option<bool> {
     map.get(key).and_then(Value::as_bool)
 }
@@ -412,6 +441,31 @@ mod tests {
             .unwrap_err()
             .message;
         assert!(!msg.contains("missing artifact variant"));
+    }
+
+    #[test]
+    fn phase_out_any_number_checks_binding_and_exclusion() {
+        use _np_rules_native::game::artifacts::action_targets::TargetGroup;
+        let effect = json!({"op":"phase_out_permanent", "subject":"target_set", "schema_version":3,
+            "announced_target_count":true, "cards":"$targets",
+            "maximum_targets":{"kind":"selected_target_count","schema_version":1}});
+        for (event, zone, other, schema) in [
+            ("permanent.enter.self", "battlefield", true, json!({"categories": ["permanent"], "controller_relation": "you", "count_parameter": {"parameter": "any_number", "schema_version": 2, "selection": "up_to"}, "source_exclusion": true, "types_any": ["creature"], "zones": ["battlefield"]})),
+            ("resolve", "stack", false, json!({"categories": ["permanent"], "controller_relation": "you", "count_parameter": {"parameter": "any_number", "schema_version": 2, "selection": "up_to"}, "types_none": ["land"], "zones": ["battlefield"]})),
+        ] {
+            let (rec, mut prog) = make_ctx_data(event, zone, effect.clone());
+            prog.abilities[0].capability_dependencies = [
+                "target.cardinality.any_number", "target.permanent.characteristic_predicate",
+                "target.revalidate_resolution", "permanent.phasing.any_number_target_set",
+                "permanent.phasing.fixed_phase_out", "untap.phasing.keyword",
+            ].into_iter().map(str::to_owned).collect();
+            let ctx = LoweringContext::new(&rec,&prog,6).for_ability(&prog.abilities[0]).unwrap();
+            let groups = crate::lowering::targets::lower_target_groups(&ctx,&schema).unwrap();
+            assert_eq!(groups, [TargetGroup::controlled_phase_out_group(other)]);
+            let op = lower_phase_out_group(&ctx, &groups, &effect).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(serde_json::to_value(&op).unwrap()).unwrap(), op);
+            assert!(lower_phase_out_group(&ctx, &[TargetGroup::controlled_phase_out_group(!other)], &effect).is_err());
+        }
     }
 
     #[test]

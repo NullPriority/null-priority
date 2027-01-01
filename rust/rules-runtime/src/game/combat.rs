@@ -198,6 +198,10 @@ impl CombatState {
         self.attacks().any(|attack| attack.attacker == object)
     }
 
+    pub(crate) fn is_blocked_attacker(&self, object: ObjectRef) -> bool {
+        self.attacks.iter().any(|attack| attack.assignment.attacker == object && attack.was_blocked)
+    }
+
     pub fn is_blocking(&self, object: ObjectRef) -> bool {
         self.blocks().any(|block| block.blocker == object)
     }
@@ -561,6 +565,37 @@ pub(super) fn all_defenders_declared(state: &State) -> bool {
     defenders(state)
         .iter()
         .all(|seat| state.combat.blockers_declared.contains(seat))
+}
+
+/// CR 509.1h: an effect can block a creature without creating a blocking pair.
+/// Retain the original declaration and the historical unblocked cohort.
+pub(crate) fn become_blocked_by_effect(
+    state: &mut State,
+    catalog: &Catalog,
+    attacker: ObjectRef,
+    cause: Option<events::EventId>,
+) -> Result<bool, CombatError> {
+    if catalog.schema_version() < 6 || !all_defenders_declared(state)
+        || !state.combat.attackers_declared || !state.combat.is_attacking(attacker)
+        || state.combat.is_blocked_attacker(attacker)
+    {
+        return Ok(false);
+    }
+    let Some(facts) = crate::game::layers::current_characteristics(state, catalog, attacker)?
+        .filter(|facts| facts.has_type(crate::game::artifacts::CardType::Creature))
+    else { return Ok(false); };
+    let controller = facts.controller;
+    let attached: Vec<_> = state.object(attacker)?.attachments.iter().copied().collect();
+    let attack = state.combat.attacks.iter_mut()
+        .find(|attack| attack.assignment.attacker == attacker)
+        .ok_or_else(|| invalid_state("missing attacking creature"))?;
+    attack.was_blocked = true;
+    let kind = EventKind::AttackerBecameBlocked { attacker, controller, attached: attached.clone() };
+    let event = if let Some(parent) = cause { events::emit_caused(state, parent, kind) }
+        else { events::emit(state, kind) }.map_err(Error::from)?;
+    events::occurrences::discover_effect_block(state, catalog, event, attacker, controller, &attached)
+        .map_err(Error::from)?;
+    Ok(true)
 }
 
 pub(super) fn is_blocking_step_ready(state: &State) -> bool {

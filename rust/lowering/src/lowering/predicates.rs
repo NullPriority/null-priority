@@ -790,6 +790,21 @@ pub fn lower_mana_value_filter(raw: &Value) -> LoweringResult<ManaValueFilter> {
     ))
 }
 
+/// A pair of equal stats is exactly p >= n, t <= n, and p == t.
+/// This uses the existing completed-characteristic checks, including absent stats.
+pub(super) fn equal_stat_bounds(raw: &Value) -> LoweringResult<(PowerBound, ToughnessBound)> {
+    let obj = raw.as_object().ok_or_else(|| LoweringError::native("expected a stat comparison"))?;
+    if obj.len() != 3
+        || obj.get("characteristic").and_then(Value::as_str) != Some("power_and_toughness")
+        || obj.get("comparison").and_then(Value::as_str) != Some("equal")
+        || !obj.contains_key("value")
+    {
+        return Err(LoweringError::native("expected exact power and toughness equality"));
+    }
+    let value = exact_i32(&obj["value"], "numeric_characteristic.value")?;
+    Ok((PowerBound::AtLeast(value), ToughnessBound::AtMost(value)))
+}
+
 /// Lower a bounded signed power comparison from either a single-key bound
 /// (`{"at_least": n}` / `{"at_most": n}`) or a typed `numeric_characteristic` dict
 /// (`{"characteristic": "power", "comparison": ..., "value": n}`).
@@ -1303,7 +1318,20 @@ fn lower_object_predicate_inner(
         }
     };
 
+    let mut require_equal_stats = false;
     let (power, numeric_toughness) = match map.get("numeric_characteristic") {
+        Some(value) if value.get("characteristic").and_then(Value::as_str) == Some("power_and_toughness") => {
+            if schema_version < 6 || resolved_zones.as_slice() != [Zone::Battlefield]
+                || types_all.as_slice() != [CardType::Creature]
+                || map.get("equal_power_toughness").is_some_and(|v| !v.is_null())
+                || map.get("toughness").is_some_and(|v| !v.is_null())
+            {
+                return Err(LoweringError::native("unsupported combined stat query"));
+            }
+            let (power, toughness) = equal_stat_bounds(value)?;
+            require_equal_stats = true;
+            (Some(power), Some(toughness))
+        }
         None | Some(Value::Null) => (None, None),
         Some(value) => {
             let is_toughness = value
@@ -1333,7 +1361,7 @@ fn lower_object_predicate_inner(
         }
     };
 
-    let equal_power_toughness = match map.get("equal_power_toughness") {
+    let equal_power_toughness = require_equal_stats || match map.get("equal_power_toughness") {
         None | Some(Value::Null) => false,
         Some(value) => exact_bool(value, "object_predicate.equal_power_toughness")?,
     };
@@ -1510,6 +1538,35 @@ pub fn lower_object_predicate(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn exact_creature_stats_keep_both_bounds_and_equality() {
+        let mut raw = json!({
+            "zones": ["battlefield"],
+            "types_all": ["creature"],
+            "numeric_characteristic": {
+                "characteristic": "power_and_toughness", "comparison": "equal", "value": 1
+            }
+        });
+        let lower = |raw: &Value, version| {
+            lower_object_predicate_ext(raw, None, None, None, version, false, false, false)
+        };
+        let predicate = lower(&raw, 6).unwrap();
+        assert_eq!(predicate.power, Some(PowerBound::AtLeast(1)));
+        assert_eq!(predicate.toughness, Some(ToughnessBound::AtMost(1)));
+        assert!(predicate.equal_power_toughness);
+        assert!(lower(&raw, 5).is_err());
+        for bad in [json!(true), json!(1.0), json!("1"), json!(2147483648_i64)] {
+            raw["numeric_characteristic"]["value"] = bad;
+            assert!(lower(&raw, 6).is_err());
+        }
+        raw["numeric_characteristic"]["value"] = json!(1);
+        raw["numeric_characteristic"]["extra"] = json!(true);
+        assert!(lower(&raw, 6).is_err());
+        raw["numeric_characteristic"].as_object_mut().unwrap().remove("extra");
+        raw["equal_power_toughness"] = json!(false);
+        assert!(lower(&raw, 6).is_err());
+    }
 
     #[test]
     fn lowers_full_v6_object_query_fields() {

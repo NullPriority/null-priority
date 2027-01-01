@@ -63,6 +63,16 @@ pub(crate) fn scalar_mana_modes_for_count(
     if colors.is_empty() {
         return Ok(vec![(ManaModeId::Zero, [0; 6])]);
     }
+    if matches!(output, ManaOutput::Scalar {
+        amount: ScalarManaAmount::BasicLandTypeCombination, ..
+    }) && count > 1 {
+        if count > 5 {
+            return Err(Error::new(ErrorCode::InvalidState, "domain exceeds five land types"));
+        }
+        return crate::game::artifacts::mana_combination::expand_combination_bundles(count, &colors, false)
+            .map(|bundles| bundles.into_iter().map(|bundle| (ManaModeId::Bundle(bundle), bundle)).collect())
+            .map_err(|msg| Error::new(ErrorCode::InvalidArtifact, msg));
+    }
     let mut modes = Vec::with_capacity(colors.len());
     for color in colors {
         let bundle = checked_scaled_mana_bundle(color, count, *per_unit)
@@ -297,6 +307,31 @@ mod tests {
 
     fn wubrg_domain() -> ManaColorDomain {
         ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec())
+    }
+
+    #[test]
+    fn domain_mana_combinations_expand_exactly_and_reject_wrong_domains() {
+        let output = ManaOutput::Scalar {
+            amount: ScalarManaAmount::BasicLandTypeCombination,
+            domain: wubrg_domain(), per_unit: 1,
+        };
+        for (n, expected) in [(0,1), (1,5), (2,15), (3,35), (4,70), (5,126)] {
+            let modes = scalar_mana_modes_for_count(&output, n, &[]).unwrap();
+            assert_eq!(modes.len(), expected);
+            let mut distinct = std::collections::BTreeSet::new();
+            for (_, bundle) in modes {
+                assert_eq!(bundle.iter().sum::<u32>(), n);
+                assert_eq!(bundle[5], 0);
+                assert!(distinct.insert(bundle));
+            }
+        }
+        assert!(scalar_mana_modes_for_count(&output, 6, &[]).is_err());
+        for (domain, per_unit) in [(ManaColorDomain::CommanderIdentity, 1), (wubrg_domain(), 2)] {
+            assert!(ManaOutput::Scalar {
+                amount: ScalarManaAmount::BasicLandTypeCombination,
+                domain, per_unit,
+            }.validate().is_err());
+        }
     }
 
     #[test]

@@ -139,6 +139,9 @@ pub enum Duration {
     UntilNextUpkeep,
     UntilEndOfGame,
     UntilNextTurn,
+    UntilControllerNextTurn { controller: SeatId, turns_begun: u64 },
+    /// Expires on the specified player's next actual turn, including extra turns.
+    UntilPlayersNextTurn { player: SeatId, turns_begun: u64 },
     UntilEndOfNextTurn,
     UntilRecipientControllerUntap,
     UntilControlChange,
@@ -1006,6 +1009,7 @@ impl<'a> StaticSourceRef<'a> {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct StaticSources<'a> {
     catalog: &'a Catalog,
     sources: Vec<(StaticSourceRef<'a>, StaticEffect<'a>)>,
@@ -1014,6 +1018,21 @@ pub(super) struct StaticSources<'a> {
 }
 
 impl<'a> StaticSources<'a> {
+    /// CR 702.16. Ignore just the granting Aura's exception during its own
+    /// attachment check. A second grant of the same color must remain active.
+    pub(super) fn without_own_color_grant(&self, aura: ObjectRef) -> Option<Self> {
+        let is_own = |(source, effect): &(StaticSourceRef<'a>, StaticEffect<'a>)| {
+            source.reference() == aura && matches!(effect, StaticEffect::Qualified(grant)
+                if grant.protection.as_slice() == [ProtectionQuality::AttachedSourceChosenColor])
+        };
+        if !self.sources.iter().any(is_own) {
+            return None;
+        }
+        let mut other = self.clone();
+        other.sources.retain(|pair| !is_own(pair));
+        Some(other)
+    }
+
     pub(super) fn collect(state: &'a State, catalog: &'a Catalog) -> Result<Self, Error> {
         let mut sources = Vec::new();
         let mut equipment_grants = Vec::new();
@@ -1023,7 +1042,9 @@ impl<'a> StaticSources<'a> {
             .filter(|source| !source.phased_out && !source.face_down)
         {
             if catalog.schema_version() >= 6
-                && !source.attachments.is_empty()
+                && (!source.attachments.is_empty() || state.continuous_effects.iter().any(|effect|
+                    effect.target == source.reference()
+                        && (effect.remove_all_abilities || effect.replaced_basic_land_type.is_some())))
                 && early_facts(state, catalog, source)?
                     .ability_loss_at
                     .is_some()
@@ -1326,7 +1347,10 @@ impl AdditiveValues {
     }
 
     fn apply_declaration_rule(&mut self, rule: &DeclarationRestriction) {
-        if !self.declaration_rules.contains(rule) {
+        // Repeated requirements each contribute to the CR 509.1c maximum.
+        if matches!(rule, DeclarationRestriction::BoundBlockPair { required: true, .. })
+            || !self.declaration_rules.contains(rule)
+        {
             self.declaration_rules.push(rule.clone());
         }
     }
@@ -1363,22 +1387,58 @@ fn granted_ability_keyword(ability: &GrantedAbility) -> Option<Keyword> {
         GrantedAbility::WardGeneric { .. }
         | GrantedAbility::WardLife { .. }
         | GrantedAbility::WardSacrificePermanent => Some(Keyword::Ward),
-        GrantedAbility::ActivatedManaTap { .. }
+        GrantedAbility::TreasureManaTap
+        | GrantedAbility::ColorlessLandManaTap
+        | GrantedAbility::ActivatedManaTap { .. }
         | GrantedAbility::TapActivated { .. }
         | GrantedAbility::Triggered { .. }
-        | GrantedAbility::CrewPowerBonus { .. } => None,
+        | GrantedAbility::CrewWithToughness
+        | GrantedAbility::CrewPowerBonus { .. }
+        | GrantedAbility::AssignCombatDamageAsUnblocked => None,
     }
 }
 
 fn recipient_quantity_stat_deltas(
     state: &State,
-    catalog: &Catalog,
+    sources: &StaticSources<'_>,
     card: &Card,
     early: &EarlyFacts<'_>,
     modifier: &RecipientQuantityModifier,
     context: MatchContext,
 ) -> Result<(i32, i32), Error> {
+    let catalog = sources.catalog;
     let raw_count: u64 = match &modifier.kind {
+        ContinuousRecipientQuantityKind::LinkedExileStats { scope } => {
+            let source = context.source.ok_or_else(|| Error::new(ErrorCode::InvalidState, "missing linked source"))?;
+            if state.linked_exile_return_targets_checked(source, ExileLinkLifetime::LinkedSourceEffect)?
+                .iter().all(|(object, _)| state.object(*object).ok().and_then(|card| catalog.card(&card.definition))
+                    .is_none_or(|definition| !definition.has_type(CardType::Creature)))
+            {
+                return Ok((0, 0));
+            }
+            return resolve_linked_exile_stats(state, catalog, source, *scope);
+        }
+        ContinuousRecipientQuantityKind::AttachedAurasAndEquipment => {
+            let mut count = 0u64;
+            for &reference in &card.attachments {
+                let Some(link) = current_object_attachment(state, reference)? else {
+                    continue;
+                };
+                if link.recipient != card.reference() {
+                    return Err(Error::new(ErrorCode::InvalidState,
+                        "attachment endpoint does not match quantity recipient"));
+                }
+                let attachment = state.object(reference)?;
+                let facts = early_facts(state, catalog, attachment)?;
+                if (facts.has_type(CardType::Enchantment) || facts.has_type(CardType::Artifact))
+                    && facts.subtypes.iter().any(|name|
+                        name.eq_ignore_ascii_case("aura") || name.eq_ignore_ascii_case("equipment"))
+                {
+                    count = count.checked_add(1).ok_or_else(stat_range_error)?;
+                }
+            }
+            count
+        }
         ContinuousRecipientQuantityKind::Colors => {
             let mut seen = [false; 5];
             for &color in early.colors.iter() {
@@ -1394,10 +1454,7 @@ fn recipient_quantity_stat_deltas(
             if !can_have_creature_types {
                 0
             } else if early.all_creature_types {
-                return Err(Error::new(
-                    ErrorCode::UnsupportedCapability,
-                    "recipient creature type count requires a finite creature subtype set",
-                ));
+                crate::game::effects::CREATURE_SUBTYPES.len() as u64
             } else {
                 let mut distinct = BTreeSet::new();
                 for subtype in early.subtypes.iter() {
@@ -1480,6 +1537,61 @@ fn recipient_quantity_stat_deltas(
                 }
                 count
             }
+        }
+        ContinuousRecipientQuantityKind::OtherFlyingCreatures { controller } => {
+            // Build a bounded keyword projection. Excluding all purely additive
+            // effects prevents pairs of flying-count sources reading each other.
+            // Leveler and station bands also supply keywords outside base.modifier.
+            let mut keyword_sources = StaticSources {
+                catalog,
+                sources: Vec::new(),
+                band_grants: Vec::new(),
+                equipment_grants: Vec::new(),
+            };
+            for &(source, active) in &sources.sources {
+                let band = matches!(active, StaticEffect::Qualified(q)
+                    if q.leveler_bands.is_some() || q.station_symbols.is_some());
+                let base = &active.base().modifier;
+                let changes_flying = base.keywords.contains(&Keyword::Flying)
+                    || base.remove_keywords.contains(&Keyword::Flying)
+                    || base.granted_abilities.contains(&GrantedAbility::Keyword(Keyword::Flying))
+                    || matches!(active, StaticEffect::Qualified(q)
+                        if q.granted_abilities.contains(&GrantedAbility::Keyword(Keyword::Flying)));
+                if !band && !changes_flying {
+                    continue;
+                }
+                // A grant dependent on completed characteristics or a public
+                // aggregate may read this bonus back. Stable object predicates
+                // read only the earlier battlefield projection.
+                if active.base().recipients.predicate().needs_completed_facts()
+                    || matches!(active, StaticEffect::Qualified(q)
+                        if !matches!(&q.condition, None | Some(
+                            crate::game::artifacts::quantity::PublicCondition::ObjectMatches { .. }
+                        )) || q.recipient_quantity.is_some())
+                {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "flying count requires independent keyword sources",
+                    ));
+                }
+                keyword_sources.sources.push((source, active));
+            }
+            let mut count = 0u64;
+            for other in state.battlefield() {
+                if other.phased_out || other.reference() == card.reference()
+                    || !controller.matches(context.controller, other.controller)
+                {
+                    continue;
+                }
+                let facts = early_facts(state, catalog, other)?;
+                if facts.has_type(CardType::Creature)
+                    && current_values(state, other, &facts, &keyword_sources)?
+                        .keywords.contains(&Keyword::Flying)
+                {
+                    count = count.checked_add(1).ok_or_else(stat_range_error)?;
+                }
+            }
+            count
         }
         ContinuousRecipientQuantityKind::OtherSameNameCreatures { controller } => {
             let name = early.name();
@@ -1593,6 +1705,31 @@ fn binding_matches(
                 }
             }
             matched
+        }
+        RecipientBinding::EnchantedPlayerCreatures { .. } => {
+            matches!(source.attached_to, Some(crate::game::state::AttachmentTarget::Player(seat))
+                if seat == recipient.controller && state.player(seat)?.in_game
+                    && state.player(seat)?.attachments().contains(&source.reference()))
+        }
+        RecipientBinding::EquippedCombatCounterpart { subtypes, .. } => {
+            let host = recipient.reference();
+            if !current_object_attachment(state, source.reference())?.is_some_and(|link| link.recipient == host) {
+                return Ok(false);
+            }
+            for block in state.combat.effective_blocks() {
+                if !state.combat.is_attacking(block.attacker) { continue; }
+                let other = if host == block.attacker { block.blocker }
+                    else if host == block.blocker { block.attacker } else { continue };
+                let Ok(card) = state.object(other) else { continue };
+                if card.phased_out || card.zone != Zone::Battlefield { continue; }
+                let facts = early_facts(state, catalog, card)?;
+                if facts.has_type(CardType::Creature)
+                    && subtypes.iter().any(|s| facts.matches_creature_type(s, true))
+                {
+                    return Ok(true);
+                }
+            }
+            false
         }
         RecipientBinding::SourceBlockCounterpartObject { .. } => {
             let source_ref = source.reference();
@@ -1742,7 +1879,7 @@ where
         if let Some(recipient_quantity) = &qualified.recipient_quantity {
             let (power, toughness) = recipient_quantity_stat_deltas(
                 state,
-                sources.catalog,
+                sources,
                 card,
                 early,
                 recipient_quantity,
@@ -1751,7 +1888,21 @@ where
             values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
         }
         if early.ability_loss_at.is_none_or(|loss| timestamp >= loss) {
-            values.apply_protection(&qualified.protection);
+            if qualified.protection.as_slice() == [ProtectionQuality::SourceEntryColor] {
+                if let Some(color) = state.chosen_color(source.reference()) {
+                    values.apply_protection(&[ProtectionQuality::Color(color)]);
+                }
+                // Validation admits this binding only as a standalone grant.
+                return Ok(true);
+            }
+            if qualified.protection.as_slice() == [ProtectionQuality::AttachedSourceChosenColor] {
+                // Copies that did not make the choice have no matching color.
+                if let Some(color) = state.chosen_color(source.reference()) {
+                    values.apply_protection(&[ProtectionQuality::Color(color)]);
+                }
+            } else {
+                values.apply_protection(&qualified.protection);
+            }
             if last_hexproof_loss.is_none_or(|loss| timestamp > loss) {
                 extend_unique(&mut values.hexproof_from, &qualified.hexproof_from);
                 extend_unique(
@@ -2191,6 +2342,7 @@ pub(super) fn current_values(
         }
     }
     let counter_delta = i64::from(*card.counters.get("+1/+1").unwrap_or(&0))
+        + 2 * i64::from(*card.counters.get("+2/+2").unwrap_or(&0))
         - i64::from(*card.counters.get("-1/-1").unwrap_or(&0));
     if counter_delta != 0 {
         values.adjust_stats(opcode, counter_delta, counter_delta)?;
@@ -2237,7 +2389,9 @@ pub(super) fn current_values(
         if !matches_binding {
             continue;
         }
-        let timestamp = if matches!(effect.recipients, RecipientBinding::AttachedObject { .. }) {
+        let timestamp = if matches!(effect.recipients, RecipientBinding::AttachedObject { .. }
+            | RecipientBinding::EnchantedPlayerCreatures { .. }
+            | RecipientBinding::EquippedCombatCounterpart { .. }) {
             source.attachment_timestamp().unwrap_or(source.timestamp())
         } else {
             source.timestamp()
@@ -2548,7 +2702,9 @@ pub fn add_declaration_restriction_until_end_of_turn(
     target: ObjectRef,
     rule: DeclarationRestriction,
 ) -> Result<(), Error> {
-    rule.validate(catalog.schema_version())?;
+    if catalog.schema_version() != 6 || !matches!(rule, DeclarationRestriction::BoundBlockPair { .. }) {
+        rule.validate(catalog.schema_version())?;
+    }
     let recipient = temporary_recipient(state, target)?;
     if !early_facts(state, catalog, recipient)?.has_type(CardType::Creature) {
         return Err(Error::new(
@@ -2963,13 +3119,25 @@ pub fn set_source_characteristics_for_duration(
             "unsupported timed source characteristic override",
         ));
     }
-    if !matches!(duration, Duration::UntilEndOfTurn | Duration::ZoneObject) {
+    if !matches!(duration, Duration::UntilEndOfTurn | Duration::ZoneObject
+            | Duration::UntilControllerNextTurn { .. })
+        && !matches!(duration, Duration::UntilPlayersNextTurn { player, turns_begun }
+            if state.player(player).is_ok_and(|p| p.turns_begun == turns_begun)
+                && base_power == Some(1) && base_toughness == Some(1)
+                && card_types.is_none() && colors.is_none() && subtypes.is_none()
+                && keywords.is_empty() && !remove_all_abilities && !retain_types
+                && !retain_creature_subtypes)
+    {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
             "unsupported duration for source characteristic override",
         ));
     }
-    if base_power.is_some() != base_toughness.is_some() {
+    let zero_power_only = base_power == Some(0) && base_toughness.is_none()
+        && duration == Duration::UntilEndOfTurn && card_types.is_none()
+        && colors.is_none() && subtypes.is_none() && keywords.is_empty()
+        && !retain_types && !retain_creature_subtypes && !remove_all_abilities;
+    if base_power.is_some() != base_toughness.is_some() && !zero_power_only {
         return Err(Error::new(
             ErrorCode::InvalidArtifact,
             "base_power and base_toughness must both be set or both be None",
@@ -3014,7 +3182,7 @@ pub fn set_source_characteristics_for_duration(
     let recipient = temporary_recipient(state, target)?;
     early_facts(state, catalog, recipient)?;
     let applied_turn = state.turn_sequence();
-    let keyword_timestamp = if !keywords.is_empty() || remove_all_abilities {
+    let keyword_timestamp = if !keywords.is_empty() || remove_all_abilities || colors.is_some() {
         Some(state.next_timestamp()?)
     } else {
         None
@@ -3192,10 +3360,12 @@ pub fn set_basic_land_type_until_end_of_turn(
         return Ok(false);
     }
     let applied_turn = state.turn_sequence();
+    let timestamp = state.next_timestamp()?;
     state
         .continuous_effects
         .extend(recipients.iter().map(|&target| TimedModifier {
             duration: Duration::UntilEndOfTurn,
+            keyword_timestamp: Some(timestamp),
             replaced_basic_land_type: Some(basic_land_type),
             ..TimedModifier::empty_at(target, applied_turn)
         }));
@@ -3329,8 +3499,13 @@ pub fn expire_end_of_combat(state: &mut State) {
 /// Invoke when a new turn begins.
 pub fn expire_on_turn_advance(state: &mut State) {
     let current_turn = state.turn_sequence();
+    let active = state.active_player();
     state.continuous_effects.retain(|effect| {
-        if effect.duration.expires_on_next_turn() {
+        if let Duration::UntilControllerNextTurn { controller, .. } = effect.duration {
+            controller != active || current_turn == effect.applied_turn
+        } else if let Duration::UntilPlayersNextTurn { player, .. } = effect.duration {
+            player != active
+        } else if effect.duration.expires_on_next_turn() {
             effect.applied_turn == current_turn
         } else if effect.duration.expires_on_end_of_next_turn() {
             current_turn <= effect.applied_turn.saturating_add(1)
@@ -3360,7 +3535,45 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
         if duration_survived_cleanup(effect.duration, effect.applied_turn, current_turn) {
             return Err(turn_duration_error());
         }
-        let ordered = !effect.keyword_loss.is_empty()
+        if let Duration::UntilControllerNextTurn { controller, turns_begun } = effect.duration
+            && (catalog.schema_version() != 6
+                || !state.player(controller).is_ok_and(|player| player.turns_begun == turns_begun)
+                || effect.added_card_types != [CardType::Artifact, CardType::Creature]
+                || !effect.retain_types || !effect.retain_creature_subtypes || effect.remove_all_abilities
+                || effect.base_power.is_none_or(|value| value < 0)
+                || effect.base_toughness != effect.base_power || effect.set_colors.is_some()
+                || !effect.added_subtypes.is_empty() || !effect.modifier.is_empty()
+                || effect.declaration_rule.is_some() || effect.copy_values.is_some()
+                || effect.switch_pt || !effect.keyword_loss.is_empty()
+                || effect.replaced_basic_land_type.is_some() || effect.replaced_creature_type.is_some())
+        {
+            return Err(turn_duration_error());
+        }
+        if let Duration::UntilPlayersNextTurn { player, turns_begun } = effect.duration {
+            if catalog.schema_version() < 6
+                || !state.player(player).is_ok_and(|p| p.turns_begun == turns_begun)
+                || effect.base_power != Some(1) || effect.base_toughness != Some(1)
+                || !effect.added_card_types.is_empty() || !effect.added_subtypes.is_empty()
+                || !effect.modifier.is_empty() || effect.remove_all_abilities
+                || effect.set_colors.is_some() || effect.retain_types || effect.retain_creature_subtypes
+                || effect.replaced_basic_land_type.is_some() || effect.replaced_creature_type.is_some()
+                || effect.declaration_rule.is_some() || effect.switch_pt || effect.copy_values.is_some()
+                || !effect.keyword_loss.is_empty()
+            {
+                return Err(Error::new(ErrorCode::InvalidState, "invalid next-turn creature base"));
+            }
+        }
+        if effect.set_colors.as_ref().is_some_and(|colors| {
+            colors.iter().enumerate().any(|(i, color)| {
+                *color == ManaColor::Colorless || colors[..i].contains(color)
+            })
+        }) {
+            return Err(Error::new(ErrorCode::InvalidState, "invalid timed color replacement"));
+        }
+        let ordered = effect.remove_all_abilities
+            || (effect.keyword_timestamp.is_some()
+                && (effect.set_colors.is_some() || effect.replaced_basic_land_type.is_some()))
+            || !effect.keyword_loss.is_empty()
             || !effect.modifier.keywords.is_empty()
             || !effect.modifier.remove_keywords.is_empty()
             || !effect.modifier.protection.is_empty()
@@ -3422,7 +3635,12 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                     && effect.base_toughness.is_none()
                     && effect.copy_values.is_none()
                     && effect.modifier.is_empty()
-                    && rule.validate(catalog.schema_version()).is_ok()
+                    && match rule {
+                        DeclarationRestriction::BoundBlockPair { .. } => {
+                            catalog.schema_version() == 6 && effect.duration == Duration::UntilEndOfTurn
+                        }
+                        _ => rule.validate(catalog.schema_version()).is_ok(),
+                    }
             }
             None if effect.copy_values.is_some() => {
                 catalog.schema_version() >= 6
@@ -3451,7 +3669,8 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                     || (matches!(effect.duration, Duration::UntilEndOfTurn | Duration::ZoneObject)
                         && valid_added_subtypes(&effect.added_subtypes));
                 let base_pt_valid = (effect.base_power.is_none() && effect.base_toughness.is_none())
-                    || (matches!(effect.duration, Duration::UntilEndOfTurn | Duration::ZoneObject)
+                    || (matches!(effect.duration, Duration::UntilEndOfTurn | Duration::ZoneObject
+                            | Duration::UntilControllerNextTurn { .. })
                         && effect.base_power.is_some()
                         && effect.base_toughness.is_some());
                 catalog.schema_version() >= 6
@@ -3459,6 +3678,7 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                         effect.duration,
                         Duration::UntilEndOfTurn
                             | Duration::ZoneObject
+                            | Duration::UntilControllerNextTurn { .. }
                             | Duration::UntilSourceLeaves
                             | Duration::UntilSourceBattlefieldExit
                             | Duration::UntilRecipientControllerUntap
@@ -3504,13 +3724,21 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                         || (effect.duration == Duration::UntilEndOfTurn
                             && (effect.modifier.is_empty() || effect.modifier.is_valid())))
             }
+            None if effect.duration == Duration::UntilEndOfTurn
+                && effect.base_power == Some(0) && effect.base_toughness.is_none() =>
+            {
+                catalog.schema_version() >= 6 && effect.modifier.is_empty()
+                    && effect.set_colors.is_none() && !effect.remove_all_abilities
+                    && !effect.retain_types && !effect.retain_creature_subtypes
+                    && !effect.switch_pt && !effect.grants_enchant_creature
+            }
             None if effect.base_power.is_some() || effect.base_toughness.is_some() => {
                 catalog.schema_version() >= 6
                     && effect.modifier.is_empty()
                     && ((effect.duration == Duration::UntilEndOfTurn
                         && effect.base_power.is_some()
                         && effect.base_toughness.is_some())
-                        || effect.duration == Duration::ZoneObject)
+                        || matches!(effect.duration, Duration::ZoneObject | Duration::UntilPlayersNextTurn { .. }))
             }
             None => effect.modifier.is_valid(),
         };
@@ -3860,6 +4088,54 @@ mod tests {
     }
 
     #[test]
+    fn equipment_combat_scope_requires_the_wearers_actual_counterpart() {
+        use crate::game::artifacts::{ObjectPredicate,fixture_catalog_v6};
+        use crate::game::state::SeatId;
+        let (mut state, _) = test_state_and_catalog();
+        let (seat_a, seat_b) = (SeatId(0), SeatId(1));
+        let mut goblin = test_card_def("91000000-0000-0000-0000-000000000011", "Opponent", CardType::Creature);
+        goblin.subtypes = vec!["goblin".into()];
+        let wearer = test_card_def("91000000-0000-0000-0000-000000000012", "Host", CardType::Creature);
+        let mut tool = test_card_def("91000000-0000-0000-0000-000000000013", "Tool", CardType::Artifact);
+        tool.subtypes = vec!["equipment".into()];
+        let catalog = fixture_catalog_v6(vec![goblin.clone(),wearer.clone(),tool.clone()]).unwrap();
+        let attacker = insert_bf(&mut state, &wearer.id, seat_a);
+        let blocker = insert_bf(&mut state, &goblin.id, seat_b);
+        let source = insert_bf(&mut state, &tool.id, seat_a);
+        state.attach_to_object(source, attacker).unwrap();
+        let binding = RecipientBinding::EquippedCombatCounterpart {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+            },
+            subtypes: vec!["goblin".into(), "orc".into()],
+        };
+        let applies = |state: &State| binding_matches(state,&catalog,state.object(source).unwrap(),
+            state.object(attacker).unwrap(),&binding).unwrap();
+        assert!(!applies(&state));
+        state.combat = serde_json::from_value(serde_json::json!({
+            "attacking_player": seat_a,
+            "attackers_declared": true,
+            "had_attackers": true,
+            "blockers_declared": [seat_b],
+            "attacks": [{
+                "assignment": { "attacker": attacker, "defender": seat_b },
+                "was_blocked": true
+            }],
+            "blocks": [{
+                "assignment": { "blocker": blocker, "attacker": attacker },
+                "controller": seat_b
+            }],
+            "ordinary_second_damage": [],
+            "damage": null
+        }))
+        .unwrap();
+
+        assert!(applies(&state));
+        state.detach(source).unwrap();
+        assert!(!applies(&state));
+    }
+
+    #[test]
     fn binding_matches_source_block_counterpart_is_bidirectional_and_excludes_detached() {
         use crate::game::artifacts::ObjectPredicate;
         use crate::game::state::SeatId;
@@ -4100,12 +4376,12 @@ mod tests {
             assert_eq!(err.code, ErrorCode::UnsupportedCapability);
         }
 
-        // Unbounded Changeling creature-type count fails closed with UnsupportedCapability.
+        // The Layer 4 flag represents exactly the pinned CR 205.3m vocabulary.
         let mut early = early_facts(&state, &catalog, card).unwrap();
         early.all_creature_types = true;
-        let err = recipient_quantity_stat_deltas(
+        let bonus = recipient_quantity_stat_deltas(
             &state,
-            &catalog,
+            &StaticSources::collect(&state, &catalog).unwrap(),
             card,
             &early,
             &RecipientQuantityModifier {
@@ -4119,8 +4395,8 @@ mod tests {
                 source: Some(creature),
             },
         )
-        .unwrap_err();
-        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        .unwrap();
+        assert_eq!(bonus, (367, 367));
 
         // Battlefield static modifier predicate requiring completed facts evaluates cleanly.
         let early = early_facts(&state, &catalog, card).unwrap();
@@ -4181,6 +4457,61 @@ mod tests {
         };
         let err = current_values(&state, card, &early, &sources).err().unwrap();
         assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn other_flying_sources_exclude_self_and_track_grants_and_losses() {
+        use crate::game::artifacts::ObjectPredicate;
+        let (mut state, catalog) = test_state_and_catalog();
+        let id = "91000000-0000-0000-0000-000000000001";
+        let source = insert_bf(&mut state, id, SeatId(0));
+        let ally = insert_bf(&mut state, id, SeatId(0));
+        let opponent = insert_bf(&mut state, id, SeatId(1));
+        let read = |state: &State, controller| {
+            let modifier: QualifiedContinuousModifier = serde_json::from_value(serde_json::json!({
+                "base": ContinuousModifier {
+                    recipients: RecipientBinding::SourceObject {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    modifier: Modifier::default(),
+                },
+                "recipient_quantity": RecipientQuantityModifier {
+                    kind: ContinuousRecipientQuantityKind::OtherFlyingCreatures { controller },
+                    maximum: None,
+                    power_per: 1,
+                    toughness_per: 1,
+                },
+            })).unwrap();
+            modifier.validate(6).unwrap();
+            assert!(modifier.validate(5).is_err());
+            let card = state.object(source).unwrap();
+            let early = early_facts(state, &catalog, card).unwrap();
+            let sources = StaticSources {
+                catalog: &catalog,
+                sources: [source, ally].into_iter().map(|object| (
+                    StaticSourceRef::Card(state.object(object).unwrap()),
+                    StaticEffect::Qualified(&modifier),
+                )).collect(),
+                band_grants: Vec::new(),
+                equipment_grants: Vec::new(),
+            };
+            let values = current_values(state, card, &early, &sources).unwrap();
+            (values.power, values.toughness)
+        };
+        assert_eq!(read(&state, ControllerRelation::Any), (Some(2), Some(2)));
+        add_until_end_of_turn_set(
+            &mut state, &catalog, &[source, ally, opponent],
+            Modifier { keywords: vec![Keyword::Flying], ..Modifier::default() },
+        ).unwrap();
+        assert_eq!(read(&state, ControllerRelation::Any), (Some(4), Some(4)));
+        assert_eq!(read(&state, ControllerRelation::ContextController), (Some(3), Some(3)));
+        remove_keywords_until_end_of_turn_set(&mut state, &catalog, &[ally], vec![Keyword::Flying]).unwrap();
+        assert_eq!(read(&state, ControllerRelation::ContextController), (Some(2), Some(2)));
+        assert_eq!(read(&state, ControllerRelation::Any), (Some(3), Some(3)));
     }
 
     #[test]
@@ -4865,6 +5196,37 @@ mod tests {
         };
         let err = current_values(&state, card, &early, &sources).err().unwrap();
         assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn animation_expires_on_ability_controllers_next_turn_only() {
+        let (mut state, catalog) = test_state_and_catalog();
+        let owner = SeatId(1);
+        let controller = SeatId(0);
+        let artifact = insert_bf(&mut state, "91000000-0000-0000-0000-000000000003", owner);
+        let duration = Duration::UntilControllerNextTurn {
+            controller,
+            turns_begun: state.player(controller).unwrap().turns_begun,
+        };
+        set_source_characteristics_for_duration(
+            &mut state, &catalog, artifact, Some(3), Some(3),
+            Some(vec![CardType::Artifact, CardType::Creature]), None, None, vec![],
+            true, true, false, duration,
+        ).unwrap();
+        let wire = serde_json::to_value(&state.continuous_effects).unwrap();
+        state.continuous_effects = serde_json::from_value(wire).unwrap();
+        expire_end_of_turn(&mut state);
+        for active in [owner, owner, controller] {
+            state.scheduler.turn.number += 1;
+            state.scheduler.turn.active = active;
+            state.begin_player_turn(active).unwrap();
+            if active == controller {
+                assert!(validate_journal(&state, &catalog).is_err());
+            }
+            expire_on_turn_advance(&mut state);
+            validate_journal(&state, &catalog).unwrap();
+            assert_eq!(state.continuous_effects.is_empty(), active == controller);
+        }
     }
 
     #[test]
@@ -5754,6 +6116,21 @@ mod tests {
         )
         .unwrap();
         let obj = insert_bf(&mut state, &def.id, SeatId(0));
+
+        let before = crate::game::layers::current_characteristics(&state, &catalog, obj)
+            .unwrap().unwrap();
+        set_source_characteristics_until_end_of_turn(
+            &mut state, &catalog, obj, Some(0), None, None, None, None, vec![], false, false, false,
+        ).unwrap();
+        let changed = crate::game::layers::current_characteristics(&state, &catalog, obj)
+            .unwrap().unwrap();
+        assert_eq!((changed.power, changed.toughness), (Some(0), before.toughness));
+        validate_journal(&state, &catalog).unwrap();
+        state.continuous_effects[0].base_power = Some(2);
+        assert!(validate_journal(&state, &catalog).is_err());
+        expire_end_of_turn(&mut state);
+        assert_eq!(crate::game::layers::current_characteristics(&state, &catalog, obj)
+            .unwrap().unwrap().power, before.power);
 
         // Additive card type until end of turn (e.g. Liquimetal Coating / Argent Mutation).
         assert!(

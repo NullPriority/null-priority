@@ -79,6 +79,8 @@ pub struct ActivationSpec {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActivationAccess {
+    /// A priority stack action explicitly offered to every player.
+    BattlefieldAnyPlayer,
     #[default]
     BattlefieldController,
     CyclingHand,
@@ -399,6 +401,7 @@ pub enum ScalarManaAmount {
     Quantity {
         quantity: QueryQuantity,
     },
+    BasicLandTypeCombination,
     PaidSacrificeManaValue,
 }
 
@@ -594,6 +597,7 @@ impl ActivationCost {
 
 impl ActivationSpec {
     pub fn requires_v6(&self) -> bool {
+        self.access == ActivationAccess::BattlefieldAnyPlayer ||
         self.access.is_owner_zone_v6()
             || self.timing.requires_v6()
             || self.cost.requires_v6()
@@ -704,7 +708,7 @@ impl ActivationSpec {
         } else if self.timing == ActivationTiming::Sorcery {
             // Pre-v6 whole-card validation binds this to exact ordinary Equip.
             Ok(())
-        } else if version >= 6 && self.access == ActivationAccess::BattlefieldController {
+        } else if version >= 6 && matches!(self.access, ActivationAccess::BattlefieldController | ActivationAccess::BattlefieldAnyPlayer) {
             // Schema-v6 admits verified battlefield {0}: stack activations
             // (e.g. en-Kor, Reconnaissance, Blinking Spirit, Ghost Town, Chronatog).
             Ok(())
@@ -718,6 +722,17 @@ impl ActivationSpec {
     }
 
     fn mana_supplemental_ok(&self, cost: &CostSpec) -> bool {
+        if cost.is_single_hand_discard() {
+            return self.access == ActivationAccess::BattlefieldController
+                && self.timing == ActivationTiming::Priority
+                && self.requirements.is_empty()
+                && self.spend_restriction.is_none()
+                && !self.cost.has_non_mana_payment()
+                && !self.cost.untap_source && !self.cost.exile_source && !self.cost.discard_source
+                && !(self.cost.tap_source && self.cost.sacrifice_source)
+                && (!self.cost.costs_mana() || self.cost.tap_source)
+                && matches!(self.result, ActivationResult::Mana(ManaOutput::FixedBundle(_)));
+        }
         self.timing == ActivationTiming::Priority
             && !self.cost.exile_source
             && cost.x_units == 0
@@ -889,12 +904,107 @@ impl ActivationSpec {
         self.requirements
             .validate()
             .map_err(|_| "invalid activation requirements")?;
+        if let Some(rider) = self.requirements.mana_life_gain
+            && (version < 6 || supplemental.is_some()
+                || self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Priority
+                || !self.cost.tap_source || self.cost.sacrifice_source || self.cost.untap_source
+                || self.cost.discard_source || self.cost.exile_source || self.cost.costs_mana()
+                || self.cost.has_non_mana_payment() || self.spend_restriction.is_some()
+                || !matches!(&self.result, ActivationResult::Mana(output) if rider.matches_output(output)))
+        {
+            return Err("mana life gain requires its exact schema-v6 tap-only output");
+        }
+        if self.requirements.minimum_source_power.is_some()
+            && (version < 6
+                || self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Priority
+                || self.result != ActivationResult::Stack
+                || !self.cost.tap_source
+                || self.cost.sacrifice_source
+                || self.cost.exile_source
+                || self.cost.discard_source
+                || self.cost.has_non_mana_payment()
+                || supplemental.is_some())
+        {
+            return Err("power-gated activation requires a battlefield tap stack ability");
+        }
         self.cost.validate()?;
+        if self.requirements.condition.as_ref().and_then(ActivationRequirements::activation_flyer_query).is_some()
+            && (version < 6 || self.result != ActivationResult::Stack
+                || self.access != ActivationAccess::BattlefieldController)
+        {
+            return Err("completed activation condition requires a v6 battlefield stack activation");
+        }
         if self.cost.discard_source
             && (self.access != ActivationAccess::HandOwner
                 || self.result != ActivationResult::Stack)
         {
             return Err("discard_source requires a HandOwner stack activation");
+        }
+        if let Some(generic) = self.requirements.waterbend {
+            use super::activation_requirements::ActivationUseLimit;
+            if version < 6 || !(2..=6).contains(&generic) || self.cost.mana.generic != generic
+                || self.cost.mana.colored != [0; 6]
+                || self.timing != ActivationTiming::Priority
+                || self.access != ActivationAccess::BattlefieldController
+                || self.result != ActivationResult::Stack
+                || self.cost.untap_source || self.cost.sacrifice_source
+                || self.cost.discard_source || self.cost.exile_source || self.cost.has_non_mana_payment()
+                || self.spend_restriction.is_some() || supplemental.is_some()
+                || !matches!(self.requirements.limit, None | Some(ActivationUseLimit::YourTurnOnly))
+                || self.requirements != (ActivationRequirements {
+                    waterbend: Some(generic),
+                    limit: self.requirements.limit,
+                    ..ActivationRequirements::default()
+                })
+            {
+                return Err("unsupported fixed Waterbend activation price");
+            }
+        }
+        if let Some(payment) = self.requirements.source_payment {
+            use super::activation_requirements::ActivationSourcePayment;
+            if version < 6
+                || self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Priority
+                || self.result != ActivationResult::Stack
+                || self.spend_restriction.is_some()
+                || supplemental.is_some()
+                || self.requirements != (ActivationRequirements {
+                    source_payment: Some(payment),
+                    ..ActivationRequirements::default()
+                })
+                || self.cost.untap_source
+                || self.cost.sacrifice_source
+                || self.cost.exile_source
+                || self.cost.discard_source
+                || self.cost.life_payment != 0
+                || self.cost.energy_payment != 0
+                || self.cost.loyalty_delta.is_some()
+                || self.cost.crew_power.is_some()
+                || self.cost.selected_cost.is_some()
+                || self.cost.station.is_some()
+                || (matches!(payment, ActivationSourcePayment::Exert | ActivationSourcePayment::MillOne
+                    | ActivationSourcePayment::DiscardHand) && !self.cost.tap_source)
+                || (payment == ActivationSourcePayment::MillOne && self.cost.costs_mana())
+                || (payment == ActivationSourcePayment::HalfLifeUp && self.cost.tap_source)
+                || (payment == ActivationSourcePayment::PlaceMinusOneMinusOne
+                    && (self.cost.tap_source || self.cost.costs_mana()))
+            {
+                return Err("invalid battlefield activation source payment");
+            }
+        }
+        if let ActivationResult::Mana(output) = &self.result
+            && output.storage_pair().is_some()
+            && (version < 6
+                || self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Priority
+                || self.cost.mana.generic != 1 || self.cost.mana.colored != [0; 6]
+                || self.cost.reserves_source() || self.cost.has_non_mana_payment()
+                || supplemental.is_some() || self.spend_restriction.is_some()
+                || !self.requirements.is_empty())
+        {
+            return Err("storage pair requires the dedicated generic-one counter removal price");
         }
         if self.requirements.forecast
             && (version < 6
@@ -936,6 +1046,15 @@ impl ActivationSpec {
             && matches!(self.result, ActivationResult::Mana(ManaOutput::StorageSplit { .. }))
         {
             return Err("restricted storage split has no exact payment and spending authority");
+        }
+        if let Some(price) = supplemental.filter(|price| price.loyalty_x)
+            && (version < 6 || self.cost.loyalty_delta != Some(0)
+                || self.cost.costs_mana() || self.cost.reserves_source()
+                || self.cost.life_payment > 0 || self.cost.energy_payment > 0
+                || self.cost.selected_cost.is_some() || !self.requirements.is_empty()
+                || self.spend_restriction.is_some() || price.validate_for_activation().is_err())
+        {
+            return Err("announced loyalty requires a dedicated battlefield loyalty activation");
         }
         if self.cost.loyalty_delta.is_some()
             && (self.access != ActivationAccess::BattlefieldController
@@ -992,6 +1111,17 @@ impl ActivationSpec {
                 "saddle activation requires a schema-v6 battlefield sorcery stack ability with no auxiliary costs or requirements",
             );
         }
+        if self.access == ActivationAccess::BattlefieldAnyPlayer {
+            if version < 6 || self.timing != ActivationTiming::Priority
+                || self.result != ActivationResult::Stack || supplemental.is_some()
+                || self.cost.reserves_source() || self.cost.costs_mana()
+                || self.cost.has_non_mana_payment() || self.spend_restriction.is_some()
+                || !self.requirements.is_empty()
+            {
+                return Err("public battlefield action requires a zero-price priority stack ability");
+            }
+            return Ok(());
+        }
         if self.access != ActivationAccess::BattlefieldController {
             self.validate_zone_access(supplemental)?;
             if !matches!(
@@ -1001,13 +1131,16 @@ impl ActivationSpec {
                 return Ok(());
             }
         }
-        let mana_supplemental_ok = supplemental.is_some_and(|cost| self.mana_supplemental_ok(cost));
+        let mana_supplemental_ok = supplemental.is_some_and(|cost|
+            (version >= 6 || !cost.is_single_hand_discard()) && self.mana_supplemental_ok(cost)
+        );
         if supplemental.is_some_and(|cost| {
-            (cost.objects.is_empty() && cost.x_units == 0 && cost.random_discard == 0)
+            (cost.objects.is_empty() && cost.x_units == 0 && !cost.loyalty_x && cost.random_discard == 0)
                 || cost.kicker.is_some()
         }) || !matches!(self.result, ActivationResult::Stack)
             && ((supplemental.is_some() && !mana_supplemental_ok)
                 || (!self.requirements.is_empty()
+                    && self.requirements.mana_life_gain.is_none()
                     && !self.requirements.has_only_mana_self_damage()
                     && !self.requirements.has_only_skip_actor_untap()
                     && !self.is_conditional_mana()
@@ -1095,6 +1228,17 @@ impl ManaOutput {
         matches!(self, Self::Quantity { .. })
     }
 
+    /// The pair has variable X with no bonus and no prescribed color ratio.
+    pub fn storage_pair(&self) -> Option<[ManaColor; 2]> {
+        let Self::StorageSplit {
+            domain: ManaColorDomain::FixedColors(colors),
+            counter: CounterKind::Storage,
+            base_amount: 0,
+        } = self else { return None };
+        let [first, second] = colors.as_slice() else { return None };
+        (*first != *second && !colors.contains(&ManaColor::Colorless)).then_some([*first, *second])
+    }
+
     pub fn quantity(&self) -> Option<&QueryQuantity> {
         match self {
             Self::Quantity { quantity }
@@ -1117,7 +1261,7 @@ impl ManaOutput {
             | Self::LandPotential { .. }
             | Self::LandPlayThisTurn { .. }
             | Self::Scalar {
-                amount: ScalarManaAmount::PaidSacrificeManaValue,
+                amount: ScalarManaAmount::PaidSacrificeManaValue | ScalarManaAmount::BasicLandTypeCombination,
                 ..
             } => None,
         }
@@ -1370,6 +1514,12 @@ impl ManaOutput {
                     return Err("scalar mana multiplier must be positive");
                 }
                 domain.validate()?;
+                if matches!(amount, ScalarManaAmount::BasicLandTypeCombination)
+                    && (*per_unit != 1 || !matches!(domain, ManaColorDomain::FixedColors(colors)
+                        if colors.as_slice() == &ManaColor::ALL[..5]))
+                {
+                    return Err("domain combinations require one unit and all five colors");
+                }
                 if let ScalarManaAmount::Quantity { quantity } = amount {
                     quantity
                         .validate()

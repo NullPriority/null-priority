@@ -30,6 +30,7 @@ pub enum TapManaScope {
     AnyTap,
     PaidForMana,
     PositivePaidMana,
+    ExceptAttackDeclaration,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -45,6 +46,7 @@ impl TapManaScope {
     pub fn admits(self, cause: CommittedTapCause) -> bool {
         match self {
             Self::AnyTap => true,
+            Self::ExceptAttackDeclaration => !matches!(cause, CommittedTapCause::Attack),
             Self::PaidForMana => matches!(cause, CommittedTapCause::ManaCost { .. }),
             Self::PositivePaidMana => matches!(
                 cause,
@@ -62,6 +64,39 @@ pub struct TapPlan {
     tapped: bool,
 }
 
+/// CR 101.2, 122.1d. Read live, reciprocal links before planning an
+/// untap or paying {Q}. A prohibited transition never consumes a stun counter.
+pub(crate) fn attached_untap_prohibited(
+    state: &State,
+    catalog: &Catalog,
+    object: ObjectRef,
+) -> Result<bool, crate::game::wire::Error> {
+    use crate::game::artifacts::{AbilityKind, CardType, UntapStepRuleKind};
+    use crate::game::layers::{CharacteristicRead, active_source_abilities};
+    if catalog.schema_version() < 6 {
+        return Ok(false);
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    for &source in &state.object(object)?.attachments {
+        let aura = state.object(source)?;
+        if aura.zone != Zone::Battlefield || aura.phased_out || aura.face_down
+            || aura.attached_to != Some(AttachmentTarget::Object(object))
+        {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&read, source)? else { continue };
+        for ability in active.programs {
+            if let AbilityKind::UntapStepRule { rule } = &ability.kind
+                && matches!(rule.rule, UntapStepRuleKind::ProhibitAttachedCreatureAlways)
+                && read.ability_available(source, &ability.id)?
+            {
+                return Ok(read.current(object)?.is_some_and(|facts| facts.has_type(CardType::Creature)));
+            }
+        }
+    }
+    Ok(false)
+}
+
 impl TapPlan {
     pub fn prepare(
         state: &State,
@@ -75,7 +110,10 @@ impl TapPlan {
                 "tap needs a represented current battlefield object",
             ));
         }
-        if card.tapped == tapped {
+        if card.tapped == tapped
+            || (!tapped && attached_untap_prohibited(state, catalog, reference)
+                .map_err(EventError::Dependency)?)
+        {
             return Ok(None);
         }
         let subject = current_characteristics(state, catalog, reference)
@@ -183,6 +221,19 @@ fn matches_tap_predicate_with_source_attachment(
     context: MatchContext,
     attached: Option<bool>,
 ) -> bool {
+    // Publication and replay do not have a live catalog. The committed tap
+    // already stores the effective basic supertype, including for sacrificed lands.
+    let mut normalized;
+    let predicate = if predicate.supertypes_none.iter().any(|kind| kind == "basic") {
+        if facts.basic {
+            return false;
+        }
+        normalized = predicate.clone();
+        normalized.supertypes_none.retain(|kind| kind != "basic");
+        &normalized
+    } else {
+        predicate
+    };
     if predicate.exclude_attached_object && attached != Some(false) {
         return false;
     }
@@ -529,6 +580,10 @@ mod tests {
         let positive_paid = ManaCost {
             positive_output: true,
         };
+        assert!(!TapManaScope::ExceptAttackDeclaration.admits(CommittedTapCause::Attack));
+        assert!(TapManaScope::ExceptAttackDeclaration.admits(Effect));
+        assert!(TapManaScope::ExceptAttackDeclaration.admits(CommittedTapCause::Cost));
+        assert!(TapManaScope::ExceptAttackDeclaration.admits(zero_paid));
         assert!(TapManaScope::AnyTap.admits(Effect));
         assert!(TapManaScope::AnyTap.admits(zero_paid));
         assert!(!TapManaScope::PaidForMana.admits(Effect));

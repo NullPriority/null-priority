@@ -849,6 +849,49 @@ fn chosen_identity_and_fixed_quantity_fund_stone_without_its_reserved_source() {
 }
 
 #[test]
+fn delve_adds_only_generic_x_capacity_and_preserves_paid_x_on_restore() {
+    use crate::game::artifacts::cost::CostPaymentModifier;
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    let mut spell = card(BOLT, "Variable payment", CardType::Instant, ManaColor::Red);
+    spell.abilities[0].targets = vec![TargetRequirement::AnyTarget];
+    spell.abilities[0].instructions = vec![Operation::DamageAmount {
+        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX), target: 0,
+    }];
+    spell.abilities[0].costs = Some(CostSpec {
+        x_units: 1, payment_modifiers: vec![CostPaymentModifier::Delve], ..Default::default()
+    });
+    let mut game = v6_game(vec![
+        spell, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+        card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+    ], vec![
+        fixture_card(BOLT, A, Zone::Hand), fixture_card(MOUNTAIN, A, Zone::Battlefield),
+        fixture_card(FOREST, A, Zone::Graveyard), fixture_card(FOREST, B, Zone::Graveyard),
+    ]);
+    let casts = |action: &Action| matches!(action, Action::Cast { .. });
+    let offer = decision(&game, A).offers.into_iter().find(|o| casts(&o.action)).unwrap();
+    let x = offer.choices.iter().find(|slot| slot.id == "x").unwrap();
+    assert!(matches!(x.options.as_slice(), [ChoiceValue::NumberRange { maximum: 1, .. }]));
+    let order = |game: &Game, seat| {
+        let object = game.state.card(game.state.objects_in(seat, Zone::Graveyard)[0]).unwrap().reference();
+        command(game, A, casts, vec![
+            target(Target::Player { seat: B }), choice("x", vec![ChoiceValue::Number { value: 1 }]),
+            choice("delve_exile", vec![ChoiceValue::CostObject { object }]),
+        ])
+    };
+    let before = snapshot(&game);
+    let invalid = order(&game, B);
+    assert!(game.submit(&invalid).is_err());
+    assert_eq!(snapshot(&game), before);
+    let valid = order(&game, A);
+    game.submit(&valid).unwrap();
+    assert_eq!(game.state.objects_in(A, Zone::Exile).len(), 1);
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    pass(&mut restored, A);
+    pass(&mut restored, B);
+    assert_eq!(restored.state.player(B).unwrap().life, 39);
+}
+
+#[test]
 fn dependent_quote_uses_distinct_sources_and_counterspell_resolves_in_response() {
     let mut commander = fixture_card(COMMANDER, A, Zone::Command);
     commander.commander = true;
@@ -979,6 +1022,7 @@ fn cleave_offer_quote_and_spell_cast_agree_with_an_ambient_increase() {
         format!("{CLAW}:increase"),
         AbilityKind::CastCost {
             modifier: CastCostModifier {
+                rule: None,
                 predicate: ObjectPredicate {
                     zones: vec![Zone::Stack], types_all: vec![CardType::Instant],
                     ..Default::default()
@@ -1040,6 +1084,7 @@ fn qualifying_prospective_creature_gets_generic_reduction_and_keeps_colored_cost
         id: format!("{CLAW}:reduce"),
         kind: AbilityKind::CastCost {
             modifier: CastCostModifier {
+                rule: None,
                 predicate: ObjectPredicate {
                     zones: vec![Zone::Stack],
                     types_all: vec![CardType::Creature],
@@ -1291,6 +1336,92 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
     assert!(game.state.object(own).unwrap().attachments.contains(&axe));
 }
 
+#[test]
+fn all_creature_type_equip_pays_replays_and_tracks_the_live_edge() {
+    use crate::game::artifacts::{ControllerRelation, Keyword, fixture_ability};
+    use crate::game::layers::{MatchContext, current_characteristics, matches};
+    use serde_json::json;
+
+    const TOOL: &str = "46000000-0000-0000-0000-000000000096";
+    let mut equipment = card(TOOL, "Test Equipment", CardType::Artifact, ManaColor::Colorless);
+    equipment.mana_cost = Some(fixed_cost(1));
+    equipment.subtypes = vec!["equipment".into()];
+    let creature = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    let modifier = serde_json::from_value(json!({
+        "base": {
+            "recipients": {"kind":"attached_object", "predicate":creature},
+            "modifier": {"power":1, "toughness":1}
+        },
+        "form": {"kind":"all_creature_types"}
+    })).unwrap();
+    equipment.abilities.push(fixture_ability(
+        format!("{TOOL}:bonus"), AbilityKind::QualifiedContinuous { modifier }, vec![], vec![],
+    ));
+    let mut activation = ActivationSpec::from_v1(ManaColor::Colorless);
+    activation.result = ActivationResult::Stack;
+    activation.timing = ActivationTiming::Sorcery;
+    activation.cost.mana = fixed_cost(2);
+    activation.cost.tap_source = false;
+    equipment.abilities.push(fixture_ability(
+        format!("{TOOL}:equip"), AbilityKind::Activated { activation },
+        vec![TargetRequirement::Object { predicate: ObjectPredicate {
+            controller: ControllerRelation::ContextController, ..creature
+        }}],
+        vec![Operation::AttachSource { target: 0 }],
+    ));
+    let create = |lands: usize| {
+        let mut cards = vec![
+            fixture_card(TOOL, A, Zone::Battlefield),
+            fixture_card(ELVES, A, Zone::Battlefield),
+            fixture_card(ISAMARU, B, Zone::Battlefield),
+        ];
+        cards.extend((0..lands).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+        v6_game(vec![
+            equipment.clone(),
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+            card(ELVES, "Friendly", CardType::Creature, ManaColor::Green),
+            card(ISAMARU, "Foreign", CardType::Creature, ManaColor::White),
+        ], cards)
+    };
+    let equip = |action: &Action| matches!(action, Action::Activate { ability, .. } if ability.ends_with(":equip"));
+    assert!(!decision(&create(1), A).offers.iter().any(|offer| equip(&offer.action)));
+    let mut game = create(2);
+    let mut replay = create(2);
+    let tool = stable_object(&game, TOOL);
+    let host = stable_object(&game, ELVES);
+    let foreign = stable_object(&game, ISAMARU);
+    let target_input = |object| vec![target(Target::Object { object })];
+    let illegal = command(&game, A, equip, target_input(foreign));
+    reject_unchanged(&mut game, &illegal, ErrorCode::InvalidSelection);
+    let activate = command(&game, A, equip, target_input(host));
+    for run in [&mut game, &mut replay] {
+        run.submit(&activate).unwrap();
+        assert_eq!(run.state.battlefield().filter(|c| c.definition == MOUNTAIN && c.tapped).count(), 2);
+        pass(run, A);
+        pass(run, B);
+    }
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    let facts = current_characteristics(&game.state, &game.catalog, host).unwrap().unwrap();
+    assert_eq!((facts.power, facts.toughness), (Some(3), Some(3)));
+    assert!(facts.all_creature_types);
+    assert!(!facts.has_keyword(Keyword::Changeling));
+    for (subtype, expected) in [("elf", true), ("time lord", true), ("equipment", false), ("jace", false)] {
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield], subtypes_any: vec![subtype.into()],
+            ..Default::default()
+        };
+        assert_eq!(matches(&facts, &predicate, MatchContext { controller: A, source: Some(tool) }), expected);
+    }
+    game.state.detach(tool).unwrap();
+    let after = current_characteristics(&game.state, &game.catalog, host).unwrap().unwrap();
+    assert_eq!((after.power, after.toughness), (Some(2), Some(2)));
+    assert!(!after.all_creature_types);
+}
+
 fn v6_card(
     id: &str,
     name: &str,
@@ -1301,6 +1432,323 @@ fn v6_card(
     let mut def = card(id, name, kind, color);
     def.mana_cost = mana_cost;
     def
+}
+
+#[test]
+fn legendary_creature_or_generic_payment_quotes_commits_and_restores_one_branch() {
+    use crate::game::artifacts::cost::AlternativeCostOption;
+    use crate::game::artifacts::selected_cost::{SelectedCost, SourceRelation};
+    let make = |lands: usize, legendary| {
+        let mut creature = card(ISAMARU, "Legend", CardType::Creature, ManaColor::White);
+        creature.legendary = legendary;
+        let mut spell = card(BOLT, "Choice", CardType::Instant, ManaColor::Red);
+        spell.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+        let sacrifice = SelectedCost::sacrifice(1, SourceRelation::Eligible, Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            legendary: Some(true), ..Default::default()
+        }));
+        spell.abilities[0].costs = Some(CostSpec {
+            objects: vec![ObjectCost::Alternative { options: Box::new([
+                AlternativeCostOption::Object(ObjectCost::Selected { term: sacrifice }),
+                AlternativeCostOption::Mana(ManaCost { generic: 2, colored: [0; 6] }),
+            ]) }],
+            ..Default::default()
+        });
+        let mut cards = vec![fixture_card(ISAMARU, A, Zone::Battlefield), fixture_card(BOLT, A, Zone::Hand)];
+        cards.extend((0..lands).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+        v6_game(vec![spell, creature, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)], cards)
+    };
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    assert!(!decision(&make(1, false), A).offers.iter().any(|o| cast(&o.action)));
+    for mana in [false, true] {
+        let mut game = make(3, true);
+        let object = stable_object(&game, ISAMARU);
+        let value = if mana {
+            ChoiceValue::Option { id: "pay_generic_2".into() }
+        } else {
+            ChoiceValue::CostObject { object }
+        };
+        let input = choice("cost_0", vec![value]);
+        let offers = decision(&game, A).offers;
+        let offer = offers.iter().find(|o| cast(&o.action)).unwrap();
+        let quote = current_quote(&game, A, offer, vec![input.clone()]).unwrap();
+        assert_eq!(quote.price.unwrap().generic, if mana { 2 } else { 0 });
+        let missing = command(&game, A, cast, Vec::new());
+        assert!(game.submit(&missing).is_err());
+        let action = command(&game, A, cast, vec![input]);
+        game.submit(&action).unwrap();
+        assert_eq!(game.state.objects_in(A, Zone::Graveyard).len(), usize::from(!mana));
+        assert_eq!(game.state.cards().filter(|c| c.definition == MOUNTAIN && c.tapped).count(),
+            if mana { 3 } else { 1 });
+        let restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        assert_eq!(snapshot(&game), snapshot(&restored));
+    }
+}
+
+#[test]
+fn stack_x_counter_matches_the_target_spells_own_announced_x() {
+    use crate::game::artifacts::object_predicate::TargetPredicateFilter;
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    let mut burn = card(BOLT, "Variable spell", CardType::Instant, ManaColor::Red);
+    burn.abilities[0].targets = vec![TargetRequirement::AnyTarget];
+    burn.abilities[0].costs = Some(CostSpec { x_units: 1, ..Default::default() });
+    burn.abilities[0].instructions = vec![Operation::DamageAmount {
+        amount:AmountExpr::Captured(BoundAmountRef::AnnouncedX), target:0
+    }];
+    let mut answer = card(COUNTERSPELL, "Exact answer", CardType::Instant, ManaColor::Blue);
+    answer.abilities[0].costs = Some(CostSpec { x_units: 1, ..Default::default() });
+    answer.abilities[0].targets = vec![TargetRequirement::StackSpell {
+        exclude_self:true, predicate:Some(ObjectPredicate { zones:vec![Zone::Stack],
+            target_predicate:Some(TargetPredicateFilter::ManaValueEqualsAnnouncedX), ..Default::default() }),
+    }];
+    answer.abilities[0].instructions = vec![Operation::CounterStackTarget {
+        target:0, destination:crate::game::artifacts::instruction::CounterTargetDestination::Graveyard
+    }];
+    let mut game = v6_game(vec![burn,answer,card(MOUNTAIN,"Mountain",CardType::Land,ManaColor::Red),
+        card(PLAINS,"Island",CardType::Land,ManaColor::Blue)],vec![
+        fixture_card(BOLT,A,Zone::Hand),fixture_card(COUNTERSPELL,B,Zone::Hand),
+        fixture_card(MOUNTAIN,A,Zone::Battlefield),fixture_card(MOUNTAIN,A,Zone::Battlefield),
+        fixture_card(PLAINS,B,Zone::Battlefield),fixture_card(PLAINS,B,Zone::Battlefield),
+        fixture_card(PLAINS,B,Zone::Battlefield),
+    ]);
+    let cast = |a:&Action| matches!(a,Action::Cast { .. });
+    let x = |value| choice("x",vec![ChoiceValue::Number { value }]);
+    let first = command(&game,A,cast,vec![x(1),target(Target::Player { seat:B })]);
+    game.submit(&first).unwrap();
+    pass(&mut game,A);
+    let stack = crate::game::scheduler::stack(&game.state)[0].id;
+    let bad = command(&game,B,cast,vec![x(1),target(Target::Stack { stack })]);
+    let before = snapshot(&game);
+    assert!(game.submit(&bad).is_err());
+    assert_eq!(snapshot(&game),before);
+    let good = command(&game,B,cast,vec![x(2),target(Target::Stack { stack })]);
+    game.submit(&good).unwrap();
+    let mut restored = Game::restore(Arc::clone(&game.catalog),game.snapshot()).unwrap();
+    pass(&mut restored,B);
+    pass(&mut restored,A);
+    assert!(crate::game::scheduler::stack(&restored.state).is_empty());
+    assert_eq!(restored.state.player(B).unwrap().life,40);
+}
+
+#[test]
+fn spell_counter_price_rejects_foreign_creature_and_restores_committed_counter() {
+    let mut spell = card(BOLT, "Additional price", CardType::Sorcery, ManaColor::Red);
+    spell.abilities[0].instructions = vec![Operation::Draw { amount: 2 }];
+    let spec = CostSpec {
+        objects: vec![ObjectCost::CounterPlacement {
+            amount: 1,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature], ..Default::default()
+            },
+        }],
+        ..Default::default()
+    };
+    assert!(spec.validate_for_activation().is_err());
+    spell.abilities[0].costs = Some(spec);
+    let mut game = v6_game(vec![spell, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+        card(ELVES, "Creature", CardType::Creature, ManaColor::Green)], vec![
+            fixture_card(BOLT, A, Zone::Hand), fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            fixture_card(ELVES, A, Zone::Battlefield), fixture_card(ELVES, B, Zone::Battlefield),
+        ]);
+    let pick = |seat| game.state.cards().find(|c| c.controller == seat && c.definition == ELVES)
+        .unwrap().reference();
+    let (own, other) = (pick(A), pick(B));
+    let order = |game:&Game, object| command(game, A, |a| matches!(a, Action::Cast { .. }),
+        vec![choice("cost_0", vec![ChoiceValue::CostObject { object }])]);
+    let before = snapshot(&game);
+    let invalid = order(&game, other);
+    assert!(game.submit(&invalid).is_err());
+    assert_eq!(snapshot(&game), before);
+    let valid = order(&game, own);
+    game.submit(&valid).unwrap();
+    assert_eq!(game.state.object(own).unwrap().counters.get("-1/-1"), Some(&1));
+    Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+}
+
+#[test]
+fn discount_requires_the_actual_creature_target_and_preserves_payment() {
+    let mut creature = card(CLAW, "Price source", CardType::Creature, ManaColor::Green);
+    let mut ability = creature.abilities[0].clone();
+    ability.id = format!("{CLAW}:reduce");
+    ability.kind = AbilityKind::CastCost { modifier: CastCostModifier {
+        rule: None, predicate: ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() },
+        generic_reduction: 2, generic_increase: 0, affected_controller: AffectedSpellController::SourceController,
+        quantity: None, applies_to_self: false, condition: None,
+        target_condition: Some(ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature], ..Default::default()
+        }),
+    } };
+    creature.abilities.push(ability);
+    let mut spell = card(BOLT, "Targeted", CardType::Instant, ManaColor::Red);
+    spell.mana_cost.as_mut().unwrap().generic = 2;
+    spell.abilities[0].targets = vec![TargetRequirement::AnyTarget];
+    spell.abilities[0].instructions = vec![Operation::Damage { amount: 1, target: 0 }];
+    let mut game = v6_game(vec![creature, spell, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)],
+        vec![fixture_card(CLAW, A, Zone::Battlefield), fixture_card(BOLT, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield)]);
+    let cast = |a: &Action| matches!(a, Action::Cast { .. });
+    let before = snapshot(&game);
+    let wrong = command(&game, A, cast, vec![target(Target::Player { seat: B })]);
+    assert!(game.submit(&wrong).is_err());
+    assert_eq!(snapshot(&game), before);
+    let object = stable_object(&game, CLAW);
+    let right = command(&game, A, cast, vec![target(Target::Object { object })]);
+    game.submit(&right).unwrap();
+    Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+}
+
+#[test]
+fn targeted_tax_quote_and_payment_track_opponent_source() {
+    for (controller, target_source, expected) in [(B, true, 2), (B, false, 0), (A, true, 0)] {
+        let mut protected = card(CLAW, "Protected", CardType::Creature, ManaColor::Green);
+        let mut tax = protected.abilities[0].clone();
+        tax.id = format!("{CLAW}:tax");
+        tax.kind = AbilityKind::CastCost {
+            modifier: CastCostModifier {
+                rule: None,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Stack],
+                    ..ObjectPredicate::default()
+                },
+                generic_reduction: 0,
+                generic_increase: 2,
+                affected_controller: AffectedSpellController::Opponents,
+                quantity: None,
+                applies_to_self: false,
+                condition: None,
+                target_condition: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    is_source: true,
+                    ..ObjectPredicate::default()
+                }),
+            },
+        };
+        protected.abilities.push(tax);
+        let mut spell = card(BOLT, "Damage", CardType::Instant, ManaColor::Red);
+        spell.abilities[0].targets = vec![TargetRequirement::AnyTarget];
+        spell.abilities[0].instructions = vec![Operation::Damage { amount: 3, target: 0 }];
+        let land = card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red);
+        let mut game = v6_game(
+            vec![protected, spell, land],
+            vec![
+                fixture_card(CLAW, controller, Zone::Battlefield),
+                fixture_card(BOLT, A, Zone::Hand),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield),
+                fixture_card(MOUNTAIN, A, Zone::Battlefield),
+            ],
+        );
+        let chosen = if target_source {
+            Target::Object { object: stable_object(&game, CLAW) }
+        } else {
+            Target::Player { seat: B }
+        };
+        let cast = |action: &Action| matches!(action, Action::Cast { .. });
+        let offers = decision(&game, A).offers;
+        let offer = offers.iter().find(|offer| cast(&offer.action)).unwrap();
+        let quote = current_quote(&game, A, offer, vec![target(chosen)]).unwrap();
+        assert_eq!(quote.price.unwrap().generic, expected);
+        let command = command(&game, A, cast, vec![target(chosen)]);
+        game.submit(&command).unwrap();
+        let paid = game.state.cards().filter(|c| c.definition == MOUNTAIN && c.tapped).count();
+        assert_eq!(paid as u64, 1 + expected);
+    }
+}
+
+#[test]
+fn random_spell_discard_excludes_source_and_replays_without_an_object_choice() {
+    let setup = |fillers| {
+        let mut spell = card(BOLT, "Random payment", CardType::Instant, ManaColor::Red);
+        spell.abilities[0].targets = vec![TargetRequirement::AnyTarget];
+        spell.abilities[0].instructions = vec![Operation::Damage { amount: 3, target: 0 }];
+        spell.abilities[0].costs = Some(CostSpec { random_discard: 1, ..Default::default() });
+        let mut cards = vec![
+            fixture_card(BOLT, A, Zone::Hand),
+            fixture_card(MOUNTAIN, A, Zone::Battlefield),
+        ];
+        cards.extend((0..fillers).map(|_| fixture_card(FOREST, A, Zone::Hand)));
+        v6_game(vec![
+            spell,
+            card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+            card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+        ], cards)
+    };
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    let empty = setup(0);
+    assert!(!decision(&empty, A).offers.iter().any(|offer| cast(&offer.action)));
+    let mut game = setup(3);
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    let order = command(&game, A, cast, vec![target(Target::Player { seat: B })]);
+    let before = game.state.rng_position(Some("discard-random"));
+    game.submit(&order).unwrap();
+    replay.submit(&order).unwrap();
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    assert!(game.state.rng_position(Some("discard-random")) > before);
+    assert_eq!(game.state.objects_in(A, Zone::Hand).len(), 2);
+    assert_eq!(game.state.objects_in(A, Zone::Graveyard).len(), 1);
+    assert_eq!(crate::game::scheduler::stack(&game.state).len(), 1);
+    Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+}
+
+#[test]
+fn announced_x_exile_cost_checks_count_owner_and_restored_value() {
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use crate::game::artifacts::selected_cost::SourceRelation;
+    let mut spell = card(BOLT, "Exile payment", CardType::Instant, ManaColor::Red);
+    spell.abilities[0].targets = vec![TargetRequirement::AnyTarget];
+    spell.abilities[0].instructions = vec![Operation::DamageAmount {
+        amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX), target: 0,
+    }];
+    spell.abilities[0].costs = Some(CostSpec {
+        announced_x_objects: true,
+        objects: vec![ObjectCost::Selected {
+            term: SelectedCost::exile_from_graveyard(1, SourceRelation::Another, None),
+        }],
+        ..Default::default()
+    });
+    let mut game = v6_game(vec![
+        spell, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+        card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+    ], vec![
+        fixture_card(BOLT, A, Zone::Hand),
+        fixture_card(MOUNTAIN, A, Zone::Battlefield),
+        fixture_card(FOREST, A, Zone::Graveyard),
+        fixture_card(FOREST, A, Zone::Graveyard),
+        fixture_card(FOREST, B, Zone::Graveyard),
+    ]);
+    let cast = |action: &Action| matches!(action, Action::Cast { .. });
+    let cost = |seat, index: usize| ChoiceValue::CostObject {
+        object: game.state.card(game.state.objects_in(seat, Zone::Graveyard)[index]).unwrap().reference(),
+    };
+    let (first, second, foreign) = (cost(A, 0), cost(A, 1), cost(B, 0));
+    let declare = |game: &Game, value, objects: Vec<ChoiceValue>| {
+        let mut choices = vec![
+            target(Target::Player { seat: B }), choice("x", vec![ChoiceValue::Number { value }]),
+        ];
+        if !objects.is_empty() { choices.push(choice("cost_0", objects)); }
+        command(game, A, cast, choices)
+    };
+    let before = snapshot(&game);
+    for invalid in [
+        declare(&game, 2, vec![first.clone()]),
+        declare(&game, 2, vec![first.clone(), first.clone()]),
+        declare(&game, 1, vec![foreign]),
+    ] {
+        assert!(game.submit(&invalid).is_err());
+        assert_eq!(snapshot(&game), before);
+    }
+    let mut zero = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    let zero_order = declare(&zero, 0, vec![]);
+    zero.submit(&zero_order).unwrap();
+    assert_eq!(zero.state.objects_in(A, Zone::Graveyard).len(), 2);
+    let order = declare(&game, 2, vec![first, second]);
+    game.submit(&order).unwrap();
+    assert_eq!(game.state.objects_in(A, Zone::Exile).len(), 2);
+    assert_eq!(game.state.objects_in(B, Zone::Graveyard).len(), 1);
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    pass(&mut restored, A);
+    pass(&mut restored, B);
+    assert_eq!(restored.state.player(B).unwrap().life, 38);
 }
 
 fn v6_game(definitions: Vec<CardDefinition>, cards: Vec<FixtureCard>) -> Game {
@@ -1324,6 +1772,71 @@ fn v6_game(definitions: Vec<CardDefinition>, cards: Vec<FixtureCard>) -> Game {
         },
     )
     .unwrap()
+}
+
+#[test]
+fn controller_upkeep_payment_round_trips_pay_decline_and_insufficient_mana() {
+    use crate::game::artifacts::instruction::DelayedScheduleTiming;
+    use crate::game::artifacts::{RecipientRef, TriggerEvent};
+    use crate::game::state::GameResult;
+    const ID: &str = "46000000-0000-0000-0000-000000000064";
+
+    for (lands, pay) in [(3, true), (3, false), (1, false)] {
+        let mut spell = card(ID, "Upkeep obligation", CardType::Instant, ManaColor::Red);
+        let mut companion = spell.abilities[0].clone();
+        companion.id = format!("{ID}:delayed:0");
+        companion.kind = AbilityKind::Triggered { event: TriggerEvent::DelayedBoundary };
+        companion.instructions = vec![Operation::OfferOptionalManaPayment {
+            payer: RecipientRef::Controller,
+            price: ManaCost { generic: 2, colored: [0, 0, 0, 1, 0, 0] },
+            then_body: Vec::new(),
+            else_body: vec![Operation::LoseOnUnpaidUpkeep],
+        }];
+        spell.abilities[0].instructions = vec![Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::NextOwnUpkeep,
+            ability_id: companion.id.clone(),
+            bind_source: false,
+            object_binding: None,
+        }];
+        spell.abilities.push(companion);
+        let mut cards = vec![fixture_card(ID, A, Zone::Hand)];
+        cards.extend((0..lands).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+        for seat in [A, B] {
+            cards.extend((0..3).map(|_| fixture_card(MOUNTAIN, seat, Zone::Library)));
+        }
+        let mut game = v6_game(vec![spell, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)], cards);
+        let cast = command(&game, A, |a| matches!(a, Action::Cast { .. }), vec![]);
+        game.submit(&cast).unwrap();
+        for _ in 0..60 {
+            let seat = game.decision_owner().unwrap();
+            if decision(&game, seat).offers.iter().any(|o| o.choices.iter()
+                .any(|slot| slot.id == "resolution_payment"))
+            {
+                break;
+            }
+            pass(&mut game, seat);
+        }
+        let issued = decision(&game, A);
+        assert_eq!(game.state.turn_sequence(), 3);
+        assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+        let slot = issued.offers.iter().flat_map(|o| &o.choices)
+            .find(|s| s.id == "resolution_payment").unwrap();
+        assert_eq!(slot.options.contains(&ChoiceValue::Option { id: "pay".into() }), lands == 3);
+        let answer = |id: &str| command(&game, A, |a| *a == Action::Choose, vec![ChoiceInput {
+            slot: "resolution_payment".into(),
+            values: vec![ChoiceValue::Option { id: id.into() }],
+        }]);
+        let response = answer(if pay { "pay" } else { "decline" });
+        let foreign = Command { pilot: B, ..response.clone() };
+        reject_unchanged(&mut game, &foreign, ErrorCode::ForeignPilot);
+        let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        let outcome = game.submit(&response).unwrap();
+        assert_eq!(outcome.events, restored.submit(&response).unwrap().events);
+        assert_eq!(snapshot(&game), snapshot(&restored));
+        assert_eq!(game.state.result(), (!pay).then_some(GameResult::Winner(B)));
+        assert_eq!(outcome.events.iter().filter(|row|
+            matches!(row.kind, EventKind::ResolutionManaPaid { payer: A, .. })).count(), usize::from(pay));
+    }
 }
 
 // Synthetic mechanism witness. The full card suite must use real projected definitions.
@@ -1590,6 +2103,502 @@ fn face_up_real_priority_command_publishes_exactly_one_replayable_trigger() {
     assert_eq!(game.state.player(A).unwrap().life, 42);
     assert!(super::super::scheduler::stack(&game.state).is_empty());
     assert!(!decision(&game, A).offers.iter().any(|offer| turn_witness_action(&offer.action)));
+}
+
+#[test]
+fn web_slinging_offers_exact_return_and_restores_paid_stack() {
+    use crate::game::artifacts::cast_permissions::AlternativeCastCondition;
+    use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
+
+    let mut spell = card(ISAMARU, "Return witness", CardType::Creature, ManaColor::White);
+    let permission = CastPermission::AlternateCostWithObjectCost {
+        mana: ManaCost { generic: 0, colored: [1, 0, 0, 0, 0, 0] },
+        condition: AlternativeCastCondition::Always,
+        object_cost: SelectedCost {
+            operation: SelectedOperation::ReturnToOwnerHand,
+            access: PayerAccess::ControlledBattlefield,
+            source_relation: SourceRelation::Eligible,
+            count: 1,
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                tapped: Some(true),
+                ..Default::default()
+            }),
+        },
+    };
+    assert_eq!(permission.cast_method(), Some(CastMethod::WebSlinging));
+    let mut sibling = permission.clone();
+    if let CastPermission::AlternateCostWithObjectCost { object_cost, .. } = &mut sibling {
+        object_cost.predicate.as_mut().unwrap().tapped = None;
+    }
+    assert_eq!(sibling.cast_method(), None);
+    spell.abilities.push(crate::game::artifacts::fixture_ability(
+        format!("{ISAMARU}:return"),
+        AbilityKind::CastPermission { permission },
+        vec![],
+        vec![],
+    ));
+    let setup = |tapped: bool| {
+        let mut own = fixture_card(ELVES, A, Zone::Battlefield);
+        own.tapped = tapped;
+        let mut theirs = fixture_card(ELVES, B, Zone::Battlefield);
+        theirs.tapped = true;
+        let mut tapped_land = fixture_card(PLAINS, A, Zone::Battlefield);
+        tapped_land.tapped = true;
+        v6_game(
+            vec![
+                spell.clone(),
+                card(ELVES, "Helper", CardType::Creature, ManaColor::Green),
+                card(PLAINS, "Plains", CardType::Land, ManaColor::White),
+            ],
+            vec![
+                fixture_card(ISAMARU, A, Zone::Hand), own, theirs, tapped_land,
+                fixture_card(PLAINS, A, Zone::Battlefield),
+            ],
+        )
+    };
+    let no_return = setup(false);
+    let routes = decision(&no_return, A).offers.iter().filter_map(offered_cast_route).collect::<Vec<_>>();
+    assert!(routes.contains(&OfferedCastRoute::Printed));
+    assert!(!routes.contains(&OfferedCastRoute::WebSlinging));
+
+    let mut game = setup(true);
+    let pending = decision(&game, A);
+    let offer = pending.offers.iter().find(|o| {
+        offered_cast_route(o) == Some(OfferedCastRoute::WebSlinging)
+    }).unwrap();
+    let object = game.state.cards().find(|c| c.definition == ELVES && c.controller == A).unwrap().reference();
+    let other = game.state.cards().find(|c| c.definition == ELVES && c.controller == B).unwrap().reference();
+    let slot = offer.choices.iter().find(|slot| {
+        slot.options.contains(&ChoiceValue::CostObject { object })
+    }).unwrap();
+    assert_eq!(slot.options, vec![ChoiceValue::CostObject { object }]);
+    assert_eq!((slot.min, slot.max), (1, 1));
+    let make = |values| Command {
+        pilot: A,
+        expected_revision: pending.revision,
+        decision_id: pending.id,
+        offer_id: offer.id,
+        selection: Selection { choices: vec![choice(&slot.id, values)] },
+    };
+    for bad in [vec![], vec![ChoiceValue::CostObject { object: other }],
+        vec![ChoiceValue::CostObject { object }; 2]]
+    {
+        let before = snapshot(&game);
+        assert!(game.submit(&make(bad)).is_err());
+        assert_eq!(snapshot(&game), before);
+    }
+    let cmd = make(vec![ChoiceValue::CostObject { object }]);
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(game.submit(&cmd).unwrap().events, replay.submit(&cmd).unwrap().events);
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    assert_eq!(game.state.card(object.id).unwrap().zone, Zone::Hand);
+    assert!(game.state.object(other).unwrap().tapped);
+    let entry = &crate::game::scheduler::stack(&game.state)[0];
+    let paid = entry.paid_cost.as_ref().unwrap();
+    assert_eq!(paid.declaration.cast_method, CastMethod::WebSlinging);
+    assert_eq!(paid.objects[0].object, object);
+    let ability = spell.spell_ability().unwrap();
+    let mut forged = entry.clone();
+    forged.paid_cost.as_mut().unwrap().objects[0].departure_event = EventId(0);
+    assert!(validate_cast_method_receipt(&game.state, &game.catalog, &forged, ability, Zone::Hand).is_err());
+    assert!(validate_cast_method_receipt(&game.state, &game.catalog, entry, ability, Zone::Graveyard).is_err());
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    pass(&mut restored, A);
+    pass(&mut restored, B);
+    assert_eq!(restored.state.object(stable_object(&restored, ISAMARU)).unwrap().zone, Zone::Battlefield);
+}
+
+#[test]
+fn keep_power_apnap_rejects_over_limit_and_restores_before_final_choice() {
+    use crate::game::artifacts::{ApnapAction, ApnapSelection, ApnapZone, RecipientRef};
+    let mut spell = card(BOLT, "Keep", CardType::Sorcery, ManaColor::Red);
+    spell.abilities[0].instructions = vec![Operation::ChooseCardsApnap {
+        selection: ApnapSelection {
+            players: RecipientRef::AllPlayers, zone: ApnapZone::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                ..Default::default()
+            },
+            count: 1, count_expr: None, minimum: Some(0), alternative_discard: None,
+            hidden: false, action: ApnapAction::KeepCreaturesByPower { limit: 4 },
+        },
+    }];
+    let mut high = card(ELVES, "High", CardType::Creature, ManaColor::Green);
+    high.power = Some(5);
+    let mut negative = card(ISAMARU, "Negative", CardType::Creature, ManaColor::White);
+    negative.power = Some(-1);
+    let mut game = v6_game(vec![
+        spell, high, negative, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red),
+    ], vec![
+        fixture_card(BOLT, A, Zone::Hand), fixture_card(MOUNTAIN, A, Zone::Battlefield),
+        fixture_card(ELVES, A, Zone::Battlefield), fixture_card(ISAMARU, A, Zone::Battlefield),
+        fixture_card(ELVES, B, Zone::Battlefield),
+    ]);
+    let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+    game.submit(&cast).unwrap();
+    pass(&mut game, A);
+    pass(&mut game, B);
+    let choose = |game: &Game, player, objects: Vec<ObjectRef>| {
+        let values = objects.into_iter().map(|object| ChoiceValue::Target {
+            target: Target::Object { object },
+        }).collect();
+        command(game, player, |action| matches!(action, Action::Choose), vec![
+            choice(crate::game::scheduler::replies::SELECTION_CARDS, values),
+        ])
+    };
+    let high = game.state.cards().find(|c| c.controller == A && c.definition == ELVES).unwrap().reference();
+    let negative = stable_object(&game, ISAMARU);
+    let bad = choose(&game, A, vec![high]);
+    let initial = snapshot(&game);
+    assert!(game.submit(&bad).is_err());
+    assert_eq!(snapshot(&game), initial);
+    let keep = choose(&game, A, vec![high, negative]);
+    let response = game.submit(&keep).unwrap();
+    assert_eq!(response.events.iter().filter(|e| matches!(e.kind, EventKind::CreatureKept { .. })).count(), 2);
+    assert!(game.state.objects_in(B,Zone::Graveyard).is_empty());
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    let none = command(&game, B, |action| matches!(action, Action::Choose), vec![]);
+    assert_eq!(game.submit(&none).unwrap().events, restored.submit(&none).unwrap().events);
+    assert_eq!(snapshot(&game), snapshot(&restored));
+    assert_eq!(game.state.objects_in(B,Zone::Graveyard).len(), 1);
+    assert_eq!(game.state.object(high).unwrap().zone, Zone::Battlefield);
+    assert_eq!(game.state.object(negative).unwrap().zone, Zone::Battlefield);
+}
+
+#[test]
+fn trap_three_opponent_graveyard_arrivals_pays_zero_and_restores() {
+    use crate::game::artifacts::cast_permissions::AlternativeCastCondition;
+    let mut trap = card(BOLT, "Trap", CardType::Instant, ManaColor::Red);
+    trap.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    trap.abilities.push(crate::game::artifacts::fixture_ability(
+        format!("{BOLT}:price"), AbilityKind::CastPermission {
+            permission: CastPermission::AlternativeFixedMana {
+                mana: fixed_cost(0), condition: AlternativeCastCondition::OpponentGraveyardArrivals,
+            },
+        }, vec![], vec![],
+    ));
+    let mut cards = vec![fixture_card(BOLT, A, Zone::Hand), fixture_card(ELVES, A, Zone::Hand)];
+    cards.extend((0..3).map(|_| fixture_card(ELVES, B, Zone::Hand)));
+    let mut game = v6_game(vec![trap, card(ELVES, "Other", CardType::Creature, ManaColor::Green)], cards);
+    for (seat, allowed) in [(A,false), (B,false), (B,false), (B,true)] {
+        let object = game.state.cards().find(|c| c.owner == seat && c.definition == ELVES
+            && c.zone == Zone::Hand).unwrap().reference();
+        let proposal = ZoneProposal::for_object(&game.state, object, Zone::Graveyard, None).unwrap();
+        move_zone(&mut game.state, &game.catalog, proposal).unwrap();
+        assert_eq!(decision(&game, A).offers.iter().any(|offer|
+            offered_cast_route(offer) == Some(OfferedCastRoute::AlternativeFixedMana)), allowed);
+    }
+    let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+    game.submit(&cast).unwrap();
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    for actor in [A, B] {
+        let advance = command(&game, actor, |action| *action == Action::Pass, vec![]);
+        assert_eq!(game.submit(&advance).unwrap().events, restored.submit(&advance).unwrap().events);
+    }
+    assert_eq!(snapshot(&game), snapshot(&restored));
+    assert_eq!(game.state.player(A).unwrap().life, 41);
+}
+
+#[test]
+fn ferocious_flash_uses_current_controlled_power_only() {
+    use crate::game::artifacts::cast_permissions::FlashCondition;
+    for (seat, power, eligible) in [(A, 4, true), (A, 3, false), (B, 4, false)] {
+        let mut spell = card(ISAMARU,"Flash witness",CardType::Creature,ManaColor::White);
+        spell.abilities.push(crate::game::artifacts::fixture_ability(
+            format!("{ISAMARU}:flash"), AbilityKind::CastPermission {
+                permission: CastPermission::FlashWithCondition {
+                    condition: FlashCondition::ControllerPowerFour,
+                }
+            }, vec![], vec![],
+        ));
+        let mut helper = card(ELVES, "Power witness", CardType::Creature, ManaColor::Green);
+        helper.power = Some(power);
+        let game = v6_game(vec![spell,helper],vec![
+            fixture_card(ISAMARU, A, Zone::Hand), fixture_card(ELVES, seat, Zone::Battlefield),
+        ]);
+        let paths = cast_paths::source_paths(
+            &game.state,&game.catalog,game.state.player(A).unwrap(),
+            PriorityContext {is_active_player:false,in_main_phase:false,stack_is_empty:true},
+            game.state.object(stable_object(&game,ISAMARU)).unwrap(),game.catalog.card(ISAMARU).unwrap(),
+        ).unwrap();
+        assert_eq!(!paths.is_empty(),eligible);
+    }
+}
+
+fn public_cast_witness(
+    permission: CastPermission, zone: Zone, mut extra: Vec<FixtureCard>,
+) -> Game {
+    let mut source = card(ISAMARU, "Source", CardType::Creature, ManaColor::White);
+    source.abilities.push(crate::game::artifacts::fixture_ability(
+        format!("{ISAMARU}:permission"), AbilityKind::CastPermission { permission },
+        vec![], vec![],
+    ));
+    let mut helper = card(ELVES, "Helper", CardType::Creature, ManaColor::Green);
+    helper.subtypes = vec!["faerie".into(), "pirate".into()];
+    let mut lesson = card(BOLT, "Study", CardType::Sorcery, ManaColor::Red);
+    lesson.subtypes = vec!["lesson".into()];
+    lesson.abilities[0].instructions = vec![Operation::GainLife { amount: 1 }];
+    extra.push(fixture_card(ISAMARU, A, zone));
+    v6_game(
+        vec![
+            source, helper, lesson,
+            card(PLAINS, "Plains", CardType::Land, ManaColor::White),
+            card(FOREST, "Source", CardType::Creature, ManaColor::Blue),
+        ],
+        extra,
+    )
+}
+
+fn public_cast_threshold(
+    domain: crate::game::artifacts::quantity::QueryDomain,
+    predicate: ObjectPredicate, minimum: i32,
+) -> Box<crate::game::artifacts::quantity::PublicCondition> {
+    use crate::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryQuantity, QueryReduction};
+    Box::new(PublicCondition::QuantityAtLeast {
+        subject: ConditionSubject::Source,
+        quantity: QueryQuantity { domain, predicate, reduction: QueryReduction::Count },
+        minimum,
+    })
+}
+
+fn public_cast_available(game: &Game, actor: SeatId, main: bool) -> bool {
+    let source = stable_object(game, ISAMARU);
+    let card = game.state.object(source).unwrap();
+    let definition = game.catalog.card(ISAMARU).unwrap();
+    !cast_paths::source_paths(
+        &game.state, &game.catalog, game.state.player(actor).unwrap(),
+        PriorityContext { is_active_player: main, in_main_phase: main, stack_is_empty: true },
+        card, definition,
+    ).unwrap().is_empty()
+}
+
+#[test]
+fn conditional_flash_checks_live_controller_and_graveyard_without_granting_origin() {
+    use crate::game::artifacts::ControllerRelation;
+    use crate::game::artifacts::quantity::{QueryDomain, ZoneScope};
+    let base = ObjectPredicate {
+        zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+        ..Default::default()
+    };
+    for predicate in [
+        ObjectPredicate { colors_any: vec![ManaColor::Green, ManaColor::Blue], ..base.clone() },
+        ObjectPredicate { subtypes_all: vec!["faerie".into()], ..base },
+    ] {
+        let permission = CastPermission::FlashIf {
+            condition: public_cast_threshold(QueryDomain::Battlefield, predicate, 1),
+        };
+        let make = |zone, seat| public_cast_witness(
+            permission.clone(), zone, vec![fixture_card(ELVES, seat, Zone::Battlefield)],
+        );
+        assert!(public_cast_available(&make(Zone::Hand, A), A, false));
+        assert!(!public_cast_available(&make(Zone::Hand, B), A, false));
+        assert!(public_cast_available(&make(Zone::Hand, B), A, true));
+        assert!(!public_cast_available(&make(Zone::Graveyard, A), A, true));
+    }
+    for (minimum, filter) in [
+        (2, ObjectPredicate { types_any: vec![CardType::Instant, CardType::Sorcery], ..Default::default() }),
+        (3, ObjectPredicate { subtypes_all: vec!["lesson".into()], ..Default::default() }),
+    ] {
+        let condition = public_cast_threshold(
+            QueryDomain::Graveyard { scope: ZoneScope::Controller },
+            ObjectPredicate { zones: vec![Zone::Graveyard], token: Some(false), ..filter },
+            minimum,
+        );
+        for n in [minimum - 1, minimum] {
+            let mut extra: Vec<_> = (0..n).map(|_| fixture_card(BOLT, A, Zone::Graveyard)).collect();
+            extra.push(fixture_card(BOLT, B, Zone::Graveyard));
+            let game = public_cast_witness(
+                CastPermission::FlashIf { condition: condition.clone() }, Zone::Hand, extra,
+            );
+            assert_eq!(public_cast_available(&game, A, false), n == minimum);
+        }
+    }
+}
+
+#[test]
+fn conditional_flash_can_respond_with_paid_spell_and_restore() {
+    use crate::game::artifacts::ControllerRelation;
+    use crate::game::artifacts::quantity::QueryDomain;
+    let permission = CastPermission::FlashIf {
+        condition: public_cast_threshold(QueryDomain::Battlefield, ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            subtypes_all: vec!["faerie".into()], ..Default::default()
+        }, 1),
+    };
+    let mut source = card(ISAMARU, "Response", CardType::Creature, ManaColor::White);
+    source.abilities.push(crate::game::artifacts::fixture_ability(
+        format!("{ISAMARU}:timing"), AbilityKind::CastPermission { permission },
+        vec![], vec![],
+    ));
+    let mut helper = card(ELVES, "Helper", CardType::Creature, ManaColor::Green);
+    helper.subtypes = vec!["faerie".into()];
+    let mut game = v6_game(
+        vec![source, helper, card(PLAINS, "Plains", CardType::Land, ManaColor::White)],
+        vec![fixture_card(ISAMARU, B, Zone::Hand), fixture_card(ELVES, B, Zone::Battlefield),
+             fixture_card(PLAINS, B, Zone::Battlefield)],
+    );
+    pass(&mut game, A);
+    let cast = command(&game, B, |action| matches!(action, Action::Cast { .. }), vec![]);
+    game.submit(&cast).unwrap();
+    let entry = &crate::game::scheduler::stack(&game.state)[0];
+    let paid = entry.paid_cost.as_ref().unwrap();
+    assert_eq!(paid.declaration.cast_method, CastMethod::Printed);
+    assert_eq!(paid.mana_spent, [1, 0, 0, 0, 0, 0]);
+    let restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(snapshot(&restored), snapshot(&game));
+}
+
+#[test]
+fn public_graveyard_cast_pays_printed_cost_replays_and_survives_condition_loss() {
+    use crate::game::artifacts::ControllerRelation;
+    use crate::game::artifacts::quantity::QueryDomain;
+    let permission = CastPermission::GraveyardIf {
+        condition: public_cast_threshold(QueryDomain::Battlefield, ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+            colors_any: vec![ManaColor::Black, ManaColor::Green], ..Default::default()
+        }, 1),
+    };
+    let short = public_cast_witness(permission.clone(), Zone::Graveyard,
+        vec![fixture_card(ELVES, A, Zone::Battlefield)]);
+    assert!(!decision(&short, A).offers.iter().any(|o| {
+        offered_cast_route(o) == Some(OfferedCastRoute::PrintedPublicZone)
+    }));
+    let mut game = public_cast_witness(permission, Zone::Graveyard, vec![
+        fixture_card(ELVES, A, Zone::Battlefield),
+        fixture_card(PLAINS, A, Zone::Battlefield),
+    ]);
+    assert!(!public_cast_available(&game, A, false));
+    assert!(!public_cast_available(&game, B, true));
+    let cast = command(&game, A, |action| matches!(action, Action::Cast { .. }), vec![]);
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(game.submit(&cast).unwrap().events, replay.submit(&cast).unwrap().events);
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    let stack = crate::game::scheduler::stack(&game.state);
+    let receipt = stack[0].paid_cost.as_ref().unwrap();
+    assert_eq!(receipt.declaration.cast_method, CastMethod::Printed);
+    assert_eq!(receipt.mana_spent, [1, 0, 0, 0, 0, 0]);
+    let helper = stable_object(&game, ELVES);
+    let exit = ZoneProposal::for_object(&game.state, helper, Zone::Graveyard, None).unwrap();
+    move_zone(&mut game.state, &game.catalog, exit).unwrap();
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    pass(&mut restored, A);
+    pass(&mut restored, B);
+    assert_eq!(restored.state.object(stable_object(&restored, ISAMARU)).unwrap().zone, Zone::Battlefield);
+}
+
+#[test]
+fn public_graveyard_cast_filters_deaths_gains_and_tapped_subtype_union() {
+    use crate::game::artifacts::ControllerRelation;
+    use crate::game::artifacts::quantity::{QueryDomain, TurnMetric, ZoneScope};
+    use crate::game::events;
+    let mut game = public_cast_witness(
+        CastPermission::GraveyardAfterDifferentNameDeath, Zone::Graveyard,
+        vec![fixture_card(FOREST, B, Zone::Battlefield), fixture_card(ELVES, A, Zone::Battlefield)],
+    );
+    assert!(!public_cast_available(&game, A, true));
+    for (subject, expected) in [(FOREST, false), (ELVES, true)] {
+        let victim = stable_object(&game, subject);
+        let death = ZoneProposal::for_object(&game.state, victim, Zone::Graveyard, None).unwrap();
+        move_zone(&mut game.state, &game.catalog, death).unwrap();
+        assert_eq!(public_cast_available(&game, A, true), expected);
+    }
+    let mut game = public_cast_witness(CastPermission::GraveyardIf {
+        condition: public_cast_threshold(
+            QueryDomain::TurnHistory(TurnMetric::LifeGained { scope: ZoneScope::Controller }),
+            ObjectPredicate::default(), 1,
+        ),
+    }, Zone::Graveyard, vec![]);
+    events::apply_life_gain(&mut game.state, &game.catalog, B, 1, None).unwrap();
+    assert!(!public_cast_available(&game, A, true));
+    events::apply_life_gain(&mut game.state, &game.catalog, A, 1, None).unwrap();
+    assert!(public_cast_available(&game, A, true));
+    for n in [2, 3] {
+        let mut cards = vec![fixture_card(ELVES, A, Zone::Battlefield)];
+        for _ in 0..n {
+            let mut permanent = fixture_card(ELVES, A, Zone::Battlefield);
+            permanent.tapped = true;
+            cards.push(permanent);
+        }
+        let game = public_cast_witness(CastPermission::GraveyardIf {
+            condition: public_cast_threshold(QueryDomain::Battlefield, ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                tapped: Some(true), subtypes_any: vec!["pirate".into(), "vehicle".into()],
+                ..Default::default()
+            }, 3),
+        }, Zone::Graveyard, cards);
+        assert_eq!(public_cast_available(&game, A, true), n == 3);
+    }
+}
+
+#[test]
+fn graveyard_discard_cost_checks_count_distinctness_and_restore() {
+    for count in [1u16, 2] {
+        let mut spell = card(ISAMARU, "Discard witness", CardType::Creature, ManaColor::White);
+        spell.abilities.push(crate::game::artifacts::fixture_ability(
+            format!("{ISAMARU}:graveyard"),
+            AbilityKind::CastPermission {
+                permission: CastPermission::GraveyardDiscard { count },
+            },
+            vec![],
+            vec![],
+        ));
+        let setup = |hand: u16| {
+            let mut cards = vec![
+                fixture_card(ISAMARU, A, Zone::Graveyard),
+                fixture_card(PLAINS, A, Zone::Battlefield),
+                fixture_card(ELVES, B, Zone::Hand),
+            ];
+            cards.extend((0..hand).map(|_| fixture_card(ELVES, A, Zone::Hand)));
+            v6_game(
+                vec![
+                    spell.clone(),
+                    card(PLAINS, "Plains", CardType::Land, ManaColor::White),
+                    card(ELVES, "Payment", CardType::Creature, ManaColor::Green),
+                ],
+                cards,
+            )
+        };
+        let route = Some(OfferedCastRoute::GraveyardDiscard);
+        assert!(!decision(&setup(count - 1), A).offers.iter().any(|o| offered_cast_route(o) == route));
+        let mut game = setup(count);
+        let pending = decision(&game, A);
+        let offer = pending.offers.iter().find(|o| offered_cast_route(o) == route).unwrap();
+        let slot = offer.choices.iter().find(|s| matches!(
+            s.options.first(), Some(ChoiceValue::CostObject { .. })
+        )).unwrap();
+        assert_eq!((slot.min, slot.max), (count, count));
+        assert_eq!(slot.options.len(), usize::from(count));
+        let make = |values| Command {
+            pilot: A,
+            expected_revision: pending.revision,
+            decision_id: pending.id,
+            offer_id: offer.id,
+            selection: Selection { choices: vec![choice(&slot.id, values)] },
+        };
+        let before = snapshot(&game);
+        assert!(game.submit(&make(vec![])).is_err());
+        if count == 2 {
+            assert!(game.submit(&make(vec![slot.options[0].clone(); 2])).is_err());
+        }
+        assert_eq!(snapshot(&game), before);
+        let cmd = make(slot.options.clone());
+        let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        assert_eq!(game.submit(&cmd).unwrap().events, replay.submit(&cmd).unwrap().events);
+        assert_eq!(snapshot(&game), snapshot(&replay));
+        let entry = &crate::game::scheduler::stack(&game.state)[0];
+        let paid = entry.paid_cost.as_ref().unwrap();
+        assert_eq!(paid.declaration.cast_method, CastMethod::GraveyardDiscard);
+        assert_eq!(paid.objects.len(), usize::from(count));
+        assert_eq!(game.state.objects_in(A, Zone::Graveyard).len(), usize::from(count));
+        assert_eq!(game.state.objects_in(B, Zone::Hand).len(), 1);
+        let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        pass(&mut restored, A);
+        pass(&mut restored, B);
+        assert_eq!(restored.state.object(stable_object(&restored, ISAMARU)).unwrap().zone, Zone::Battlefield);
+    }
 }
 
 #[test]
@@ -1917,6 +2926,61 @@ fn mixed_restricted_pool_quotes_and_debits_only_eligible_same_color_lots() {
 }
 
 #[test]
+fn source_counter_placement_cost_replays_pending_untap_at_priority() {
+    use crate::game::artifacts::activation_requirements::ActivationSourcePayment;
+    let id = "46000000-0000-0000-0000-000000000081";
+    let mut creature = card(id, "Source payment fixture", CardType::Creature, ManaColor::Green);
+    let mut ability = activated(
+        id, "self-untap", ActivationCost {
+            mana: fixed_cost(0), tap_source: false, untap_source: false, sacrifice_source: false,
+            exile_source: false, discard_source: false, life_payment: 0, loyalty_delta: None,
+            crew_power: None, energy_payment: 0, selected_cost: None, station: None,
+        }, ActivationResult::Stack, vec![Operation::UntapSource],
+    );
+    let AbilityKind::Activated { activation } = &mut ability.kind else { unreachable!() };
+    activation.requirements.source_payment = Some(ActivationSourcePayment::PlaceMinusOneMinusOne);
+    creature.abilities.push(ability);
+    let mut start = fixture_card(id, A, Zone::Battlefield);
+    start.tapped = true;
+    let mut game = v6_game(vec![creature], vec![start]);
+    let source = stable_object(&game, id);
+    let pick = |action: &Action| matches!(action, Action::Activate { source: object, .. } if *object == source);
+    let stale = command(&game, A, pick, vec![target(Target::Player { seat: B })]);
+    let before = snapshot(&game);
+    assert!(game.submit(&stale).is_err());
+    assert_eq!(snapshot(&game), before);
+
+    let pay = command(&game, A, pick, vec![]);
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(game.submit(&pay).unwrap().events, replay.submit(&pay).unwrap().events);
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    assert!(game.state.object(source).unwrap().tapped);
+    assert_eq!(game.state.counter_count(source, "-1/-1").unwrap(), 1);
+    assert_eq!(crate::game::scheduler::stack(&game.state).len(), 1);
+    assert!(game.observe(Viewer::Seat(B)).unwrap().decision.is_none());
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    for seat in [A, B] {
+        assert_eq!(pass(&mut game, seat).events, pass(&mut restored, seat).events);
+        assert_eq!(snapshot(&game), snapshot(&restored));
+    }
+    assert!(!game.state.object(source).unwrap().tapped);
+    assert_eq!(game.state.counter_count(source, "-1/-1").unwrap(), 1);
+
+    // A second activation may pay on an untapped source. At zero toughness
+    // state-based actions remove it before the old ability can untap it.
+    let lethal = command(&game, A, pick, vec![]);
+    game.submit(&lethal).unwrap();
+    assert!(game.state.object(source).is_err());
+    assert_eq!(game.state.card(source.id).unwrap().zone, Zone::Graveyard);
+    let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    for seat in [A, B] {
+        assert_eq!(pass(&mut game, seat).events, pass(&mut restored, seat).events);
+        assert_eq!(snapshot(&game), snapshot(&restored));
+    }
+    assert_eq!(game.state.card(source.id).unwrap().zone, Zone::Graveyard);
+}
+
+#[test]
 fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
     use crate::game::artifacts::activation_requirements::SourceCounterCost;
     use crate::game::artifacts::CounterKind;
@@ -2083,6 +3147,231 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
             .iter()
             .any(|offer| matches!(offer.action, Action::Activate { source, .. } if source == walker_ref))
     );
+}
+
+#[test]
+fn artifact_search_uses_the_announced_and_paid_loyalty_x_after_restore() {
+    use crate::game::artifacts::{
+        ActivationAccess, ActivationRequirements, CounterKind, LibraryCardFilter,
+        LibraryInstruction, LibrarySearchDestination, LibrarySelection, fixture_catalog_v6,
+    };
+    use crate::game::events::LibraryActionKind;
+
+    const WALKER: &str = "4aeafdf3-7828-4114-8c74-3bd46357caec";
+    const ZERO: &str = "46000000-0000-0000-0000-000000000090";
+    const EXACT: &str = "46000000-0000-0000-0000-000000000091";
+    const ABOVE: &str = "46000000-0000-0000-0000-000000000092";
+    let mut walker = v6_card(
+        WALKER, "Tezzeret the Seeker", CardType::Planeswalker, ManaColor::Blue,
+        Some(ManaCost { generic: 3, colored: [0, 2, 0, 0, 0, 0] }),
+    );
+    walker.legendary = true;
+    let search = |kind| Operation::Library {
+        instruction: LibraryInstruction::Selection {
+            selection: LibrarySelection::SearchLibrary {
+                filter: LibraryCardFilter {
+                    types_all: vec![kind],
+                    mana_value_at_most_announced_x: true,
+                    ..Default::default()
+                },
+                max_count: 1,
+                destination: LibrarySearchDestination::Battlefield,
+                reveal: false,
+                max_count_expr: None,
+                ordered: false,
+                exile_free_cast_this_turn: false,
+            },
+        },
+    };
+    let mut ability = walker.abilities[0].clone();
+    ability.id = format!("{WALKER}:ability:ab2");
+    ability.kind = AbilityKind::Activated {
+        activation: ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Sorcery,
+            cost: ActivationCost {
+                mana: fixed_cost(0),
+                tap_source: false,
+                untap_source: false,
+                sacrifice_source: false,
+                exile_source: false,
+                discard_source: false,
+                life_payment: 0,
+                loyalty_delta: Some(0),
+                crew_power: None,
+                energy_payment: 0,
+                selected_cost: None,
+                station: None,
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        },
+    };
+    ability.costs = Some(CostSpec { loyalty_x: true, ..Default::default() });
+    ability.instructions = vec![search(CardType::Artifact)];
+    walker.abilities.push(ability);
+
+    let mut wrong_type = walker.clone();
+    wrong_type.abilities[1].instructions = vec![search(CardType::Creature)];
+    assert!(fixture_catalog_v6(vec![wrong_type]).is_err());
+    let mut unpriced = walker.clone();
+    unpriced.abilities[1].costs = None;
+    assert!(fixture_catalog_v6(vec![unpriced]).is_err());
+
+    let catalog = Arc::new(fixture_catalog_v6(vec![
+        walker,
+        v6_card(ZERO, "Zero mana artifact", CardType::Artifact, ManaColor::Colorless, Some(fixed_cost(0))),
+        v6_card(EXACT, "Three mana artifact", CardType::Artifact, ManaColor::Colorless, Some(fixed_cost(3))),
+        v6_card(ABOVE, "Four mana artifact", CardType::Artifact, ManaColor::Colorless, Some(fixed_cost(4))),
+        card(ELVES, "Nonartifact creature", CardType::Creature, ManaColor::Green),
+    ]).unwrap());
+    let mut state = State::from_fixture(
+        &catalog,
+        Fixture {
+            game_id: "loyalty-x-artifact-search".into(),
+            seed: 950,
+            first_player: A,
+            config: GameConfig::default(),
+            players: [A, B].map(|seat| FixturePlayer {
+                label: format!("Pilot {}", seat.0),
+                life: 40,
+            }).to_vec(),
+            cards: std::iter::once(fixture_card(WALKER, A, Zone::Battlefield))
+                .chain([ZERO, EXACT, ABOVE, ELVES].map(|id| fixture_card(id, A, Zone::Library)))
+                .collect(),
+        },
+    ).unwrap();
+    let source = state.cards().find(|card| card.definition == WALKER).unwrap().reference();
+    state.add_counters(source, "loyalty", 4).unwrap();
+    let initial = Game::initialize(
+        catalog.clone(), state, crate::game::scheduler::initialize_fixture,
+    ).unwrap();
+    let activate = |action: &Action| matches!(action, Action::Activate { source: object, .. } if *object == source);
+    let x = |value| choice("x", vec![ChoiceValue::Number { value }]);
+    let mut invalid = Game::restore(catalog.clone(), initial.snapshot()).unwrap();
+    let too_much = command(&invalid, A, activate, vec![x(5)]);
+    assert!(invalid.submit(&too_much).is_err());
+    assert_eq!(snapshot(&invalid), snapshot(&initial));
+
+    for (value, selected_id) in [(0, ZERO), (3, EXACT)] {
+        let mut game = Game::restore(catalog.clone(), initial.snapshot()).unwrap();
+        let activation = command(&game, A, activate, vec![x(value)]);
+        let announced = game.submit(&activation).unwrap();
+        assert!(announced.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::AbilityActivated { source: object, loyalty_x: Some(paid), .. }
+                if object == source && paid == value
+        )));
+        assert_eq!(game.state.counter_kind_count(source, CounterKind::Loyalty).unwrap(), 4 - value);
+        assert!(!game.state.object(source).unwrap().tapped);
+        assert_eq!(game.state.player(A).unwrap().mana, [0; 6]);
+        let mut replay = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        for seat in [A, B] {
+            assert_eq!(pass(&mut game, seat).events, pass(&mut replay, seat).events);
+        }
+        assert_eq!(snapshot(&game), snapshot(&replay));
+
+        let picked = stable_object(&game, selected_id);
+        let zero = stable_object(&game, ZERO);
+        let search_offer = |action: &Action| *action == Action::Choose;
+        let options = decision(&game, A).offers.into_iter()
+            .find(|offer| search_offer(&offer.action)).unwrap().choices.remove(0);
+        let target = |object| ChoiceValue::Target { target: Target::Object { object } };
+        assert_eq!(options.id, crate::game::scheduler::replies::SELECTION_CARDS);
+        assert_eq!((options.min, options.max), (0, 1));
+        assert!(options.options.contains(&target(zero)));
+        assert!(options.options.contains(&target(picked)));
+        assert_eq!(options.options.len(), if value == 0 { 1 } else { 2 });
+        for illegal in [stable_object(&game, ABOVE), stable_object(&game, ELVES)] {
+            let bad = command(&game, A, search_offer, vec![choice(crate::game::scheduler::replies::SELECTION_CARDS, vec![target(illegal)])]);
+            assert!(game.submit(&bad).is_err());
+            assert_eq!(snapshot(&game), snapshot(&replay));
+        }
+
+        let respond = command(&game, A, search_offer, vec![choice(crate::game::scheduler::replies::SELECTION_CARDS, vec![target(picked)])]);
+        let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let resolved = game.submit(&respond).unwrap();
+        assert_eq!(resolved.events, restored.submit(&respond).unwrap().events);
+        assert_eq!(snapshot(&game), snapshot(&restored));
+        let arrived = game.state.card(picked.id).unwrap();
+        assert_eq!(arrived.zone, Zone::Battlefield);
+        assert!(!arrived.tapped);
+        assert!(resolved.events.iter().any(|event| matches!(event.kind,
+            EventKind::LibraryAction {
+                actor: A, owner: A,
+                action: LibraryActionKind::Search { searched: true, moved: 1, shuffled: true },
+            }
+        )));
+    }
+}
+
+#[test]
+fn owned_creature_flash_changes_timing_only_and_follows_its_source() {
+    let mut grantor = v6_card(CLAW, "Timing source", CardType::Creature, ManaColor::White, Some(fixed_cost(2)));
+    let mut flash = grantor.abilities[0].clone();
+    flash.id = format!("{CLAW}:static");
+    flash.kind = AbilityKind::OwnedCreatureFlash;
+    grantor.abilities.push(flash);
+    let mut game = v6_game(vec![grantor], vec![
+        fixture_card(CLAW, A, Zone::Battlefield),
+        fixture_card(CLAW, A, Zone::Hand),
+        fixture_card(CLAW, B, Zone::Hand),
+        fixture_card(CLAW, A, Zone::Graveyard),
+    ]);
+    let paths = |game: &Game, seat: SeatId, zone: Zone| {
+        let player = game.state.player(seat).unwrap();
+        let card = game.state.card(game.state.objects_in(seat, zone)[0]).unwrap();
+        let ctx = PriorityContext { is_active_player: false, in_main_phase: false, stack_is_empty: false };
+        cast_paths::source_paths(&game.state, &game.catalog, player, ctx,
+            card, game.catalog.card(CLAW).unwrap()).unwrap().len()
+    };
+    assert_eq!(paths(&game, A, Zone::Hand), 1);
+    assert_eq!(paths(&game, B, Zone::Hand), 0);
+    assert_eq!(paths(&game, A, Zone::Graveyard), 0);
+    let source = game.state.objects_in(A, Zone::Battlefield)[0];
+    let reference = game.state.card(source).unwrap().reference();
+    game.state.change_control(reference, B).unwrap();
+    assert_eq!(paths(&game, A, Zone::Hand), 0);
+    assert_eq!(paths(&game, B, Zone::Hand), 1);
+    game.state.object_mut(reference).unwrap().phased_out = true;
+    assert_eq!(paths(&game, B, Zone::Hand), 0);
+}
+
+#[test]
+fn crew_toughness_offer_and_commit_use_the_same_live_stat() {
+    use crate::game::artifacts::continuous::{ContinuousModifier, GrantedAbility, QualifiedContinuousModifier, RecipientBinding};
+    let vehicle_id = "40000000-0000-0000-0000-000000000085";
+    let mut vehicle = v6_card(vehicle_id, "Vehicle", CardType::Artifact, ManaColor::Colorless, Some(fixed_cost(2)));
+    vehicle.subtypes = vec!["vehicle".into()];
+    let mut creature = v6_card(CLAW, "Pilot", CardType::Creature, ManaColor::White, Some(fixed_cost(2)));
+    creature.power = Some(0);
+    creature.toughness = Some(6);
+    let base = ContinuousModifier {
+        recipients: RecipientBinding::SourceObject { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+        } },
+        modifier: Default::default(),
+    };
+    let modifier: QualifiedContinuousModifier = serde_json::from_value(serde_json::json!({
+        "base":base, "granted_abilities":[GrantedAbility::CrewWithToughness]
+    })).unwrap();
+    let mut bonus = creature.abilities[0].clone();
+    bonus.id = format!("{CLAW}:static");
+    bonus.kind = AbilityKind::QualifiedContinuous { modifier };
+    creature.abilities.push(bonus);
+    let game = v6_game(vec![vehicle, creature], vec![
+        fixture_card(vehicle_id, A, Zone::Battlefield), fixture_card(CLAW, A, Zone::Battlefield)
+    ]);
+    let vehicle = stable_object(&game, vehicle_id);
+    let pilot = stable_object(&game, CLAW);
+    let frame = CharacteristicRead::new(&game.state, &game.catalog);
+    assert_eq!(frame.current(pilot).unwrap().unwrap().power, Some(0));
+    assert!(activation::can_crew(&game.state, &game.catalog, A, vehicle, 6).unwrap());
+    assert!(!activation::can_crew(&game.state, &game.catalog, A, vehicle, 7).unwrap());
+    assert_eq!(object_payment::validate_crew_tap(&frame, A, vehicle, 6, &[pilot]).unwrap(), 6);
+    assert!(object_payment::validate_crew_tap(&frame, A, vehicle, 7, &[pilot]).is_err());
+    assert!(object_payment::validate_saddle_tap(&frame, A, vehicle, 1, &[pilot]).is_err());
 }
 
 #[test]
@@ -2276,6 +3565,7 @@ fn crew_validator_applies_crew_power_bonus_and_respects_saddle_flag() {
     );
     assert!(validate_crew_tap(&frame, A, vehicle_ref, 4, &[crew_ref]).is_err());
 
+    assert_eq!(frame.current(saddle_ref).unwrap().unwrap().power, Some(1));
     // 1/1 Pilot with saddle_mounts=true contributes +2 for both Crew and Saddle.
     assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, false).unwrap(), 2);
     assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, true).unwrap(), 2);
@@ -2283,6 +3573,17 @@ fn crew_validator_applies_crew_power_bonus_and_respects_saddle_flag() {
         validate_crew_tap(&frame, A, vehicle_ref, 3, &[saddle_ref]).unwrap(),
         3
     );
+    assert!(activation::can_crew(&game.state, &game.catalog, A, vehicle_ref, 6).unwrap());
+    assert!(!activation::can_crew(&game.state, &game.catalog, A, vehicle_ref, 7).unwrap());
+    let mut hidden = game.state.clone();
+    hidden.object_mut(saddle_ref).unwrap().face_down = true;
+    hidden.set_face_down_form_for_test(
+        saddle_ref, Some(crate::game::state::FaceDownForm::Manifest),
+    ).unwrap();
+    assert!(!activation::can_crew(&hidden, &game.catalog, A, vehicle_ref, 6).unwrap());
+    let frame = CharacteristicRead::new(&hidden, &game.catalog);
+    assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, true).unwrap(), 0);
+    assert_eq!(crew_power_bonus_for_object(&frame, saddle_ref, false).unwrap(), 0);
 }
 
 #[test]
@@ -2331,6 +3632,51 @@ fn activation_life_payment_and_mana_self_damage_validation() {
         ..Default::default()
     };
     assert!(conflict.validate().is_err());
+}
+
+#[test]
+fn counter_price_uses_announced_x_and_restores_the_target_controller_choice() {
+    use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    let mut creature = card(ELVES, "Free creature", CardType::Creature, ManaColor::Green);
+    creature.mana_cost = Some(fixed_cost(0));
+    let mut counter = card(COUNTERSPELL, "Variable tax", CardType::Instant, ManaColor::Blue);
+    counter.abilities[0].costs = Some(CostSpec { x_units: 1, ..Default::default() });
+    counter.abilities[0].targets = vec![TargetRequirement::StackSpell {
+        exclude_self: true, predicate: None,
+    }];
+    counter.abilities[0].instructions = vec![Operation::CounterUnlessPaidAmount {
+        target: 0, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX), result: None,
+    }];
+    let mut game = v6_game(vec![
+        creature, counter, card(FOREST, "Forest", CardType::Land, ManaColor::Green),
+        card(PLAINS, "Island", CardType::Land, ManaColor::Blue),
+    ], vec![
+        fixture_card(ELVES, A, Zone::Hand), fixture_card(FOREST, A, Zone::Battlefield),
+        fixture_card(COUNTERSPELL, B, Zone::Hand),
+        fixture_card(PLAINS, B, Zone::Battlefield), fixture_card(PLAINS, B, Zone::Battlefield),
+    ]);
+    let cast = |a: &Action| matches!(a, Action::Cast { .. });
+    let creature_order = command(&game, A, cast, vec![]);
+    game.submit(&creature_order).unwrap();
+    let id = crate::game::scheduler::stack(&game.state)[0].id;
+    pass(&mut game, A);
+    let counter_order = command(&game, B, cast, vec![
+        choice("x", vec![ChoiceValue::Number { value: 1 }]),
+        target(Target::Stack { stack: id }),
+    ]);
+    game.submit(&counter_order).unwrap();
+    pass(&mut game, B);
+    pass(&mut game, A);
+    assert_eq!(game.decision_owner(), Some(A));
+    for (answer, survives) in [("pay", true), ("decline", false)] {
+        let mut restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+        let response = command(&restored, A, |a| *a == Action::Choose, vec![
+            choice("resolution_payment", vec![ChoiceValue::Option { id: answer.into() }]),
+        ]);
+        restored.submit(&response).unwrap();
+        assert_eq!(crate::game::scheduler::stack(&restored.state).iter().any(|entry| entry.id == id), survives);
+        assert_eq!(restored.state.object(stable_object(&restored, FOREST)).unwrap().tapped, survives);
+    }
 }
 
 #[test]
@@ -3398,4 +4744,74 @@ fn saddle_end_to_end_enforces_cr_702_171_bonus_timing_cleanup_and_zone_change() 
     pass(&mut game, A);
     pass(&mut game, B);
     assert!(!game.state.is_saddled(returned_again));
+}
+
+#[test]
+fn public_zero_activation_is_offered_to_noncontroller_without_exposing_other_actions() {
+    use crate::game::artifacts::{ActivationAccess, RecipientRef, fixture_ability, fixture_catalog_v6};
+    let mut enchantment = card(ELVES,"Public Source",CardType::Enchantment,ManaColor::Black);
+    let mut spec = ActivationSpec::from_v1(ManaColor::Black);
+    spec.result = ActivationResult::Stack;
+    spec.cost.tap_source = false;
+    let mut restricted = fixture_ability(format!("{ELVES}:private"),
+        AbilityKind::Activated {activation:spec.clone()},vec![],vec![Operation::GainLife {amount:1}]);
+    enchantment.abilities.push(restricted.clone());
+    spec.access = ActivationAccess::BattlefieldAnyPlayer;
+    assert!(spec.validate_for_version(None,5).is_err());
+    restricted.id = format!("{ELVES}:public");
+    restricted.kind = AbilityKind::Activated {activation:spec};
+    enchantment.abilities.push(restricted);
+    assert!(fixture_catalog_v6(vec![enchantment.clone()]).is_err());
+    enchantment.abilities[2].instructions = vec![Operation::DestroySource,Operation::ScheduleTurnSkip {
+        recipient:RecipientRef::Controller,
+        boundary:crate::game::scheduler::SkippableBoundary::NextTurn,
+        count:1,scope:crate::game::artifacts::instruction::TurnSkipScope::Next,
+    }];
+    let mut game = v6_game(vec![enchantment],vec![fixture_card(ELVES,B,Zone::Battlefield)]);
+    let public = |act:&Action| matches!(act,Action::Activate { ability,.. } if ability.ends_with(":public"));
+    assert!(!decision(&game,A).offers.iter().any(|offer| matches!(&offer.action,
+        Action::Activate {ability,..} if ability.ends_with(":private"))));
+    let select = command(&game,A,public,vec![]);
+    game.submit(&select).unwrap();
+    let restored = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    assert_eq!(snapshot(&restored), snapshot(&game));
+}
+
+#[test]
+fn power_gated_activation_replays_at_threshold_and_rejects_lower_power() {
+    use crate::game::artifacts::{fixture_ability, fixture_catalog_v6, Keyword};
+    let mut creature = card(ELVES, "Test Adept", CardType::Creature, ManaColor::Green);
+    creature.keywords.push(Keyword::Haste);
+    let mut spec = ActivationSpec::from_v1(ManaColor::Green);
+    spec.requirements.minimum_source_power = Some(4);
+    assert!(spec.validate_for_version(None, 6).is_err());
+    spec.result = ActivationResult::Stack;
+    assert!(spec.validate_for_version(None, 5).is_err());
+    spec.validate_for_version(None, 6).unwrap();
+    creature.abilities.push(fixture_ability(
+        format!("{ELVES}:power"), AbilityKind::Activated { activation: spec },
+        vec![], vec![Operation::GainLife { amount: 1 }],
+    ));
+    let catalog = Arc::new(fixture_catalog_v6(vec![creature]).unwrap());
+    let create = |counters| {
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "power-gate".into(), seed: 950, first_player: A,
+            config: GameConfig::default(),
+            players: [A, B].map(|seat| FixturePlayer { label: format!("P{}", seat.0), life: 40 }).to_vec(),
+            cards: vec![fixture_card(ELVES, A, Zone::Battlefield)],
+        }).unwrap();
+        let object = state.battlefield().next().unwrap().reference();
+        state.add_counters(object, "+1/+1", counters).unwrap();
+        Game::initialize(catalog.clone(), state, crate::game::scheduler::initialize_fixture).unwrap()
+    };
+    let is_activation = |action: &Action| matches!(action, Action::Activate { ability, .. } if ability.ends_with(":power"));
+    let below = create(1);
+    assert!(!decision(&below, A).offers.iter().any(|o| is_activation(&o.action)));
+    let mut first = create(2);
+    let mut replay = create(2);
+    let action = command(&first, A, is_activation, vec![]);
+    first.submit(&action).unwrap();
+    replay.submit(&action).unwrap();
+    assert_eq!(snapshot(&first), snapshot(&replay));
+    assert!(!decision(&first, A).offers.iter().any(|o| is_activation(&o.action)));
 }

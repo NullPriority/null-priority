@@ -73,16 +73,74 @@ pub(super) fn parse_regeneration(map: &Map<String, Value>) -> LoweringResult<Reg
     }
 }
 
+pub(super) fn lower_controlled_tap(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    let ab = require_ability(ctx)?;
+    let optional = match map.get("controlled_source_untap_restraint_version").and_then(Value::as_u64) {
+        Some(1) => false,
+        Some(2) => true,
+        _ => return Err(err("unknown controlled-source untap restraint version")),
+    };
+    let mut expected = serde_json::json!({
+        "categories": ["permanent"], "zones": ["battlefield"], "types_any": ["creature"]
+    });
+    if optional {
+        expected["up_to"] = Value::from(1);
+    } else {
+        expected["count"] = Value::from(1);
+        expected["controller_relation"] = Value::from("opponent");
+        if let Some(colors) = ab.target_schema.as_ref().and_then(|schema| schema.get("colors_any")) {
+            if colors != &serde_json::json!(["G","R"]) && colors != &serde_json::json!(["R","G"]) {
+                return Err(err("unsupported controlled-source creature color filter"));
+            }
+            expected["colors_any"] = colors.clone();
+        }
+    }
+    if ctx.schema_version < 6 || ab.active_zone != "battlefield"
+        || !(ab.event == "permanent.enter.self" || (optional && ab.event == "permanent.enter"))
+        || !exact_keys(map, &["op","card","controlled_source_untap_restraint_version"])
+        || str_field(map, "op") != Some("tap") || str_field(map, "card") != Some("$target.0")
+        || !has_all_caps(ctx, &["permanent.tap.effect", "target.revalidate_resolution",
+            "untap.step.while_source_remains_controlled", "trigger.event.normalized_zone_change"])
+        || ab.effects.len() != 1 || ab.effects[0].as_object() != Some(map)
+        || ab.target_schema.as_ref() != Some(&expected)
+        || !Operation::controlled_tap_targets_match(optional, targets, groups)
+    {
+        return Err(err("controlled-source restraint requires one exact entry trigger and creature target"));
+    }
+    Ok(Operation::TapWhileSourceControlled { optional })
+}
+
 pub(super) fn lower_tap(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("controlled_source_untap_restraint_version") {
+        return lower_controlled_tap(ctx, map, targets, &[]);
+    }
     if ctx.schema_version >= 6
         && crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map)
-        && !map.contains_key("tap_enchanted_unattach_equipment")
     {
+        if map.contains_key("tap_enchanted_unattach_equipment") {
+            let ability = ctx.current_ability.ok_or_else(|| err("missing Aura entry trigger"))?;
+            if ability.template_id() != Some("tap-enchanted-permanent-unattach-equipment-v1")
+                || !ability.has_capability("object.reference.source_attachment_information")
+                || !ability.has_capability("permanent.tap.effect")
+                || !ability.has_capability("trigger.effect.fixed_event")
+                || map.get("card") != Some(&serde_json::json!({
+                    "kind": "source_attachment", "relation": "enchanted_object",
+                    "required_card_type": "permanent", "schema_version": 1
+                }))
+            {
+                return Err(err("unattach rider requires the enchanted permanent entry trigger"));
+            }
+        }
         return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
             ctx,
             map,
@@ -304,6 +362,24 @@ pub(super) fn lower_declaration_restriction(
             derivatives,
         );
     }
+    if map.get("restriction").and_then(|r| r.get("kind")).and_then(Value::as_str)
+        == Some("source_block_pair")
+    {
+        require_exact_keys(map, &["op", "card", "restriction"])?;
+        if req_str(map, "card")? != "$target.0"
+            || targets != [TargetRequirement::Creature]
+            || !ctx.has_capability("combat.declaration.source_block_pair")
+            || !ctx.has_capability("combat.declaration.typed_components")
+        {
+            return Err(err("directed blocking requires its combat capabilities and one target creature"));
+        }
+        return Ok(Operation::GrantDeclarationRestriction {
+            target: 0,
+            restriction: combat_restrictions::lower_declaration_restriction(
+                &map["restriction"], ctx.schema_version,
+            )?,
+        });
+    }
     if exact_keys(map, &["op", "restriction", "set"]) {
         if ctx.schema_version < 6 {
             return Err(err(
@@ -440,9 +516,54 @@ pub(super) fn lower_attach_source(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if map.contains_key("targeted_equipment_version") {
-        return Err(err(
-            "targeted entry attachment requires a dedicated Operation variant",
-        ));
+        require_exact_keys(map, &["op", "source", "target", "attachment_kind", "targeted_equipment_version"])?;
+        let ability = ctx.current_ability.ok_or_else(|| err("missing attachment ability"))?;
+        let to_source = match str_field(map, "target") {
+            Some("$source.zone_object") => true,
+            Some("$target_group.target_1") => false,
+            _ => return Err(err("invalid targeted equipment recipient")),
+        };
+        let controlled = match (ability.event.as_str(), ability.active_zone.as_str()) {
+            ("activate", "battlefield") => true,
+            ("resolve", "stack") if !to_source => false,
+            _ => return Err(err("targeted equipment requires a battlefield activation or spell")),
+        };
+        if ctx.schema_version < 6
+            || map.get("targeted_equipment_version").and_then(Value::as_u64) != Some(1)
+            || str_field(map, "op") != Some("attach")
+            || str_field(map, "source") != Some("$target_group.target_0")
+            || str_field(map, "attachment_kind") != Some("equipment")
+            || !ctx.has_capability("attachment.action.targeted_equipment")
+            || !ctx.has_capability("attachment.action.fixed_source")
+            || !ctx.has_capability("target.revalidate_resolution")
+            || ability.effects.len() != 1
+            || ability.effects[0].as_object() != Some(map)
+        {
+            return Err(err("expected one v6 targeted equipment instruction"));
+        }
+        // Scalar lowering erases group labels and cardinality. Verify them before
+        // assigning slots so an optional, reordered or repeated group cannot alias.
+        let mut groups = vec![serde_json::json!({
+            "id": "target_0", "count": 1, "categories": ["permanent"],
+            "zones": ["battlefield"], "subtypes_any": ["equipment"]
+        })];
+        if !to_source {
+            groups.push(serde_json::json!({
+                "id": "target_1", "count": 1, "categories": ["permanent"],
+                "zones": ["battlefield"], "types_any": ["creature"]
+            }));
+        }
+        if controlled {
+            for group in &mut groups {
+                group["controller_relation"] = Value::from("you");
+            }
+        }
+        if ability.target_schema.as_ref() != Some(&serde_json::json!({"groups": groups}))
+            || !Operation::equipment_targets_match(targets, controlled, to_source)
+        {
+            return Err(err("invalid targeted equipment groups or target domains"));
+        }
+        return Ok(Operation::AttachTargetEquipment { to_source });
     }
     if map.contains_key("entry_attachment_version") {
         if ctx.schema_version < 6 {
@@ -570,6 +691,61 @@ mod tests {
     }
 
     #[test]
+    fn controlled_tap_preserves_optional_and_opponent_target_domains() {
+        use crate::lowering::targets::{lower_target_groups, lower_targets};
+        let (record, program) = make_record_and_program();
+        // The target and tap nodes are from Icefall Regent, Tidebinder Mage,
+        // Ty Lee, Chi Blocker, and Merchant Raiders respectively.
+        for (optional, colored, event) in [
+            (false, false, "permanent.enter.self"), (false, true, "permanent.enter.self"),
+            (true, false, "permanent.enter.self"), (true, false, "permanent.enter"),
+        ] {
+            let mut ab = make_ability(event, "battlefield");
+            ab.capability_dependencies = vec![
+                "permanent.tap.effect".into(), "target.revalidate_resolution".into(),
+                "untap.step.while_source_remains_controlled".into(),
+                "trigger.event.normalized_zone_change".into(),
+            ];
+            let mut schema = json!({
+                "categories":["permanent"],"types_any":["creature"],"zones":["battlefield"]
+            });
+            if optional {
+                schema["up_to"] = json!(1);
+            } else {
+                schema["controller_relation"] = json!("opponent");
+                schema["count"] = json!(1);
+                if colored { schema["colors_any"] = json!(["G","R"]); }
+            }
+            ab.target_schema = Some(schema.clone());
+            ab.effects = vec![json!({
+                "op":"tap", "card":"$target.0",
+                "controlled_source_untap_restraint_version":if optional {2} else {1}
+            })];
+            let ctx = LoweringContext::new(&record, &program, 6);
+            let (targets, groups) = if optional {
+                (vec![], lower_target_groups(&ctx, &schema).unwrap())
+            } else {
+                (lower_targets(&ctx, &schema).unwrap(), vec![])
+            };
+            let run = |ability: &AbilityIR, version| {
+                let mut ctx = LoweringContext::new(&record, &program, version);
+                ctx.current_ability = Some(ability);
+                lower_controlled_tap(&ctx, ability.effects[0].as_object().unwrap(), &targets, &groups)
+            };
+            assert_eq!(run(&ab, 6).unwrap(), Operation::TapWhileSourceControlled { optional });
+            assert!(run(&ab, 5).is_err());
+            ab.effects[0]["extra"] = json!(true);
+            assert!(run(&ab, 6).is_err());
+            ab.effects[0].as_object_mut().unwrap().remove("extra");
+            ab.target_schema.as_mut().unwrap()["controller_relation"] = json!("you");
+            assert!(run(&ab, 6).is_err());
+            ab.target_schema = Some(schema);
+            ab.capability_dependencies.clear();
+            assert!(run(&ab, 6).is_err());
+        }
+    }
+
+    #[test]
     fn lower_tap_routes_v6_source_attachment_and_gates_unattach_and_v5() {
         let (record, program) = make_record_and_program();
         let ab = make_ability("permanent.enter.self", "battlefield");
@@ -613,7 +789,7 @@ mod tests {
             }
         );
 
-        // Unattach rider (e.g. Tamiyo's Compleation) stays fail-closed because runtime returns UnsupportedCapability.
+        // Unattachment requires the complete entry trigger and the exact relation.
         let unattach_rider = parse_obj(json!({
             "op": "tap",
             "card": {
@@ -626,6 +802,26 @@ mod tests {
         }));
         assert!(lower_tap(&ctx_v6, &unattach_rider, &[], &mut derivs).is_err());
 
+        let mut rider = ab.clone();
+        rider.provenance = json!({"template_id": "tap-enchanted-permanent-unattach-equipment-v1"});
+        rider.capability_dependencies = [
+            "object.reference.source_attachment_information",
+            "permanent.tap.effect",
+            "trigger.effect.fixed_event",
+        ].into_iter().map(String::from).collect();
+        let mut rider_ctx = LoweringContext::new(&record, &program, 6);
+        rider_ctx.current_ability = Some(&rider);
+        assert_eq!(
+            lower_tap(&rider_ctx, &unattach_rider, &[], &mut derivs).unwrap(),
+            Operation::TapSourceAttachment {
+                relation: SourceAttachmentRelation::EnchantedObject,
+                unattach_equipment: true,
+            }
+        );
+        let mut wrong = unattach_rider.clone();
+        wrong.insert("card".into(), equipped["card"].clone());
+        assert!(lower_tap(&rider_ctx, &wrong, &[], &mut derivs).is_err());
+
         // Non-empty targets stay rejected.
         assert!(lower_tap(&ctx_v6, &enchanted, &[TargetRequirement::Creature], &mut derivs).is_err());
 
@@ -633,6 +829,59 @@ mod tests {
         let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
         ctx_v5.current_ability = Some(&ab);
         assert!(lower_tap(&ctx_v5, &enchanted, &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn targeted_equipment_preserves_fixed_groups_and_fails_closed() {
+        let (record, program) = make_record_and_program();
+        for (controlled, to_source) in [(true, false), (true, true), (false, false)] {
+            let map = parse_obj(json!({
+                "op":"attach", "attachment_kind":"equipment", "targeted_equipment_version":1,
+                "source":"$target_group.target_0",
+                "target": if to_source { "$source.zone_object" } else { "$target_group.target_1" }
+            }));
+            let mut schema = json!({"groups":[
+                {"categories":["permanent"],"count":1,"id":"target_0","zones":["battlefield"],"subtypes_any":["equipment"]},
+                {"categories":["permanent"],"count":1,"id":"target_1","zones":["battlefield"],"types_any":["creature"]}
+            ]});
+            if to_source {
+                schema["groups"].as_array_mut().unwrap().pop();
+            }
+            if controlled {
+                for group in schema["groups"].as_array_mut().unwrap() {
+                    group["controller_relation"] = json!("you");
+                }
+            }
+            let mut ability = if controlled {
+                make_ability("activate", "battlefield")
+            } else {
+                make_ability("resolve", "stack")
+            };
+            ability.capability_dependencies = vec![
+                "attachment.action.fixed_source".into(), "attachment.action.targeted_equipment".into(),
+                "target.revalidate_resolution".into()
+            ];
+            ability.target_schema = Some(schema.clone());
+            ability.effects = vec![Value::Object(map.clone())];
+            let ctx = LoweringContext::new(&record, &program, 6);
+            let targets = crate::lowering::targets::lower_targets(&ctx, &schema).unwrap();
+            let run = |ab: &AbilityIR, version, slots: &[TargetRequirement]| {
+                let mut ctx = LoweringContext::new(&record, &program, version);
+                ctx.current_ability = Some(ab);
+                lower_attach_source(&ctx, ab.effects[0].as_object().unwrap(), slots, &mut Vec::new())
+            };
+            assert_eq!(run(&ability, 6, &targets).unwrap(), Operation::AttachTargetEquipment { to_source });
+            assert!(run(&ability, 5, &targets).is_err());
+            assert!(run(&ability, 6, &[]).is_err());
+            ability.target_schema.as_mut().unwrap()["groups"][0]["count"] = json!(2);
+            assert!(run(&ability, 6, &targets).is_err());
+            ability.target_schema = Some(schema);
+            ability.effects[0]["extra"] = json!(true);
+            assert!(run(&ability, 6, &targets).is_err());
+            ability.effects = vec![Value::Object(map)];
+            ability.capability_dependencies.clear();
+            assert!(run(&ability, 6, &targets).is_err());
+        }
     }
 
     #[test]
@@ -910,6 +1159,24 @@ mod tests {
             }))
             .expect("AbilityIR")
         };
+
+        let pair = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "card": "$target.0",
+            "restriction": { "kind": "source_block_pair", "schema_version": 2, "required": true }
+        }));
+        let mut pair_ctx = LoweringContext::new(&record, &program, 6);
+        let pair_ab = make_ab(&["combat.declaration.source_block_pair", "combat.declaration.typed_components"]);
+        assert!(lower_declaration_restriction(&pair_ctx, &pair, &targets, &mut derivs).is_err());
+        pair_ctx.current_ability = Some(&pair_ab);
+        assert_eq!(
+            lower_declaration_restriction(&pair_ctx, &pair, &targets, &mut derivs).unwrap(),
+            Operation::GrantDeclarationRestriction {
+                target: 0,
+                restriction: DeclarationRestriction::SourceBlockPair { required: true },
+            }
+        );
+        assert!(lower_declaration_restriction(&pair_ctx, &pair, &[], &mut derivs).is_err());
 
         let all_blockers = parse_obj(json!({
             "op": "grant_declaration_restriction_until_end_of_turn",

@@ -63,7 +63,7 @@ pub(crate) fn lower_bite(
 /// - 9 `bite` (`target_must_be_creature: false`) -> `CreatureDamageMode::OneSided`
 ///
 /// Requires schema v6+ and exactly 1 target requirement (creature when
-/// `target_must_be_creature` is `true`, battlefield object when `false`).
+/// `target_must_be_creature` is `true`, battlefield object or a verified any-target activation when `false`).
 /// Extra riders (`power_multiplier`, `recipient_is_original_source`,
 /// `skip_combat_assignment_this_turn`, etc.) fail closed.
 pub(crate) fn lower_creature_power_damage_solo(
@@ -135,6 +135,25 @@ pub(crate) fn lower_creature_power_damage_solo(
         if !is_creature_target_list(targets) {
             return Err(err(
                 "solo creature_power_damage requires exactly 1 creature target requirement",
+            ));
+        }
+    } else if matches!(targets, [TargetRequirement::AnyTarget]) {
+        if map["source_lki"].as_str() != Some("$context.creature_power_damage_source_lki")
+            || ctx.current_ability.is_none_or(|ab| {
+                ab.event != "activate" || ab.active_zone != "battlefield"
+            })
+            || ![
+                "damage.amount.positive",
+                "damage.creature_power.fixed_interaction",
+                "damage.result.multitype_permanent",
+                "damage.result.player_life",
+                "target.revalidate_resolution",
+            ]
+            .iter()
+            .all(|cap| ctx.has_capability(cap))
+        {
+            return Err(err(
+                "any-target power damage requires a battlefield activation with source LKI and damage capabilities",
             ));
         }
     } else if targets.len() != 1 || !targets[0].is_battlefield_object() {
@@ -317,6 +336,52 @@ mod tests {
                 mode: CreatureDamageMode::OneSided,
             }
         );
+    }
+
+    #[test]
+    fn any_target_power_damage_requires_activation_lki_and_player_capability() {
+        let effect = json!({
+            "op": "creature_power_damage",
+            "kind": "bite",
+            "source": "$source",
+            "source_lki": "$context.creature_power_damage_source_lki",
+            "target": "$target.0",
+            "target_must_be_creature": false
+        });
+        let (record, mut program) = make_ctx_data("activate", "battlefield", vec![effect.clone()]);
+        program.abilities[0].capability_dependencies = vec![
+            "damage.amount.positive".into(),
+            "damage.creature_power.fixed_interaction".into(),
+            "damage.result.multitype_permanent".into(),
+            "target.revalidate_resolution".into(),
+            "damage.result.player_life".into(),
+        ];
+        let lower = |program: &CardProgram, effect: &Value| {
+            let base = LoweringContext::new(&record, program, 6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+            lower_creature_power_damage_solo(
+                &ctx,
+                effect.as_object().unwrap(),
+                &[TargetRequirement::AnyTarget],
+                &mut Vec::new(),
+            )
+        };
+        assert_eq!(
+            lower(&program, &effect).unwrap(),
+            Operation::CreaturePowerDamageBy {
+                source: PowerDamageParticipantRef::Source,
+                recipient: PowerDamageParticipantRef::Target { slot: 0 },
+                mode: CreatureDamageMode::OneSided,
+            }
+        );
+        let mut missing_lki = effect.clone();
+        missing_lki["source_lki"] = Value::Null;
+        assert!(lower(&program, &missing_lki).is_err());
+        program.abilities[0].event = "permanent.enter.self".into();
+        assert!(lower(&program, &effect).is_err());
+        program.abilities[0].event = "activate".into();
+        program.abilities[0].capability_dependencies.pop();
+        assert!(lower(&program, &effect).is_err());
     }
 
     #[test]

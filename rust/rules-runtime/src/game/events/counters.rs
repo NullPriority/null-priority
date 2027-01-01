@@ -166,6 +166,35 @@ pub fn prepare_resolved_counters_with_actor(
     Ok(PreparedCounters { updates, results })
 }
 
+/// All APNAP choices are locked before the first change. Carry each placing
+/// player's identity through the shared simultaneous counter transaction.
+pub(crate) fn prepare_player_counter_choices(
+    state: &State, choices: &[(SeatId, ObjectRef)], cause: Option<EventId>,
+) -> Result<PreparedCounters, EventError> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut actors = std::collections::BTreeSet::new();
+    let mut legs = Vec::new();
+    for &(actor, object) in choices {
+        if !state.player(actor)?.in_game || !actors.insert(actor) || !seen.insert(object) {
+            return Err(EventError::Invalid("duplicate or inactive counter choice"));
+        }
+        legs.push(ResolvedCounterLeg {
+            object, counter: CounterKind::PlusOnePlusOne, direction: CounterDirection::Place, amount: 2, cause,
+        });
+    }
+    let mut prepared = prepare_resolved_counters(state, legs)?;
+    if prepared.results.len() != choices.len() {
+        return Err(EventError::Invalid("counter choice lost its player"));
+    }
+    for (result, &(actor, object)) in prepared.results.iter_mut().zip(choices) {
+        if result.update.object != object {
+            return Err(EventError::Invalid("counter choice changed its subject"));
+        }
+        result.actor = Some(actor);
+    }
+    Ok(prepared)
+}
+
 /// This admission binds the actual paid object and reason; the existing
 /// mutation atom and CounterRemoved receipt still commit the result.
 pub fn prepare_counter_payment(
@@ -221,9 +250,39 @@ pub fn validate_paid_counter_removal(
     Ok(())
 }
 
+impl PreparedCounters {
+    /// Entry counters are placed by the entering permanent's controller.
+    pub(crate) fn bind_entry_actors(&mut self, state: &State) -> Result<(), EventError> {
+        for result in &mut self.results {
+            if result.update.after > result.update.before {
+                result.actor = Some(state.object(result.update.object)?.controller);
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn placement_creature_fact(
+    state: &State, catalog: &Catalog, object: ObjectRef,
+) -> Result<Option<bool>, EventError> {
+    if catalog.schema_version() < 6 { return Ok(None); }
+    let facts = crate::game::layers::current_characteristics(state, catalog, object)
+        .map_err(EventError::Dependency)?
+        .ok_or(EventError::Invalid("counter placement lacks battlefield characteristics"))?;
+    Ok(Some(facts.has_type(crate::game::artifacts::CardType::Creature)))
+}
+
 pub fn commit_counters(
     state: &mut State,
     prepared: PreparedCounters,
+) -> Result<Vec<CounterReceipt>, EventError> {
+    commit_counters_recording_types(state, None, prepared)
+}
+
+/// Keep the existing observer policy at each caller. Only the typed placement
+/// owner has both the catalog and exact recipient before the batch commits.
+pub(crate) fn commit_counters_recording_types(
+    state: &mut State, catalog: Option<&Catalog>, prepared: PreparedCounters,
 ) -> Result<Vec<CounterReceipt>, EventError> {
     let count = u64::try_from(prepared.results.len())
         .map_err(|_| EventError::Invalid("too many counter occurrences"))?;
@@ -237,6 +296,15 @@ pub fn commit_counters(
         }
     }
     let ordered = prepared.results.iter().map(|row| row.update).collect::<Vec<_>>();
+    let mut types = std::collections::BTreeMap::new();
+    if let Some(catalog) = catalog {
+        for result in &prepared.results {
+            let update = result.update;
+            if result.actor.is_some() && update.after > update.before && !types.contains_key(&update.object) {
+                types.insert(update.object, placement_creature_fact(state, catalog, update.object)?);
+            }
+        }
+    }
     state.commit_ordered_counter_amounts(&ordered)?;
     let mut receipts = Vec::with_capacity(prepared.results.len());
     for result in prepared.results {
@@ -248,6 +316,7 @@ pub fn commit_counters(
                 counter,
                 amount: update.after - update.before,
                 actor: result.actor,
+                was_creature: types.get(&update.object).copied().flatten(),
             }
         } else {
             EventKind::CounterRemoved {
@@ -358,7 +427,7 @@ pub fn commit_counters_with_catalog(
     catalog: &Catalog,
     prepared: PreparedCounters,
 ) -> Result<Vec<CounterReceipt>, EventError> {
-    let receipts = commit_counters(state, prepared)?;
+    let receipts = commit_counters_recording_types(state, Some(catalog), prepared)?;
     discover_placed_counters(state, catalog, &receipts)?;
     discover_removed_counters(state, catalog, &receipts)?;
     Ok(receipts)

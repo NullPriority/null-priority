@@ -96,6 +96,10 @@ pub(super) fn parse_intrinsic_mana_ability_id(
 }
 
 pub(super) fn intrinsic_mana_spec(basic: BasicLandType) -> ActivationSpec {
+    tap_mana_spec(ManaOutput::FixedBundle(basic_land_mana_bundle(basic)))
+}
+
+fn tap_mana_spec(output: ManaOutput) -> ActivationSpec {
     ActivationSpec {
         access: ActivationAccess::BattlefieldController,
         timing: ActivationTiming::Priority,
@@ -116,7 +120,7 @@ pub(super) fn intrinsic_mana_spec(basic: BasicLandType) -> ActivationSpec {
             selected_cost: None,
             station: None,
         },
-        result: ActivationResult::Mana(ManaOutput::FixedBundle(basic_land_mana_bundle(basic))),
+        result: ActivationResult::Mana(output),
         spend_restriction: None,
         requirements: ActivationRequirements::default(),
     }
@@ -154,6 +158,41 @@ fn matches_intrinsic_mana_ability(
         )
 }
 
+const ATTACHED_MANA_SUFFIX: &str = ":static:front:granted-tap-mana";
+
+fn replacement_mana_ability(
+    frame: &CharacteristicRead<'_>,
+    card: &Card,
+) -> Result<Option<AbilityDefinition>, Error> {
+    use crate::game::artifacts::continuous::GrantedAbility;
+    use crate::game::artifacts::activation::ManaColorDomain;
+    if card.attachments.is_empty() { return Ok(None); }
+    let Some(facts) = frame.current(card.reference())? else { return Ok(None) };
+    let grants = crate::game::layers::active_granted_abilities(frame, card.reference())?;
+    let mut activation = if facts.has_type(CardType::Land)
+        && grants.contains(&GrantedAbility::ColorlessLandManaTap)
+    {
+        tap_mana_spec(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]))
+    } else if facts.has_type(CardType::Artifact)
+        && facts.subtypes.iter().any(|s| s.eq_ignore_ascii_case("treasure"))
+        && grants.contains(&GrantedAbility::TreasureManaTap)
+    {
+        tap_mana_spec(ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec())))
+    } else {
+        return Ok(None);
+    };
+    activation.cost.sacrifice_source = matches!(activation.result, ActivationResult::Mana(ManaOutput::OneFrom(_)));
+    let id = format!("{}{ATTACHED_MANA_SUFFIX}", card.definition);
+    if definition(frame.catalog(), card)?.abilities.iter().any(|ab| ab.id == id) {
+        return Err(Error::new(ErrorCode::InvalidArtifact, "reserved grant identifier in printed program"));
+    }
+    Ok(Some(AbilityDefinition {
+        id, kind: AbilityKind::Activated { activation }, targets: vec![], instructions: vec![],
+        costs: None, modes: vec![], mode_count: None, min_modes: None, max_modes: None,
+        allow_repeat_modes: false, target_groups: vec![],
+    }))
+}
+
 /// CR 305.6: Synthesize `{T}: Add {C}` intrinsic mana abilities for a schema-v6
 /// battlefield permanent that currently has the Land card type and one or more
 /// basic land subtypes (including those gained via `AttachedFormChange::AddBasicLandTypes`
@@ -174,16 +213,17 @@ pub(crate) fn synthesized_intrinsic_mana_abilities(
     {
         return Ok(Vec::new());
     }
+    let mut synthesized: Vec<_> = replacement_mana_ability(frame, card)?.into_iter().collect();
     let Some((owner, printed_programs)) =
         crate::game::layers::active_source_abilities_for_intrinsic_mana(frame, card.reference())?
     else {
-        return Ok(Vec::new());
+        return Ok(synthesized);
     };
     let Some(facts) = frame.current(card.reference())? else {
-        return Ok(Vec::new());
+        return Ok(synthesized);
     };
     if !facts.has_type(CardType::Land) {
-        return Ok(Vec::new());
+        return Ok(synthesized);
     }
     let mut present = [false; 5];
     for subtype in &facts.subtypes {
@@ -199,7 +239,6 @@ pub(crate) fn synthesized_intrinsic_mana_abilities(
         }
     }
     let card_id = owner.id.as_str();
-    let mut synthesized = Vec::new();
     for (slot, &basic) in CANONICAL_BASIC_LAND_TYPES.iter().enumerate() {
         if !present[slot] {
             continue;
@@ -234,7 +273,9 @@ pub(crate) fn synthesized_intrinsic_mana_ability(
     card: &Card,
     ability_id: &str,
 ) -> Result<Option<AbilityDefinition>, Error> {
-    if parse_intrinsic_mana_ability_id(card.definition.as_str(), ability_id).is_none() {
+    if parse_intrinsic_mana_ability_id(card.definition.as_str(), ability_id).is_none()
+        && ability_id.strip_prefix(card.definition.as_str()) != Some(ATTACHED_MANA_SUFFIX)
+    {
         return Ok(None);
     }
     Ok(synthesized_intrinsic_mana_abilities(frame, card)?
@@ -421,7 +462,7 @@ fn other_zone_available(player: &Player, card: &Card, access: ActivationAccess) 
             card.zone == Zone::Graveyard
         }
         ActivationAccess::ExileOwner => card.zone == Zone::Exile,
-        ActivationAccess::BattlefieldController => unreachable!(),
+        ActivationAccess::BattlefieldController | ActivationAccess::BattlefieldAnyPlayer => unreachable!(),
     };
     zone_ok
         && card.owner == player.id
@@ -510,14 +551,13 @@ fn crew_candidates(
         if !facts.has_type(CardType::Creature) {
             continue;
         }
-        if let Some(power) = facts.power {
-            candidates.push((reference, i64::from(power)));
-        }
+        let contribution = super::object_payment::crew_contribution(frame, reference, &facts)?;
+        candidates.push((reference, contribution));
     }
     Ok(candidates)
 }
 
-fn can_crew(
+pub(super) fn can_crew(
     state: &State,
     catalog: &Catalog,
     actor: SeatId,
@@ -535,6 +575,104 @@ fn can_crew(
         }
     }
     Ok(total_positive >= i64::from(required_power))
+}
+
+pub(super) const WATERBEND_SLOT: &str = "waterbend";
+
+fn waterbend_candidates(
+    frame: &CharacteristicRead<'_>, actor: SeatId, source: ObjectRef, reserve_source: bool,
+) -> Result<Vec<ObjectRef>, Error> {
+    let mut candidates = Vec::new();
+    for card in frame.state().battlefield() {
+        let object = card.reference();
+        if card.controller != actor || card.phased_out || card.face_down || card.tapped
+            || !card.known_to.contains(&actor) || (reserve_source && object == source)
+        {
+            continue;
+        }
+        if let Some(facts) = frame.current(object)?
+            && facts.controller == actor
+            && (facts.has_type(CardType::Artifact) || facts.has_type(CardType::Creature))
+        {
+            candidates.push(object);
+        }
+    }
+    Ok(candidates)
+}
+
+fn selected_waterbend(
+    state: &State, catalog: &Catalog, actor: SeatId, source: ObjectRef,
+    spec: &ActivationSpec, selection: &Selection,
+) -> Result<Vec<ObjectRef>, Error> {
+    let values = choice_values(selection, WATERBEND_SLOT);
+    if values.is_empty() { return Ok(Vec::new()); }
+    if values.len() > usize::from(spec.requirements.waterbend.unwrap_or(0)) {
+        return Err(reject("Too many Waterbend payments"));
+    }
+    let eligible = waterbend_candidates(&CharacteristicRead::new(state, catalog), actor, source, spec.cost.tap_source)?;
+    let mut result = Vec::new();
+    for value in values {
+        let ChoiceValue::CostObject { object } = value else {
+            return Err(reject("Waterbend requires an exact permanent"));
+        };
+        if !eligible.contains(object) || result.contains(object) {
+            return Err(reject("Waterbend requires distinct eligible untapped permanents"));
+        }
+        result.push(*object);
+    }
+    Ok(result)
+}
+
+/// A cheaper quote alone is insufficient if it consumes the same tap as
+/// a mana source. Search only the candidates that can affect funding.
+fn waterbend_minimum(
+    payment: &PaymentWindow<'_>, candidates: &[ObjectRef], maximum: u16, funding: &[FundingGroup],
+) -> Result<Option<u16>, Error> {
+    fn possible(
+        payment: &PaymentWindow<'_>, choices: &[(usize, ObjectRef)], needed: usize,
+        chosen: &mut Vec<ObjectRef>, visits: &mut usize,
+    ) -> Result<bool, Error> {
+        *visits = visits.checked_sub(1).ok_or_else(|| Error::new(
+            ErrorCode::UnsupportedCapability, "Waterbend exceeded the ordered funding search bound",
+        ))?;
+        if needed == 0 { return Ok(payment.clone().with_waterbend(chosen)?.payable()); }
+        if needed > choices.len() { return Ok(false); }
+        for i in 0..=choices.len() - needed {
+            // Equal profiles differ only in which exact permanent is used.
+            // Skip permutations for feasibility, never for the player's choices.
+            if i > 0 && choices[i].0 == choices[i - 1].0 { continue; }
+            chosen.push(choices[i].1);
+            let found = possible(payment, &choices[i+1..], needed-1, chosen, visits)?;
+            chosen.pop();
+            if found { return Ok(true); }
+        }
+        Ok(false)
+    }
+    if payment.payable() { return Ok(Some(0)); }
+    let mut profiles = std::collections::BTreeMap::new();
+    let mut fuel = Vec::new();
+    let mut other = Vec::new();
+    for object in candidates {
+        if let Some(group) = funding.iter().find(|group| group.source == *object) {
+            let profile: Vec<_> = group.modes.iter()
+                .map(|step| (step.input, step.output_lots().collect::<Vec<_>>()))
+                .collect();
+            let ordinal = profiles.len();
+            let class = *profiles.entry(profile).or_insert(ordinal);
+            fuel.push((class, *object));
+        } else {
+            other.push(*object);
+        }
+    }
+    fuel.sort_unstable();
+    let mut budget = super::funding::MAX_ORDERED_VISITS;
+    for n in 1..=maximum {
+        let mut chosen: Vec<_> = other.iter().copied().take(usize::from(n)).collect();
+        if possible(payment, &fuel, usize::from(n) - chosen.len(), &mut chosen, &mut budget)? {
+            return Ok(Some(n));
+        }
+    }
+    Ok(None)
 }
 
 fn saddle_candidates(
@@ -799,12 +937,18 @@ fn battlefield_available(
 ) -> Result<bool, Error> {
     let loyalty = is_loyalty_ability(spec);
     if card.zone != Zone::Battlefield
-        || card.controller != player.id
+        || (card.controller != player.id && spec.access != ActivationAccess::BattlefieldAnyPlayer)
         || card.phased_out
         || card.face_down
         || (spec.cost.tap_source && card.tapped)
-        || (spec.cost.untap_source && !card.tapped)
+        || (spec.cost.untap_source && (!card.tapped
+            || crate::game::events::attached_untap_prohibited(state, catalog, card.reference())?))
     {
+        return Ok(false);
+    }
+    if spec.requirements.source_payment == Some(
+        crate::game::artifacts::activation_requirements::ActivationSourcePayment::PlaceMinusOneMinusOne,
+    ) && card.counters.get("-1/-1") == Some(&u32::MAX) {
         return Ok(false);
     }
     let self_loyalty_instant = loyalty
@@ -908,6 +1052,14 @@ fn battlefield_available(
             }
         }
     }
+    use crate::game::artifacts::activation_requirements::ActivationSourcePayment;
+    match spec.requirements.source_payment {
+        Some(ActivationSourcePayment::MillOne) if state.top_of_library(player.id).is_none() => return Ok(false),
+        Some(ActivationSourcePayment::HalfLifeUp) if !can_pay_life_with_catalog(
+            state, catalog, player.id, ActivationSourcePayment::half_life_up(player.life),
+        )? => return Ok(false),
+        _ => {}
+    }
     if spec.cost.life_payment > 0
         && (catalog.schema_version() < 6
             || !can_pay_life_with_catalog(state, catalog, player.id, spec.cost.life_payment).map_err(Error::from)?)
@@ -930,7 +1082,10 @@ fn battlefield_available(
             return Ok(false);
         }
     }
-    if (spec.cost.tap_source || spec.cost.untap_source) && def.has_type(CardType::Creature) {
+    if (spec.cost.tap_source || spec.cost.untap_source)
+        && crate::game::layers::current_characteristics(state, catalog, card.reference())?
+            .is_some_and(|facts| facts.has_type(CardType::Creature))
+    {
         let creature = effective_creature(state, catalog, card.reference())?.ok_or_else(|| {
             Error::new(ErrorCode::InvalidState, "Missing creature characteristics")
         })?;
@@ -957,7 +1112,7 @@ pub(super) fn available(
     ability: &crate::game::artifacts::AbilityId,
     context: Option<PriorityContext>,
 ) -> Result<bool, Error> {
-    if spec.access != ActivationAccess::BattlefieldController {
+    if !matches!(spec.access, ActivationAccess::BattlefieldController | ActivationAccess::BattlefieldAnyPlayer) {
         if !timing_permits(state, catalog, player.id, spec, false, context)? {
             return Ok(false);
         }
@@ -1059,6 +1214,41 @@ pub(super) fn available(
     battlefield_available(state, catalog, player, card, spec, ability, context)
 }
 
+/// Two integer lanes describe every split without enumerating O(X²) bundles.
+/// Their sum is the announced X, so no independently submitted cost can drift.
+fn storage_slot(color: ManaColor) -> &'static str {
+    ["storage_white", "storage_blue", "storage_black", "storage_red", "storage_green", "storage_colorless"][color.index()]
+}
+
+pub(super) fn is_storage_slot(id: &str) -> bool {
+    ManaColor::ALL[..5].iter().any(|color| storage_slot(*color) == id)
+}
+
+fn storage_range(color: ManaColor, maximum: u32) -> ChoiceSlot {
+    super::payment::number_range_slot(storage_slot(color).into(), 1, 0, maximum, Some(0))
+}
+
+fn storage_split(
+    pair: [ManaColor; 2],
+    available: u32,
+    selection: &Selection,
+    complete: bool,
+) -> Result<(ManaBundle, u32), Error> {
+    let mut bundle = [0; 6];
+    let mut remaining = available;
+    for color in pair {
+        match choice_values(selection, storage_slot(color)) {
+            [] if !complete => continue,
+            [ChoiceValue::Number { value }] if *value <= remaining => {
+                bundle[color.index()] = *value;
+                remaining -= *value;
+            }
+            _ => return Err(reject("Storage split exceeds the live counter count or lacks a color")),
+        }
+    }
+    Ok((bundle, remaining))
+}
+
 fn available_mana_modes(
     state: &State,
     catalog: &Catalog,
@@ -1133,6 +1323,26 @@ fn activation_mana_adjustment_factor(
                 }
             }
             Ok(names.len() as u64)
+        }
+        ActivationManaScaling::ControllerRadCounters => {
+            let count = state.player_counter(actor, &PlayerCounterName::rad()).map_err(Error::from)?;
+            Ok(u64::from(count))
+        }
+        ActivationManaScaling::ControllerModifiedCreatures => {
+            use crate::game::artifacts::{ControllerRelation, ObjectPredicate, ObjectStatePredicate};
+            // A completed characteristic record alone omits counters and attachments.
+            let query = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                state_predicate: Some(ObjectStatePredicate {
+                    modified: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            };
+            let objects = crate::game::layers::select_battlefield(state, catalog, &query, context)?;
+            Ok(objects.len() as u64)
         }
         ActivationManaScaling::MaxCreaturePower => {
             let mut max_power = 0i32;
@@ -1305,7 +1515,7 @@ fn activation_target_condition_matches(
     }
 }
 
-fn apply_global_activation_cost_modifiers(
+pub(crate) fn apply_global_activation_cost_modifiers(
     state: &State,
     catalog: &Catalog,
     actor: SeatId,
@@ -1567,7 +1777,8 @@ fn window_for_price<'a>(
             .with_snow(snow)
             .add_generic(extra_generic),
         discovered,
-        spec.cost.reserves_source().then_some(card.reference()),
+        (spec.cost.reserves_source() || spec.requirements.source_payment.is_some())
+            .then_some(card.reference()),
         catalog.schema_version() == 1,
     )
 }
@@ -1840,10 +2051,32 @@ fn available_price_slots(
     let x_min = costs.map_or(0, |cost| cost.x_min);
     if !has_price_options(spec) {
         let payment = window(state, player, catalog, card, spec, discovered)?;
+        if let Some(bound) = spec.requirements.waterbend {
+            let candidates = waterbend_candidates(
+                &CharacteristicRead::new(state, catalog), player.id, card.reference(), spec.cost.tap_source,
+            )?;
+            let maximum = bound.min(payment.generic_due()?).min(u16::try_from(candidates.len()).unwrap_or(u16::MAX));
+            let Some(minimum) = waterbend_minimum(&payment, &candidates, maximum, discovered)? else {
+                return Ok(None);
+            };
+            let mut slots = Vec::new();
+            if maximum > 0 {
+                slots.push(ChoiceSlot {
+                    id: WATERBEND_SLOT.into(), min: minimum, max: maximum,
+                    options: candidates.into_iter().map(|object| ChoiceValue::CostObject { object }).collect(),
+                });
+            }
+            slots.extend(payment.slots()?);
+            return Ok(Some(slots));
+        }
         if !payment.payable() {
             return Ok(None);
         }
         let mut slots = payment.slots()?;
+        if costs.is_some_and(|cost| cost.loyalty_x) {
+            let maximum = state.counter_kind_count(card.reference(), CounterKind::Loyalty)?;
+            slots.insert(0, super::declaration::numeric_slot(super::declaration::X_SLOT.into(), maximum));
+        }
         if x_units > 0 {
             let max_x = max_affordable_x(
                 state,
@@ -2024,7 +2257,26 @@ pub(super) fn quote_stack_payment(
             .and_then(|entry| entry.costs.as_ref()),
         _ => None,
     };
+    let mut split_updates = Vec::new();
+    if let ActivationResult::Mana(output) = &spec.result
+        && let Some(pair) = output.storage_pair()
+    {
+        let count = state.counter_kind_count(card.reference(), CounterKind::Storage)?;
+        let (bundle, remaining) = storage_split(pair, count, prefix, complete)?;
+        for color in pair {
+            let slot = storage_range(color, remaining + bundle[color.index()]);
+            if let Some(next) = required.iter_mut().find(|next| next.id == slot.id) {
+                *next = slot.clone();
+            }
+            split_updates.push(super::QuoteDomainUpdate::constrained(&slot));
+        }
+    }
     let terms = super::declaration::Terms::read(ability_costs, prefix, complete)?;
+    if ability_costs.is_some_and(|cost| cost.loyalty_x)
+        && terms.announced_x.unwrap_or(0) > state.counter_kind_count(card.reference(), CounterKind::Loyalty)?
+    {
+        return Err(reject("Announced X exceeds source loyalty"));
+    }
     let x_units = ability_costs.map_or(0, |cost| cost.x_units);
     let extra_generic = if x_units > 0 {
         i64::from(terms.announced_x.unwrap_or(0)).saturating_mul(i64::from(x_units))
@@ -2046,7 +2298,7 @@ pub(super) fn quote_stack_payment(
             _ => None,
         })
         .collect();
-    window_for_price(
+    let payment = window_for_price(
         state,
         player,
         catalog,
@@ -2057,8 +2309,19 @@ pub(super) fn quote_stack_payment(
         extra_generic,
         Some(&declared_targets),
         discovered,
-    )?
-    .quote(prefix, &offer.choices, required, complete)
+    )?;
+    let payment = if spec.requirements.waterbend.is_some() {
+        let taps = selected_waterbend(state, catalog, player.id, card.reference(), spec, prefix)?;
+        if required.iter().any(|slot| slot.id == WATERBEND_SLOT) {
+            return Ok(super::PaymentQuote {
+                next: required, can_finish: false, price: None, updates: Vec::new(),
+            });
+        }
+        payment.with_waterbend(&taps)?
+    } else { payment };
+    let mut quote = payment.quote(prefix, &offer.choices, required, complete)?;
+    quote.updates.extend(split_updates);
+    Ok(quote)
 }
 
 pub(super) fn offer_choices(
@@ -2091,7 +2354,10 @@ pub(super) fn offer_choices(
                 return Ok(None);
             }
             let mut choices = Vec::new();
-            if crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output) {
+            if let Some(pair) = output.storage_pair() {
+                let count = state.counter_kind_count(card.reference(), CounterKind::Storage)?;
+                choices.extend(pair.map(|color| storage_range(color, count)));
+            } else if crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output) {
                 if !matches!(
                     output.bound_color_domain(),
                     Some(crate::game::artifacts::activation::ManaColorDomain::FixedColors(colors))
@@ -2151,7 +2417,7 @@ pub(super) fn offer_choices(
             Ok(Some(choices))
         }
         ActivationResult::Stack => {
-            let Some(payment) = available_price_slots(
+            let Some(mut payment) = available_price_slots(
                 state,
                 player,
                 catalog,
@@ -2164,10 +2430,40 @@ pub(super) fn offer_choices(
                 return Ok(None);
             };
             let context = TargetContext::announcing(player.id, card.reference());
-            let Some(mut choices) = modal_targets::offer_ability_targets(frame, context, ability)?
-            else {
-                return Ok(None);
+            let mut choices = if ability.costs.as_ref().is_some_and(|price| price.loyalty_x)
+                && !ability.target_groups.is_empty()
+            {
+                use crate::game::artifacts::action_targets::TargetCount;
+                let [group] = ability.target_groups.as_slice() else {
+                    return Err(reject("Loyalty X requires exactly one target group"));
+                };
+                if !matches!(group.count, TargetCount::AnnouncedX { minimum:0, coefficient:1, up_to:false }) {
+                    return Err(reject("Loyalty X requires an exact target count"));
+                }
+                // The initial domain is the union of all affordable X values.
+                // The quote, declaration and restore retain the exact X group.
+                let mut domain = group.clone();
+                domain.count = TargetCount::UpTo(u16::MAX);
+                let Some(mut slots) = super::grouped_targets::group_slots(frame, context, None, &[domain])?
+                else { return Ok(None) };
+                let [target] = slots.as_mut_slice() else { return Err(reject("Invalid loyalty target domain")) };
+                let maximum = state.counter_kind_count(card.reference(), CounterKind::Loyalty)?
+                    .min(u32::from(target.max));
+                target.max = maximum as u16;
+                let x_slot = payment.iter_mut().find(|slot| slot.id == super::declaration::X_SLOT)
+                    .ok_or_else(|| reject("Missing loyalty X choice"))?;
+                *x_slot = super::declaration::numeric_slot(super::declaration::X_SLOT.into(), maximum);
+                slots
+            } else {
+                let Some(slots) = modal_targets::offer_ability_targets(frame, context, ability)?
+                else { return Ok(None) };
+                slots
             };
+            if !super::targets::restrict_affordable_x_targets(
+                frame, &ability.targets, &payment, &mut choices,
+            )? {
+                return Ok(None);
+            }
             let mut payment = payment;
             if modal_targets::exact_x_destroy_group(ability).is_some() {
                 let [targets] = choices.as_slice() else { return Ok(None) };
@@ -2253,6 +2549,8 @@ pub(super) fn offer_choices(
 }
 
 struct CommittedStackSourceCosts {
+    payer_cost: Option<crate::game::artifacts::activation_requirements::PayerCostReceipt>,
+    waterbend: Option<crate::game::artifacts::cost::WaterbendPayment>,
     spent: ManaBundle,
     payment_sources: Vec<SpentManaPortion>,
     spent_sources: Vec<SpentManaPortion>,
@@ -2315,6 +2613,54 @@ fn activate_mana(
             "Mana abilities with X costs are not supported",
         ));
     }
+    if spec.access == ActivationAccess::HandOwner && spec.cost.exile_source {
+        use crate::game::events;
+        let ManaOutput::FixedBundle(bundle) = output else {
+            return Err(reject("hand exile requires a fixed output"));
+        };
+        if catalog.schema_version() < 6 || !other_zone_available(player, card, spec.access)
+            || !spec.requirements.is_empty() || !selection.choices.is_empty()
+            || !ability.targets.is_empty() || !ability.target_groups.is_empty()
+            || !ability.instructions.is_empty() || !ability.modes.is_empty()
+            || !matches!(&ability.kind, AbilityKind::Activated { activation } if activation == spec)
+            || !matches!(&spec.result, ActivationResult::Mana(actual) if actual == output)
+            || spec.validate_for_version(ability.costs.as_ref(), catalog.schema_version()).is_err()
+            || !pool_accepts(player, *bundle)
+        {
+            return Err(reject("invalid hand exile mana payment"));
+        }
+        let snow = definition(catalog, card)?.snow;
+        let payment = commit_source_departure(
+            state, catalog, actor, source, ability, spec, &DepartureDemand::default(),
+        )?.ok_or_else(|| reject("hand exile mana lacks a paid departure"))?;
+        let paid = events::paid_departure(
+            state, source, payment.departure_event, actor, &ability.id,
+            CostSlotId::SOURCE, PaidDepartureKind::Exile,
+        )?;
+        if paid.before.origin != Zone::Hand || paid.before.owner != actor
+            || paid.destination != Zone::Exile || state.object(paid.arrival)?.zone != Zone::Exile
+        {
+            return Err(reject("hand exile mana did not exile the paid incarnation"));
+        }
+        // The private card becomes public through its paid exile. Preserve its
+        // pre-payment identity in both the mana lot and the caused event.
+        let first = state.mana_source_lots(actor)?.len();
+        state.clear_mana_reversibility(actor)?;
+        state.add_mana(actor, *bundle)?;
+        state.record_mana_lot(actor, ManaSourceLot {
+            source, bundle:*bundle, restriction:None, reversible:None, snow,
+            production_event:None, retain_until:None,
+        })?;
+        let event = events::emit_caused(state, payment.departure_event, EventKind::ManaProduced {
+            seat:actor, source, ability:ability.id.clone(), bundle:*bundle,
+            input_spent:None, restriction:None, snow, treasure:false,
+        })?;
+        state.bind_mana_production_events(actor, first, &[event])?;
+        return Ok(ActionOutcome {
+            stack:None, provisional_cast:None, events:Vec::new(), paid_cost:None,
+            pending_land:None, note:None,
+        });
+    }
     let has_exhaust_once = has_exhaust_once_limit(spec);
     if has_exhaust_once
         && !exhaust_activation_permitted(state, catalog.schema_version(), source, &ability.id, spec)
@@ -2327,7 +2673,11 @@ fn activate_mana(
     }
     let paid_sacrifice_mana =
         crate::game::events::scalar_mana::is_paid_sacrifice_mana_output(output);
-    let preselected_mode = if paid_sacrifice_mana {
+    let preselected_mode = if let Some(pair) = output.storage_pair() {
+        let count = state.counter_kind_count(source, CounterKind::Storage)?;
+        let (bundle, _) = storage_split(pair, count, selection, true)?;
+        Some((ManaModeId::Bundle(bundle), bundle))
+    } else if paid_sacrifice_mana {
         None
     } else {
         let modes = available_mana_modes(state, catalog, player, source, output)?;
@@ -2547,6 +2897,61 @@ fn declare_stack_targets_and_costs(
     Ok((targets, modes, declaration))
 }
 
+fn pay_payer_cost(
+    state: &mut State, catalog: &Catalog, actor: SeatId, source: ObjectRef, ability: &AbilityDefinition,
+    spec: &ActivationSpec, locked_life: i32,
+) -> Result<Option<crate::game::artifacts::activation_requirements::PayerCostReceipt>, Error> {
+    use crate::game::artifacts::activation_requirements::{ActivationSourcePayment as Price, PayerCostReceipt as Paid};
+    use crate::game::events;
+    let receipt = match spec.requirements.source_payment {
+        Some(Price::HalfLifeUp) => {
+            let amount = Price::half_life_up(locked_life);
+            let paid = if amount == 0 { None } else {
+                Some(pay_activation_life(state, catalog, actor, source, &ability.id, amount)?)
+            };
+            Paid::HalfLifeUp { basis: locked_life, paid }
+        }
+        Some(Price::DiscardHand) => {
+            let hand = state.objects_in(actor, Zone::Hand);
+            let count = u16::try_from(hand.len()).map_err(|_| reject("Hand exceeds paid occurrence bound"))?;
+            let mut moves = Vec::with_capacity(hand.len());
+            for (index, &id) in hand.iter().enumerate() {
+                let card = state.card(id).ok_or_else(|| reject("Missing discard source"))?;
+                if card.owner != actor || card.zone != Zone::Hand { return Err(reject("Stale discard source")); }
+                let movement = ZoneProposal::for_object(state, card.reference(), Zone::Graveyard, None)?
+                    .with_discard_actor(actor)?;
+                moves.push((movement, DepartureCause::SelectedPaidCost {
+                    payer: actor, ability: ability.id.clone(), cost_slot: CostSlotId::DISCARD_HAND,
+                    occurrence: index as u16, operation: PaidDepartureKind::Discard,
+                }, DepartureDemand::default()));
+            }
+            let batch = if moves.is_empty() { None } else {
+                let arrivals = events::move_zones_for_cost(state,catalog,moves)?;
+                if arrivals.len() != usize::from(count) { return Err(reject("Incomplete hand payment")); }
+                events::publish_effect_discard(state,catalog,actor,actor,&arrivals,None)?
+            };
+            Paid::DiscardHand { count, batch }
+        }
+        Some(Price::MillOne) => {
+            let top = state.top_of_library(actor).ok_or_else(|| reject("Mill payment requires one card"))?;
+            let movement = ZoneProposal::for_object(state,top,Zone::Graveyard,None)?;
+            let events::ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+                state,catalog,vec![movement],events::ZoneOptions { milled:true, ..Default::default() },
+            )? else { return Err(reject("Mill payment requires an unresolved replacement choice")); };
+            let arrivals = events::commit_zone_change(state,catalog,draft)?;
+            let [arrival] = arrivals.as_slice() else { return Err(reject("Missing mill payment")); };
+            if arrival.previous != top { return Err(reject("Mill payment changed its subject")); }
+            let action = events::publish_library_result(state,catalog,events::CommittedLibraryAction {
+                actor, library_owner:actor, cause:Some(arrival.event),
+                kind:events::LibraryActionKind::Mill { requested:1, milled:u32::from(arrival.destination == Zone::Graveyard) },
+            })?;
+            Paid::MillOne { action }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(receipt))
+}
+
 fn commit_stack_source_costs(
     state: &mut State,
     catalog: &Catalog,
@@ -2558,6 +2963,9 @@ fn commit_stack_source_costs(
     declared_targets: &[crate::game::wire::Target],
     selection: &Selection,
 ) -> Result<CommittedStackSourceCosts, Error> {
+    if spec.cost.untap_source && crate::game::events::attached_untap_prohibited(state, catalog, source)? {
+        return Err(reject("Activation source cannot become untapped"));
+    }
     let player = live_player(state, actor)?;
     let card = state
         .object(source)
@@ -2566,6 +2974,13 @@ fn commit_stack_source_costs(
     let price = selected_price(state, catalog, spec, player, selection)?;
     let mana = resolve_price_mana(spec, &price);
     let snow = price.map_or(0, |option| option.snow);
+    let loyalty_x = if ability.costs.as_ref().is_some_and(|cost| cost.loyalty_x) {
+        let x = announced_x.ok_or_else(|| reject("Missing loyalty announcement"))?;
+        if spec.cost.loyalty_delta != Some(0) || x > state.counter_kind_count(source, CounterKind::Loyalty)? {
+            return Err(reject("Invalid loyalty X payment"));
+        }
+        Some(x)
+    } else { None };
     let extra_generic = match (ability.costs.as_ref().map_or(0, |c| c.x_units), announced_x) {
         (x_units, Some(x)) if x_units > 0 => i64::from(x).saturating_mul(i64::from(x_units)),
         _ => 0,
@@ -2577,7 +2992,7 @@ fn commit_stack_source_costs(
             _ => None,
         })
         .collect();
-    let plan = window_for_price(
+    let window = window_for_price(
         state,
         player,
         catalog,
@@ -2588,8 +3003,16 @@ fn commit_stack_source_costs(
         extra_generic,
         Some(&target_objects),
         &funding,
-    )?
-    .plan(selection)?;
+    )?;
+    let taps = selected_waterbend(state, catalog, actor, source, spec, selection)?;
+    let locked_life = player.life;
+    let mut waterbend = None;
+    let plan = if spec.requirements.waterbend.is_some() {
+        waterbend = Some(crate::game::artifacts::cost::WaterbendPayment {
+            adjusted_generic: window.generic_due()?, taps: Vec::new(),
+        });
+        window.with_waterbend(&taps)?.plan(selection)?
+    } else { window.plan(selection)? };
     state.clear_mana_reversibility(actor).map_err(Error::from)?;
     if spec.cost.tap_source {
         state.set_tapped(source, true).map_err(Error::from)?;
@@ -2598,6 +3021,17 @@ fn commit_stack_source_costs(
         state.set_tapped(source, false).map_err(Error::from)?;
     }
     let payment = commit_payment_with_receipt(state, catalog, actor, plan)?;
+    let payer_cost = pay_payer_cost(state, catalog, actor, source, ability, spec, locked_life)?;
+    if let Some(receipt) = &mut waterbend {
+        if selected_waterbend(state, catalog, actor, source, spec, selection)? != taps {
+            return Err(reject("Waterbend payment changed during funding"));
+        }
+        for (index, object) in taps.into_iter().enumerate() {
+            let occurrence = u16::try_from(index).map_err(|_| reject("Waterbend count overflow"))?;
+            let event = pay_selected_tap(state, catalog, object, actor, &ability.id, CostSlotId::WATERBEND, occurrence)?;
+            receipt.taps.push((object, event));
+        }
+    }
     let spent = payment.amounts;
     let spent_sources = if super::uses_native_mana_receipts(state) {
         payment.sources.clone()
@@ -2686,8 +3120,8 @@ fn commit_stack_source_costs(
         spec.requirements.source_counter,
     )?;
     if let Some(delta) = spec.cost.loyalty_delta {
-        if delta < 0 {
-            let amount = delta.unsigned_abs();
+        if delta < 0 || loyalty_x.is_some_and(|x| x != 0) {
+            let amount = loyalty_x.unwrap_or_else(|| delta.unsigned_abs());
             let exact = prepare_counter_payment(
                 state,
                 &PaidCounterRemoval {
@@ -2699,7 +3133,11 @@ fn commit_stack_source_costs(
                     amount,
                 },
             )?;
-            let results = commit_counters(state, exact)?;
+            let results = if loyalty_x.is_some() {
+                crate::game::events::commit_counters_with_catalog(state, catalog, exact)?
+            } else {
+                commit_counters(state, exact)?
+            };
             let [actual] = results.as_slice() else {
                 return Err(Error::new(
                     ErrorCode::InvalidState,
@@ -2726,7 +3164,7 @@ fn commit_stack_source_costs(
                 }],
                 Some(actor),
             )?;
-            commit_counters(state, prepared)?;
+            crate::game::events::commit_counters_recording_types(state, Some(catalog), prepared)?;
         }
     }
     let is_battlefield_loyalty =
@@ -2745,12 +3183,15 @@ fn commit_stack_source_costs(
         is_battlefield_loyalty,
         loyalty_cap,
     )?;
-    if catalog.schema_version() >= 3 && spec.access == ActivationAccess::BattlefieldController {
+    if catalog.schema_version() >= 3 && matches!(spec.access,
+        ActivationAccess::BattlefieldController | ActivationAccess::BattlefieldAnyPlayer) {
         state
             .mark_permanent_activation(source)
             .map_err(Error::from)?;
     }
     Ok(CommittedStackSourceCosts {
+        payer_cost,
+        waterbend,
         spent,
         payment_sources: payment.sources,
         spent_sources,
@@ -2798,7 +3239,9 @@ fn commit_source_departure(
     let discarding = spec.cost.discard_source;
     let exiling = spec.cost.exile_source;
     let sacrificing = spec.cost.sacrifice_source;
-    if !sacrificing && !exiling && !cycling && !discarding {
+    use crate::game::artifacts::activation_requirements::ActivationSourcePayment;
+    let returning = spec.requirements.source_payment == Some(ActivationSourcePayment::ReturnToOwnerHand);
+    if !returning && !sacrificing && !exiling && !cycling && !discarding {
         return Ok(None);
     }
     if discarding {
@@ -2849,7 +3292,9 @@ fn commit_source_departure(
             ));
         }
     }
-    let (destination, operation) = if cycling || discarding {
+    let (destination, operation) = if returning {
+        (Zone::Hand, PaidDepartureKind::ReturnToOwnerHand)
+    } else if cycling || discarding {
         (Zone::Graveyard, PaidDepartureKind::Discard)
     } else if exiling {
         (Zone::Exile, PaidDepartureKind::Exile)
@@ -2888,7 +3333,10 @@ fn build_activation_events(
     source: ObjectRef,
     ability_id: &crate::game::artifacts::AbilityId,
     cycling: bool,
+    payer_cost: Option<crate::game::artifacts::activation_requirements::PayerCostReceipt>,
     source_payment: Option<PaidObjectCost>,
+    waterbend: Option<crate::game::artifacts::cost::WaterbendPayment>,
+    loyalty_x: Option<u32>,
     targets: &[crate::game::wire::Target],
     spent: ManaBundle,
     spent_sources: Vec<SpentManaPortion>,
@@ -2905,6 +3353,10 @@ fn build_activation_events(
         });
     }
     events.push(EventKind::AbilityActivated {
+        payer_cost,
+        permanent_types: Vec::new(),
+        waterbend,
+        loyalty_x,
         seat: actor,
         source,
         ability: ability_id.clone(),
@@ -2926,7 +3378,7 @@ fn activate_stack(
     selection: &Selection,
 ) -> Result<ActionOutcome, Error> {
     let note = super::submitted_stack_note(state, actor, selection)?;
-    let (targets, modes, declaration) =
+    let (targets, modes, mut declaration) =
         declare_stack_targets_and_costs(state, catalog, actor, source, ability, selection)?;
     super::object_payment::ensure_random_discard_available(
         state,
@@ -2945,9 +3397,33 @@ fn activate_stack(
         &targets,
         selection,
     )?;
+    declaration.waterbend = source_costs.waterbend;
+    declaration.payer_cost = source_costs.payer_cost;
     let source_damage =
         resolve_damage_source_witness(state, catalog, source, ability, &modes)?;
     let demand = DepartureDemand {
+        counters: ability.target_groups.iter().any(|group|
+            group.count == crate::game::artifacts::action_targets::TargetCount::UpToSourceVerse)
+            || matches!(ability.instructions.as_slice(), [
+            crate::game::artifacts::Operation::InspectHandAndAct {
+                action: crate::game::artifacts::instruction::HandInspectionAction::DiscardUpToVerse,
+                ..
+            }
+        ])
+            || (spec.cost.sacrifice_source && ability.instructions.iter().any(|op| {
+            use crate::game::artifacts::instruction::SweepManaValue;
+            matches!(op, crate::game::artifacts::Operation::DestroyByManaValue {
+                bound: SweepManaValue::ChargeCounters | SweepManaValue::FuseCounters, ..
+            })
+        })),
+        attachments: spec.requirements.source_payment == Some(
+            crate::game::artifacts::activation_requirements::ActivationSourcePayment::ReturnToOwnerHand
+        ) && ability.instructions.iter().any(|op| matches!(op,
+            crate::game::artifacts::Operation::AddCountersToAttached {
+                target: crate::game::artifacts::instruction::SourceAttachmentRelation::EnchantedObject,
+                ..
+            }
+        )),
         damage: source_damage.is_some(),
         effective: catalog.schema_version() >= 4
             && (!targets.is_empty() || spec.cost.discard_source),
@@ -2961,6 +3437,36 @@ fn activate_stack(
         ability,
         &declaration,
     )?;
+    if spec.requirements.source_payment
+        == Some(crate::game::artifacts::activation_requirements::ActivationSourcePayment::Exert)
+    {
+        state.exert_permanent(source).map_err(Error::from)?;
+        crate::game::events::publish_exerted(state, catalog, source, &ability.id)
+            .map_err(Error::from)?
+            .ok_or_else(|| reject("Exert payment requires a live battlefield source"))?;
+    }
+    if spec.requirements.source_payment == Some(
+        crate::game::artifacts::activation_requirements::ActivationSourcePayment::PlaceMinusOneMinusOne,
+    ) {
+        // This mandatory self price has no object selector. It is paid even
+        // when the permanent is untapped. UntapSource resolves on the stack.
+        let subject = state.object(source).map_err(Error::from)?;
+        if subject.controller != actor || subject.face_down || !state.player(actor)?.in_game {
+            return Err(reject("Source counter payment requires its exact controlled permanent"));
+        }
+        let prepared = prepare_resolved_counters_with_actor(
+            state,
+            vec![ResolvedCounterLeg {
+                object: source,
+                counter: CounterKind::MinusOneMinusOne,
+                direction: CounterDirection::Place,
+                amount: 1,
+                cause: None,
+            }],
+            Some(actor),
+        )?;
+        crate::game::events::commit_counters_with_catalog(state, catalog, prepared)?;
+    }
     let source_payment =
         commit_source_departure(state, catalog, actor, source, ability, spec, &demand)?;
     let objects =
@@ -2991,7 +3497,11 @@ fn activate_stack(
         source,
         &ability.id,
         spec.access == ActivationAccess::CyclingHand,
+        source_costs.payer_cost,
         source_payment,
+        paid_cost.as_ref().and_then(|paid| paid.declaration.waterbend.clone()),
+        paid_cost.as_ref().filter(|_| ability.costs.as_ref().is_some_and(|cost| cost.loyalty_x))
+            .and_then(|paid| paid.declaration.announced_x),
         &targets,
         source_costs.spent,
         source_costs.spent_sources,
@@ -3452,6 +3962,113 @@ mod tests {
             result: ActivationResult::Stack,
             spend_restriction: None,
             requirements: crate::game::artifacts::activation_requirements::ActivationRequirements::default(),
+        }
+    }
+
+    #[test]
+    fn battlefield_source_payment_rejects_zone_conflicts_and_old_versions() {
+        use crate::game::artifacts::activation_requirements::ActivationSourcePayment;
+        for price in [ActivationSourcePayment::Exert, ActivationSourcePayment::ReturnToOwnerHand] {
+            let mut spec = loyalty_spec(0);
+            spec.cost.loyalty_delta = None;
+            spec.timing = ActivationTiming::Priority;
+            spec.requirements.source_payment = Some(price);
+            assert_eq!(spec.validate_for_version(None, 6).is_ok(), price == ActivationSourcePayment::ReturnToOwnerHand);
+            spec.cost.tap_source = true;
+            spec.validate_for_version(None, 6).unwrap();
+            assert!(spec.validate_for_version(None, 5).is_err());
+            let encoded = serde_json::to_value(&spec).unwrap();
+            assert_eq!(serde_json::from_value::<ActivationSpec>(encoded).unwrap(), spec);
+            spec.cost.sacrifice_source = true;
+            assert!(spec.validate_for_version(None, 6).is_err());
+            spec.cost.sacrifice_source = false;
+            spec.access = ActivationAccess::HandOwner;
+            assert!(spec.validate_for_version(None, 6).is_err());
+        }
+    }
+
+    #[test]
+    fn storage_split_lanes_bind_x_without_overflow() {
+        use crate::game::wire::ChoiceInput;
+        for pair in [
+            [ManaColor::White, ManaColor::Blue], [ManaColor::Blue, ManaColor::Black],
+            [ManaColor::Black, ManaColor::Red], [ManaColor::Red, ManaColor::Green],
+            [ManaColor::White, ManaColor::Green],
+        ] {
+            let select = |one, two| Selection { choices: pair.into_iter().zip([one, two])
+                .map(|(color, value)| ChoiceInput { slot: storage_slot(color).into(), values: vec![ChoiceValue::Number { value }] }).collect() };
+            let (bundle, left) = storage_split(pair, 5, &select(2, 1), true).unwrap();
+            assert_eq!((bundle[pair[0].index()], bundle[pair[1].index()], left), (2, 1, 2));
+            assert!(storage_split(pair, 0, &select(0, 0), true).is_ok());
+            assert!(storage_split(pair, 2, &select(2, 1), true).is_err());
+            assert!(storage_split(pair, u32::MAX, &select(u32::MAX, 1), true).is_err());
+            assert!(storage_split(pair, 1, &Selection::default(), true).is_err());
+        }
+    }
+
+    #[test]
+    fn loyalty_x_pays_the_announced_value_and_rejects_stale_counts() {
+        use crate::game::artifacts::{CostSpec, fixture_ability, fixture_catalog_v6};
+        use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        use crate::game::artifacts::recipient::{DamageBatch, RecipientRef};
+        use crate::game::artifacts::{ObjectPredicate, Operation};
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+        use crate::game::wire::ChoiceInput;
+        let id = "95000000-0000-0000-0000-000000000099";
+        let spec = loyalty_spec(0);
+        let cost = CostSpec { loyalty_x: true, ..Default::default() };
+        spec.validate_for_version(Some(&cost), 6).unwrap();
+        assert!(spec.validate_for_version(Some(&cost), 5).is_err());
+        assert!(loyalty_spec(-1).validate_for_version(Some(&cost), 6).is_err());
+        assert!(CostSpec { x_units: 1, ..cost.clone() }.validate_for_activation().is_err());
+        assert!(cost.validate().is_err());
+        let mut ability = fixture_ability(
+            format!("{id}:loyalty-x"), AbilityKind::Activated { activation: spec.clone() },
+            vec![], vec![Operation::DamageBatch { batch: DamageBatch {
+                amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                recipients: vec![RecipientRef::Battlefield { predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                }}],
+            }}],
+        );
+        ability.costs = Some(cost.clone());
+        let mut def = source_payment_fixture(id, &ability);
+        def.card_types = vec![CardType::Planeswalker];
+        def.subtypes.clear();
+        def.power = None;
+        def.toughness = None;
+        let catalog = fixture_catalog_v6(vec![def]).unwrap();
+        let actor = SeatId(0);
+        let mut state = State::empty(
+            "loyalty-x".into(), 1, actor, GameConfig::default(), [("p0".into(),20),("p1".into(),20)],
+        ).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        let source = state.insert_card(FixtureCard {
+            definition:id.into(), owner:actor, controller:actor, zone:Zone::Battlefield, tapped:false, commander:false,
+        }, ObjectKind::Card).unwrap();
+        state.add_counters(source, "loyalty", 3).unwrap();
+        let select = |value| Selection { choices:vec![ChoiceInput {
+            slot:super::super::declaration::X_SLOT.into(), values:vec![ChoiceValue::Number { value }],
+        }] };
+        let offer = available_price_slots(
+            &state,state.player(actor).unwrap(),&catalog,state.object(source).unwrap(),&spec,Some(&cost),&[],
+        ).unwrap().unwrap();
+        assert!(matches!(offer[0].options.as_slice(),[ChoiceValue::NumberRange { minimum:0,maximum:3,.. }]));
+        for bad in [Selection::default(), select(4)] {
+            assert!(activate_stack(&mut state,&catalog,actor,source,id.into(),&ability,&spec,&bad).is_err());
+            assert_eq!(state.counter_kind_count(source,CounterKind::Loyalty).unwrap(),3);
+        }
+        for x in [0,1,3] {
+            let mut branch = state.clone();
+            let outcome = activate_stack(&mut branch,&catalog,actor,source,id.into(),&ability,&spec,&select(x)).unwrap();
+            assert_eq!(branch.counter_kind_count(source,CounterKind::Loyalty).unwrap(),3-x);
+            let paid = outcome.paid_cost.unwrap();
+            assert_eq!(paid.declaration.announced_x,Some(x));
+            assert_eq!(paid.counter.map(|receipt|receipt.amount),(x>0).then_some(x));
+            assert_eq!(paid.mana_spent,[0;6]);
+            assert!(matches!(outcome.events.as_slice(),[EventKind::AbilityActivated { loyalty_x: Some(amount),.. }] if *amount == x));
         }
     }
 
@@ -4178,6 +4795,21 @@ mod tests {
             );
         }
 
+        // A fixed replacement suppresses printed mana and synthesizes just the
+        // new intrinsic ability. Restore the original land before testing additions.
+        crate::game::layers::set_basic_land_type_until_end_of_turn(
+            &mut state, &v6, &[a_forest], BasicLandType::Island,
+        ).unwrap();
+        {
+            let frame = CharacteristicRead::new(&state, &v6);
+            let forest = state.object(a_forest).unwrap();
+            let mana = synthesized_intrinsic_mana_abilities(&frame, forest).unwrap();
+            assert_eq!(mana.len(), 1);
+            assert_eq!(mana[0].id, intrinsic_mana_ability_id(&forest.definition, BasicLandType::Island));
+            assert!(active_source_abilities(&frame, a_forest).unwrap().is_none());
+        }
+        crate::game::layers::expire_end_of_turn(&mut state);
+
         // Stormtide Leviathan grants Island to all lands; Wastes synthesizes {T}: Add {U}.
         let a_stormtide = insert_bf(&mut state, stormtide_id, SeatId(0));
         let island_id = intrinsic_mana_ability_id(wastes_id, BasicLandType::Island);
@@ -4540,46 +5172,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn hand_discard_source_moves_to_graveyard_without_cycling_or_repeat() {
-        use crate::game::artifacts::{
-            CardDefinition, CardProvenance, fixture_ability, fixture_catalog, fixture_catalog_v6,
-        };
-        use crate::game::events::paid_departure;
-        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
-
-        let card_id = "95000000-0000-0000-0000-000000000099";
-        let spec = ActivationSpec {
-            access: ActivationAccess::HandOwner,
-            timing: ActivationTiming::Priority,
-            cost: ActivationCost {
-                mana: zero_mana(),
-                tap_source: false,
-                untap_source: false,
-                sacrifice_source: false,
-                exile_source: false,
-                discard_source: true,
-                life_payment: 0,
-                loyalty_delta: None,
-                crew_power: None,
-                energy_payment: 0,
-                selected_cost: None,
-                station: None,
-            },
-            result: ActivationResult::Stack,
-            spend_restriction: None,
-            requirements: ActivationRequirements::default(),
-        };
-        assert!(spec.validate_for_version(None, 6).is_ok());
-        let ability = fixture_ability(
-            format!("{card_id}:hand-discard"),
-            AbilityKind::Activated {
-                activation: spec.clone(),
-            },
-            Vec::new(),
-            vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
-        );
-        let def = CardDefinition {
+    fn source_payment_fixture(
+        card_id: &str,
+        ability: &AbilityDefinition,
+    ) -> crate::game::artifacts::CardDefinition {
+        use crate::game::artifacts::{CardDefinition, CardProvenance, fixture_ability};
+        CardDefinition {
             layout: Default::default(),
             secondary_face: None,
             id: card_id.into(),
@@ -4617,7 +5215,412 @@ mod tests {
                 commander_legal: true,
             },
             saga_final_chapter: None,
+        }
+    }
+
+    #[test]
+    fn verse_target_limit_precedes_payment_and_rejects_excess_without_spending() {
+        use crate::game::artifacts::{ObjectPredicate, Operation, fixture_ability, fixture_catalog_v6};
+        use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId, TargetRequirement};
+        use crate::game::artifacts::recipient::RegenerationPolicy;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+        use crate::game::wire::{ChoiceInput, ChoiceValue, Target};
+        let id = "95000000-0000-0000-0000-000000000099";
+        let mut spec = loyalty_spec(0);
+        spec.cost.loyalty_delta = None;
+        spec.cost.sacrifice_source = true;
+        spec.cost.mana.generic = 1;
+        spec.cost.mana.colored[ManaColor::Black.index()] = 1;
+        spec.timing = ActivationTiming::Priority;
+        let mut ability = fixture_ability(format!("{id}:verse"), AbilityKind::Activated {
+            activation:spec.clone(),
+        }, vec![], vec![Operation::DestroyTargets {
+            targets:vec![], announced_target_count:true, regeneration:RegenerationPolicy::Prohibited,
+        }]);
+        ability.target_groups.push(TargetGroup::new(TargetGroupId(0),TargetRequirement::Object {
+            predicate:ObjectPredicate {
+                zones:vec![Zone::Battlefield], types_any:vec![CardType::Creature],
+                colors_none:vec![ManaColor::Black], ..Default::default()
+            },
+        }, TargetCount::UpToSourceVerse));
+        let mut definition = source_payment_fixture(id,&ability);
+        definition.color_identity = vec![ManaColor::Black, ManaColor::Red];
+        let catalog = fixture_catalog_v6(vec![definition]).unwrap();
+        let actor = SeatId(0);
+        let mut state = State::empty("verse-limits".into(), 1, actor, GameConfig::default(),
+            [("p0".into(),20), ("p1".into(),20)]).unwrap();
+        let mut insert = |seat| state.insert_card(FixtureCard {
+            definition:id.into(), owner:seat, controller:seat, zone:Zone::Battlefield,
+            tapped:false, commander:false,
+        },ObjectKind::Card).unwrap();
+        let source = insert(actor);
+        let first = insert(SeatId(1));
+        let second = insert(SeatId(1));
+        let maximum = |state: &State| {
+            let frame = CharacteristicRead::new(state,&catalog);
+            let offers = modal_targets::offer_ability_targets(
+                &frame, TargetContext::announcing(actor,source), &ability,
+            ).unwrap().unwrap();
+            assert_eq!(offers[0].min,0);
+            offers[0].max
         };
+        assert_eq!(maximum(&state),0);
+        state.add_counters(source,"verse",1).unwrap();
+        assert_eq!(maximum(&state),1);
+        state.set_mana(actor,[0,0,1,0,0,1]).unwrap();
+        let submit = |state: &mut State, selected: &[ObjectRef]| {
+            let selection = Selection { choices:vec![ChoiceInput {
+                slot:"target_group_0".into(),
+                values:selected.iter().map(|&object| ChoiceValue::Target {
+                    target:Target::Object {object}
+                }).collect()
+            }] };
+            activate_stack(state,&catalog,actor,source,id.into(),&ability,&spec,&selection)
+        };
+        let before = state.clone();
+        assert!(submit(&mut state,&[first,second]).is_err());
+        assert_eq!(state,before);
+        state.add_counters(source,"verse",1).unwrap();
+        assert_eq!(maximum(&state),2);
+        assert!(submit(&mut state,&[first,first]).is_err());
+        let paid = submit(&mut state,&[first,second]).unwrap().paid_cost.unwrap();
+        assert_eq!(paid.declaration.target_groups[0].count,2);
+        assert_eq!(paid.declaration.announced_x,None);
+        assert_eq!(paid.mana_spent,[0,0,1,0,0,1]);
+        assert!(state.object(source).is_err());
+        let departure = crate::game::events::departure(&state,source).unwrap();
+        assert_eq!(departure.counters_before().unwrap().get("verse"),Some(&2));
+    }
+
+    #[test]
+    fn waterbend_reserves_the_source_and_pays_each_unit_once() {
+        use crate::game::artifacts::{fixture_ability, fixture_catalog_v6};
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+        use crate::game::wire::ChoiceInput;
+        let id = "95000000-0000-0000-0000-000000000099";
+        let mut spec = loyalty_spec(0);
+        spec.cost.loyalty_delta = None;
+        spec.cost.mana.generic = 2;
+        spec.timing = ActivationTiming::Priority;
+        spec.requirements.waterbend = Some(2);
+        let ability = fixture_ability(
+            format!("{id}:waterbend"), AbilityKind::Activated { activation: spec.clone() },
+            vec![], vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+        );
+        let catalog = fixture_catalog_v6(vec![source_payment_fixture(id, &ability)]).unwrap();
+        let mut state = State::empty(
+            "waterbend".into(), 1, SeatId(0), GameConfig::default(), [("p0".into(), 20), ("p1".into(), 20)],
+        ).unwrap();
+        let actor = SeatId(0);
+        let mut insert = |seat| state.insert_card(FixtureCard {
+            definition: id.into(), owner: seat, controller: seat, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        let source = insert(actor);
+        let second = insert(actor);
+        let opponent = insert(SeatId(1));
+        let select = |objects: &[ObjectRef]| Selection { choices: vec![ChoiceInput {
+            slot: WATERBEND_SLOT.into(),
+            values: objects.iter().map(|&object| ChoiceValue::CostObject { object }).collect(),
+        }] };
+        let offer = available_price_slots(
+            &state, state.player(actor).unwrap(), &catalog, state.object(source).unwrap(),
+            &spec, None, &[],
+        ).unwrap().unwrap();
+        assert_eq!((offer[0].min, offer[0].max), (2, 2));
+        let mut tapped_source = spec.clone();
+        tapped_source.cost.tap_source = true;
+        assert!(selected_waterbend(&state, &catalog, actor, source, &tapped_source, &select(&[source])).is_err());
+        assert!(available_price_slots(
+            &state, state.player(actor).unwrap(), &catalog, state.object(source).unwrap(),
+            &tapped_source, None, &[],
+        ).unwrap().is_none());
+        for bad in [select(&[source]), select(&[source,source]), select(&[source,opponent])] {
+            assert!(activate_stack(&mut state, &catalog, actor, source, id.into(), &ability, &spec, &bad).is_err());
+            assert!(!state.object(source).unwrap().tapped);
+        }
+        for (taps, mana) in [(vec![],2), (vec![second],1), (vec![source,second],0)] {
+            let mut branch = state.clone();
+            branch.set_mana(actor, [0,0,0,0,0,mana]).unwrap();
+            let result = activate_stack(&mut branch, &catalog, actor, source, id.into(), &ability, &spec, &select(&taps)).unwrap();
+            let paid = result.paid_cost.unwrap();
+            assert_eq!(paid.mana_spent, [0,0,0,0,0,mana]);
+            let receipt = paid.declaration.waterbend.unwrap();
+            assert!(matches!(result.events.as_slice(),
+                [EventKind::AbilityActivated { waterbend: Some(locked), .. }] if locked == &receipt
+            ));
+            assert_eq!(receipt.adjusted_generic, 2);
+            assert_eq!(receipt.taps.len(), taps.len());
+            for (index, (object,event)) in receipt.taps.into_iter().enumerate() {
+                assert_eq!(object, taps[index]);
+                assert!(branch.object(object).unwrap().tapped);
+                crate::game::events::validate_selected_tap_payment(
+                    &branch,event,object,actor,&ability.id,CostSlotId::WATERBEND,index as u16,
+                ).unwrap();
+            }
+            assert!(!branch.object(opponent).unwrap().tapped);
+        }
+    }
+
+    #[test]
+    fn source_counter_placement_cost_precedes_stack_untap_and_binds_controller() {
+        use crate::game::artifacts::{fixture_ability, fixture_catalog_v6, Operation};
+        use crate::game::artifacts::activation_requirements::ActivationSourcePayment;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+        let card_id = "95000000-0000-0000-0000-000000000081";
+        let mut spec = loyalty_spec(0);
+        spec.cost.loyalty_delta = None;
+        spec.timing = ActivationTiming::Priority;
+        spec.requirements.source_payment = Some(ActivationSourcePayment::PlaceMinusOneMinusOne);
+        spec.validate_for_version(None, 6).unwrap();
+        assert!(spec.validate_for_version(None, 5).is_err());
+        assert_eq!(serde_json::from_value::<ActivationSpec>(serde_json::to_value(&spec).unwrap()).unwrap(), spec);
+        let mut mixed = spec.clone();
+        mixed.cost.tap_source = true;
+        assert!(mixed.validate_for_version(None, 6).is_err());
+        mixed.cost.tap_source = false;
+        mixed.cost.mana.generic = 1;
+        assert!(mixed.validate_for_version(None, 6).is_err());
+        let ability = fixture_ability(
+            format!("{card_id}:source-counter"), AbilityKind::Activated { activation: spec.clone() },
+            vec![], vec![Operation::UntapSource],
+        );
+        let mut wrong = ability.clone();
+        wrong.instructions = vec![Operation::Draw { amount: 1 }];
+        assert!(fixture_catalog_v6(vec![source_payment_fixture(card_id, &wrong)]).is_err());
+        let mut definition = source_payment_fixture(card_id, &ability);
+        definition.toughness = Some(2);
+        let catalog = fixture_catalog_v6(vec![definition]).unwrap();
+        for tapped in [true, false] {
+            let mut state = State::empty(
+                "source-counter".into(), 9, SeatId(0), GameConfig::default(),
+                [("p0".into(), 20), ("p1".into(), 20)],
+            ).unwrap();
+            let source = state.insert_card(FixtureCard {
+                definition: card_id.into(), owner: SeatId(1), controller: SeatId(0),
+                zone: Zone::Battlefield, tapped, commander: false,
+            }, ObjectKind::Card).unwrap();
+            let context = PriorityContext { is_active_player: true, in_main_phase: true, stack_is_empty: true };
+            let select = Selection { choices: vec![] };
+            let before = crate::game::events::journal(&state).len();
+            assert!(activate(&mut state, &catalog, SeatId(1), context, source, &ability.id, &select).is_err());
+            assert_eq!(crate::game::events::journal(&state).len(), before);
+            assert_eq!(state.counter_count(source, "-1/-1").unwrap(), 0);
+            let mut replay = state.clone();
+            let pay = |state: &mut State| activate(state, &catalog, SeatId(0), context, source, &ability.id, &select).unwrap();
+            let outcome = pay(&mut state);
+            let repeated = pay(&mut replay);
+            assert_eq!(outcome.stack, repeated.stack);
+            assert_eq!(outcome.paid_cost, repeated.paid_cost);
+            assert_eq!(crate::game::events::journal(&state), crate::game::events::journal(&replay));
+            assert_eq!(outcome.stack.unwrap().source, Some(source));
+            assert!(matches!(outcome.events.as_slice(), [EventKind::AbilityActivated { source: o, .. }] if *o == source));
+            assert_eq!(state.counter_count(source, "-1/-1").unwrap(), 1);
+            assert_eq!(state.object(source).unwrap().tapped, tapped);
+            assert!(matches!(&crate::game::events::journal(&state).last().unwrap().kind,
+                EventKind::CounterPlaced { subject, counter, amount: 1, actor: Some(SeatId(0)), .. }
+                    if *subject == source && counter == "-1/-1"));
+        }
+    }
+
+    #[test]
+    fn payer_costs_bind_life_hand_and_top_card_before_activation() {
+        use crate::game::artifacts::activation_requirements::{ActivationSourcePayment as Price, PayerCostReceipt as Paid};
+        use crate::game::artifacts::{fixture_ability, fixture_catalog_v6};
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+        use crate::game::events;
+        let id = "95000000-0000-0000-0000-000000000099";
+        let actor = SeatId(0);
+        assert_eq!([0,1,2,9,-1].map(Price::half_life_up),[0,1,1,5,0]);
+        for price in [Price::MillOne,Price::HalfLifeUp,Price::DiscardHand] {
+            let mut spec=loyalty_spec(0);
+            spec.cost.loyalty_delta=None;
+            spec.cost.tap_source=price!=Price::HalfLifeUp;
+            spec.timing=ActivationTiming::Priority;
+            spec.requirements.source_payment=Some(price);
+            let ability = fixture_ability(format!("{id}:price"),
+                AbilityKind::Activated { activation:spec.clone() },vec![],
+                vec![crate::game::artifacts::Operation::Draw { amount:1 }]);
+            let catalog=fixture_catalog_v6(vec![source_payment_fixture(id,&ability)]).unwrap();
+            let mut state=State::empty("payer-cost".into(),1,actor,GameConfig::default(),
+                [("p0".into(),9),("p1".into(),20)]).unwrap();
+            events::enable_event_time(&mut state).unwrap();
+            let add=|state:&mut State,zone| state.insert_card(FixtureCard {
+                definition:id.into(),owner:actor,controller:actor,zone,tapped:false,commander:false,
+            },ObjectKind::Card).unwrap();
+            let source=add(&mut state,Zone::Battlefield);
+            if price==Price::MillOne {
+                assert!(pay_payer_cost(&mut state,&catalog,actor,source,&ability,&spec,9).is_err());
+            } else if price==Price::DiscardHand {
+                assert!(matches!(pay_payer_cost(&mut state,&catalog,actor,source,&ability,&spec,9).unwrap(),
+                    Some(Paid::DiscardHand { count:0, batch:None })));
+            }
+            add(&mut state,Zone::Library);
+            add(&mut state,Zone::Hand);
+            add(&mut state,Zone::Hand);
+            let outcome=activate_stack(&mut state,&catalog,actor,source,id.into(),&ability,&spec,&Selection::default()).unwrap();
+            let receipt=outcome.paid_cost.unwrap().declaration.payer_cost.unwrap();
+            match price {
+                Price::HalfLifeUp => assert_eq!(state.player(actor).unwrap().life,4),
+                Price::MillOne => assert!(state.objects_in(actor,Zone::Library).is_empty()),
+                Price::DiscardHand => {
+                    assert!(state.objects_in(actor,Zone::Hand).is_empty());
+                    assert_eq!(state.objects_in(actor,Zone::Graveyard).len(),2);
+                }
+                _ => unreachable!(),
+            }
+            let [event] = outcome.events.as_slice() else { unreachable!() };
+            assert!(matches!(event, EventKind::AbilityActivated { payer_cost:Some(value),.. } if *value==receipt));
+            let id = events::emit(&mut state,event.clone()).unwrap();
+            let committed=events::event_at(&state,id).unwrap();
+            events::validate_payer_cost(&state,committed,Some(price)).unwrap();
+            assert!(events::validate_payer_cost(&state,committed,None).is_err());
+        }
+    }
+
+    #[test]
+    fn battlefield_payment_precedes_stack_resolution() {
+        use crate::game::artifacts::{fixture_ability, fixture_catalog_v6};
+        use crate::game::artifacts::activation_requirements::ActivationSourcePayment;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+        let card_id = "95000000-0000-0000-0000-000000000099";
+        for payment in [ActivationSourcePayment::ReturnToOwnerHand, ActivationSourcePayment::Exert] {
+            let mut spec = loyalty_spec(0);
+            spec.cost.loyalty_delta = None;
+            spec.cost.tap_source = payment == ActivationSourcePayment::Exert;
+            spec.timing = ActivationTiming::Priority;
+            spec.requirements.source_payment = Some(payment);
+            let ability = fixture_ability(
+                format!("{card_id}:source-payment"),
+                AbilityKind::Activated { activation: spec.clone() },
+                Vec::new(),
+                vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+            );
+            let catalog = fixture_catalog_v6(vec![source_payment_fixture(card_id, &ability)]).unwrap();
+            let mut state = State::empty(
+                "source-payment".into(), 1, SeatId(0), GameConfig::default(),
+                [("p0".into(), 20), ("p1".into(), 20)],
+            ).unwrap();
+            let source = state.insert_card(FixtureCard {
+                definition: card_id.into(), owner: SeatId(1), controller: SeatId(0),
+                zone: Zone::Battlefield, tapped: false, commander: false,
+            }, ObjectKind::Card).unwrap();
+            let outcome = activate_stack(
+                &mut state, &catalog, SeatId(0), source, card_id.into(), &ability, &spec,
+                &Selection { choices: Vec::new() },
+            ).unwrap();
+            assert_eq!(outcome.stack.unwrap().source, Some(source));
+            let paid = outcome.paid_cost.unwrap();
+            match payment {
+                ActivationSourcePayment::ReturnToOwnerHand => {
+                    assert_eq!(state.objects_in(SeatId(1), Zone::Hand), &[source.id]);
+                    assert!(state.objects_in(SeatId(0), Zone::Hand).is_empty());
+                    let receipt = paid.source_payment.unwrap();
+                    assert_eq!(receipt.object, source);
+                    let departure = crate::game::events::paid_departure(
+                        &state, source, receipt.departure_event, SeatId(0), &ability.id,
+                        CostSlotId::SOURCE, PaidDepartureKind::ReturnToOwnerHand,
+                    ).unwrap();
+                    assert_eq!(departure.before.origin, Zone::Battlefield);
+                    assert_eq!(departure.destination, Zone::Hand);
+                }
+                ActivationSourcePayment::PlaceMinusOneMinusOne
+                | ActivationSourcePayment::DiscardHand
+                | ActivationSourcePayment::MillOne
+                | ActivationSourcePayment::HalfLifeUp => unreachable!("only return and exert are in this fixture"),
+                ActivationSourcePayment::Exert => {
+                    assert!(paid.source_payment.is_none());
+                    assert!(state.object(source).unwrap().tapped);
+                    assert!(state.exerted_this_turn(source));
+                    assert!(state.expire_actor_untap(SeatId(1)).is_empty());
+                    assert_eq!(state.expire_actor_untap(SeatId(0)), BTreeSet::from([source]));
+                    assert!(state.expire_actor_untap(SeatId(0)).is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hand_exile_mana_pays_once_and_binds_its_departure() {
+        use crate::game::artifacts::{fixture_ability,fixture_catalog_v6};
+        use crate::game::state::{FixtureCard,GameConfig,ObjectKind};
+        use crate::game::events;
+        let id = "95000000-0000-0000-0000-000000000066";
+        let mut spec = loyalty_spec(0);
+        spec.access = ActivationAccess::HandOwner;
+        spec.timing = ActivationTiming::Priority;
+        spec.cost.loyalty_delta = None;
+        spec.cost.mana = zero_mana();
+        spec.cost.exile_source = true;
+        spec.result = ActivationResult::Mana(ManaOutput::FixedBundle([0,0,0,1,0,0]));
+        let ab = fixture_ability(format!("{id}:mana"), AbilityKind::Activated { activation:spec },vec![],vec![]);
+        let catalog = fixture_catalog_v6(vec![source_payment_fixture(id,&ab)]).unwrap();
+        let mut state = State::empty("hand-exile".into(),1,SeatId(0),GameConfig::default(),
+            [("a".into(),20),("b".into(),20)]).unwrap();
+        let source = state.insert_card(FixtureCard {
+            definition:id.into(), owner:SeatId(0), controller:SeatId(0),
+            zone:Zone::Hand, tapped:false, commander:false,
+        },ObjectKind::Card).unwrap();
+        let pay = |state: &mut State, actor| activate(state,&catalog,actor,
+            PriorityContext { is_active_player:true, in_main_phase:true, stack_is_empty:true },
+            source,&ab.id,&Selection::default());
+        assert!(pay(&mut state,SeatId(1)).is_err());
+        assert!(state.object(source).is_ok());
+        let outcome = pay(&mut state,SeatId(0)).unwrap();
+        assert!(outcome.stack.is_none());
+        assert_eq!(state.objects_in(SeatId(0),Zone::Exile).len(),1);
+        assert!(pay(&mut state,SeatId(0)).is_err());
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0,0,0,1,0,0]);
+        let lot = &state.mana_source_lots(SeatId(0)).unwrap()[0];
+        assert_eq!(lot.source, source);
+        assert!(lot.reversible.is_none());
+        let event = events::event_at(&state,lot.production_event.unwrap()).unwrap();
+        let receipt = events::paid_departure(&state,source,event.cause.unwrap(),SeatId(0),&ab.id,
+            CostSlotId::SOURCE,PaidDepartureKind::Exile).unwrap();
+        assert_eq!(receipt.before.origin,Zone::Hand);
+        assert_eq!(receipt.destination,Zone::Exile);
+    }
+
+    #[test]
+    fn hand_discard_source_moves_to_graveyard_without_cycling_or_repeat() {
+        use crate::game::artifacts::{fixture_ability, fixture_catalog, fixture_catalog_v6};
+        use crate::game::events::paid_departure;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+        let card_id = "95000000-0000-0000-0000-000000000099";
+        let spec = ActivationSpec {
+            access: ActivationAccess::HandOwner,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: zero_mana(),
+                tap_source: false,
+                untap_source: false,
+                sacrifice_source: false,
+                exile_source: false,
+                discard_source: true,
+                life_payment: 0,
+                loyalty_delta: None,
+                crew_power: None,
+                energy_payment: 0,
+                selected_cost: None,
+                station: None,
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(spec.validate_for_version(None, 6).is_ok());
+        let ability = fixture_ability(
+            format!("{card_id}:hand-discard"),
+            AbilityKind::Activated {
+                activation: spec.clone(),
+            },
+            Vec::new(),
+            vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+        );
+        let def = source_payment_fixture(card_id, &ability);
         let mut v3_def = def.clone();
         v3_def.abilities.retain(|a| a.id != ability.id);
         let v6 = fixture_catalog_v6(vec![def]).expect("v6 catalog");
@@ -5852,6 +6855,35 @@ mod tests {
         assert_eq!(announce(&select(2, &refs)).unwrap().1.len(), 2);
     }
 
+    #[test]
+    fn local_reduction_counts_only_actor_rad_and_modified_creatures_once() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        let id = "93000000-0000-0000-0000-000000000001";
+        let catalog = fixture_catalog_v6(vec![skirk_prospector_def(id, &format!("{id}:ab1"))]).unwrap();
+        let (mut state, refs) = sel_mana_fixture_state(&catalog, "activation-counts", &[id, id]);
+        let price = |state: &State, scaling| {
+            adjusted_activation_mana(
+                state, &catalog, SeatId(0), refs[0],
+                ManaCost { generic: 3, colored: [0, 0, 0, 1, 0, 0] },
+                Some(&ActivationManaAdjustment {
+                    direction: ManaAdjustmentDirection::Reduce,
+                    mana: ManaCost { generic: 1, colored: [0; 6] },
+                    scaling,
+                }),
+            ).unwrap()
+        };
+        state.add_player_counters(SeatId(1), &PlayerCounterName::rad(), 2).unwrap();
+        assert_eq!(price(&state, ActivationManaScaling::ControllerRadCounters).generic, 3);
+        state.add_player_counters(SeatId(0), &PlayerCounterName::rad(), 4).unwrap();
+        assert_eq!(price(&state, ActivationManaScaling::ControllerRadCounters),
+            ManaCost { generic: 0, colored: [0, 0, 0, 1, 0, 0] });
+        assert_eq!(price(&state, ActivationManaScaling::ControllerModifiedCreatures).generic, 3);
+        state.add_counters(refs[0], "+1/+1", 2).unwrap();
+        assert_eq!(price(&state, ActivationManaScaling::ControllerModifiedCreatures).generic, 2);
+        state.add_counters(refs[1], "+1/+1", 1).unwrap();
+        assert_eq!(price(&state, ActivationManaScaling::ControllerModifiedCreatures).generic, 1);
+    }
+
     fn sel_mana_cost_choice(objects: Vec<ObjectRef>) -> Selection {
         Selection {
             choices: vec![crate::game::wire::ChoiceInput {
@@ -5939,6 +6971,43 @@ mod tests {
                 },
             },
         )
+    }
+
+    #[test]
+    fn selected_discard_mana_commits_exact_hand_card_and_replays() {
+        use crate::game::artifacts::cost::ObjectCost;
+        use crate::game::artifacts::selected_cost::{SelectedCost, SourceRelation};
+        use crate::game::artifacts::{ObjectPredicate, fixture_catalog_v6};
+        use crate::game::diff_runner::canonical_value_sha256;
+        let id = "93000000-0000-0000-0000-000000000081";
+        let ability = "93000000-0000-0000-0000-000000000081:ab1";
+        let card = sel_mana_card(id, "Discard mana", vec![CardType::Creature], vec![], vec![],
+            ability, false, ManaOutput::FixedBundle([0, 0, 1, 0, 0, 0]), None,
+            ObjectCost::Selected {
+                term: SelectedCost::discard_multiple(1, SourceRelation::Eligible, Some(ObjectPredicate {
+                    zones: vec![Zone::Hand], ..Default::default()
+                })),
+            });
+        let catalog = fixture_catalog_v6(vec![card]).unwrap();
+        let run = || {
+            let (mut state, refs) = sel_mana_fixture_state(&catalog, "discard-mana", &[id, id]);
+            let actor = SeatId(0);
+            let ctx = sel_mana_priority_ctx();
+            let invalid = sel_mana_cost_choice(vec![refs[1]]);
+            let before = canonical_value_sha256(&state);
+            assert!(activate(&mut state, &catalog, actor, ctx, refs[0], ability, &invalid).is_err());
+            assert_eq!(canonical_value_sha256(&state), before);
+            let hand = state.move_object(refs[1], Zone::Hand, None).unwrap();
+            let selection = sel_mana_cost_choice(vec![hand]);
+            activate(&mut state, &catalog, actor, ctx, refs[0], ability, &selection).unwrap();
+            assert_eq!(state.player(actor).unwrap().mana, [0, 0, 1, 0, 0, 0]);
+            assert_eq!(state.objects_in(actor, Zone::Graveyard).len(), 1);
+            assert!(state.objects_in(actor, Zone::Hand).is_empty());
+            assert!(activate(&mut state, &catalog, actor, ctx, refs[0], ability, &selection).is_err());
+            assert!(undo(&mut state, &catalog, actor, refs[0]).is_err());
+            canonical_value_sha256(&state)
+        };
+        assert_eq!(run(), run());
     }
 
     #[test]
@@ -6514,6 +7583,8 @@ mod tests {
         let (mut state, obj) = build_state("untap-ok", plain_id, true);
         state.begin_player_turn(SeatId(0)).expect("begin turn");
         assert!(state.object(obj).expect("obj").tapped);
+        assert!(activate(&mut state, &catalog, SeatId(1), ctx, obj, plain_ab, &empty).is_err());
+        assert!(state.object(obj).expect("opponent cannot untap source").tapped);
         activate(&mut state, &catalog, SeatId(0), ctx, obj, plain_ab, &empty)
             .expect("tapped creature without sickness pays {Q}");
         assert!(!state.object(obj).expect("obj").tapped);

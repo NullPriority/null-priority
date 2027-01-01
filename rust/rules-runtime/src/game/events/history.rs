@@ -224,67 +224,136 @@ pub(super) fn stack_controller_from_rows(rows: &[Event], stack: StackId) -> Opti
     })
 }
 
-/// Collect committed crime records for `turn_sequence` from retained
-/// `TargetsAnnounced` history, deduplicated to at most one record per stack
-/// action. Untimed events and other turns are excluded.
-#[allow(dead_code)]
+/// Resolve the historical incarnation, never its replacement object.
+pub(super) fn crime_object_at(
+    state: &State, event: EventId, object: ObjectRef,
+) -> Option<(Zone, SeatId)> {
+    for row in super::events_after(state, event) {
+        match &row.kind {
+            EventKind::ControlChanged { permanent, previous, .. } if *permanent == object => {
+                return Some((Zone::Battlefield, *previous));
+            }
+            EventKind::ZoneChanged { from: Some(prior), origin, details, .. } if *prior == object => {
+                let roles = details.as_ref()?.participants?;
+                return Some((*origin, if *origin == Zone::Battlefield { roles.controller } else { roles.owner }));
+            }
+            _ => {}
+        }
+    }
+    let card = state.object(object).ok()?;
+    Some((card.zone, if card.zone == Zone::Battlefield { card.controller } else { card.owner }))
+}
+
+/// CR 700.13. A prepayment announcement alone is provisional. Bind the
+/// initial declaration to this placement, never a retarget or a later copy.
+pub(super) fn crime_for_placement(state: &State, id: EventId) -> Option<CrimeRecord> {
+    use crate::game::scheduler::StackDisclosureBasis;
+    let row = event_at(state, id)?;
+    let EventKind::Scheduler(SchedulerEvent::StackAdded {
+        stack, controller, disclosure,
+    }) = &row.kind else { return None };
+    let time = event_time(state, id)?;
+    let prior = id.0.checked_sub(1).and_then(|n| event_at(state, EventId(n)));
+    let (declared, targets) = match prior {
+        Some(Event { id: event, cause, kind: EventKind::Scheduler(SchedulerEvent::TriggerDeclared {
+            stack: placed, controller: actor, targets, occurrence, ..
+        }) }) if placed == stack && actor == controller && *cause == Some(occurrence.cause)
+            && row.cause == *cause => (*event, targets),
+        Some(Event { id: event, cause: Some(parent), kind: EventKind::Scheduler(
+            SchedulerEvent::TriggerCopyDeclared { stack: placed, original, controller: actor, targets }
+        ) }) if placed == stack && actor == controller && row.cause.is_none()
+            && *parent < *event && original != stack
+            && matches!(event_kind_at(state, *parent),
+                Some(EventKind::Scheduler(SchedulerEvent::StackAdded { stack: src, .. })) if src == original)
+            => (*event, targets),
+        _ => {
+            let public = disclosure.as_ref()?;
+            match public.basis {
+                StackDisclosureBasis::PublicActivation { event } => {
+                    let EventKind::AbilityActivated { seat, source, ability, targets, .. } =
+                        event_kind_at(state, event)? else { return None };
+                    if seat != controller || *source != public.source
+                        || public.program.ability.as_ref() != Some(ability) || row.cause.is_some()
+                    {
+                        return None;
+                    }
+                    (event, targets)
+                }
+                StackDisclosureBasis::PublicSource => {
+                    let cast = row.cause?;
+                    let EventKind::SpellCast { seat, source, ability, targets, .. } =
+                        event_kind_at(state, cast)? else { return None };
+                    if seat != controller || *source != public.source
+                        || public.program.ability.as_ref() != Some(ability) || targets.is_empty()
+                        || cast >= id || event_time(state, cast)? != time
+                    {
+                        return None;
+                    }
+                    let announcement = journal(state).iter().rev().find(|e| matches!(
+                        &e.kind, EventKind::TargetsAnnounced {
+                            stack: announced, actor, source: original, ability: name, targets: sealed, ..
+                        } if announced == stack && actor == controller && original == source
+                            && name == ability && sealed == targets && e.id < cast
+                    ))?;
+                    (announcement.id, targets)
+                }
+            }
+        }
+    };
+    if declared >= id || targets.is_empty() || event_time(state, declared)? != time {
+        return None;
+    }
+    let rows = journal(state);
+    let until = rows.partition_point(|event| event.id < declared);
+    // A temporary change of control can end on elimination without
+    // emitting ControlChanged. Preserve the sealed prepayment roles.
+    let sealed = match event_kind_at(state, declared)? {
+        EventKind::TargetsAnnounced { permanents, .. } => Some(permanents),
+        _ => None,
+    };
+    let mut permanents = sealed.cloned().unwrap_or_default();
+    let mut graveyard = std::collections::BTreeMap::new();
+    for target in targets {
+        if let Target::Object { object } = *target {
+            if permanents.iter().any(|prior| prior.object == object) {
+                continue;
+            }
+            match crime_object_at(state, declared, object) {
+                Some((Zone::Battlefield, controller)) => {
+                    permanents.push(TargetedPermanent { object, controller });
+                }
+                Some((Zone::Graveyard, owner)) => {
+                    graveyard.insert(object, owner);
+                }
+                _ => {}
+            }
+        }
+    }
+    let summary = classify_crime_targets(
+        *controller, targets, &permanents,
+        |object| graveyard.get(&object).copied(),
+        |target| stack_controller_from_rows(&rows[..until], target),
+    )?;
+    Some(CrimeRecord {
+        event: id, stack: *stack, actor: *controller, turn_sequence: time.turn_sequence, summary,
+    })
+}
+
 pub(crate) fn crime_events_in_turn(
     state: &State,
     turn_sequence: u64,
     actor: Option<SeatId>,
 ) -> Vec<CrimeRecord> {
-    let rows = journal(state);
-    let mut seen_stacks = BTreeSet::new();
-    let mut crimes = Vec::new();
-    for row in rows {
-        let EventKind::TargetsAnnounced {
-            stack,
-            actor: event_actor,
-            targets,
-            permanents,
-            ..
-        } = &row.kind
-        else {
-            continue;
-        };
-        if let Some(expected) = actor
-            && *event_actor != expected
+    journal(state).iter().filter_map(|row| {
+        let EventKind::Scheduler(SchedulerEvent::StackAdded { controller, .. }) = &row.kind
+        else { return None };
+        if actor.is_some_and(|seat| seat != *controller)
+            || event_time(state, row.id)?.turn_sequence != turn_sequence
         {
-            continue;
+            return None;
         }
-        let Some(time) = event_time(state, row.id) else {
-            continue;
-        };
-        if time.turn_sequence != turn_sequence {
-            continue;
-        }
-        if !seen_stacks.insert(*stack) {
-            continue;
-        }
-        let Some(summary) = classify_crime_targets(
-            *event_actor,
-            targets,
-            permanents,
-            |object| {
-                state
-                    .object(object)
-                    .ok()
-                    .filter(|card| card.zone == Zone::Graveyard)
-                    .map(|card| card.owner)
-            },
-            |target_stack| stack_controller_from_rows(rows, target_stack),
-        ) else {
-            continue;
-        };
-        crimes.push(CrimeRecord {
-            event: row.id,
-            stack: *stack,
-            actor: *event_actor,
-            turn_sequence: time.turn_sequence,
-            summary,
-        });
-    }
-    crimes
+        crime_for_placement(state, row.id)
+    }).collect()
 }
 
 /// Return whether `actor` has committed at least one crime during
@@ -308,46 +377,12 @@ pub(crate) fn crime_count_in_turn(
     crime_events_in_turn(state, turn_sequence, actor).len()
 }
 
-/// Resolve the committed crime record for a single stack action, if its
-/// retained `TargetsAnnounced` event targeted at least one CR 700.13 crime target.
+#[allow(dead_code)]
 pub(crate) fn crime_record_for_stack(state: &State, stack: StackId) -> Option<CrimeRecord> {
-    let rows = journal(state);
-    let row = rows.iter().find(|event| {
-        matches!(
-            &event.kind,
-            EventKind::TargetsAnnounced { stack: existing, .. } if *existing == stack
-        )
-    })?;
-    let EventKind::TargetsAnnounced {
-        actor,
-        targets,
-        permanents,
-        ..
-    } = &row.kind
-    else {
-        return None;
-    };
-    let time = event_time(state, row.id)?;
-    let summary = classify_crime_targets(
-        *actor,
-        targets,
-        permanents,
-        |object| {
-            state
-                .object(object)
-                .ok()
-                .filter(|card| card.zone == Zone::Graveyard)
-                .map(|card| card.owner)
-        },
-        |target_stack| stack_controller_from_rows(rows, target_stack),
-    )?;
-    Some(CrimeRecord {
-        event: row.id,
-        stack,
-        actor: *actor,
-        turn_sequence: time.turn_sequence,
-        summary,
-    })
+    let placed = journal(state).iter().find(|row| matches!(
+        row.kind, EventKind::Scheduler(SchedulerEvent::StackAdded { stack: id, .. }) if id == stack
+    ))?;
+    crime_for_placement(state, placed.id)
 }
 
 /// Check whether `actor` matches a crime trigger's `PlayerRelation` relative to

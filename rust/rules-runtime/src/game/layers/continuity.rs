@@ -120,6 +120,8 @@ pub fn source_continuity_holds(
         | Duration::UntilNextUpkeep
         | Duration::UntilEndOfGame
         | Duration::UntilNextTurn
+        | Duration::UntilControllerNextTurn { .. }
+        | Duration::UntilPlayersNextTurn { .. }
         | Duration::UntilEndOfNextTurn
         | Duration::UntilRecipientControllerUntap
         | Duration::UntilControlChange

@@ -482,6 +482,58 @@ fn qualified_spell_cast_query_matches(
         && same_card_type_set(&predicate.types_none, &query.excluded_types)
 }
 
+/// A command-zone card is an object with its own exact incarnation. An emblem
+/// has a separate identity and must never enter this observer roster.
+pub(super) fn lower_command_cast(
+    schema_version: u16, ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if schema_version < 6 || ability.event != "spell.cast"
+        || !eligible_shell(ability, &["command"], true, false, false, false, true, true)
+        || !ability.has_capability("trigger.event.eminence_source_present")
+        || ability.has_capability("object.emblem.compiled_abilities")
+        || !ability.has_coverage("command-or-battlefield-intervening-trigger")
+        || !ability.has_coverage(COVERAGE_INTERVENING)
+        || !ability.has_coverage(COVERAGE_PUBLIC_STATE_INTERVENING)
+        || !ability.modes.is_empty()
+        || !matches!(ability.effects.as_slice(), [body] if body.get("op").and_then(Value::as_str) == Some("create_token")
+            && body.get("controller").and_then(Value::as_str) == Some("$controller")
+            && body.get("quantity").and_then(Value::as_u64) == Some(1))
+    {
+        return Ok(None);
+    }
+    let clauses = conjuncts(condition_opt(ability));
+    let Some(subtype) = clauses.iter()
+        .find_map(|c| is_atom(c, "subtypes", "contains_any"))
+        .and_then(Value::as_array)
+        .and_then(|a| if let [v] = a.as_slice() { v.as_str() } else { None })
+        .filter(|s| !s.is_empty() && s.trim() == *s)
+    else { return Ok(None) };
+    let guard = json!({
+        "field":"fixed_public_state_condition","op":"truthy","value":true,"condition":{
+            "schema_version":2,"kind":"source_matches_query","amount":null,"counter_name":null,
+            "quantity":null,"predicate":{
+                "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],
+                "include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,
+                "subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],
+                "types_any":[],"zones":["command"]
+            }
+        }
+    });
+    if !all_exact(&clauses, &[
+        controller_clause(),
+        json!({"field":"object_id","op":"ne","value":"$source.object_id"}),
+        json!({"field":"subtypes","op":"contains_any","value":[subtype]}),
+        guard,
+    ]) {
+        return Ok(None);
+    }
+    let timing = Timing::other_subtype_spell_by_controller(subtype);
+    build_subscription(
+        SourceRoster::Command, timing, false, None,
+        Some(InterveningCondition::SourceInZone { zone: Zone::Command }),
+    ).map(Some)
+}
+
 pub(super) fn lower_spell_cast_subscription(
     schema_version: u16,
     ability: &AbilityIR,
@@ -573,9 +625,29 @@ pub(super) fn lower_spell_cast_subscription(
         if clause.get("field").and_then(Value::as_str)
             == Some("increment_paid_mana_exceeds_source_size")
         {
-            return Err(LoweringError::native(
-                "spell.cast increment_paid_mana_exceeds_source_size fails closed: missing runtime AST field/variant on TriggerEvent/Timing::SpellCast/ObjectPredicate",
-            ));
+            let expected = json!({
+                "field": "increment_paid_mana_exceeds_source_size", "op": "truthy"
+            });
+            let counter = json!({
+                "op": "place_counters", "card": "$source.zone_object",
+                "counter": "+1/+1", "amount": 1, "source": "$source"
+            });
+            if schema_version < 6 || ability.active_zone != "battlefield"
+                || !ability.has_coverage("increment")
+                || !has_unresolved_intervening
+                || ability.has_coverage(COVERAGE_PUBLIC_STATE_INTERVENING)
+                || condition_opt(ability) != Some(&expected)
+                || raw_limit.is_some()
+                || !ability.handlers.is_empty()
+                || !ability.modes.is_empty()
+                || non_null_opt(&ability.target_schema).is_some()
+                || ability.effects.as_slice() != [counter]
+            {
+                return Err(LoweringError::native("unsupported increment_paid_mana_exceeds_source_size shape"));
+            }
+            return build_subscription(
+                SourceRoster::Battlefield, Timing::increment_cast(), false, None, None,
+            ).map(Some);
         }
         if let Some(value) = is_atom(clause, "owner", "eq") {
             if schema_version < 6 || owner.is_some() || !json_exact_eq(value, &source_controller) {
@@ -1116,6 +1188,7 @@ pub(super) fn lower_spell_cast_or_copy_subscription(
 mod tests {
     use super::*;
     use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+    use _np_rules_native::game::artifacts::quantity::PublicCondition;
 
     fn base_ability(event: &str, active_zone: &str, condition: Option<Value>) -> AbilityIR {
         AbilityIR {
@@ -1160,14 +1233,37 @@ mod tests {
     }
 
     #[test]
-    fn increment_paid_mana_exceeds_source_size_fails_closed() {
-        let ability = base_ability(
-            "spell.cast",
-            "battlefield",
-            Some(json!({"field": "increment_paid_mana_exceeds_source_size", "op": "truthy"})),
+    fn increment_paid_mana_exceeds_source_size_requires_exact_intervening_counter() {
+        let mut ability = base_ability(
+            "spell.cast", "battlefield",
+            Some(json!({"field":"increment_paid_mana_exceeds_source_size","op":"truthy"})),
         );
-        let err = lower_spell_cast_subscription(6, &ability).unwrap_err();
-        assert!(err.to_string().contains("increment_paid_mana_exceeds_source_size"));
+        let check = |ab: &AbilityIR| lower_spell_cast_subscription(6, ab);
+        assert!(check(&ability).is_err());
+        ability.coverage = vec!["increment".into(), COVERAGE_INTERVENING.into()];
+        ability.effects = vec![json!({
+            "op":"place_counters","card":"$source.zone_object","counter":"+1/+1",
+            "amount":1,"source":"$source"
+        })];
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+            check(&ability).unwrap() else { panic!("expected Increment") };
+        assert_eq!(sub.timing, Timing::increment_cast());
+        assert!(matches!(sub.timing, Timing::SpellCast {
+            increment_paid_mana_exceeds_source_size: true,
+            predicate: ObjectPredicate { controller: ControllerRelation::ContextController, .. }, ..
+        }));
+        assert!(lower_spell_cast_subscription(5, &ability).is_err());
+        let mut bad = ability.clone();
+        bad.effects[0]["amount"] = json!(2);
+        assert!(check(&bad).is_err());
+        let mut bad = ability.clone();
+        bad.event_condition.as_mut().unwrap()["value"] = json!(false);
+        assert!(check(&bad).is_err());
+        let mut bad = ability.clone();
+        bad.active_zone = "graveyard".into();
+        assert!(check(&bad).is_err());
+        ability.coverage.pop();
+        assert!(check(&ability).is_err());
     }
 
     #[test]
@@ -2124,7 +2220,12 @@ mod tests {
         match lower_spell_cast_subscription(6, &berserker).unwrap().unwrap() {
             AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(sub),
-            } => assert_eq!(sub.intervening, Some(InterveningCondition::SourceRenowned)),
+            } => assert_eq!(
+                sub.intervening,
+                Some(InterveningCondition::Public {
+                    condition: PublicCondition::SourceRenowned,
+                }),
+            ),
             other => panic!("unexpected kind: {other:?}"),
         }
 
@@ -2228,5 +2329,85 @@ mod tests {
             })),
         );
         assert!(lower_spell_cast_subscription(6, &owlin_opp).unwrap().is_none());
+    }
+
+    #[test]
+    fn command_cast_binds_another_controller_spell_and_rechecks_source_zone() {
+        let mut ab = base_ability("spell.cast", "command", Some(json!({
+          "all": [
+            {
+              "all": [
+                {
+                  "field": "controller",
+                  "op": "eq",
+                  "value": "$source.controller"
+                },
+                {
+                  "field": "object_id",
+                  "op": "ne",
+                  "value": "$source.object_id"
+                },
+                {
+                  "field": "subtypes",
+                  "op": "contains_any",
+                  "value": [
+                    "vampire"
+                  ]
+                }
+              ]
+            },
+            {
+              "condition": {
+                "amount": null,
+                "counter_name": null,
+                "kind": "source_matches_query",
+                "predicate": {
+                  "colors_all": [],
+                  "colors_any": [],
+                  "controller": null,
+                  "exclude_ref": null,
+                  "excluded_types": [],
+                  "include_phased_out": false,
+                  "keywords_all": [],
+                  "known_to_actor": null,
+                  "owner": null,
+                  "subtypes_all": [],
+                  "supertypes_all": [],
+                  "tapped": null,
+                  "token": null,
+                  "types_all": [],
+                  "types_any": [],
+                  "zones": [
+                    "command"
+                  ]
+                },
+                "quantity": null,
+                "schema_version": 2
+              },
+              "field": "fixed_public_state_condition",
+              "op": "truthy",
+              "value": true
+            }
+          ]
+        })));
+        ab.effects = vec![json!({"op":"create_token","controller":"$controller","quantity":1})];
+        ab.coverage = vec!["current_ability_fragment_required".into(), COVERAGE_INTERVENING.into(),
+            COVERAGE_PUBLIC_STATE_INTERVENING.into(), "command-or-battlefield-intervening-trigger".into()];
+        ab.capability_dependencies = vec!["trigger.event.eminence_source_present".into()];
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(mut sub) }) =
+            lower_command_cast(6, &ab).unwrap() else { panic!("expected command observer") };
+        assert_eq!(sub.source, SourceRoster::Command);
+        assert_eq!(sub.intervening, Some(InterveningCondition::SourceInZone { zone: Zone::Command }));
+        assert!(matches!(&sub.timing, Timing::SpellCast {
+            subject: SubjectRelation::Other, predicate, increment_paid_mana_exceeds_source_size: false, ..
+        } if predicate.subtypes_any == ["vampire"]));
+        sub.source = SourceRoster::Battlefield;
+        assert!(sub.validate().is_err());
+        assert!(lower_command_cast(5, &ab).unwrap().is_none());
+        let mut bad = ab.clone();
+        bad.capability_dependencies.push("object.emblem.compiled_abilities".into());
+        assert!(lower_command_cast(6, &bad).unwrap().is_none());
+        ab.event_condition.as_mut().unwrap()["all"][1]["condition"]["predicate"]["zones"] = json!(["battlefield"]);
+        assert!(lower_command_cast(6, &ab).unwrap().is_none());
     }
 }

@@ -651,6 +651,29 @@ mod tests {
     }
 
     #[test]
+    fn next_spell_payment_cannot_become_a_permanent_discount_or_free_cast() {
+        let (record, program) = make_record_and_program();
+        for (event,kind,cap) in [
+            ("activate","improvise","casting.payment.improvise"),
+            ("activate","convoke","casting.payment.convoke"),
+            ("creature.attacks","convoke","casting.payment.convoke"),
+        ] {
+            let ability = make_ability(event,"battlefield",&[],&[cap,"casting.payment.next_spell_grant"]);
+            let mut ctx=LoweringContext::new(&record,&program,6);
+            ctx.current_ability=Some(&ability);
+            let mut grant=parse_obj(json!({
+                "op":"grant_next_spell_payment","player":"$controller","kind":kind,"schema_version":1
+            }));
+            let mut derivatives=vec![];
+            let rejected=lower_grant_next_spell_payment(&ctx,&grant,&[],&mut derivatives).unwrap_err();
+            assert!(rejected.message.contains(kind));
+            grant.insert("player".into(),json!("$opponent"));
+            assert!(lower_grant_next_spell_payment(&ctx,&grant,&[],&mut derivatives).is_err());
+            assert!(derivatives.is_empty());
+        }
+    }
+
+    #[test]
     fn next_spell_handlers_validate_and_report_missing_variants() {
         let (record, program) = make_record_and_program();
         let ab = make_ability("activate", "battlefield", &[], &[]);

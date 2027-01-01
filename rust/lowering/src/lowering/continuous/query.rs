@@ -382,6 +382,31 @@ pub(super) fn lower_conditional_receiver(
                         "enchanted" if value.as_bool() == Some(true) => {
                             guards.push(enchanted_condition(ConditionSubject::Recipient));
                         }
+                        "modified" if value.as_bool() == Some(true) => {
+                            // Attachment and counter facts are available on the live
+                            // recipient, not on the earlier type-only projection.
+                            guards.push(PublicCondition::ObjectMatches {
+                                subject: ConditionSubject::Recipient,
+                                predicate: ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    state_predicate: Some(ObjectStatePredicate {
+                                        modified: Some(true),
+                                        ..ObjectStatePredicate::default()
+                                    }),
+                                    ..ObjectPredicate::default()
+                                },
+                            });
+                        }
+                        "blocking" if value.as_bool() == Some(true) => {
+                            guards.push(PublicCondition::ObjectMatches {
+                                subject: ConditionSubject::Recipient,
+                                predicate: ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    combat_state: Some(CombatStateFilter::Blocking),
+                                    ..ObjectPredicate::default()
+                                },
+                            });
+                        }
                         "attacking" => {
                             let Some(attacking) = value.as_bool() else {
                                 return Err(LoweringError::native(
@@ -628,6 +653,32 @@ pub(super) fn lower_fixed_query_modifier_with_decl(
         pure_stat_modifier,
     )?;
     let effective_condition = merge_conditions(extra_condition, guard);
+    if ctx.schema_version == 6
+        && declaration_rules == [DeclarationRestriction::CanAttackWithDefender]
+        && !changes_stats && keywords.is_empty() && protection.is_empty() && granted_abilities.is_empty()
+        && ability.has_capability(super::CAP_DEFENDER_PERMISSION)
+        && effective_condition == Some(enchanted_condition(ConditionSubject::Recipient))
+        && matches!(&recipients, RecipientBinding::Battlefield { .. })
+        && recipients.predicate() == &(ObjectPredicate {
+            zones: vec![Zone::Battlefield], subtypes_any: vec!["wall".into()], ..Default::default()
+        })
+        && super::common::is_attached_source(ctx)?
+        && ctx.program.abilities.iter().any(|other| {
+            ctx.is_current_face(other)
+                && other.handlers.iter().any(|h| {
+                    h.get("handler_id").and_then(Value::as_str) == Some("ability.static.enchant.typed.v2")
+                        && h.pointer("/fragment/value/subtypes_any") == Some(&serde_json::json!(["wall"]))
+                })
+        })
+    {
+        // "Enchanted Wall" is this Aura's recipient, never every enchanted Wall.
+        let mut predicate = recipients.predicate().clone();
+        predicate.types_all.push(CardType::Creature);
+        return build_envelope(
+            ctx, RecipientBinding::AttachedObject { predicate }, empty_modifier(),
+            ContinuousQualifiers { declaration_rules, ..Default::default() },
+        );
+    }
     if can_split_mixed && !is_creature_predicate(recipients.predicate()) {
         if !can_narrow_to_creature_for_stats(recipients.predicate()) {
             return Err(LoweringError::native(
@@ -801,6 +852,45 @@ pub(super) fn lower_fixed_query_target(
 #[cfg(test)]
 mod attached_quantity_tests {
     use super::*;
+
+    #[test]
+    fn modified_and_blocking_require_live_recipient_guards() {
+        use serde_json::json;
+        let lower = |state: Value, schema| {
+            lower_conditional_receiver(
+                &json!({
+                    "zones": ["battlefield"], "types_all": ["creature"],
+                    "state_predicate": state
+                }),
+                ControllerRelation::ContextController,
+                true,
+                schema,
+                true,
+            )
+        };
+        for key in ["modified", "blocking"] {
+            let state = json!({(key): true, "entered_this_turn": false});
+            let (recipient, guard) = lower(state.clone(), 6).unwrap();
+            assert!(recipient.exclude_source);
+            assert!(recipient.state_predicate.is_none());
+            assert!(is_creature_predicate(&recipient));
+            let guard = guard.unwrap();
+            guard.validate_stable().unwrap();
+            let PublicCondition::ObjectMatches {
+                subject: ConditionSubject::Recipient,
+                predicate,
+            } = guard else { panic!("missing recipient condition") };
+            if key == "modified" {
+                assert_eq!(predicate.state_predicate.unwrap().modified, Some(true));
+            } else {
+                assert_eq!(predicate.combat_state, Some(CombatStateFilter::Blocking));
+            }
+            assert!(lower(state, 5).is_err());
+            assert!(lower(json!({(key): "true"}), 6).is_err());
+            assert!(lower(json!({(key): false}), 6).is_err());
+            assert!(lower(json!({(key): true, "unknown": true}), 6).is_err());
+        }
+    }
 
     #[test]
     fn named_counter_exclusion_requires_both_flags() {

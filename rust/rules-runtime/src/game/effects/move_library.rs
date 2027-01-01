@@ -117,13 +117,66 @@ pub(super) fn execute_move_to_owner_library(
     )
 }
 
+/// The only graveyard source move here is a direct child of an owner
+/// death-trigger payment. Recheck the exact trigger and source incarnation:
+/// a second waiting trigger must never follow the card to another zone.
+fn recover_source(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    destination: Zone,
+    path: &InstructionPath,
+) -> Option<ObjectRef> {
+    use crate::game::artifacts::instruction_path::InstructionBranch;
+
+    if catalog.schema_version() < 6 || entry.object.kind != StackKind::TriggeredAbility {
+        return None;
+    }
+    let source = entry.object.source?;
+    let card = state.object(source).ok()?;
+    if card.zone != Zone::Graveyard || card.definition != entry.object.program.card {
+        return None;
+    }
+    let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+        return None;
+    };
+    let death = events::departure(state, subject)?;
+    if entry.trigger_occurrence?.cause != event
+        || death.event != event
+        || death.before.object != subject
+        || death.before.owner != card.owner
+        || !death.left_battlefield_to_graveyard()
+        || !death.effective()?.has_type(crate::game::artifacts::CardType::Creature)
+        || subject.id == source.id
+    {
+        return None;
+    }
+    let ability_id = entry.object.program.ability.as_deref()?;
+    if catalog.card_for_ability(ability_id)?.id != card.definition {
+        return None;
+    }
+    let ability = catalog.ability(ability_id)?;
+    if !ability.is_recover_trigger() || path.root() != 0 {
+        return None;
+    }
+    let [child] = path.children() else {
+        return None;
+    };
+    (child.slot == 0
+        && matches!(
+            (child.branch, destination),
+            (InstructionBranch::Then, Zone::Hand) | (InstructionBranch::Else, Zone::Exile)
+        ))
+    .then_some(source)
+}
+
 /// Execute `Operation::MoveSourceToOwnerZone { destination, position }`.
 ///
 /// Supports owner `Hand`, `Exile`, `Graveyard` (`position == None`), and
 /// `Library` (`position == Some(pos)`). Resolves either a live battlefield
-/// permanent source or a live non-copy resolving spell source on the stack.
-/// If the source object is absent, phased out, no longer in the battlefield
-/// or stack (for a non-copy spell), or changed CR 400.7 incarnation, returns
+/// permanent, a non-copy resolving spell, or a recover payment source.
+/// If the source is absent, phased out, no longer in the required zone,
+/// or has changed CR 400.7 incarnation, returns
 /// `InstructionOutcome::Skipped`.
 pub(super) fn execute_move_source_to_owner_zone(
     state: &mut State,
@@ -145,6 +198,9 @@ pub(super) fn execute_move_source_to_owner_zone(
         }
     }
     let source = bindings::live_battlefield_source(state, entry).or_else(|| {
+        if entry.object.kind == StackKind::TriggeredAbility {
+            return recover_source(state, catalog, entry, destination, path?);
+        }
         if entry.object.kind != StackKind::Spell || entry.is_copy {
             return None;
         }
@@ -690,6 +746,113 @@ mod tests {
             ));
             assert_eq!(state.objects_in(OWNER, Zone::Exile), &[source_id]);
             assert!(state.objects_in(CONTROLLER, Zone::Exile).is_empty());
+        }
+    }
+
+    #[test]
+    fn recover_moves_only_the_graveyard_incarnation_observing_an_owned_death() {
+        use crate::game::artifacts::{ObjectPredicate, RecipientRef, TriggerEvent, fixture_ability};
+        use crate::game::artifacts::instruction_path::InstructionBranch;
+        use crate::game::events::death_observers::{DiesObserverFilter, DiesOwnerRelation};
+
+        // Typed form of the captured Grim Harvest CardProgram.
+        let recover_card = "231ca538-b277-4c12-979f-57640a0e87f0";
+        let mut spell = card_def(
+            recover_card,
+            "Grim Harvest",
+            CardType::Instant,
+            vec![Operation::ReturnToHand { target: 0 }],
+        );
+        spell.colors = vec![ManaColor::Black];
+        spell.color_identity = vec![ManaColor::Black];
+        spell.mana_cost = Some(ManaCost { generic: 1, colored: [0, 0, 1, 0, 0, 0] });
+        spell.abilities[0].targets = vec![TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Creature],
+                ..Default::default()
+            },
+            maximum_mana_value: None,
+        }];
+        let ability_id = format!("{recover_card}:trigger:front:n2");
+        spell.abilities.push(fixture_ability(
+            ability_id.clone(),
+            AbilityKind::Triggered {
+                event: TriggerEvent::DiesObserverFiltered {
+                    source: events::SourceRoster::Graveyard,
+                    filter: DiesObserverFilter {
+                        owner: DiesOwnerRelation::SourceOwner, ..Default::default()
+                    },
+                    intervening: None,
+                },
+            },
+            Vec::new(),
+            vec![Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: ManaCost { generic: 2, colored: [0, 0, 1, 0, 0, 0] },
+                then_body: vec![Operation::MoveSourceToOwnerZone {
+                    destination: Zone::Hand, position: None,
+                }],
+                else_body: vec![Operation::MoveSourceToOwnerZone {
+                    destination: Zone::Exile, position: None,
+                }],
+            }],
+        ));
+        let creature = card_def(CREATURE_A, "Creature", CardType::Creature, vec![]);
+        let mut wrong_owner = spell.clone();
+        let AbilityKind::Triggered {
+            event: TriggerEvent::DiesObserverFiltered { filter, .. },
+        } = &mut wrong_owner.abilities[1].kind
+        else {
+            unreachable!();
+        };
+        filter.owner = DiesOwnerRelation::SourceController;
+        let rejection = fixture_catalog_v6_with_tokens(vec![wrong_owner, creature.clone()], vec![])
+            .err().unwrap();
+        assert!(rejection.to_string().contains("unsupported triggered ability form"));
+
+        let catalog = fixture_catalog_v6_with_tokens(vec![spell, creature], vec![]).unwrap();
+        for (branch, destination) in [
+            (InstructionBranch::Then, Zone::Hand),
+            (InstructionBranch::Else, Zone::Exile),
+        ] {
+            let mut state = build_state(&catalog, vec![
+                fixture_card(recover_card, OWNER, OWNER, Zone::Graveyard),
+                fixture_card(CREATURE_A, CONTROLLER, CONTROLLER, Zone::Battlefield),
+                fixture_card(CREATURE_A, OWNER, CONTROLLER, Zone::Battlefield),
+            ]);
+            let source = state.card(state.objects_in(OWNER, Zone::Graveyard)[0]).unwrap().reference();
+            for owner in [CONTROLLER, OWNER] {
+                let subject = state.battlefield().find(|card| card.owner == owner).unwrap().reference();
+                let proposal = ZoneProposal::for_object(&state, subject, Zone::Graveyard, None).unwrap();
+                events::move_zone(&mut state, &catalog, proposal).unwrap();
+                assert_eq!(events::waiting_triggers_for_source(&state, source).len(),
+                    usize::from(owner == OWNER));
+            }
+            let trigger = events::waiting_triggers_for_source(&state, source).pop().unwrap();
+            let mut entry = make_entry(OWNER, Some(source), vec![]);
+            entry.object.kind = StackKind::TriggeredAbility;
+            entry.object.program.card = recover_card.into();
+            entry.object.program.ability = Some(ability_id.clone());
+            entry.trigger_context = trigger.context;
+            entry.trigger_occurrence = Some(events::TriggerReceiptId {
+                id: trigger.id, cause: trigger.cause, discovery: trigger.discovery,
+            });
+            let path = InstructionPath::flat(0).unwrap().child(branch, 0).unwrap();
+            assert!(recover_source(&state, &catalog, &entry, Zone::Library, &path).is_none());
+            let result = execute_move_source_to_owner_zone(
+                &mut state, &catalog, &entry, destination, None, Some(&path),
+            ).unwrap();
+            assert!(matches!(result, EffectProgress::Complete(InstructionOutcome::Applied)));
+            let moved = state.card(source.id).unwrap();
+            assert_eq!(moved.zone, destination);
+            let back = ZoneProposal::for_object(&state, moved.reference(), Zone::Graveyard, None).unwrap();
+            events::move_zone(&mut state, &catalog, back).unwrap();
+            let repeat = execute_move_source_to_owner_zone(
+                &mut state, &catalog, &entry, destination, None, Some(&path),
+            ).unwrap();
+            assert!(matches!(repeat, EffectProgress::Complete(InstructionOutcome::Skipped)));
+            assert_eq!(state.card(source.id).unwrap().zone, Zone::Graveyard);
         }
     }
 

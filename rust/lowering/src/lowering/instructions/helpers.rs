@@ -322,6 +322,54 @@ pub(super) fn lower_battlefield_group(
     Ok(RecipientRef::Battlefield { predicate })
 }
 
+/// Match a single verified add-on carrier on the resolving face. The
+/// permanent trigger consumes the linked cast, not a fresh payment.
+fn multikicker_amount(ctx: &LoweringContext<'_>, raw: &Value, role: &str) -> LoweringResult<Option<AmountExpr>> {
+    if raw.get("origin").and_then(Value::as_str) != Some("multikicker_count") {
+        return Ok(None);
+    }
+    let ability = require_ability(ctx)?;
+    let etb = ability.event == "permanent.enter.self" && ability.active_zone == "battlefield";
+    if ctx.schema_version < 6 || !(is_spell_source(ctx) || etb)
+        || !ctx.has_capability("quantity_expression.multikicker_count")
+        || !ctx.has_capability("quantity_expression.declared_effect_amount")
+        || !ctx.has_capability("quantity_expression.scalar_effect_amount")
+        || !ctx.has_capability("casting.multikicker.fixed_mana")
+        || raw.get("kind").and_then(Value::as_str) != Some("scalar_effect_amount")
+    {
+        return Err(err("unverified repeatable payment authority"));
+    }
+    let mut bound = None;
+    for carrier in ctx.program.abilities.iter().filter(|a| ctx.is_current_face(a)) {
+        if let Some(addon) = crate::lowering::costs::repeatable_addon(ctx, carrier)? {
+            let [handler] = carrier.handlers.as_slice() else { return Err(err("ambiguous add-on carrier")); };
+            let declared = handler.get("multikicker").ok_or_else(|| err("missing add-on term"))?;
+            if bound.replace((addon.slot, declared)).is_some() {
+                return Err(err("ambiguous repeated add-on"));
+            }
+        }
+    }
+    let doubled = raw.get("coefficient").and_then(Value::as_i64) == Some(2);
+    if !matches!((etb, role, doubled),
+        (false, "draw", false) | (true, "quantity", false) | (true, "life gain", true))
+    {
+        return Err(err("multikicker amount differs from its bound result"));
+    }
+    let mut checked = raw.clone();
+    if doubled && etb { checked["coefficient"] = Value::from(1); }
+    let amount = lower_amount_with_bindings(&checked, None, bound, ctx.schema_version)?;
+    if doubled {
+        Ok(Some(AmountExpr::Adjusted {
+            expr: Box::new(amount),
+            arithmetic: _np_rules_native::game::artifacts::quantity::AmountArithmetic {
+                multiplier: 2, ..Default::default()
+            },
+        }))
+    } else {
+        Ok(Some(amount))
+    }
+}
+
 pub(super) fn lower_batch_amount(
     ctx: &LoweringContext<'_>,
     val: &Value,
@@ -331,6 +379,14 @@ pub(super) fn lower_batch_amount(
         let fixed = as_positive_i32_as_u32(val)
             .ok_or_else(|| err("scoped effect requires a positive fixed amount"))?;
         return Ok(AmountExpr::Fixed(fixed as i32));
+    }
+    if field == "quantity" && let Some(amount) = multikicker_amount(ctx, val, field)? {
+        return Ok(amount);
+    }
+    if field == "quantity"
+        && let Some(stat) = super::super::quantities::spell_creature_stat(ctx, val, 1)?
+    {
+        return Ok(stat);
     }
     let amount = lower_verified_paid_object_amount(ctx, val)?;
     match &amount {
@@ -358,6 +414,33 @@ pub(super) fn lower_batch_amount(
                 ));
             }
         }
+        AmountExpr::Adjusted { expr, arithmetic }
+            if ctx.schema_version >= 6
+                && field == "quantity"
+                && val.get("kind").and_then(Value::as_str) == Some("cast_x_effect_amount")
+                && val.get("schema_version").and_then(Value::as_u64) == Some(2)
+                && matches!(expr.as_ref(), AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                && arithmetic.multiplier == 2
+                && arithmetic.offset == 0
+                && arithmetic.divisor.is_none()
+                && arithmetic.rounding.is_none() => require_announced_x(ctx)?,
+        // The quantity decoder checks the descriptor version, exact keys, and +1.
+        // Keep this adjustment local to the cast-history copy batch.
+        AmountExpr::Adjusted { expr, .. }
+            if ctx.schema_version >= 6
+                && field == "quantity"
+                && is_event_zone(ctx, "step.begin", "battlefield")
+                && ctx.has_capability("token.creation.cast_history.copy_batch")
+                && val.get("kind").and_then(Value::as_str)
+                    == Some("controller_instant_sorcery_cast_count_plus_one")
+                && matches!(expr.as_ref(), AmountExpr::PublicQuery { .. })
+                && ctx.current_ability.is_some_and(|ability| {
+                    matches!(ability.effects.as_slice(), [node]
+                        if node.get("op").and_then(Value::as_str) == Some("create_token")
+                            && node.get("quantity") == Some(val)
+                            && node.pointer("/copy_spec/origin").and_then(Value::as_str)
+                                == Some("target"))
+                }) => {}
         AmountExpr::Adjusted { .. } if contains_event_object_binding(&amount) => {
             if !is_v6_event_object_trigger(ctx) {
                 return Err(err(
@@ -371,6 +454,11 @@ pub(super) fn lower_batch_amount(
         AmountExpr::Adjusted { .. } if contains_paid_object_binding(&amount) => {
             validate_activation_paid_object_amount(ctx, &amount, field)?;
         }
+        AmountExpr::Adjusted { .. }
+            if field == "quantity"
+                && ctx.schema_version >= 6
+                && is_spell_source(ctx)
+                && super::super::quantities::is_named_graveyard_batch(&amount) => {}
         AmountExpr::SourceStat { .. } | AmountExpr::PublicQuery { .. } => {}
         _ => {
             return Err(err(
@@ -402,6 +490,9 @@ pub(super) fn lower_life_amount(ctx: &LoweringContext<'_>, val: &Value) -> Lower
     let amount = lower_amount_with_bindings(val, None, None, ctx.schema_version)?;
     match &amount {
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx)?,
+        AmountExpr::Captured(BoundAmountRef::CastManaColorCount)
+            if ctx.schema_version >= 6 && is_spell_source(ctx)
+                && ctx.has_capability("quantity_expression.spent_mana_color_count") => {}
         AmountExpr::SourceStat { .. }
         | AmountExpr::PublicQuery { .. }
         | AmountExpr::FractionOfSubject { .. } => {}
@@ -419,6 +510,39 @@ pub(super) fn lower_unbound_positive_amount(
     val: &Value,
     label: &str,
 ) -> LoweringResult<AmountExpr> {
+    if matches!(label, "draw" | "life gain") && is_spell_source(ctx)
+        && let Some(value) = super::super::quantities::paid_sacrifice_mana_value(ctx, val)?
+    {
+        return Ok(value);
+    }
+    if matches!(label, "draw" | "life gain") {
+        if let Some(amount) = multikicker_amount(ctx, val, label)? {
+            return Ok(amount);
+        }
+        if ctx.schema_version >= 6 && val.get("coefficient").and_then(Value::as_i64) == Some(1) {
+            let bound = match val.get("origin").and_then(Value::as_str) {
+                Some("target_player_hand_count") if ctx.has_capability("target.revalidate_resolution")
+                    && ctx.has_capability("quantity_expression.target_player_hand_count") => true,
+                Some("cast_mana_color_count") if label == "draw" && is_spell_source(ctx)
+                    && ctx.has_capability("quantity_expression.spent_mana_color_count") => true,
+                _ => false,
+            };
+            if bound {
+                let amount = lower_amount_with_bindings(val, None, None, ctx.schema_version)?;
+                if matches!(amount, AmountExpr::Captured(
+                    BoundAmountRef::TargetPlayerHandCount { slot: 0 } | BoundAmountRef::CastManaColorCount))
+                {
+                    return Ok(amount);
+                }
+                return Err(err("unexpected dynamic hand or mana amount"));
+            }
+        }
+    }
+    if matches!(label, "draw" | "life gain")
+        && let Some(stat) = super::super::quantities::spell_creature_stat(ctx, val, 1)?
+    {
+        return Ok(stat);
+    }
     let amount = lower_amount_with_bindings(val, None, None, ctx.schema_version)?;
     validate_unbound_amount(ctx, &amount, label)?;
     if matches!(amount, AmountExpr::Fixed(v) if v <= 0) {
@@ -447,6 +571,14 @@ fn validate_unbound_amount(
 pub(super) fn require_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<()> {
     if !is_spell_source(ctx) {
         return Err(err("announced X amount requires a resolving spell"));
+    }
+    if ctx.schema_version >= 6
+        && let Some(ability) = ctx.current_ability
+        && ability.has_capability("casting.additional_cost.announced_x_graveyard_exile")
+        && crate::lowering::costs::lower_spell_cost(ctx, ability)?
+            .is_some_and(|cost| cost.announced_x_objects)
+    {
+        return Ok(());
     }
     if !ctx
         .record
@@ -588,6 +720,7 @@ pub(super) fn require_resolving_source(
         "step.begin",
         "card.drawn",
         "card.second_draw",
+        "card.discarded.batch",
         "card.discarded",
         "card.leave_graveyard",
         "card.enter_graveyard",
@@ -688,6 +821,15 @@ pub(super) fn is_admitted_targeted_damage_source(ctx: &LoweringContext<'_>) -> b
         }
         return false;
     }
+    if ctx.schema_version >= 6
+        && ab.event == "card.discarded.opponent_effect.self"
+        && ab.active_zone == "public_discard_destination"
+        && ab.has_capability("trigger.source.opponent_effect_discard")
+        && ab.has_capability("zone.discard.typed_cause")
+        && ab.has_capability("damage.source.stack_current_or_lki")
+    {
+        return true;
+    }
     if ctx.schema_version >= 5
         && ab.event == "creature.dies.self"
         && ab.active_zone == "battlefield"
@@ -703,4 +845,41 @@ pub(super) fn is_admitted_targeted_damage_source(ctx: &LoweringContext<'_>) -> b
 
 pub(super) fn has_all_caps(ctx: &LoweringContext<'_>, caps: &[&str]) -> bool {
     caps.iter().all(|cap| ctx.has_capability(cap))
+}
+
+#[cfg(test)]
+mod copy_batch_tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord};
+    use serde_json::json;
+
+    #[test]
+    fn cast_history_adjustment_requires_target_copy_batch() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let qty = json!({"kind":"controller_instant_sorcery_cast_count_plus_one","schema_version":1});
+        let mut ability = AbilityIR {
+            event: "step.begin".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: vec!["token.creation.cast_history.copy_batch".into()],
+            effects: vec![json!({"op":"create_token","quantity":qty,"copy_spec":{"origin":"target"}})],
+            ..AbilityIR::default()
+        };
+        let lower = |ab: &AbilityIR, version, field: &str| {
+            let mut ctx = LoweringContext::new(&record, &program, version);
+            ctx.current_ability = Some(ab);
+            lower_batch_amount(&ctx, &ab.effects[0]["quantity"], field)
+        };
+        assert!(matches!(lower(&ability, 6, "quantity"), Ok(AmountExpr::Adjusted { .. })));
+        assert!(lower(&ability, 5, "quantity").is_err());
+        assert!(lower(&ability, 6, "amount").is_err());
+        ability.effects[0]["copy_spec"]["origin"] = json!("source");
+        assert!(lower(&ability, 6, "quantity").is_err());
+        ability.effects[0]["copy_spec"]["origin"] = json!("target");
+        ability.effects[0]["quantity"]["extra"] = json!(true);
+        assert!(lower(&ability, 6, "quantity").is_err());
+        ability.effects[0]["quantity"] = qty;
+        ability.capability_dependencies.clear();
+        assert!(lower(&ability, 6, "quantity").is_err());
+    }
 }

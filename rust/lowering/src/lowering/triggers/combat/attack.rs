@@ -58,11 +58,8 @@
 //!   has more life than the attacked player. Therefore `attacked_player_life_is_maximum`
 //!   emits `AttackTriggerSpec::SourceAttackingOpponentWithMostLife` + fail-closed
 //!   diagnostic rather than silently mis-lowering to `SourceAttackingMostLife`.
-//! - Note on `SourceOrAttachedCreature`:
-//!   `TriggerEvent::is_closed()` enforces at most one subscription per stage where all
-//!   `Timing::Attack` share stage `2`, so `[Source, AttachedCreature]` cannot be packed
-//!   into `TriggerEvent::Subscriptions`. Emits `AttackTriggerSpec::SourceOrAttachedCreature`
-//!   + fail-closed diagnostic.
+//! - Source or attached creature uses one per-attacker subscription with
+//!   reciprocal attachment evidence captured in the attack declaration.
 
 use std::collections::BTreeSet;
 
@@ -417,10 +414,48 @@ impl AttackTriggerSpec {
     /// fail-closed when any field/guard cannot be represented.
     pub(crate) fn to_subscription(&self) -> LoweringResult<Option<Subscription>> {
         let subscription = match self {
+            Self::QualifiedAttackBatch(batch) if batch.comparison == AttackBatchComparison::AtLeast(2) => {
+                use _np_rules_native::game::events::{PlayerAttackedAttacker, PlayerAttackedDefender};
+                if batch.schema_version != 1 || batch.source_roster != SourceRoster::Battlefield
+                    || batch.extra_intervening.is_some() || batch.exclude_source || batch.limit.is_some()
+                    || batch.controller_scope != AttackControllerScope::SourceController
+                {
+                    return Ok(None);
+                }
+                let creature = ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                };
+                let subject = match batch.grouping {
+                    AttackBatchGrouping::Player if batch.predicate == creature => AttackSubject::PlayerAttacked {
+                        attacker: PlayerAttackedAttacker::Controller,
+                        defender: PlayerAttackedDefender::AnyPlayer,
+                        min_attackers: 2, per_player: true,
+                    },
+                    AttackBatchGrouping::Declaration if batch.predicate == (ObjectPredicate {
+                        keywords_all: vec![_np_rules_native::game::artifacts::Keyword::Flying],
+                        ..creature.clone()
+                    }) => AttackSubject::TwoFlyingAttackers,
+                    AttackBatchGrouping::Declaration if batch.predicate == (ObjectPredicate {
+                        legendary: Some(true), ..creature.clone()
+                    }) => AttackSubject::TwoLegendaryAttackers,
+                    _ => return Ok(None),
+                };
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack { subject },
+                    cardinality: Cardinality::EachMember, limit: None, intervening: None,
+                }
+            }
             Self::QualifiedAttackBatch(batch) => {
                 if batch.source_roster != SourceRoster::Battlefield
                     || batch.extra_intervening.is_some()
-                    || batch.grouping != AttackBatchGrouping::Declaration
+                    || !matches!(batch.grouping, AttackBatchGrouping::Declaration | AttackBatchGrouping::Player)
+                    || (batch.grouping == AttackBatchGrouping::Player
+                        && (batch.schema_version != 1
+                            || batch.controller_scope != AttackControllerScope::SourceController
+                            || batch.exclude_source
+                            || batch.limit.is_some()))
                     || batch.comparison != AttackBatchComparison::AtLeast(1)
                 {
                     return Ok(None);
@@ -448,17 +483,53 @@ impl AttackTriggerSpec {
                 predicate
                     .validate()
                     .map_err(|err| LoweringError::native(err.to_string()))?;
+                let (subject, cardinality) = if batch.grouping == AttackBatchGrouping::Player {
+                    (AttackSubject::QualifiedPlayerBatch { predicate }, Cardinality::EachMember)
+                } else {
+                    (AttackSubject::QualifiedBatch { predicate, controller_only }, Cardinality::OneOrMore)
+                };
+                Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack { subject },
+                    cardinality,
+                    limit: batch.limit,
+                    intervening: None,
+                }
+            }
+            Self::DefendingRecipient {
+                source_only: true, controller_scope: AttackControllerScope::Any,
+                defending_player: DefendingPlayerRelation::Any,
+                recipient: AttackedRecipientKind::Battle, attacker_filter: None,
+            } => Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack { subject: AttackSubject::SourceAttackingBattle },
+                cardinality: Cardinality::EachMember, limit: None, intervening: None,
+            },
+            Self::DefendingRecipient {
+                source_only: false, controller_scope: AttackControllerScope::Any,
+                defending_player, recipient: AttackedRecipientKind::Player, attacker_filter,
+            } => {
+                let opponent_only = match defending_player {
+                    DefendingPlayerRelation::SourceController => false,
+                    DefendingPlayerRelation::NotSourceController => true,
+                    _ => return Ok(None),
+                };
+                let filter = attacker_filter.clone().unwrap_or_default();
+                if !filter.subtypes_any.is_empty()
+                    || !(filter.types_any.is_empty() || filter.types_any == [CardType::Creature])
+                    || !matches!(filter.min_total_counters, None | Some(1))
+                {
+                    return Ok(None);
+                }
                 Subscription {
                     source: SourceRoster::Battlefield,
                     timing: Timing::Attack {
-                        subject: AttackSubject::QualifiedBatch {
-                            predicate,
-                            controller_only,
+                        subject: AttackSubject::DirectPlayerAttack {
+                            opponent_only, minimum_power: filter.min_power,
+                            has_counter: filter.min_total_counters.is_some(),
                         },
                     },
-                    cardinality: Cardinality::OneOrMore,
-                    limit: batch.limit,
-                    intervening: None,
+                    cardinality: Cardinality::EachMember, limit: None, intervening: None,
                 }
             }
             Self::DefendingRecipient {
@@ -655,8 +726,14 @@ impl AttackTriggerSpec {
             Self::OpponentWithMinAttackers { .. }
             | Self::SourceAttackingMostLife {
                 first_declared_attack_this_turn: true,
-            }
-            | Self::SourceOrAttachedCreature => return Ok(None),
+            } => return Ok(None),
+            Self::SourceOrAttachedCreature => Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack { subject: AttackSubject::SourceOrAttachedCreature },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            },
         };
         subscription
             .validate()
@@ -836,6 +913,13 @@ pub(crate) fn lower_w8_attack_trigger(
 
     // Check top-level `any` for `SourceOrAttachedCreature` (Family 7c).
     if let Some(lowered) = try_lower_source_or_attached(roster, condition)? {
+        if non_null_opt(&ability.trigger_limit).is_some()
+            || ability.has_coverage(super::COVERAGE_BATCH)
+            || ability.has_coverage(super::COVERAGE_INTERVENING)
+            || !ability.modes.is_empty()
+        {
+            return Err(LoweringError::native("source-or-attached attack requires an unguarded per-member trigger"));
+        }
         return Ok(Some(lowered));
     }
 
@@ -863,6 +947,56 @@ pub(crate) fn lower_w8_attack_trigger(
     if let Some(lowered) =
         try_lower_qualified_attack_batch(schema_version, roster, live_limit, &clauses)?
     {
+        if matches!(&lowered.spec, AttackTriggerSpec::QualifiedAttackBatch(batch)
+            if batch.comparison == AttackBatchComparison::AtLeast(2))
+        {
+            fn depends_on_member(value: &Value) -> bool {
+                match value {
+                    Value::Object(map) => map.values().any(depends_on_member),
+                    Value::Array(values) => values.iter().any(depends_on_member),
+                    Value::String(text) => text.starts_with("$event.") || text.starts_with("$context."),
+                    _ => false,
+                }
+            }
+            if !ability.has_coverage(super::COVERAGE_BATCH)
+                || !ability.modes.is_empty()
+                || ability.target_schema.as_ref().is_some_and(depends_on_member)
+                || !matches!(ability.effects.as_slice(), [effect] if matches!(
+                    effect.get("op").and_then(Value::as_str),
+                    Some("draw" | "place_counters_on_targets" | "grant_keyword_until_end_of_turn" | "fixed_library_selection")
+                ) && !depends_on_member(effect))
+            {
+                return Err(LoweringError::native("attack pair must have one independent result"));
+            }
+        } else if matches!(&lowered.spec, AttackTriggerSpec::QualifiedAttackBatch(batch)
+            if batch.grouping == AttackBatchGrouping::Player)
+        {
+            // The representative attacker identifies the group for replay only.
+            // No effect can choose it as a recipient, amount or object binding.
+            let fixed_effect = match ability.effects.as_slice() {
+                [effect] if effect == &serde_json::json!({
+                    "op": "draw", "count": 1, "player": "$controller", "private": true
+                }) => true,
+                [Value::Object(map)] => {
+                    map.len() == 5
+                        && map.get("op").and_then(Value::as_str) == Some("create_token")
+                        && map.get("controller").and_then(Value::as_str) == Some("$controller")
+                        && map.get("quantity").and_then(Value::as_u64) == Some(1)
+                        && map.get("name").is_some_and(Value::is_string)
+                        && map.get("characteristics").is_some_and(Value::is_object)
+                }
+                _ => false,
+            };
+            if !ability.has_coverage(super::COVERAGE_BATCH)
+                || !ability.modes.is_empty()
+                || ability.target_schema.is_some()
+                || !fixed_effect
+            {
+                return Err(LoweringError::native(
+                    "player attack grouping requires an untargeted controller draw or token",
+                ));
+            }
+        }
         return Ok(Some(lowered));
     }
 
@@ -878,6 +1012,9 @@ pub(crate) fn lower_w8_attack_trigger(
 
     // Family 3: `defending_player` / `attacked_recipient_kind`
     if let Some(lowered) = try_lower_defending_recipient(roster, &clauses)? {
+        if ability.has_coverage(super::COVERAGE_BATCH) {
+            return Err(LoweringError::native("direct attack observer requires per-member coverage"));
+        }
         return Ok(Some(lowered));
     }
 
@@ -1566,7 +1703,15 @@ fn try_lower_defending_recipient(
             "conflicting card == $source.ref and controller clauses",
         ));
     }
-    let attacker_filter = parse_attacker_characteristics(&char_clauses)?;
+    let attacker_filter = if source_only && recipient == AttackedRecipientKind::Battle
+        && matches!(char_clauses.as_slice(), [node] if **node == json!({
+            "field": "attacker_characteristics_version", "op": "eq", "value": 1
+        }))
+    {
+        None
+    } else {
+        parse_attacker_characteristics(&char_clauses)?
+    };
 
     let has_attacker_filter = attacker_filter.is_some();
     Ok(Some(finish_lowered(
@@ -2120,14 +2265,9 @@ fn try_lower_source_or_attached(
             "SourceOrAttachedCreature trigger requires active_zone == battlefield",
         ));
     }
-    Ok(Some(LoweredAttackTrigger {
-        spec: AttackTriggerSpec::SourceOrAttachedCreature,
-        native_subscription: None,
-        diagnostic: Some(
-            "SourceOrAttachedCreature requires AttackSubject::SourceOrAttachedCreature (TriggerEvent::Subscriptions enforces one subscription per stage; Timing::Attack shares stage 2)"
-                .to_string(),
-        ),
-    }))
+    finish_lowered(AttackTriggerSpec::SourceOrAttachedCreature, || {
+        "source-or-attached attack subscription is unavailable".to_owned()
+    }).map(Some)
 }
 
 // ---------------------------------------------------------------------------
@@ -2614,8 +2754,8 @@ mod tests {
             other => panic!("expected QualifiedAttackBatch, got {other:?}"),
         }
 
-        // Non-declaration grouping stays fail-closed
-        let player_group = attack_ability(
+        // A player grouping needs the explicit one-or-more batch marker.
+        let mut player_group = attack_ability(
             "battlefield",
             json!({
                 "all": [
@@ -2635,9 +2775,24 @@ mod tests {
                 ]
             }),
         );
+        player_group.effects = vec![json!({
+            "op": "draw", "count": 1, "player": "$controller", "private": true
+        })];
+        assert!(lower_w8_attack_trigger(6, &player_group).is_err());
+        player_group.coverage.push(super::super::COVERAGE_BATCH.to_string());
+        let mut bound = player_group.clone();
+        bound.effects[0]["player"] = json!("$context.player");
+        assert!(lower_w8_attack_trigger(6, &bound).is_err());
         let lowered_pg = lower_w8_attack_trigger(6, &player_group).unwrap().unwrap();
-        assert!(!lowered_pg.is_lossless_native());
-        assert!(lowered_pg.diagnostic.is_some());
+        assert!(lowered_pg.is_lossless_native());
+        assert!(matches!(
+            lowered_pg.native_subscription.unwrap(),
+            Subscription {
+                timing: Timing::Attack { subject: AttackSubject::QualifiedPlayerBatch { .. } },
+                cardinality: Cardinality::EachMember,
+                ..
+            }
+        ));
 
         // Akki Battle Squad (state_predicate.modified == true preserved)
         let akki = attack_ability(
@@ -2841,6 +2996,31 @@ mod tests {
     }
 
     #[test]
+    fn battle_and_qualified_pair_attacks_require_complete_snapshots() {
+        let mut attack = attack_ability("battlefield", json!({"all":[
+            {"field":"attacker_characteristics_version","op":"eq","value":1},
+            {"field":"card","op":"eq","value":"$source.ref"},
+            {"field":"attacked_recipient_kind","op":"eq","value":"battle"}
+        ]}));
+        assert!(matches!(lower_w8_attack_trigger(6, &attack).unwrap().unwrap().native_subscription,
+            Some(Subscription { timing: Timing::Attack { subject: AttackSubject::SourceAttackingBattle }, .. })));
+        attack.event_condition.as_mut().unwrap()["all"][0]["value"] = json!(2);
+        assert!(lower_w8_attack_trigger(6, &attack).is_err());
+        let mut pair = attack_ability("battlefield", json!({"all":[
+            {"field":"controller","op":"eq","value":"$source.controller"},
+            {"field":"qualified_attack_match_count","op":"gte","value":2,
+                "attack_batch":{"schema_version":1,"exclude_source":false,"grouping":"declaration","minimum":2,
+                    "query":{"types_all":["creature"],"zones":["battlefield"],"keywords_all":["flying"]}}}
+        ]}));
+        pair.effects = vec![json!({"op":"draw","count":1,"player":"$controller","private":true})];
+        pair.coverage.push(super::super::COVERAGE_BATCH.into());
+        assert!(matches!(lower_w8_attack_trigger(6, &pair).unwrap().unwrap().native_subscription,
+            Some(Subscription { timing: Timing::Attack { subject: AttackSubject::TwoFlyingAttackers }, .. })));
+        pair.effects[0]["player"] = json!("$context.player");
+        assert!(lower_w8_attack_trigger(6, &pair).is_err());
+    }
+
+    #[test]
     fn family3_defending_player_and_recipient_kind() {
         // Search the Premises
         let ab = attack_ability(
@@ -2907,7 +3087,7 @@ mod tests {
             }
         );
 
-        // MacCready, Lamplight Mayor (power >= 4) -> fail-closed
+        // Preserve the minimum power of the declared attacker.
         let mac = attack_ability(
             "battlefield",
             json!({
@@ -2921,8 +3101,11 @@ mod tests {
             }),
         );
         let lowered_mac = lower_w8_attack_trigger(6, &mac).unwrap().unwrap();
-        assert!(!lowered_mac.is_lossless_native());
-        assert!(lowered_mac.diagnostic.is_some());
+        assert!(lowered_mac.is_lossless_native());
+        assert!(matches!(&lowered_mac.native_subscription.as_ref().unwrap().timing,
+            Timing::Attack { subject: AttackSubject::DirectPlayerAttack {
+                opponent_only: false, minimum_power: Some(4), has_counter: false,
+            }}));
         let mut f = base_facts();
         f.defending_is_source_controller = true;
         f.power = 4;
@@ -3208,7 +3391,14 @@ mod tests {
         );
         let l_tan = lower_w8_attack_trigger(6, &tanuki).unwrap().unwrap();
         assert_eq!(l_tan.spec, AttackTriggerSpec::SourceOrAttachedCreature);
-        assert!(l_tan.diagnostic.is_some());
+        assert!(matches!(l_tan.native_subscription, Some(Subscription {
+            timing: Timing::Attack { subject: AttackSubject::SourceOrAttachedCreature },
+            cardinality: Cardinality::EachMember, ..
+        })));
+        let mut batched = tanuki.clone();
+        batched.coverage.push(super::super::COVERAGE_BATCH.to_owned());
+        assert!(lower_w8_attack_trigger(6, &batched).is_err());
+        assert!(lower_w8_attack_trigger(5, &tanuki).unwrap().is_none());
     }
 
     #[test]

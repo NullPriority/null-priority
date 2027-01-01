@@ -9,7 +9,7 @@ use super::context::{
 };
 use super::input::AbilityIR;
 use _np_rules_native::game::artifacts::damage_rules::{
-    DamagePreventionAftermath, DamageRecipientPredicate, DamageRule, PreventionProhibition,
+    DamagePreventionAftermath, DamageRecipientPredicate, DamageRule, LinkedPrevention, PreventionProhibition,
     PreventionProhibitionScope,
 };
 use _np_rules_native::game::artifacts::object_predicate::{
@@ -477,6 +477,79 @@ fn lower_fixed_prevention_rule(
     )
 }
 
+/// Recognize only canonical static scope unions. A to-and-by pair is one
+/// prevention effect, even when both ends of a damage event qualify.
+fn linked_prevention(scopes: &[Value]) -> Option<LinkedPrevention> {
+    use serde_json::json;
+    use LinkedPrevention::*;
+
+    let empty = json!({
+        "source_controller_relation":"any", "target_controller_relation":"any",
+        "target_kinds":[], "source_characteristics_all":[], "source_characteristics_any":[],
+        "source_characteristics_none":[], "source_colors_any":[], "source_colors_none":[],
+        "target_characteristics_all":[], "target_characteristics_any":[], "target_characteristics_none":[],
+        "source_ref":null, "target_ref":null, "excluded_source_ref":null, "excluded_target_ref":null
+    });
+    let kind = scopes.first()?.get("damage_kind")?.as_str()?;
+    let entry = |mut scope: Value, changes: Value, grouped: bool| {
+        scope.as_object_mut().unwrap().extend(changes.as_object().unwrap().clone());
+        let mut entry = json!({"damage_kind":kind,"source_controller_turn_only":false,"scope":scope});
+        if grouped {
+            entry["application_group"] = json!("dealt_to_and_by");
+        }
+        entry
+    };
+    let one = |changes| entry(empty.clone(), changes, false);
+    let pair = |changes| entry(empty.clone(), changes, true);
+    match scopes {
+        [only] if matches!(kind, "any" | "combat")
+            && only == &one(json!({
+                "target_controller_relation":"source_controller",
+                "target_kinds":["permanent"],
+                "target_characteristics_all":["attacking","creature"]
+            })) => Some(ToControlledAttacker { combat_only: kind == "combat" }),
+        [only] if kind == "combat"
+            && only == &one(json!({
+                "target_controller_relation":"source_controller",
+                "target_kinds":["permanent"],
+                "target_characteristics_all":["artifact","attacking","creature"]
+            })) => Some(CombatToControlledArtifactAttacker),
+        [only] if matches!(kind, "any" | "combat")
+            && only == &one(json!({"source_ref":"$attached"})) =>
+            Some(ByAttached { combat_only: kind == "combat" }),
+        [only] if kind == "any" && only == &one(json!({
+            "source_ref":"$source", "target_kinds":["permanent"],
+            "target_characteristics_all":["creature","snow"]
+        })) => Some(BySelfToSnowCreature),
+        [to, by] if matches!(kind, "any" | "combat")
+            && to == &pair(json!({"target_ref":"$attached"}))
+            && by == &pair(json!({"source_ref":"$attached"})) =>
+            Some(ToOrByAttached { combat_only: kind == "combat" }),
+        [to, by] if kind == "combat"
+            && to == &pair(json!({"target_ref":"$source"}))
+            && by == &pair(json!({"source_ref":"$source"})) => Some(CombatToOrBySelf),
+        [to, by] if kind == "combat"
+            && to == &pair(json!({"target_controller_relation":"source_controller",
+                "target_kinds":["permanent"],"target_characteristics_all":["creature"]}))
+            && by == &pair(json!({"source_controller_relation":"source_controller",
+                "source_characteristics_all":["creature"]})) => Some(CombatToOrByControlledCreature),
+        [player, objects] if kind == "noncombat" && player == &one(json!({
+            "target_controller_relation":"source_controller","target_kinds":["player"]
+        })) => {
+            if objects == &one(json!({"target_controller_relation":"source_controller",
+                "target_kinds":["permanent"], "target_characteristics_all":["creature"]})) {
+                Some(NoncombatToControllerOrCreatures)
+            } else if objects == &one(json!({"target_controller_relation":"source_controller",
+                "target_kinds":["permanent"], "excluded_target_ref":"$source"})) {
+                Some(NoncombatToControllerOrOtherPermanents)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 fn lower_prevent_all_rule(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -507,9 +580,15 @@ fn lower_prevent_all_rule(
         .get("scopes")
         .and_then(Value::as_array)
         .ok_or_else(|| LoweringError::native("prevent-all condition.scopes must be an array"))?;
+    if condition.len() == 1
+        && map.get("handler_id").and_then(Value::as_str) == Some(HANDLER_PREVENT_ALL_V1)
+        && let Some(scope) = linked_prevention(scopes)
+    {
+        return finish_rule(ctx, DamageRule::PreventLinked { scope });
+    }
     if condition.len() != 1 || scopes.len() != 1 {
         return Err(LoweringError::native(
-            "only a single static prevention.damage.all.v1 scope is supported",
+            "unsupported static prevention.damage.all.v1 scope combination",
         ));
     }
     let entry = scopes[0]
@@ -1688,7 +1767,18 @@ pub fn lower_damage_rule(
             Some(HANDLER_REPLACE_SELF_COMBAT_COUNTERS_MILL_V1) => {
                 lower_self_combat_counters_mill_rule(ctx, map)
             }
-            Some(HANDLER_PREVENT_ALL_V1) => lower_prevent_all_rule(ctx, map),
+            Some(HANDLER_PREVENT_ALL_V1) => {
+                let lowered = lower_prevent_all_rule(ctx, map)?;
+                if let Some(AbilityKind::DamageRule { rule: DamageRule::PreventLinked { scope } }) = &lowered
+                    && scope.requires_attacking_recipient()
+                    && !ability.has_capability("damage.prevention.persistent_amount")
+                {
+                    return Err(LoweringError::native(
+                        "attacker prevention requires persistent damage prevention capability",
+                    ));
+                }
+                Ok(lowered)
+            }
             Some("prevention.damage.half_rounded_up.v1") => {
                 let cond = map.get("condition").and_then(Value::as_object);
                 let modif = map.get("modification").and_then(Value::as_object);
@@ -1773,6 +1863,87 @@ mod tests {
             "combat": combat,
             "exclude_source_ref": exclude_source_ref,
         })
+    }
+
+    #[test]
+    fn attacking_prevention_requires_exact_controlled_creature_scope() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let legacy = LoweringContext::new(&record, &program, 5);
+        for (kind, types, expected) in [
+            ("any", json!(["attacking","creature"]),
+                LinkedPrevention::ToControlledAttacker { combat_only: false }),
+            ("combat", json!(["attacking","creature"]),
+                LinkedPrevention::ToControlledAttacker { combat_only: true }),
+            ("combat", json!(["artifact","attacking","creature"]),
+                LinkedPrevention::CombatToControlledArtifactAttacker),
+        ] {
+            let handler = json!({
+                "handler_id":HANDLER_PREVENT_ALL_V1, "schema_version":1, "event":"damage",
+                "modification":{"amount":"all"},
+                "condition":{"scopes":[{
+                    "damage_kind":kind, "source_controller_turn_only":false,
+                    "scope":{
+                        "source_controller_relation":"any","target_controller_relation":"source_controller",
+                        "target_kinds":["permanent"],"source_characteristics_all":[],
+                        "source_characteristics_any":[],"source_characteristics_none":[],
+                        "source_colors_any":[],"source_colors_none":[],
+                        "target_characteristics_all":types,"target_characteristics_any":[],
+                        "target_characteristics_none":[],"source_ref":null,"target_ref":null,
+                        "excluded_source_ref":null,"excluded_target_ref":null
+                    }
+                }]}
+            });
+            let ability = damage_ability(handler, EVENT_DAMAGE, &["damage.prevention.persistent_amount"]);
+            assert_eq!(lower_damage_rule(&ctx, &ability).unwrap(),
+                Some(AbilityKind::DamageRule { rule: DamageRule::PreventLinked { scope: expected } }));
+            assert!(lower_damage_rule(&legacy, &ability).is_err());
+            let mut missing = ability.clone();
+            missing.capability_dependencies.clear();
+            assert!(lower_damage_rule(&ctx, &missing).is_err());
+            for (field, value) in [
+                ("target_controller_relation", json!("opponent")),
+                ("target_kinds", json!(["player"])),
+                ("target_characteristics_all", json!(["attacking"])),
+                ("target_characteristics_all", json!(["attacking","blocking","creature"])),
+                ("source_colors_any", json!(["R"])),
+            ] {
+                let mut bad = ability.clone();
+                bad.handlers[0]["condition"]["scopes"][0]["scope"][field] = value;
+                assert!(lower_damage_rule(&ctx, &bad).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn linked_prevention_requires_matching_complete_scopes() {
+        let mut to = json!({
+            "damage_kind":"combat", "application_group":"dealt_to_and_by",
+            "source_controller_turn_only":false,
+            "scope":{
+                "source_controller_relation":"any","target_controller_relation":"any",
+                "target_kinds":[],"source_characteristics_all":[],"source_characteristics_any":[],
+                "source_characteristics_none":[],"source_colors_any":[],"source_colors_none":[],
+                "target_characteristics_all":[],"target_characteristics_any":[],"target_characteristics_none":[],
+                "source_ref":null,"target_ref":"$attached","excluded_source_ref":null,"excluded_target_ref":null
+            }
+        });
+        let mut by = to.clone();
+        by["scope"]["target_ref"] = Value::Null;
+        by["scope"]["source_ref"] = json!("$attached");
+        assert_eq!(linked_prevention(&[to.clone(), by.clone()]),
+            Some(LinkedPrevention::ToOrByAttached { combat_only: true }));
+        assert!(linked_prevention(&[by.clone()]).is_none());
+        by["application_group"] = json!("other");
+        assert!(linked_prevention(&[to.clone(), by.clone()]).is_none());
+        by.as_object_mut().unwrap().remove("application_group");
+        assert_eq!(linked_prevention(&[by.clone()]),
+            Some(LinkedPrevention::ByAttached { combat_only: true }));
+        by["source_controller_turn_only"] = json!(true);
+        assert!(linked_prevention(&[by]).is_none());
+        to["scope"]["source_colors_any"] = json!(["W"]);
+        assert!(linked_prevention(&[to]).is_none());
     }
 
     #[test]
@@ -2588,7 +2759,7 @@ mod tests {
             assert!(lower_damage_rule(&ctx, &ab).unwrap().is_none());
         }
 
-        // Sandskin: multi-scope prevent-all with $attached refs -> Err.
+        // A matched pair is one schema-v6 prevention effect, never two independent shields.
         let sandskin = damage_ability(
             json!({
                 "handler_id": HANDLER_PREVENT_ALL_V1,
@@ -2647,7 +2818,19 @@ mod tests {
             EVENT_DAMAGE,
             &[],
         );
-        assert!(lower_damage_rule(&ctx, &sandskin).is_err());
+        assert!(matches!(
+            lower_damage_rule(&ctx, &sandskin).unwrap(),
+            Some(AbilityKind::DamageRule {
+                rule: DamageRule::PreventLinked {
+                    scope: LinkedPrevention::ToOrByAttached { combat_only: true },
+                },
+            })
+        ));
+        let legacy = LoweringContext::new(&record, &program, 5);
+        assert!(lower_damage_rule(&legacy, &sandskin).is_err());
+        let mut mismatched = sandskin.clone();
+        mismatched.handlers[0]["condition"]["scopes"][1]["damage_kind"] = json!("noncombat");
+        assert!(lower_damage_rule(&ctx, &mismatched).is_err());
 
         // Fated Firepower: dynamic counter-based bonus -> Err.
         let fated_firepower = damage_ability(

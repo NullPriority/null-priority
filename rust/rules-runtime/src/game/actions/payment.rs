@@ -109,6 +109,21 @@ impl Price {
         }
     }
 
+    /// Apply spending authority only after all cost increases, additional
+    /// costs and reductions. Snow and explicit colorless pips stay exact.
+    pub(super) fn spending_demand(mut self, scope: SpendScope) -> Self {
+        if matches!(scope, SpendScope::ExiledSpellAnyColor(_)) {
+            self.generic = self.generic.max(0);
+            for color in ManaColor::ALL {
+                if color != ManaColor::Colorless {
+                    self.generic = self.generic.saturating_add(self.fixed[color.index()]);
+                    self.fixed[color.index()] = 0;
+                }
+            }
+        }
+        self
+    }
+
     pub(super) fn with_snow(self, snow: u16) -> Self {
         Self {
             snow: self.snow.saturating_add(i64::from(snow)),
@@ -155,9 +170,19 @@ impl Price {
         })
     }
 
+    /// Preserve signed adjustments through additional mana costs. Each
+    /// color is floored separately only when the final price is known.
+    pub(super) fn adjust_colors(mut self, delta: [i64; 5]) -> Self {
+        for (pip, change) in self.fixed.iter_mut().zip(delta) {
+            *pip = pip.saturating_add(change);
+        }
+        self
+    }
+
     pub(super) fn reduce_generic(self, reduction: i64) -> Self {
         Self {
             generic: self.generic.saturating_sub(reduction.max(0)),
+            fixed: self.fixed.map(|value| value.max(0)),
             ..self
         }
     }
@@ -570,6 +595,7 @@ pub(super) fn solve_complex_mana_with_reduction(
     visit_reduced(&mut state, 0, remaining, base_generic, reduction, 0)
 }
 
+#[derive(Clone)]
 pub(super) struct PaymentWindow<'a> {
     start: Funds,
     scope: SpendScope,
@@ -796,6 +822,26 @@ impl<'a> PaymentWindow<'a> {
 
     pub(super) fn is_free(&self) -> bool {
         self.price.total() == 0
+    }
+
+    pub(super) fn generic_due(&self) -> Result<u16, Error> {
+        u16::try_from(self.price.generic).map_err(|_| invalid("Invalid adjusted generic cost"))
+    }
+
+    /// Apply substitutions only after increases and reductions, then remove
+    /// the exact selected incarnations from automatic and manual funding.
+    pub(super) fn with_waterbend(mut self, taps: &[ObjectRef]) -> Result<Self, Error> {
+        if taps.len() > usize::from(self.generic_due()?) {
+            return Err(invalid("Waterbend exceeds the remaining generic price"));
+        }
+        self.price = self.price.reduce_generic(taps.len() as i64);
+        self.groups.retain(|group| !taps.contains(&group.source));
+        self.upper = if self.price.total() == 0 {
+            self.start.total()
+        } else {
+            funding::upper_pool(self.start.total(), &self.groups)?
+        };
+        Ok(self)
     }
 
     pub(super) fn payable(&self) -> bool {
@@ -1171,6 +1217,19 @@ fn spend_range(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exiled_spell_spending_preserves_colorless_snow_and_restrictions() {
+        let original = Price { generic: 2, fixed: [1, 1, 0, 0, 0, 1], snow: 1 };
+        let scope = SpendScope::ExiledSpellAnyColor(SpendScope::CreatureSpell.context());
+        let flexible = original.spending_demand(scope);
+        assert_eq!(flexible.generic, 4);
+        assert_eq!(flexible.fixed, [0, 0, 0, 0, 0, 1]);
+        assert_eq!(flexible.snow(), 1);
+        assert!(scope.allows_restricted());
+        assert_eq!(original.spending_demand(SpendScope::Other).fixed, original.fixed);
+        assert_eq!(original.reduce_generic(10).spending_demand(scope).generic, 2);
+    }
 
     #[test]
     fn spend_range_stays_exact_for_an_already_chosen_color_and_reserve() {

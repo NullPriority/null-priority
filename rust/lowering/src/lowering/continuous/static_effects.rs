@@ -207,6 +207,43 @@ pub(super) fn lower_fixed_setting(
     )?;
     let (power, toughness, keywords, protection, granted_abilities, form_changes) =
         parse_form_changes_and_grants(mod_map, ctx.schema_version)?;
+    // A Vehicle can receive the keyword before it becomes a creature.
+    // Keep the layer 7 grant independently scoped to creature incarnations.
+    if let RecipientBinding::AttachedObject { predicate } = &recipients
+        && predicate == &(ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() })
+        && (power != 0 || toughness != 0) && !keywords.is_empty()
+        && form_changes.is_empty() && protection.is_empty() && granted_abilities.is_empty()
+        && !is_v2 && condition.is_none()
+        && ctx.program.abilities.iter().any(|other| {
+            ctx.is_current_face(other) && other.target_schema.as_ref().is_some_and(|target| {
+                target.get("characteristic_forms_any") == Some(&serde_json::json!([
+                    {"subtypes_any":[], "supertypes_any":[], "types_all":["creature"]},
+                    {"subtypes_any":["vehicle"], "supertypes_any":[], "types_all":[]}
+                ]))
+            }) && other.handlers.iter().any(|h| {
+                h.get("handler_id").and_then(Value::as_str) == Some("ability.static.enchant.typed.v2")
+            })
+        })
+    {
+        let stats = super::common::qualified_from_parts(
+            ContinuousModifier {
+                recipients: RecipientBinding::AttachedObject { predicate: bare_creature_predicate() },
+                modifier: Modifier { power, toughness, ..empty_modifier() },
+            },
+            ContinuousQualifiers::default(),
+        );
+        let grant = super::common::qualified_from_parts(
+            ContinuousModifier {
+                recipients,
+                modifier: Modifier { keywords, ..empty_modifier() },
+            },
+            ContinuousQualifiers::default(),
+        );
+        let modifiers = vec![stats, grant];
+        QualifiedContinuousModifier::validate_group(&modifiers, ctx.schema_version)
+            .map_err(|e| LoweringError::native(e.to_string()))?;
+        return Ok(AbilityKind::QualifiedContinuousGroup { modifiers });
+    }
     if form_changes.is_empty()
         && power == 0
         && toughness == 0

@@ -176,6 +176,7 @@ impl RegenerationState {
 }
 
 pub fn expire_regeneration_shields(state: &mut State) {
+    state.regeneration_prohibited.clear();
     let turn = state.turn_sequence();
     state
         .events
@@ -353,6 +354,13 @@ pub(super) fn validate_source_regeneration_receipts(
 }
 
 pub(crate) fn validate_regeneration_targets(state: &State) -> Result<(), EventError> {
+    for (index, subject) in state.regeneration_prohibited.iter().enumerate() {
+        if state.object(*subject)?.zone != Zone::Battlefield
+            || state.regeneration_prohibited[..index].contains(subject)
+        {
+            return Err(EventError::Invalid("regeneration prohibition has stale or duplicate subject"));
+        }
+    }
     for shield in &state.events.regeneration.0 {
         if state.object(shield.subject)?.zone != Zone::Battlefield {
             return Err(EventError::Invalid(
@@ -675,6 +683,7 @@ fn classify_destruction_disposition(
     let card = state.object(proposal.subject)?;
     let mut options = Vec::new();
     if proposal.regeneration == RegenerationPolicy::Allowed
+        && !state.regeneration_prohibited.contains(&proposal.subject)
         && let Some(shield) = state.events.regeneration.0.iter().find(|shield| {
             shield.subject == proposal.subject
                 && shield.expires_in_turn == turn

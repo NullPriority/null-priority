@@ -71,10 +71,11 @@ pub(crate) use choices::{
 };
 pub(crate) use continuation::validate_restored;
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
-pub(crate) use execution::counter_stack;
+pub(crate) use execution::{counter_stack, return_spell_to_hand};
 pub(super) use execution::{DRIVE_GUARD_LIMIT, DriveOutcome, Work, drive_budgeted};
 use execution::{drive, run_response};
 pub(crate) use placement::{
+    change_spell_target,
     ProvisionalCast, begin_cast_placement, copy_stack_item, equivalent_trigger_order,
     public_stack_card, trigger_order_previews,
 };
@@ -305,6 +306,7 @@ fn accepted_private_objects(
     }
     for slot_id in [
         replies::SELECTION_CARDS,
+        "reveal_until_graveyard",
         replies::ALTERNATIVE_DISCARD_QUALIFYING,
     ] {
         if !offer.choices.iter().any(|slot| slot.id == slot_id) {

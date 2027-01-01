@@ -778,7 +778,7 @@ fn activation_life_source_admitted(
                 && card.known_to.contains(&payer)
                 && !card.face_down
         }
-        Some(ActivationAccess::CyclingHand | ActivationAccess::OwnGraveyard) => false,
+        Some(ActivationAccess::BattlefieldAnyPlayer | ActivationAccess::CyclingHand | ActivationAccess::OwnGraveyard) => false,
     }
 }
 

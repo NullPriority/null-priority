@@ -324,6 +324,8 @@ impl<'a> ProtectionSubject<'a> {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProtectionQuality {
+    /// Unresolved designation for a source-only static ability.
+    SourceEntryColor,
     Creature,
     Multicolored,
     Monocolored,
@@ -337,6 +339,8 @@ pub enum ProtectionQuality {
     Player,
     Everything,
     Color(ManaColor),
+    /// Dynamic input only, resolved to Color by the granting Aura's layer.
+    AttachedSourceChosenColor,
     ManaValue(ManaValueFilter),
     Predicate(Box<ProtectionPredicate>),
 }
@@ -361,6 +365,7 @@ impl Serialize for ProtectionQuality {
         };
         let mut map = serializer.serialize_map(Some(len))?;
         let kind = match self {
+            Self::SourceEntryColor => "source_entry_color",
             Self::Creature => "creature",
             Self::Multicolored => "multicolored",
             Self::Monocolored => "monocolored",
@@ -374,6 +379,7 @@ impl Serialize for ProtectionQuality {
             Self::Player => "player",
             Self::Everything => "everything",
             Self::Color(_) => "color",
+            Self::AttachedSourceChosenColor => "attached_source_chosen_color",
             Self::ManaValue(_) => "mana_value",
             Self::Predicate(_) => "predicate",
         };
@@ -400,6 +406,7 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
             Ok(quality)
         };
         match raw.kind.as_str() {
+            "source_entry_color" => unit(Self::SourceEntryColor),
             "creature" => unit(Self::Creature),
             "multicolored" => unit(Self::Multicolored),
             "monocolored" => unit(Self::Monocolored),
@@ -412,6 +419,7 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
             "planeswalker" => unit(Self::Planeswalker),
             "player" => unit(Self::Player),
             "everything" => unit(Self::Everything),
+            "attached_source_chosen_color" => unit(Self::AttachedSourceChosenColor),
             "color" => {
                 if raw.filter.is_some() || raw.predicate.is_some() {
                     return Err(serde::de::Error::custom(
@@ -449,6 +457,7 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
             other => Err(serde::de::Error::unknown_variant(
                 other,
                 &[
+                    "source_entry_color",
                     "creature",
                     "multicolored",
                     "monocolored",
@@ -461,6 +470,7 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
                     "planeswalker",
                     "player",
                     "everything",
+                    "attached_source_chosen_color",
                     "color",
                     "mana_value",
                     "predicate",
@@ -472,7 +482,15 @@ impl<'de> Deserialize<'de> for ProtectionQuality {
 
 impl ProtectionQuality {
     pub fn validate(&self) -> Result<(), Error> {
+        if *self == Self::SourceEntryColor {
+            return Err(Error::new(ErrorCode::InvalidArtifact,
+                "entry-color protection must be resolved on its own source"));
+        }
         match self {
+            Self::AttachedSourceChosenColor => Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "chosen color protection requires its own attached Aura",
+            )),
             Self::Color(ManaColor::Colorless) => Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "Colorless is not an actual color for this Protection quality",
@@ -488,6 +506,7 @@ impl ProtectionQuality {
 
     pub fn matches_subject(&self, subject: ProtectionSubject<'_>) -> bool {
         match self {
+            Self::SourceEntryColor => false,
             Self::Creature => subject.has_type(CardType::Creature),
             Self::Artifact => subject.has_type(CardType::Artifact),
             Self::Instant => subject.has_type(CardType::Instant),
@@ -499,6 +518,7 @@ impl ProtectionQuality {
             Self::Monocolored => subject.color_count() == 1,
             Self::AllColors => subject.color_count() >= 1,
             Self::Color(color) => subject.has_color(*color),
+            Self::AttachedSourceChosenColor => false,
             Self::Player => subject.is_player,
             Self::Everything => true,
             Self::ManaValue(filter) => {

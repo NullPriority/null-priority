@@ -349,6 +349,7 @@ impl State {
             | Keyword::Infect
             | Keyword::Intimidate
             | Keyword::Islandwalk
+            | Keyword::LegendaryLandwalk
             | Keyword::Melee
             | Keyword::Modular
             | Keyword::Mountainwalk

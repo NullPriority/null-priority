@@ -31,7 +31,7 @@ fn validate_distinct_targets(
     validate_distinct_targets_in(group, &declaration.target_groups, announced)
 }
 
-fn validate_distinct_targets_in(
+pub(in crate::game::effects) fn validate_distinct_targets_in(
     group: &TargetGroup,
     declared_groups: &[DeclaredTargetGroup],
     announced: &[Target],
@@ -79,7 +79,7 @@ fn validate_distinct_targets_in(
 
 /// Verify exact split-share conservation: every occurrence in `0..count` carries
 /// a positive share belonging to `group`, and their checked sum equals `expected_total`.
-fn validate_split_shares(
+pub(in crate::game::effects) fn validate_split_shares(
     group: TargetGroupId,
     count: u16,
     expected_total: u32,
@@ -329,6 +329,20 @@ pub(crate) fn prepare(
         group.id,
     )?;
     validate_distinct_targets_in(group, declared_groups, announced)?;
+    if announced.is_empty()
+        && (matches!(operand, AllocatedDamage::Split { total, .. }
+            if group.optional_damage_split() == Some(*total))
+            || (group.optional_combat_x_split()
+                && matches!(operand, AllocatedDamage::SplitAmount {
+                    total: AmountExpr::Captured(crate::game::artifacts::quantity::BoundAmountRef::AnnouncedX), ..
+                })
+                && bindings::paid_announced_x(catalog, entry).is_ok()))
+    {
+        if !damage_shares.is_empty() || declared_groups.len() != 1 {
+            return Err(invalid_selection("an empty damage split cannot retain shares or extra groups"));
+        }
+        return Ok(Vec::new());
+    }
     let surviving = announced
         .iter()
         .map(|target| {

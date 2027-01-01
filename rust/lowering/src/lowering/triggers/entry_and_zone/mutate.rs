@@ -15,7 +15,7 @@ use crate::lowering::layouts_extra::{EVENT_MUTATED_SELF, validate_mutate_trigger
 /// `AbilityKind::Triggered { event: TriggerEvent::SelfMutated }`.
 ///
 /// Returns `Ok(None)` when `ability.event != EVENT_MUTATED_SELF`.
-/// Fails closed when `schema_version < 6`, `layout != "mutate"`,
+/// Fails closed when `schema_version < 6`, the source layout lacks an admitted trigger,
 /// `active_zone != "battlefield"`, `event_condition` is present, or
 /// `trigger_limit` is present.
 pub(crate) fn lower_self_mutated(
@@ -93,6 +93,22 @@ mod tests {
         let mut other = trigger;
         other.event = "damage.dealt.self".to_string();
         assert_eq!(lower_self_mutated(&ctx, &other).unwrap(), None);
+    }
+
+    #[test]
+    fn normal_creature_can_observe_its_own_mutation_without_a_cast_permission() {
+        let (record, program) = mutate_fixture("normal");
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut ab = mutate_trigger_ir();
+        ab.coverage = vec!["current_ability_fragment_required".into(),"trigger-event-normalized-public-action".into()];
+        ab.capability_dependencies = ["trigger.event.normalized_public_action","trigger.placement.apnap",
+            "counter.producer.fixed_event_trigger"].into_iter().map(str::to_owned).collect();
+        ab.effects = vec![json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
+            "counter":"+1/+1","amount":1})];
+        assert!(matches!(lower_self_mutated(&ctx, &ab),
+            Ok(Some(AbilityKind::Triggered { event: TriggerEvent::SelfMutated }))));
+        ab.cost_schema = Some(json!({}));
+        assert!(lower_self_mutated(&ctx, &ab).is_err());
     }
 
     #[test]

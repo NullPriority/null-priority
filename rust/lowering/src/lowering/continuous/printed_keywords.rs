@@ -22,7 +22,7 @@ use _np_rules_native::game::artifacts::continuous::{
 use _np_rules_native::game::artifacts::instruction::{CounterKind, Operation};
 use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
 use _np_rules_native::game::artifacts::quantity::{
-    ConditionSubject, DefinedStat, EffectiveStat, PublicCondition, QuantityModifier, QueryDomain,
+    ConditionSubject, DefinedStat, EffectiveStat, LinkedOpponentMetric, PublicCondition, QuantityModifier, QueryDomain,
     QueryQuantity, QueryReduction,
 };
 use _np_rules_native::game::artifacts::trigger::TriggerEvent;
@@ -415,25 +415,58 @@ pub fn lower_printed_qualified_hexproof(
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase();
-    let normalized = clause.trim_end_matches('.');
-    let (hexproof_from, hexproof_from_qualities) = parse_hexproof_clause(normalized)?;
-    let coverage: BTreeSet<&str> = ability
-        .coverage
-        .iter()
-        .map(String::as_str)
-        .filter(|tag| *tag != "generated_oracle_ir" && *tag != "activated_ability")
-        .collect();
-    if coverage.len() != 1
-        || (!coverage.contains(clause.as_str()) && !coverage.contains(normalized))
-    {
-        return Err(LoweringError::native(
-            "unsupported or incomplete printed hexproof qualification",
-        ));
+    let normalized = clause.strip_suffix('.').unwrap_or(&clause);
+    let mut coverage = BTreeSet::new();
+    for tag in &ability.coverage {
+        if matches!(tag.as_str(), "generated_oracle_ir" | "activated_ability") {
+            continue;
+        }
+        if !coverage.insert(tag.as_str()) {
+            return Err(LoweringError::native("duplicate qualified hexproof evidence"));
+        }
     }
+    let mut base = empty_modifier();
+    let mut qualification = normalized;
+    if let Some(rest) = normalized.strip_prefix("reach, ") {
+        require_capabilities(ability, &["combat.block.reach"])?;
+        if !coverage.remove("reach") {
+            return Err(LoweringError::native("missing printed reach evidence"));
+        }
+        base.keywords.push(Keyword::Reach);
+        qualification = rest;
+    }
+    if let Some((body, reminder)) = qualification.split_once(" (") {
+        let color = body.strip_prefix("hexproof from ").unwrap_or_default();
+        if !matches!(color, "white" | "blue" | "black" | "red" | "green")
+            || reminder != format!(
+                "this creature can't be the target of {color} spells or abilities your opponents control.)"
+            )
+        {
+            return Err(LoweringError::native("unrecognized qualified hexproof reminder"));
+        }
+        qualification = body;
+    }
+    let (hexproof_from, hexproof_from_qualities) = if qualification == "hexproof from each color" {
+        let expected = BTreeSet::from([
+            "hexproof from white", "hexproof from blue", "hexproof from black",
+            "hexproof from red", "hexproof from green",
+        ]);
+        if coverage != expected {
+            return Err(LoweringError::native("incomplete each-color hexproof evidence"));
+        }
+        (vec![ManaColor::White, ManaColor::Blue, ManaColor::Black, ManaColor::Red, ManaColor::Green], vec![])
+    } else {
+        if coverage.len() != 1 || !(coverage.contains(qualification)
+            || (qualification == normalized && coverage.contains(clause.as_str())))
+        {
+            return Err(LoweringError::native("unsupported or incomplete printed hexproof qualification"));
+        }
+        parse_hexproof_clause(qualification)?
+    };
     build_envelope(
         ctx,
         source_object_recipient(),
-        empty_modifier(),
+        base,
         ContinuousQualifiers {
             hexproof_from,
             hexproof_from_qualities,
@@ -641,6 +674,83 @@ pub fn lower_printed_keyword_handlers(
 }
 
 
+fn linked_opponent_metric(
+    quantity: &Value,
+    define_toughness: bool,
+) -> LoweringResult<LinkedOpponentMetric> {
+    use LinkedOpponentMetric::*;
+    let map = has_exact_keys(
+        quantity,
+        &[
+            "counter_name", "exclude_attached_object", "exclude_source", "mana_colors",
+            "multiplier", "offset", "query", "reduction", "schema_version", "scope",
+        ],
+        "linked opponent statistic",
+    )?;
+    if map["schema_version"].as_u64() != Some(10)
+        || map["scope"].as_str() != Some("linked_opponent_definition")
+        || map["reduction"].as_str() != Some("object_count")
+        || !map["counter_name"].is_null()
+        || map["exclude_attached_object"].as_bool() != Some(false)
+        || map["exclude_source"].as_bool() != Some(false)
+        || !map["mana_colors"].as_array().is_some_and(Vec::is_empty)
+        || map["multiplier"].as_i64() != Some(1)
+        || !map["query"].get("zones").is_some_and(Value::is_array)
+    {
+        return Err(LoweringError::native("invalid linked opponent count envelope"));
+    }
+    let predicate = lower_object_predicate_ext(
+        &map["query"], None, None, None, 6, true, false, false,
+    )?;
+    // Controller scope comes from the entry choice, never from the input query.
+    for (metric, toughness, offset) in [
+        (HandSize, true, 0),
+        (Creatures, true, 1),
+        (TappedLands, false, 0),
+        (NonbasicLands, true, 0),
+        (GreenCreatureCards, false, 1),
+    ] {
+        let mut expected = metric.collection().predicate;
+        expected.controller = Default::default();
+        if predicate == expected && define_toughness == toughness
+            && map["offset"].as_i64() == Some(offset)
+        {
+            return Ok(metric);
+        }
+    }
+    Err(LoweringError::native("unsupported linked opponent query, axis or offset"))
+}
+
+/// Source counts used by characteristic definitions are live in every zone.
+/// Reuse the sum operand for the closed 1 + twice-age form.
+fn counter_definition_quantity(raw: &Value, version: u16) -> LoweringResult<QueryQuantity> {
+    if raw.get("schema_version").and_then(Value::as_u64) == Some(1) {
+        let quantity = lower_public_query(raw, version)?;
+        if matches!(quantity.domain, QueryDomain::SourceCounter {
+            counter: CounterKind::Time | CounterKind::Fade
+        }) {
+            return Ok(quantity);
+        }
+    }
+    if raw == &serde_json::json!({
+        "schema_version":2, "scope":"source_counter", "counter_name":"age",
+        "query":null, "exclude_source":false, "exclude_attached_object":false,
+        "mana_colors":[], "multiplier":2, "offset":1, "reduction":"object_count"
+    }) {
+        let term = QueryQuantity {
+            domain: QueryDomain::SourceCounter { counter: CounterKind::Age },
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        return Ok(QueryQuantity {
+            domain: QueryDomain::Sum { terms: vec![term.clone(), term] },
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        });
+    }
+    Err(LoweringError::native("unsupported source counter statistic formula"))
+}
+
 /// Lower `ability.static.query-power-toughness-definition.v1` characteristic-defining
 /// abilities (CR 604.3, `active_zone == "all"`) onto one or two `AbilityKind::StatDefinition`
 /// entries (`("power", ...)` and/or `("toughness", ...)`).
@@ -648,8 +758,8 @@ pub fn lower_printed_keyword_handlers(
 /// Covers Tier 1+2+3 (`Battlefield`, `Graveyard`, `Exile`, `Hand`/`ControllerHandCount`,
 /// `BasicLandTypes`, `ControllerDevotion`/`ControllerDevotionColors`, `DistinctTypes`,
 /// `DistinctColors`, with `DefinedStat.offset`). Fails closed on Tier 4 tail
-/// (`multiplier != 1`, `terms`, `counter_name`, `source_counter`, `defining_life_total`,
-/// `linked_*`, `maximum_mana_value`, `total_mana_value`, `distinct_public_names`,
+/// (other multipliers, unrecognized sums and counters, `defining_life_total`,
+/// other linked collections, `total_mana_value`,
 /// `maximum_zone_size`, `colored_mana_symbols`, `combat_state_basic_land_zone`,
 /// `opponent_chosen_color_permanents`, `literal_name`).
 pub fn lower_power_toughness_definition(
@@ -737,15 +847,62 @@ pub fn lower_power_toughness_definition(
     let qty_map = fv["quantity"].as_object().ok_or_else(|| {
         LoweringError::native("power/toughness definition quantity must be an object")
     })?;
-    if qty_map.get("terms").is_some_and(|v| !v.is_null()) {
-        return Err(LoweringError::native(
-            "sum_quantities power/toughness definitions are outside Tier 1-3",
-        ));
+    // Double the same live public scalar. A hand query must use its size
+    // only, never any filter on hidden card identities.
+    if qty_map.get("multiplier").and_then(Value::as_i64) == Some(2)
+        && qty_map.get("scope").and_then(Value::as_str) == Some("controller_zone")
+    {
+        use _np_rules_native::game::artifacts::quantity::ZoneScope;
+        ctx.require_version(6, "doubled characteristic count")?;
+        let invalid = || LoweringError::native("unsupported doubled characteristic definition");
+        if frag_version != 1 || !define_power || !define_toughness
+            || ability.template_id() != Some("continuous-query-power-toughness-definition-v1")
+            || qty_map.get("schema_version").and_then(Value::as_u64) != Some(2)
+            || qty_map.get("offset").and_then(Value::as_i64) != Some(0)
+            || !qty_map.get("mana_colors").and_then(Value::as_array).is_some_and(Vec::is_empty)
+            || !matches!(qty_map.get("reduction").and_then(Value::as_str),
+                Some("object_count" | "distinct_basic_land_types"))
+        {
+            return Err(invalid());
+        }
+        let mut single = fv["quantity"].clone();
+        single["multiplier"] = Value::from(1);
+        let term = lower_public_query(&single, ctx.schema_version)?;
+        if !matches!(term.domain, QueryDomain::ControllerHandCount
+            | QueryDomain::BasicLandTypes { scope: ZoneScope::Controller })
+        {
+            return Err(invalid());
+        }
+        let quantity = QueryQuantity {
+            domain: QueryDomain::Sum { terms: vec![term.clone(), term] },
+            predicate: ObjectPredicate::default(), reduction: QueryReduction::Count,
+        };
+        let mut out = Vec::new();
+        for (label, characteristic) in [("power", EffectiveStat::Power), ("toughness", EffectiveStat::Toughness)] {
+            let definition = DefinedStat { characteristic, quantity:quantity.clone(), offset:0 };
+            definition.validate().map_err(|e| LoweringError::native(e.to_string()))?;
+            out.push((label.to_string(), AbilityKind::StatDefinition {definition}));
+        }
+        return Ok(Some(out));
     }
-    if qty_map.get("counter_name").is_some_and(|v| !v.is_null()) {
-        return Err(LoweringError::native(
-            "counter-based power/toughness definitions are outside Tier 1-3",
-        ));
+    let counter = qty_map.get("scope").and_then(Value::as_str) == Some("source_counter");
+    let sum = qty_map.get("reduction").and_then(Value::as_str) == Some("sum_quantities");
+    let names = qty_map.get("reduction").and_then(Value::as_str) == Some("distinct_public_names");
+    if counter || sum || names {
+        ctx.require_version(6, "live characteristic count")?;
+        if frag_version != 1 || !define_power || (!names && !define_toughness)
+            || ability.template_id() != Some("continuous-query-power-toughness-definition-v1")
+        {
+            return Err(LoweringError::native("invalid live characteristic definition"));
+        }
+        if names {
+            require_capabilities(ability, &["quantity_expression.distinct_public_names"])?;
+        }
+    }
+    if (!sum && qty_map.get("terms").is_some_and(|v| !v.is_null()))
+        || (!counter && qty_map.get("counter_name").is_some_and(|v| !v.is_null()))
+    {
+        return Err(LoweringError::native("inconsistent characteristic count operands"));
     }
     if qty_map.get("literal_name").is_some_and(|v| !v.is_null()) {
         return Err(LoweringError::native(
@@ -753,7 +910,7 @@ pub fn lower_power_toughness_definition(
         ));
     }
     if let Some(mult) = qty_map.get("multiplier").filter(|v| !v.is_null()) {
-        if exact_i32(mult, "pt_definition.quantity.multiplier")? != 1 {
+        if !counter && exact_i32(mult, "pt_definition.quantity.multiplier")? != 1 {
             return Err(LoweringError::native(
                 "non-unit multiplier in power/toughness definition is outside Tier 1-3",
             ));
@@ -763,6 +920,7 @@ pub fn lower_power_toughness_definition(
     if !matches!(
         scope,
         "controller_zone" | "all_zones" | "opponent_zones" | "opponent_zone" | "all_players"
+            | "linked_opponent_definition" | "source_counter"
     ) {
         return Err(LoweringError::native(format!(
             "power/toughness definition scope {scope:?} is outside Tier 1-3"
@@ -773,6 +931,8 @@ pub fn lower_power_toughness_definition(
             reduction,
             "count"
                 | "object_count"
+                | "sum_quantities"
+                | "distinct_public_names"
                 | "distinct_card_types"
                 | "distinct_types"
                 | "distinct_basic_land_types"
@@ -793,7 +953,59 @@ pub fn lower_power_toughness_definition(
         None | Some(Value::Null) => 0i32,
         Some(raw) => exact_i32(raw, "pt_definition.quantity.offset")?,
     };
-    let quantity = if qty_map.get("reduction").and_then(Value::as_str)
+    let quantity = if counter {
+        counter_definition_quantity(&fv["quantity"], ctx.schema_version)?
+    } else if sum || names {
+        if scope != "controller_zone" || quantity_offset != 0
+            || qty_map.get("schema_version").and_then(Value::as_u64) != Some(if sum { 3 } else { 2 })
+            || qty_map.get("multiplier").and_then(Value::as_i64) != Some(1)
+            || qty_map.get("offset").and_then(Value::as_i64) != Some(0)
+            || !qty_map.get("mana_colors").and_then(Value::as_array).is_some_and(Vec::is_empty)
+        {
+            return Err(LoweringError::native("invalid sum or distinct-name characteristic"));
+        }
+        let quantity = lower_public_query(&fv["quantity"], ctx.schema_version)?;
+        if names {
+            let lands = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Land],
+                controller: _np_rules_native::game::artifacts::ControllerRelation::ContextController,
+                ..ObjectPredicate::default()
+            };
+            if quantity.domain != QueryDomain::Battlefield || quantity.predicate != lands
+                || quantity.reduction != QueryReduction::DistinctPublicNames
+            {
+                return Err(LoweringError::native("distinct names require controlled lands"));
+            }
+        }
+        quantity
+    } else if scope == "linked_opponent_definition" {
+        ctx.require_version(6, "linked opponent statistic")?;
+        require_capabilities(ability, &["zone.entry.public_designation"])?;
+        let mut entries = ctx.program.abilities.iter().filter(|entry| {
+            entry.resolved_face_id() == ability.resolved_face_id()
+                && entry.handlers.iter().any(|handler| {
+                    handler.get("handler_id").and_then(Value::as_str)
+                        == Some("replacement.zone.linked-entry-opponent.v1")
+                })
+        });
+        let Some(entry) = entries.next() else {
+            return Err(LoweringError::native("missing linked opponent entry choice"));
+        };
+        if frag_version != 1 || !define_power || entries.next().is_some()
+            || entry.handlers.len() != 1 || entry.trust_level != "trusted" || entry.requires_arbiter
+            || crate::lowering::entry::lower_entry_rules(&ctx.for_ability(entry)?, entry)?.is_none()
+        {
+            return Err(LoweringError::native("invalid linked opponent definition or choice"));
+        }
+        QueryQuantity {
+            domain: QueryDomain::LinkedOpponentDefinition(linked_opponent_metric(
+                &fv["quantity"], define_toughness,
+            )?),
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        }
+    } else if qty_map.get("reduction").and_then(Value::as_str)
         == Some("colored_mana_symbols")
     {
         if scope != "controller_zone" || ctx.schema_version < 6 {
@@ -1269,10 +1481,11 @@ pub fn lower_self_query_characteristic_modifier(
                 .map_err(|err| LoweringError::native(err.to_string()))?;
             Ok(Some(combined))
         };
-    let (types, _subtypes) = source_face_types(ctx)?;
-    if !types.iter().any(|t| t == "creature") {
+    let (types, subtypes) = source_face_types(ctx)?;
+    let vehicle = ctx.schema_version >= 6 && types == ["artifact"] && subtypes == ["vehicle"];
+    if !types.iter().any(|t| t == "creature") && !vehicle {
         return Err(LoweringError::native(
-            "self query characteristic modifier requires a creature source",
+            "self query characteristic modifier requires a creature source or an admitted Vehicle",
         ));
     }
     let calculation = exact_str(&value["calculation"], "calculation")?;
@@ -1288,6 +1501,33 @@ pub fn lower_self_query_characteristic_modifier(
     let recipients = RecipientBinding::SourceObject {
         predicate: bare_creature_predicate(),
     };
+
+    if vehicle {
+        use _np_rules_native::game::artifacts::ControllerRelation;
+        let quantity = lower_public_query(&value["quantity"], ctx.schema_version)?;
+        let hamsters = ObjectPredicate {
+            zones: vec![Zone::Battlefield], controller:ControllerRelation::ContextController,
+            subtypes_all:vec!["hamster".into()], ..Default::default()
+        };
+        let supported = match quantity.domain {
+            QueryDomain::ControllerLifeTotal => (power,toughness) == (-1,-1)
+                && ability.has_capability("quantity_expression.current_player_value"),
+            QueryDomain::Battlefield => (power,toughness) == (1,1) && quantity.predicate == hamsters,
+            _ => false,
+        };
+        if !supported || quantity.reduction != QueryReduction::Count || frag_version != 1
+            || ability.template_id() != Some("continuous-self-query-characteristics-v1")
+            || calculation != "per_matching_object" || minimum_count != 0 || !keywords.is_empty()
+        {
+            return Err(LoweringError::native("unsupported Vehicle statistic scaling"));
+        }
+        // Preserve the existing creature-only receiver. It becomes active after
+        // animation in Layer 4 and ceases applying when the Vehicle stops being a creature.
+        return build_envelope(ctx, recipients, empty_modifier(), ContinuousQualifiers {
+            quantity: Some(QuantityModifier {quantity, power_per:power, toughness_per:toughness}),
+            ..Default::default()
+        }).map(Some);
+    }
 
     // Fast path: `source_counter` threshold lowers cleanly to `SourceCounterAtLeast`.
     let raw_qty = &value["quantity"];
@@ -1349,6 +1589,48 @@ pub fn lower_self_query_characteristic_modifier(
     }
 
     let quantity = lower_continuous_query(raw_qty, ctx.schema_version)?;
+    // This self-only Layer 7c count needs live Layer 6 keywords. Ordinary
+    // stable queries must continue to reject completed-characteristic reads.
+    if ctx.schema_version >= 6
+        && calculation == "per_matching_object"
+        && minimum_count == 0
+        && (power, toughness) == (1, 1)
+        && !controller_turn_only
+        && keywords.is_empty()
+        && quantity.domain == QueryDomain::Battlefield
+        && quantity.reduction == QueryReduction::Count
+    {
+        use _np_rules_native::game::artifacts::continuous::{
+            RecipientQuantityKind, RecipientQuantityModifier,
+        };
+        use _np_rules_native::game::artifacts::ControllerRelation;
+
+        let controller = quantity.predicate.controller;
+        let flying = ObjectPredicate {
+            controller,
+            exclude_source: true,
+            keywords_all: vec![Keyword::Flying],
+            ..bare_creature_predicate()
+        };
+        if matches!(controller, ControllerRelation::Any | ControllerRelation::ContextController)
+            && quantity.predicate == flying
+        {
+            return build_envelope(
+                ctx,
+                recipients,
+                empty_modifier(),
+                ContinuousQualifiers {
+                    recipient_quantity: Some(RecipientQuantityModifier {
+                        kind: RecipientQuantityKind::OtherFlyingCreatures { controller },
+                        maximum: None,
+                        power_per: power,
+                        toughness_per: toughness,
+                    }),
+                    ..ContinuousQualifiers::default()
+                },
+            ).map(Some);
+        }
+    }
     if quantity.predicate.power.is_some() {
         return Err(LoweringError::native(
             "self query characteristic modifier cannot recurse through completed P/T",
@@ -1427,5 +1709,43 @@ pub fn lower_self_query_characteristic_modifier(
         other => Err(LoweringError::native(format!(
             "unsupported self query characteristic calculation {other:?}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod linked_opponent_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn linked_opponent_metrics_require_exact_filters_axes_and_offsets() {
+        use LinkedOpponentMetric::*;
+        for (query, metric, toughness, offset) in [
+            (json!({"zones":["hand"]}), HandSize, true, 0),
+            (json!({"zones":["battlefield"], "types_all":["creature"]}), Creatures, true, 1),
+            (json!({"zones":["battlefield"], "types_all":["land"], "tapped":true}), TappedLands, false, 0),
+            (json!({"zones":["battlefield"], "types_all":["land"], "excluded_supertypes":["basic"]}), NonbasicLands, true, 0),
+            (json!({"zones":["graveyard"], "types_all":["creature"], "token":false, "colors_all":["G"]}), GreenCreatureCards, false, 1),
+        ] {
+            let quantity = json!({
+                "scope":"linked_opponent_definition", "schema_version":10,
+                "query":query, "counter_name":null, "exclude_attached_object":false,
+                "exclude_source":false, "mana_colors":[], "multiplier":1,
+                "offset":offset, "reduction":"object_count"
+            });
+            assert_eq!(linked_opponent_metric(&quantity, toughness).unwrap(), metric);
+            assert!(linked_opponent_metric(&quantity, !toughness).is_err());
+            for (key, value) in [
+                ("offset", json!(2)), ("extra", json!(true)),
+                ("schema_version", json!(9)), ("exclude_source", json!(true)),
+            ] {
+                let mut bad = quantity.clone();
+                bad[key] = value;
+                assert!(linked_opponent_metric(&bad, toughness).is_err());
+            }
+            let mut filtered = quantity;
+            filtered["query"]["types_any"] = json!(["artifact"]);
+            assert!(linked_opponent_metric(&filtered, toughness).is_err());
+        }
     }
 }

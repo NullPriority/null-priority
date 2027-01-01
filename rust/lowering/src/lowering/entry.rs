@@ -1,4 +1,4 @@
-//! Closed V3–V6 self-entry replacement, counter-replacement, and intrinsic card-form counter lowering.
+//! Closed V3â€“V6 self-entry replacement, counter-replacement, and intrinsic card-form counter lowering.
 //!
 //! Faithfully mirrors `scripts/native_pack/entry.py`, `entry_extensions.py`, and
 //! `quorune/` entry descriptors directly into `_np_rules_native::game::artifacts::entry::EntryRule`.
@@ -1051,7 +1051,7 @@ fn lower_entry_designation(
     }
 }
 
-fn parse_excluded_mana_color(raw: &str) -> LoweringResult<ManaColor> {
+fn parse_entry_mana_color(raw: &str) -> LoweringResult<ManaColor> {
     match raw {
         "W" => Ok(ManaColor::White),
         "U" => Ok(ManaColor::Blue),
@@ -1059,7 +1059,7 @@ fn parse_excluded_mana_color(raw: &str) -> LoweringResult<ManaColor> {
         "R" => Ok(ManaColor::Red),
         "G" => Ok(ManaColor::Green),
         _ => Err(LoweringError::native(format!(
-            "unsupported excluded mana color {raw:?}"
+            "unsupported entry mana color {raw:?}"
         ))),
     }
 }
@@ -1094,7 +1094,7 @@ fn lower_entry_color_exclusion(
             "invalid entry-color-exclusion handler version, event, or designation",
         ));
     }
-    let excluded = parse_excluded_mana_color(exact_str(&map["excluded_color"], "excluded_color")?)?;
+    let excluded = parse_entry_mana_color(exact_str(&map["excluded_color"], "excluded_color")?)?;
     validate_entry_rule(EntryRule::ChooseColorExcluding { excluded })
 }
 
@@ -1657,15 +1657,35 @@ fn lower_dynamic_self_entry_counter(
         .as_object()
         .ok_or_else(|| LoweringError::native("dynamic self-entry amount_spec must be an object"))?;
     if let Some(mana_color) = spec_obj.get("mana_color") {
-        if !mana_color.is_null() {
-            return Err(LoweringError::native(
-                "paid-color dynamic self-entry amounts are not represented natively",
-            ));
-        }
         let mut allowed = DYNAMIC_AMOUNT_KEYS.to_vec();
         allowed.push("mana_color");
         require_keys(&map["amount_spec"], &allowed, "dynamic amount_spec")?;
         allow_keys(&map["amount_spec"], &allowed, "dynamic amount_spec")?;
+        if !mana_color.is_null() {
+            use _np_rules_native::game::artifacts::entry::{
+                ThresholdEntryComparison, ThresholdEntrySource,
+            };
+            if rule_id != "614.1c"
+                || counter != CounterKind::PlusOnePlusOne
+                || map.get(REQUIRES_COMPLETE_CARD_PROGRAM_FIELD) != Some(&Value::Bool(true))
+                || spec_obj["value_source"] != "mana_of_color_spent"
+                || spec_obj["calculation"] != "fixed_if_at_least"
+                || spec_obj["minimum"].as_u64() != Some(3)
+                || spec_obj["coefficient"].as_u64() != Some(1)
+                || spec_obj["offset"].as_u64() != Some(0)
+                || !spec_obj["quantity"].is_null()
+            {
+                return Err(LoweringError::native("unsupported paid-color entry counter shape"));
+            }
+            let color = parse_entry_mana_color(exact_str(mana_color, "mana_color")?)?;
+            return validate_entry_rule(EntryRule::ThresholdCounters {
+                counter,
+                amount: 1,
+                source: ThresholdEntrySource::ManaOfColorSpent(color),
+                minimum: 3,
+                comparison: ThresholdEntryComparison::AtLeast,
+            });
+        }
     } else {
         has_exact_keys(
             &map["amount_spec"],
@@ -1675,6 +1695,21 @@ fn lower_dynamic_self_entry_counter(
     }
 
     let calculation = exact_str(&spec_obj["calculation"], "dynamic counter calculation")?;
+    if calculation == "fixed_if_below" {
+        use _np_rules_native::game::artifacts::entry::{ThresholdEntryComparison, ThresholdEntrySource};
+        use crate::lowering::instructions::counters_tokens::placement::{
+            FixedIfBelowSource, validate_fixed_if_below_self_entry,
+        };
+        let validated = validate_fixed_if_below_self_entry(handler, ctx.schema_version)?;
+        let source = match validated.source {
+            FixedIfBelowSource::ManaWasSpent => ThresholdEntrySource::ManaWasSpent,
+            FixedIfBelowSource::ManaColorsSpent => ThresholdEntrySource::ManaColorsSpent,
+        };
+        return validate_entry_rule(EntryRule::ThresholdCounters {
+            counter: validated.kind, amount: validated.count, source, minimum: validated.minimum,
+            comparison: ThresholdEntryComparison::Below,
+        });
+    }
     if calculation == "fixed_if_at_least" {
         use _np_rules_native::game::artifacts::entry::{
             ThresholdEntryComparison, ThresholdEntrySource,
@@ -1724,6 +1759,41 @@ fn lower_dynamic_self_entry_counter(
     }
 
     let value_source = exact_str(&spec_obj["value_source"], "dynamic counter value_source")?;
+    use _np_rules_native::game::artifacts::entry::EntryCounterMeasure as Measure;
+    let measure = match value_source {
+        "mana_colors_spent" if coefficient == 2 => Some((Measure::TwicePaidColors, None)),
+        "mana_colors_spent" if counter == CounterKind::Crystal => Some((Measure::PaidColors, None)),
+        "controller_life_total" => Some((Measure::ControllerLife, Some("counter.producer.current_life_self_entry"))),
+        "mana_spent_total" => Some((Measure::ManaSpent, Some("casting.payment.mana_unit_counts"))),
+        "max_opponent_draws" => Some((Measure::GreatestOpponentDrawCount, Some("counter.producer.public_maximum_self_entry"))),
+        "max_player_creatures" => Some((Measure::GreatestCreatureCount, Some("counter.producer.public_maximum_self_entry"))),
+        source => {
+            let creature = match source {
+                "max_controlled_power_and_graveyard" => Some(Measure::GreatestControlledOrGraveyardPower),
+                "max_other_controlled_power" => Some(Measure::GreatestControlledPower),
+                "other_controlled_red_and_green_counts" => Some(Measure::RedAndGreenCreatures),
+                "total_other_controlled_plus_counters" => Some(Measure::ControlledPlusOneCounters),
+                "total_other_controlled_toughness" => Some(Measure::ControlledToughness),
+                _ => None,
+            };
+            creature.map(|measure| (measure, Some("counter.producer.current_creature_values_self_entry")))
+        }
+    };
+    if let Some((measure, capability)) = measure {
+        if rule_id != "614.1c" || counter != measure.counter() || offset != 0
+            || coefficient != if measure == Measure::TwicePaidColors { 2 } else { 1 }
+            || !spec_obj["quantity"].is_null()
+        {
+            return Err(LoweringError::native("unsupported entry counter measurement shape"));
+        }
+        if let Some(capability) = capability {
+            require_capabilities(ability, &[capability], "entry counter measurement")?;
+            if map.get(REQUIRES_COMPLETE_CARD_PROGRAM_FIELD) != Some(&Value::Bool(true)) {
+                return Err(LoweringError::native("entry counter measurement requires complete program"));
+            }
+        }
+        return validate_entry_rule(EntryRule::MeasuredCounters { measure });
+    }
     if value_source == "mana_colors_spent" {
         if !spec_obj["quantity"].is_null() {
             return Err(LoweringError::native(
@@ -2254,7 +2324,7 @@ pub fn lower_counter_replacement(
     Ok(Some(AbilityKind::Entry { rule }))
 }
 
-/// Lower a closed V3–V6 `zone.change` self-entry replacement ability into `AbilityKind::Entry`.
+/// Lower a closed V3â€“V6 `zone.change` self-entry replacement ability into `AbilityKind::Entry`.
 pub fn lower_entry(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -2337,8 +2407,67 @@ pub fn lower_entry(
                 ctx.schema_version,
             )?)
         }
+        "replacement.zone.keyword-counter-entry-choice.v1" => {
+            use _np_rules_native::game::artifacts::instruction::CounterKeyword;
+            let map = has_exact_keys(handler,
+                &["handler_id", "schema_version", "rule_id", "event", "counter_names"],
+                "keyword counter entry choice")?;
+            if !is_version_one(&map["schema_version"]) || map["event"] != "zone.change"
+                || map["rule_id"] != "122.1b"
+            {
+                return Err(LoweringError::native("invalid keyword counter choice descriptor"));
+            }
+            let names = map["counter_names"].as_array()
+                .filter(|names| names.len() == 2)
+                .ok_or_else(|| LoweringError::native("expected exactly two counter keywords"))?;
+            require_capabilities(ability, &[
+                "counter.characteristic.keyword", "counter.placement.quantity_replacement",
+                "counter.producer.fixed_keyword_entry_choice",
+            ], "keyword counter entry choice")?;
+            let parse = |name: &Value| {
+                let keyword = exact_str(name, "entry counter keyword")?;
+                let required: &[&str] = match keyword {
+                    "reach" => &["combat.block.reach"],
+                    "vigilance" => &["combat.attack.vigilance"],
+                    "menace" => &["combat.block.menace"],
+                    "trample" => &["combat.damage.assignment.trample"],
+                    "flying" => &["combat.block.flying"],
+                    "first strike" => &["combat.damage.participation.strike_steps"],
+                    "deathtouch" => &["combat.damage.assignment.deathtouch", "damage.result.deathtouch"],
+                    "lifelink" => &["damage.result.lifelink"],
+                    "hexproof" => &["target.protection.hexproof_permanent"],
+                    _ => return Err(LoweringError::native("unsupported entry counter keyword")),
+                };
+                require_capabilities(ability, required, "entry counter keyword")?;
+                CounterKeyword::from_name(keyword)
+                    .ok_or_else(|| LoweringError::native("invalid entry counter keyword"))
+            };
+            Some(validate_entry_rule(EntryRule::KeywordCounterChoice {
+                options: [parse(&names[0])?, parse(&names[1])?],
+            })?)
+        }
         ENTRY_COLOR_EXCLUSION_HANDLER_ID => {
             Some(lower_entry_color_exclusion(ctx, ability, handler)?)
+        }
+        "replacement.zone.entry-basic-land-sacrifice.v1" => {
+            require_capabilities(ability, &["zone.change.destination_replacement",
+                "zone.entry.sacrifice_basic_subtype_or_graveyard"], "land entry sacrifice")?;
+            let mut keys = vec!["handler_id", "event", "schema_version", "subtype"];
+            if handler.get("requires_untapped").is_some() {
+                keys.push("requires_untapped");
+            }
+            let map = has_exact_keys(handler, &keys, "land entry sacrifice")?;
+            let subtype = BasicLandType::parse(exact_str(&map["subtype"], "land subtype")?)
+                .ok_or_else(|| LoweringError::native("invalid required land subtype"))?;
+            if !is_version_one(&map["schema_version"]) || map["event"] != "zone.change" {
+                return Err(LoweringError::native("invalid entry sacrifice version or event"));
+            }
+            let untapped = match map.get("requires_untapped") {
+                None => false,
+                Some(Value::Bool(true)) => true,
+                _ => return Err(LoweringError::native("invalid untapped sacrifice requirement")),
+            };
+            Some(validate_entry_rule(EntryRule::SacrificeLandAsEntry { subtype, untapped })?)
         }
         DEVOUR_ENTRY_HANDLER_ID => Some(lower_devour_entry(ctx, ability, handler)?),
         AMPLIFY_ENTRY_HANDLER_ID => Some(lower_amplify_entry(ctx, ability, handler)?),
@@ -2421,8 +2550,37 @@ pub fn lower_entry(
             Some(lower_opponent_discard_entry(ctx, ability, handler)?)
         }
         MADNESS_REPLACEMENT_HANDLER_ID => Some(lower_madness_discard(ctx, ability, handler)?),
+        "replacement.zone.self-graveyard-library-shuffle.v1" => {
+            require_capabilities(ability, &["library.shuffle.fixed_controller",
+                "zone.change.destination_replacement", "zone.change.self_graveyard_owner_shuffle"],
+                "self graveyard shuffle")?;
+            let map = has_exact_keys(handler, &["handler_id", "event", "schema_version",
+                REQUIRES_COMPLETE_CARD_PROGRAM_FIELD], "self graveyard shuffle")?;
+            if !is_version_one(&map["schema_version"]) || map["event"] != "zone.change"
+                || map[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD].as_bool() != Some(true)
+            {
+                return Err(LoweringError::native("invalid self graveyard shuffle replacement"));
+            }
+            Some(validate_entry_rule(EntryRule::SelfGraveyardShuffle)?)
+        }
         SELF_GRAVEYARD_EXILE_HANDLER_ID => {
             Some(lower_self_graveyard_exile(ctx, ability, handler)?)
+        }
+        "replacement.zone.self-death-owner-library.v1" => {
+            require_capabilities(ability, &["zone.change.destination_replacement"], "death library placement")?;
+            let map = has_exact_keys(handler, &["event","handler_id","position",
+                "requires_complete_card_program","schema_version"], "death library placement")?;
+            if !is_version_one(&map["schema_version"]) || map["event"] != "zone.change"
+                || map["requires_complete_card_program"].as_bool() != Some(true)
+            {
+                return Err(LoweringError::native("invalid death library placement descriptor"));
+            }
+            let bottom = match map["position"].as_str() {
+                Some("bottom") => true,
+                Some("top") => false,
+                _ => return Err(LoweringError::native("owner library placement requires top or bottom")),
+            };
+            Some(validate_entry_rule(EntryRule::SelfDeathToLibrary { bottom })?)
         }
         id if id.starts_with("replacement.zone.") => {
             return Err(LoweringError::native(format!(
@@ -2435,7 +2593,7 @@ pub fn lower_entry(
     Ok(rule.map(|rule| AbilityKind::Entry { rule }))
 }
 
-/// Lower a closed V3–V6 `zone.change` self-entry replacement ability into one or more
+/// Lower a closed V3â€“V6 `zone.change` self-entry replacement ability into one or more
 /// stacked `AbilityKind::Entry` rules (including `self-tapped-counter-entry.v2` and
 /// tapped + choose-a-color compositions).
 pub(super) fn lower_entry_rules(
@@ -3640,6 +3798,33 @@ mod tests {
     }
 
     #[test]
+    fn keyword_counter_choice_preserves_order_and_rejects_missing_capabilities() {
+        use _np_rules_native::game::artifacts::instruction::CounterKeyword;
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let mut ability = zone_ability(json!({
+            "handler_id": "replacement.zone.keyword-counter-entry-choice.v1",
+            "event": "zone.change", "rule_id": "122.1b", "schema_version": 1,
+            "counter_names": ["flying", "first strike"]
+        }), &["counter.characteristic.keyword", "counter.placement.quantity_replacement",
+            "counter.producer.fixed_keyword_entry_choice", "combat.block.flying",
+            "combat.damage.participation.strike_steps"]);
+        assert_eq!(lower_entry(&ctx, &ability).unwrap(), Some(AbilityKind::Entry {
+            rule: EntryRule::KeywordCounterChoice {
+                options: [CounterKeyword::Flying, CounterKeyword::FirstStrike],
+            }
+        }));
+        for names in [json!(["flying"]), json!(["flying","flying"]), json!(["flying","unknown"])] {
+            let mut invalid = ability.clone();
+            invalid.handlers[0]["counter_names"] = names;
+            assert!(lower_entry(&ctx, &invalid).is_err());
+        }
+        ability.capability_dependencies.pop();
+        assert!(lower_entry(&ctx, &ability).is_err());
+    }
+
+    #[test]
     fn lowers_kicked_entry_without_fragment_coverage_and_rejects_invalid() {
         let record = CardRecord::default();
         let program = CardProgram::default();
@@ -4308,7 +4493,36 @@ mod tests {
     }
 
     #[test]
-    fn lowers_converge_mana_colors_spent_to_sunburst_and_rejects_scaled_variants() {
+    fn measured_entry_requires_exact_kind_source_capability_and_threshold() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let mut ab = zone_ability(json!({
+            "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID, "schema_version":1,
+            "event":"zone.change", "rule_id":"614.1c", "counter_name":"+1/+1",
+            "amount_spec":{"value_source":"mana_was_spent","calculation":"fixed_if_below",
+                "coefficient":2,"offset":0,"minimum":1,"quantity":null}
+        }), &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID]);
+        assert!(matches!(lower_entry(&ctx, &ab).unwrap(), Some(AbilityKind::Entry {
+            rule: EntryRule::ThresholdCounters { minimum: 1, amount: 2, .. },
+        })));
+        ab.handlers[0]["amount_spec"]["minimum"] = json!(2);
+        assert!(lower_entry(&ctx, &ab).is_err());
+        ab.handlers[0]["amount_spec"]["value_source"] = json!("mana_colors_spent");
+        assert!(lower_entry(&ctx, &ab).unwrap().is_some());
+        ab.handlers[0]["amount_spec"] = json!({"value_source":"max_player_creatures",
+            "calculation":"multiply","coefficient":1,"offset":0,"minimum":null,"quantity":null});
+        ab.handlers[0]["requires_complete_card_program"] = json!(true);
+        ab.handlers[0]["counter_name"] = json!("suspect");
+        assert!(lower_entry(&ctx, &ab).is_err());
+        ab.capability_dependencies.push("counter.producer.public_maximum_self_entry".into());
+        assert!(lower_entry(&ctx, &ab).unwrap().is_some());
+        ab.handlers[0]["counter_name"] = json!("charge");
+        assert!(lower_entry(&ctx, &ab).is_err());
+    }
+
+    #[test]
+    fn lowers_converge_mana_colors_spent_and_bounds_scaling() {
         let record = CardRecord::default();
         let program = CardProgram::default();
         let ctx = test_ctx(&record, &program);
@@ -4355,7 +4569,12 @@ mod tests {
         );
 
         let scaled = converge_ability(2, 0, "+1/+1", Value::Null);
-        assert!(lower_entry(&ctx, &scaled).is_err());
+        assert!(matches!(lower_entry(&ctx, &scaled).unwrap(),
+            Some(AbilityKind::Entry { rule: EntryRule::MeasuredCounters {
+                measure: _np_rules_native::game::artifacts::entry::EntryCounterMeasure::TwicePaidColors,
+            } })));
+        assert!(lower_entry(&ctx, &converge_ability(3, 0, "+1/+1", Value::Null)).is_err());
+        assert!(lower_entry(&ctx, &converge_ability(2, 0, "charge", Value::Null)).is_err());
 
         let offset = converge_ability(1, 1, "+1/+1", Value::Null);
         assert!(lower_entry(&ctx, &offset).is_err());
@@ -4954,7 +5173,7 @@ mod tests {
             }) if quantity.domain == QueryDomain::Graveyard { scope: ZoneScope::AllPlayers }
         ));
 
-        // Glinting Creeper: Sunburst has no coefficient field
+        // Two counters per color use the scaled measure.
         let glinting = zone_ability(
             json!({
                 "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
@@ -4973,9 +5192,13 @@ mod tests {
             }),
             &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
         );
-        assert!(lower_entry(&ctx, &glinting).is_err());
+        assert_eq!(lower_entry(&ctx, &glinting).unwrap(), Some(AbilityKind::Entry {
+            rule: EntryRule::MeasuredCounters {
+                measure: _np_rules_native::game::artifacts::entry::EntryCounterMeasure::TwicePaidColors,
+            },
+        }));
 
-        // Prism Array: Sunburst validates only +1/+1 or charge
+        // A crystal counter for each color has a distinct measured type.
         let prism_array = zone_ability(
             json!({
                 "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
@@ -4994,7 +5217,11 @@ mod tests {
             }),
             &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
         );
-        assert!(lower_entry(&ctx, &prism_array).is_err());
+        assert_eq!(lower_entry(&ctx, &prism_array).unwrap(), Some(AbilityKind::Entry {
+            rule: EntryRule::MeasuredCounters {
+                measure: _np_rules_native::game::artifacts::entry::EntryCounterMeasure::PaidColors,
+            },
+        }));
 
         // Gravetiller Wurm: fixed_if_at_least now lowers to EntryRule::ThresholdCounters
         let gravetiller = zone_ability(
@@ -5060,7 +5287,7 @@ mod tests {
             })
         );
 
-        // Vantress Paladin: paid-color mana_of_color_spent stays fail-closed
+        // Adamant uses the actual mana spent on this cast, including generic costs.
         let vantress = zone_ability(
             json!({
                 "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
@@ -5081,7 +5308,31 @@ mod tests {
             }),
             &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
         );
-        assert!(lower_entry(&ctx, &vantress).is_err());
+        for (symbol, color) in [
+            ("W", ManaColor::White), ("U", ManaColor::Blue), ("B", ManaColor::Black),
+            ("R", ManaColor::Red), ("G", ManaColor::Green),
+        ] {
+            let mut ability = vantress.clone();
+            ability.handlers[0]["amount_spec"]["mana_color"] = json!(symbol);
+            assert_eq!(lower_entry(&ctx, &ability).unwrap(), Some(AbilityKind::Entry {
+                rule: EntryRule::ThresholdCounters {
+                    counter: CounterKind::PlusOnePlusOne,
+                    amount: 1,
+                    source: _np_rules_native::game::artifacts::entry::ThresholdEntrySource::ManaOfColorSpent(color),
+                    minimum: 3,
+                    comparison: _np_rules_native::game::artifacts::entry::ThresholdEntryComparison::AtLeast,
+                }
+            }));
+        }
+        for (field, value) in [
+            ("mana_color", json!("C")), ("minimum", json!(2)), ("offset", json!(1)),
+            ("coefficient", json!(2)), ("calculation", json!("paid_green_pairs")),
+            ("value_source", json!("mana_colors_spent")), ("unexpected", json!(true)),
+        ] {
+            let mut invalid = vantress.clone();
+            invalid.handlers[0]["amount_spec"][field] = value;
+            assert!(lower_entry(&ctx, &invalid).is_err());
+        }
 
         // Head of the Hunt: external battlefield zone.change returns Ok(None)
         let mut head = zone_ability(
@@ -5094,6 +5345,25 @@ mod tests {
         );
         head.active_zone = "battlefield".into();
         assert_eq!(lower_entry(&ctx, &head).unwrap(), None);
+    }
+
+    #[test]
+    fn sacrifice_land_entry_keeps_subtype_and_tap_constraints() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let mut ability = zone_ability(json!({
+            "handler_id": "replacement.zone.entry-basic-land-sacrifice.v1",
+            "schema_version": 1, "event": "zone.change", "subtype": "island", "requires_untapped": true
+        }), &["zone.change.destination_replacement","zone.entry.sacrifice_basic_subtype_or_graveyard"]);
+        assert_eq!(lower_entry(&ctx, &ability).unwrap(), Some(AbilityKind::Entry {
+            rule: EntryRule::SacrificeLandAsEntry { subtype: BasicLandType::Island, untapped: true },
+        }));
+        ability.handlers[0]["subtype"] = json!("gate");
+        assert!(lower_entry(&ctx, &ability).is_err());
+        ability.handlers[0]["subtype"] = json!("plains");
+        ability.handlers[0]["requires_untapped"] = json!("true");
+        assert!(lower_entry(&ctx, &ability).is_err());
     }
 
     #[test]
@@ -6034,6 +6304,43 @@ mod tests {
             lower_battlefield_zone_replacement(&ctx, &creature).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn self_graveyard_shuffle_requires_exact_complete_program() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let mut ability = zone_ability(json!({
+            "handler_id": "replacement.zone.self-graveyard-library-shuffle.v1",
+            "schema_version": 1, "event": "zone.change", "requires_complete_card_program": true,
+        }), &["zone.change.destination_replacement", "zone.change.self_graveyard_owner_shuffle",
+            "library.shuffle.fixed_controller"]);
+        assert_eq!(lower_entry(&ctx, &ability).unwrap(),
+            Some(AbilityKind::Entry { rule: EntryRule::SelfGraveyardShuffle }));
+        ability.handlers[0]["requires_complete_card_program"] = json!(false);
+        assert!(lower_entry(&ctx, &ability).is_err());
+        ability.handlers[0]["requires_complete_card_program"] = json!(true);
+        ability.handlers[0]["owner"] = json!("$controller");
+        assert!(lower_entry(&ctx, &ability).is_err());
+    }
+
+    #[test]
+    fn death_library_placement_is_distinct_from_shuffle_and_from_anywhere() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let mut ab = zone_ability(json!({
+            "event":"zone.change", "handler_id":"replacement.zone.self-death-owner-library.v1",
+            "position":"top", "requires_complete_card_program":true, "schema_version":1
+        }), &["zone.change.destination_replacement"]);
+        for (name,bottom) in [("top",false), ("bottom",true)] {
+            ab.handlers[0]["position"] = json!(name);
+            assert_eq!(lower_entry(&ctx,&ab).unwrap(),
+                Some(AbilityKind::Entry { rule: EntryRule::SelfDeathToLibrary { bottom } }));
+        }
+        ab.handlers[0]["position"] = json!("shuffle");
+        assert!(lower_entry(&ctx,&ab).is_err());
     }
 
     #[test]

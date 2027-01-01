@@ -517,17 +517,21 @@ pub(crate) fn try_lower_w8_mana_condition(
 
         let requirements = ActivationRequirements {
             condition: None,
+            minimum_source_power: None,
             source_counter,
             limit,
             extra_limits: Vec::new(),
             price_options,
             attachment: None,
             mana_self_damage: None,
+            mana_life_gain: None,
             skip_actor_untap: false,
             class_level_equals: None,
             local_mana_adjustment: None,
             forecast: false,
             saddle_threshold: None,
+            source_payment: None,
+            waterbend: None,
         };
         requirements
             .validate()

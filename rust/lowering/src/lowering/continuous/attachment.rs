@@ -142,6 +142,29 @@ pub(super) fn fragment_kinds(fragments: &[Value]) -> Vec<String> {
 }
 
 
+/// The compiler expands "every creature type" in the pinned CR 205.3m
+/// order, capitalizing each word (including after apostrophes and hyphens).
+/// Compare every entry before replacing that expansion with the Layer 4 flag.
+fn is_complete_creature_type_addition(operation: &Value) -> bool {
+    use _np_rules_native::game::effects::CREATURE_SUBTYPES;
+    let Some(values) = operation.get("values").and_then(Value::as_array) else {
+        return false;
+    };
+    operation.as_object().is_some_and(|map| map.len() == 3)
+        && operation["field"] == "subtypes"
+        && operation["op"] == "add_types"
+        && values.len() == CREATURE_SUBTYPES.len()
+        && values.iter().zip(CREATURE_SUBTYPES).all(|(value, name)| {
+            let mut initial = true;
+            let printed = name.bytes().map(|byte| {
+                let result = if initial { byte.to_ascii_uppercase() } else { byte };
+                initial = !byte.is_ascii_alphabetic();
+                result
+            });
+            value.as_str().is_some_and(|text| text.bytes().eq(printed))
+        })
+}
+
 fn single_subtype(operand: &Value, expected_op: &str) -> LoweringResult<String> {
     let map = has_exact_keys(
         operand,
@@ -396,7 +419,7 @@ fn lower_attached_form(
         .as_array()
         .ok_or_else(|| LoweringError::native("attached form remove_abilities must be an array"))?;
 
-    // Fast path: single subtype addition with optional stats/keywords/protection.
+    // One attached subtype form with optional stats, keywords and protection.
     if type_ops.len() == 1
         && !remove_all
         && remove_abilities.is_empty()
@@ -405,7 +428,14 @@ fn lower_attached_form(
         && map["base_toughness"].is_null()
         && type_ops[0].get("field").and_then(Value::as_str) == Some("subtypes")
     {
-        if let Ok(subtype) = single_subtype(&type_ops[0], "add_types") {
+        let form = if ctx.schema_version >= 6 && is_complete_creature_type_addition(&type_ops[0]) {
+            Some(AttachedFormChange::AllCreatureTypes)
+        } else {
+            single_subtype(&type_ops[0], "add_types")
+                .ok()
+                .map(|subtype| AttachedFormChange::AddCreatureSubtype { subtype })
+        };
+        if let Some(form) = form {
             let (keywords, protection, granted_abilities) = lower_attached_grants(
                 &map["add_abilities"],
                 &map["add_ability_fragments"],
@@ -422,7 +452,7 @@ fn lower_attached_form(
                 ContinuousQualifiers {
                     protection,
                     granted_abilities,
-                    form: Some(AttachedFormChange::AddCreatureSubtype { subtype }),
+                    form: Some(form),
                     ..ContinuousQualifiers::default()
                 },
             );
@@ -599,6 +629,23 @@ fn lower_attached_form(
 }
 
 
+fn is_recipient_attachment_count(raw: &Value) -> bool {
+    raw == &serde_json::json!({
+        "schema_version":2, "scope":"attached_to_recipient", "reduction":"object_count",
+        "counter_name":null, "exclude_attached_object":false, "exclude_source":false,
+        "mana_colors":[], "multiplier":1, "offset":0,
+        "query":{
+            "colorless":null,"colors_all":[],"colors_any":[],"controller":null,
+            "exclude_ref":null,"excluded_subtypes":[],"excluded_types":[],
+            "include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+            "owner":null,"state_predicate":null,"subtypes_all":[],
+            "subtypes_any":["aura","equipment"],"supertypes_all":[],"tapped":null,
+            "token":null,"types_all":[],"types_any":["artifact","enchantment"],
+            "zones":["battlefield"]
+        }
+    })
+}
+
 fn lower_quantified_attached(
     ctx: &LoweringContext<'_>,
     recipients: RecipientBinding,
@@ -670,7 +717,9 @@ fn lower_quantified_attached(
     for op in type_ops {
         form_changes.extend(lower_type_operation(op)?);
     }
-    if ctx.schema_version >= 6 && is_attached_distinct_colors_query(raw_qty)? {
+    let attachment_count = matches!(&recipients, RecipientBinding::AttachedObject { .. })
+        && is_recipient_attachment_count(raw_qty);
+    if ctx.schema_version >= 6 && (attachment_count || is_attached_distinct_colors_query(raw_qty)?) {
         if power != 0
             || toughness != 0
             || !protection.is_empty()
@@ -694,7 +743,11 @@ fn lower_quantified_attached(
             },
             ContinuousQualifiers {
                 recipient_quantity: Some(RecipientQuantityModifier {
-                    kind: RecipientQuantityKind::Colors,
+                    kind: if attachment_count {
+                        RecipientQuantityKind::AttachedAurasAndEquipment
+                    } else {
+                        RecipientQuantityKind::Colors
+                    },
                     maximum: None,
                     power_per,
                     toughness_per,
@@ -737,6 +790,350 @@ fn lower_quantified_attached(
     )
 }
 
+
+/// CR 502.2. Keep the attached characteristic modifier and the controller-step
+/// prohibition together. An absolute restraint also needs permission checks
+/// outside the untap step and cannot use this representation.
+pub(crate) fn lower_attached_untap_pair(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<(AbilityKind, AbilityKind)> {
+    use _np_rules_native::game::artifacts::{UntapStepRule, UntapStepRuleKind};
+    use serde_json::json;
+
+    let invalid = || LoweringError::native("unsupported attached untap restraint pair");
+    super::common::require_static_shell(ability, EVENT_EVALUATE)?;
+    let [primary, restraint] = ability.handlers.as_slice() else {
+        return Err(invalid());
+    };
+    if ctx.schema_version < 6
+        || !ability.modes.is_empty()
+        || ability.template_id() != Some("attached-static-untap-restraint-v1")
+        || !is_attached_source(ctx)?
+    {
+        return Err(invalid());
+    }
+    require_capabilities(
+        ability,
+        &[
+            "untap.permission.attached_static_restraint",
+            "untap.step.static_participation",
+        ],
+    )?;
+    let modifier = has_exact_keys(
+        &primary["modifier"],
+        ATTACHMENT_MODIFIER_KEYS,
+        "unsupported attached restraint modifier",
+    )?;
+    if !is_empty_array(&modifier["add_abilities"])
+        || !is_empty_array(&modifier["add_ability_fragments"])
+    {
+        return Err(invalid());
+    }
+    let filter = match primary["handler_id"].as_str() {
+        Some(HANDLER_ATTACHED) => {
+            require_attachment_defaults(modifier, &[], "expected fixed attached stats")?;
+            if primary["condition"] != json!({
+                "relation": "source_attached_object", "types_all": ["creature"]
+            }) {
+                return Err(invalid());
+            }
+            Some(bare_creature_predicate())
+        }
+        Some(super::HANDLER_FIXED_SETTING_V1) => {
+            require_attachment_defaults(
+                modifier,
+                &["remove_all_abilities"],
+                "expected attached ability removal",
+            )?;
+            if modifier["remove_all_abilities"] != true
+                || modifier["power"] != 0
+                || modifier["toughness"] != 0
+                || primary["target"]["kind"] != "attached"
+            {
+                return Err(invalid());
+            }
+            let predicate = lower_object_predicate_ext(
+                &primary["target"]["predicate"],
+                Some(&[Zone::Battlefield]),
+                Some(ControllerRelation::Any),
+                Some(false),
+                ctx.schema_version,
+                true,
+                false,
+                false,
+            )?;
+            if predicate != (ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            }) {
+                return Err(invalid());
+            }
+            None
+        }
+        _ => return Err(invalid()),
+    };
+    let types = if filter.is_some() { vec!["creature"] } else { vec![] };
+    if restraint != &json!({
+        "event": EVENT_EVALUATE,
+        "handler_id": "ability.static.attached-untap-restraint.v1",
+        "schema_version": 1,
+        "fragment": {
+            "kind": "attached_untap_restraint",
+            "value": { "schema_version": 1, "mode": "controller_step", "types_all": types }
+        }
+    }) {
+        return Err(invalid());
+    }
+    let mut single = ability.clone();
+    single.handlers = vec![primary.clone()];
+    let modifier = super::lower_continuous(ctx, &single)?.ok_or_else(invalid)?;
+    let rule = UntapStepRule::new(UntapStepRuleKind::ProhibitAttached {
+        filter,
+        source_must_be_untapped: false,
+    });
+    Ok((modifier, AbilityKind::UntapStepRule { rule }))
+}
+
+pub(super) fn lower_type_replacement_grant(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::CardType;
+    use serde_json::json;
+    let bad = || LoweringError::native("unsupported type-replacement grant");
+    let map = require_handler(handler, "continuous.characteristics.type-replacement-grant.v2",
+        2, EVENT_EVALUATE, &["event", "handler_id", "schema_version", "target", "modifier"])?;
+    require_capabilities(ability, &[super::CAP_COMPOSITE_GRANT, super::CAP_FIXED_QUERY_GRANT,
+        "continuous.characteristics.fixed_public_setting", "continuous.characteristics.fixed_type_replacement"])?;
+    let target = has_exact_keys(&map["target"], &["controller", "exclude_source", "kind", "predicate"],
+        "unsupported type replacement target")?;
+    if !is_attached_source(ctx)? || !target["controller"].is_null()
+        || target["exclude_source"].as_bool() != Some(false)
+        || target["kind"].as_str() != Some("attached") {
+        return Err(bad());
+    }
+    let predicate = lower_object_predicate_ext(&target["predicate"], Some(&[Zone::Battlefield]),
+        None, Some(false), ctx.schema_version, false, false, false)?;
+    if predicate != (ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() }) {
+        return Err(bad());
+    }
+    let m = has_exact_keys(&map["modifier"], ATTACHMENT_MODIFIER_KEYS, "type replacement modifier")?;
+    require_attachment_defaults(m, &["type_operations", "color_operations", "remove_all_abilities"],
+        "unsupported type replacement operand")?;
+    if !is_empty_array(&m["add_abilities"]) || m["power"].as_i64() != Some(0)
+        || m["toughness"].as_i64() != Some(0) {
+        return Err(bad());
+    }
+    let (form_changes, granted_abilities) = if m["type_operations"] ==
+        json!([{"field":"card_types","op":"set_types","values":["Enchantment"]}])
+    {
+        if !is_empty_array(&m["add_ability_fragments"]) || !is_empty_array(&m["color_operations"])
+            || m["remove_all_abilities"].as_bool() != Some(false) { return Err(bad()); }
+        (vec![AttachedFormChange::SetCardTypes { card_types: vec![CardType::Enchantment] }], vec![])
+    } else {
+        require_capabilities(ability, &["mana.activated.fixed_output", "mana.activated.restricted_fixed_output"])?;
+        if m["remove_all_abilities"].as_bool() != Some(true) { return Err(bad()); }
+        let suffix = ability.ability_id.strip_prefix("static:").ok_or_else(bad)?;
+        let key = format!("ability:granted:{suffix}:quote:1");
+        let semantic = format!("{}:{key}", ctx.record.oracle_id);
+        let mut value = json!({
+            "ability_id":key, "semantic_key":semantic, "mana":{}, "tap_source":true,
+            "mana_ability":true, "sorcery_speed":false, "schema_version":1, "cost_text":"{T}",
+            "effect_text":"Add {C}.", "fixed_mana_outputs":[{"C":1}]
+        });
+        let (forms, grant) = if m["type_operations"] ==
+            json!([{"field":"card_types","op":"set_types","values":["Land"]}])
+            && m["color_operations"] == json!([{"op":"remove_all_colors"}])
+        {
+            (vec![
+                AttachedFormChange::SetCardTypes { card_types: vec![CardType::Land] },
+                AttachedFormChange::SetColors { colors: vec![] },
+                AttachedFormChange::RemoveAllAbilities,
+            ], GrantedAbility::ColorlessLandManaTap)
+        } else if m["type_operations"] == json!([
+            {"field":"card_types","op":"set_types","values":["Artifact"]},
+            {"field":"subtypes","op":"set_types","values":["Treasure"]}
+        ]) && is_empty_array(&m["color_operations"]) {
+            value["schema_version"] = json!(2);
+            value["cost_text"] = json!("{T}, Sacrifice this artifact");
+            value["effect_text"] = json!("Add one mana of any color.");
+            value["fixed_mana_outputs"] = json!([{"W":1},{"U":1},{"B":1},{"R":1},{"G":1}]);
+            value["sacrifice_source"] = json!(true);
+            value["untap_source"] = json!(false);
+            value["choices"] = json!([]);
+            value["life_payment"] = json!(0);
+            value["mana_spend_restriction"] = Value::Null;
+            (vec![AttachedFormChange::SetTreasureArtifact, AttachedFormChange::RemoveAllAbilities],
+                GrantedAbility::TreasureManaTap)
+        } else {
+            return Err(bad());
+        };
+        if m["add_ability_fragments"] != json!([{"kind":"granted_activated", "value":value}]) {
+            return Err(bad());
+        }
+        (forms, vec![grant])
+    };
+    build_envelope(ctx, RecipientBinding::AttachedObject { predicate }, empty_modifier(),
+        ContinuousQualifiers { form_changes, granted_abilities, ..Default::default() })
+}
+
+/// Two earlier-layer settings with an extra descriptor operand. Do not
+/// treat their base stats as a later additive adjustment.
+fn lower_attached_setting(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, recipients: RecipientBinding, raw: &Value,
+) -> LoweringResult<AbilityKind> {
+    use serde_json::json;
+    let invalid = || LoweringError::native("unsupported attached name or variable base stats");
+    if ctx.schema_version < 6 || !ability.modes.is_empty()
+        || ability.template_id() != Some("continuous-attached-fixed-characteristics-v1")
+        || !matches!(&recipients, RecipientBinding::AttachedObject { predicate }
+            if predicate == &bare_creature_predicate())
+    {
+        return Err(invalid());
+    }
+    let mut body = raw.clone();
+    let map = body.as_object_mut().ok_or_else(invalid)?;
+    let name = map.remove("set_name");
+    let life = map.remove("base_stats_from_quantity");
+    let map = has_exact_keys(&body, ATTACHMENT_MODIFIER_KEYS, "unsupported attached setting fields")?;
+    if map["power"] != 0 || map["toughness"] != 0
+        || !is_empty_array(&map["add_abilities"]) || !is_empty_array(&map["add_ability_fragments"])
+    {
+        return Err(invalid());
+    }
+    let mut forms = Vec::new();
+    match (name, life) {
+        (None, Some(Value::Bool(true))) => {
+            require_capabilities(ability, &["quantity_expression.current_player_value"])?;
+            require_attachment_defaults(map, &["quantity"], "unexpected variable base stat operand")?;
+            if map["quantity"] != json!({
+                "schema_version":11, "scope":"defining_life_total", "counter_name":null,
+                "exclude_attached_object":false, "exclude_source":false, "query":null
+            }) {
+                return Err(invalid());
+            }
+            forms.push(AttachedFormChange::SetBaseToControllerLife);
+        }
+        (Some(Value::String(name)), None) => {
+            require_capabilities(ability, &["continuous.attached.fixed_name_setting"])?;
+            require_attachment_defaults(map, &["base_power", "base_toughness", "color_operations",
+                "type_operations", "remove_all_abilities"], "unexpected named form operand")?;
+            let [types, subtypes] = map["type_operations"].as_array().ok_or_else(invalid)?.as_slice()
+                else { return Err(invalid()) };
+            let [colors] = map["color_operations"].as_array().ok_or_else(invalid)?.as_slice()
+                else { return Err(invalid()) };
+            if types != &json!({"op":"set_types","field":"card_types","values":["Creature"]})
+                || map["remove_all_abilities"] != true || colors["op"] != "set_colors"
+                || colors["values"].as_array().is_none_or(|values| values.len() != 2 || values[0] == values[1])
+            {
+                return Err(invalid());
+            }
+            forms.push(AttachedFormChange::SetName { name });
+            forms.push(AttachedFormChange::CreatureForm {
+                subtype: single_subtype(subtypes, "set_types")?, color: None,
+                base_power: exact_i32(&map["base_power"], "base_power")?,
+                base_toughness: exact_i32(&map["base_toughness"], "base_toughness")?,
+            });
+            forms.extend(lower_color_operation(colors)?);
+        }
+        _ => return Err(invalid()),
+    }
+    build_envelope(ctx, recipients, empty_modifier(), ContinuousQualifiers {
+        form_changes: forms, ..Default::default()
+    })
+}
+
+pub(super) fn lower_relationship_grant(
+    ctx: &LoweringContext<'_>, ability: &AbilityIR, handler: &Value, id: &str,
+) -> LoweringResult<AbilityKind> {
+    use serde_json::json;
+    let invalid = || LoweringError::native("unsupported relationship grant");
+    let (types, subtypes) = super::common::source_face_types(ctx)?;
+    if ctx.schema_version < 6 || !ability.modes.is_empty() || ability.handlers.len() != 1 {
+        return Err(invalid());
+    }
+    if id == "continuous.attached.combat-counterpart-first-strike.v1" {
+        require_capabilities(ability, &[CAP_ATTACHED_FIXED, "combat.damage.participation.strike_steps",
+            "combat.declaration.typed_components", "continuous.attached.combat_counterpart_first_strike"])?;
+        let map = require_handler(handler, id, 1, EVENT_EVALUATE,
+            &["handler_id","event","schema_version","counterpart"])?;
+        if !types.iter().any(|t| t == "artifact") || !subtypes.iter().any(|s| s == "equipment")
+            || ability.template_id() != Some("continuous-equipped-combat-counterpart-first-strike-v1")
+        {
+            return Err(invalid());
+        }
+        let predicate = lower_object_predicate_ext(&map["counterpart"], Some(&[Zone::Battlefield]),
+            Some(ControllerRelation::Any), Some(false), 6, false, false, false)?;
+        let mut expected = bare_creature_predicate();
+        expected.subtypes_any = vec!["goblin".into(), "orc".into()];
+        if predicate != expected { return Err(invalid()); }
+        return build_envelope(ctx, RecipientBinding::EquippedCombatCounterpart {
+            predicate: bare_creature_predicate(), subtypes: predicate.subtypes_any,
+        }, build_modifier(0, 0, vec![Keyword::FirstStrike], &[], &[])?, Default::default());
+    }
+    if !types.iter().any(|t| t == "enchantment") || !subtypes.iter().any(|s| s == "aura")
+        || ability.template_id() != Some("static-enchanted-player-scope-v1")
+    {
+        return Err(invalid());
+    }
+    let mut predicate = bare_creature_predicate();
+    if id == "ability.static.enchanted-player-attack.v1" {
+        require_capabilities(ability, &["combat.declaration.typed_components", "combat.requirement.enchanted_player"])?;
+        let map = require_handler(handler, id, 1, EVENT_EVALUATE, &["handler_id","event","schema_version","fragment"])?;
+        if map["fragment"] != json!({"kind":"enchanted_player_attack_requirement","value":{"schema_version":1}}) {
+            return Err(invalid());
+        }
+        return build_envelope(ctx, RecipientBinding::EnchantedPlayerCreatures { predicate },
+            empty_modifier(), ContinuousQualifiers {
+                declaration_rules: vec![DeclarationRestriction::AttackEachCombatIfAble],
+                ..Default::default()
+            });
+    }
+    require_capabilities(ability, &["continuous.characteristics.enchanted_player_query",
+        "continuous.characteristics.fixed_public_setting"])?;
+    let map = require_handler(handler, "continuous.characteristics.enchanted-player.v1", 1, EVENT_EVALUATE,
+        &["handler_id","event","schema_version","modifier","target"])?;
+    let modifier = has_exact_keys(&map["modifier"], ATTACHMENT_MODIFIER_KEYS, "enchanted player modifier")?;
+    if !is_empty_array(&modifier["add_abilities"]) || !is_empty_array(&modifier["add_ability_fragments"]) {
+        return Err(invalid());
+    }
+    if map["target"] == json!({"nonlegendary":false}) {
+        require_attachment_defaults(modifier, &[], "unexpected enchanted player adjustment")?;
+        let power = exact_i32(&modifier["power"],"power")?;
+        let toughness = exact_i32(&modifier["toughness"],"toughness")?;
+        return build_envelope(ctx, RecipientBinding::EnchantedPlayerCreatures { predicate },
+            build_modifier(power, toughness, vec![], &[], &[])?, Default::default());
+    }
+    require_attachment_defaults(modifier, &["base_power","base_toughness","type_operations"],
+        "unexpected enchanted player form")?;
+    let [removal] = modifier["type_operations"].as_array().ok_or_else(invalid)?.as_slice()
+        else { return Err(invalid()) };
+    if map["target"] != json!({"nonlegendary":true}) || modifier["power"] != 0 || modifier["toughness"] != 0
+        || removal["op"] != "remove_types"
+    {
+        return Err(invalid());
+    }
+    let removal = has_exact_keys(removal, &["field","op","values"], "remove creature types")?;
+    let names = removal["values"].as_array().ok_or_else(invalid)?;
+    if removal["field"] != "subtypes"
+        || !_np_rules_native::game::effects::complete_creature_subtype_sequence(
+            names.iter().map(|name| name.as_str().unwrap_or_default()))
+    { return Err(invalid()); }
+    predicate.legendary = Some(false);
+    build_envelope(ctx, RecipientBinding::EnchantedPlayerCreatures { predicate },
+        empty_modifier(), ContinuousQualifiers {
+            form_changes: vec![
+                AttachedFormChange::RemoveAllCreatureSubtypes,
+                AttachedFormChange::SetBasePowerToughness {
+                    base_power: exact_i32(&modifier["base_power"], "base_power")?,
+                    base_toughness: exact_i32(&modifier["base_toughness"], "base_toughness")?,
+                },
+            ],
+            ..Default::default()
+        })
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lower_attached_like(
@@ -789,6 +1186,11 @@ pub(super) fn lower_attached_like(
     };
 
     let modifier_val = &handler["modifier"];
+    if allow_form && !is_soulbond
+        && (modifier_val.get("set_name").is_some() || modifier_val.get("base_stats_from_quantity").is_some())
+    {
+        return lower_attached_setting(ctx, ability, recipients, modifier_val);
+    }
     let modifier = has_exact_keys(
         modifier_val,
         ATTACHMENT_MODIFIER_KEYS,
@@ -1238,6 +1640,30 @@ mod tests {
     }
 
     #[test]
+    fn attachment_count_requires_the_recipient_and_the_exact_union() {
+        let mut query = json!({
+            "schema_version":2, "scope":"attached_to_recipient", "reduction":"object_count",
+            "counter_name":null, "exclude_attached_object":false, "exclude_source":false,
+            "mana_colors":[], "multiplier":1, "offset":0,
+            "query":{
+                "colorless":null,"colors_all":[],"colors_any":[],"controller":null,
+                "exclude_ref":null,"excluded_subtypes":[],"excluded_types":[],
+                "include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                "owner":null,"state_predicate":null,"subtypes_all":[],
+                "subtypes_any":["aura","equipment"],"supertypes_all":[],"tapped":null,
+                "token":null,"types_all":[],"types_any":["artifact","enchantment"],
+                "zones":["battlefield"]
+            }
+        });
+        assert!(is_recipient_attachment_count(&query));
+        query["exclude_source"] = json!(true);
+        assert!(!is_recipient_attachment_count(&query));
+        query["exclude_source"] = json!(false);
+        query["query"]["subtypes_any"] = json!(["equipment"]);
+        assert!(!is_recipient_attachment_count(&query));
+    }
+
+    #[test]
     fn lowers_attached_control_on_aura_v6() {
         let (rec, prog) = test_record_and_program(
             "Enchantment — Aura",
@@ -1392,6 +1818,105 @@ mod tests {
         .expect("modifier object")
     }
 
+    #[test]
+    fn attached_step_restraint_requires_its_exact_companion_and_scope() {
+        use _np_rules_native::game::artifacts::UntapStepRuleKind;
+        let (rec, prog) = test_record_and_program("Artifact — Equipment", "");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ability = ctrl_ability(&[
+            CAP_ATTACHED_FIXED,
+            "untap.permission.attached_static_restraint",
+            "untap.step.static_participation",
+        ]);
+        ability.provenance = json!({"template_id": "attached-static-untap-restraint-v1"});
+        let mut modifier = base_attachment_modifier();
+        modifier.insert("power".into(), json!(4));
+        modifier.insert("toughness".into(), json!(2));
+        ability.handlers = vec![
+            json!({
+                "handler_id": HANDLER_ATTACHED, "schema_version": 1, "event": EVENT_EVALUATE,
+                "condition": {"relation": "source_attached_object", "types_all": ["creature"]},
+                "modifier": modifier
+            }),
+            json!({
+                "handler_id": "ability.static.attached-untap-restraint.v1",
+                "schema_version": 1, "event": EVENT_EVALUATE,
+                "fragment": {"kind": "attached_untap_restraint", "value": {
+                    "schema_version": 1, "mode": "controller_step", "types_all": ["creature"]
+                }}
+            }),
+        ];
+        let (_, AbilityKind::UntapStepRule { rule }) =
+            lower_attached_untap_pair(&ctx, &ability).unwrap()
+        else {
+            panic!("expected a separate untap rule");
+        };
+        assert_eq!(rule.rule, UntapStepRuleKind::ProhibitAttached {
+            filter: Some(bare_creature_predicate()),
+            source_must_be_untapped: false,
+        });
+        assert!(lower_attached_untap_pair(&LoweringContext::new(&rec, &prog, 5), &ability).is_err());
+        for (key, value) in [
+            ("mode", json!("all_untaps")),
+            ("types_all", json!([])),
+            ("extra", json!(true)),
+        ] {
+            let mut bad = ability.clone();
+            bad.handlers[1]["fragment"]["value"][key] = value;
+            assert!(lower_attached_untap_pair(&ctx, &bad).is_err());
+        }
+        let mut bad = ability.clone();
+        bad.modes.push(json!({"effects": []}));
+        assert!(lower_attached_untap_pair(&ctx, &bad).is_err());
+        bad.modes.clear();
+        bad.capability_dependencies.pop();
+        assert!(lower_attached_untap_pair(&ctx, &bad).is_err());
+        let (rec, prog) = test_record_and_program("Enchantment — Aura", "Enchant artifact or creature");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        ability.capability_dependencies[0] = super::super::CAP_FIXED_SETTING.into();
+        let mut removal = base_attachment_modifier();
+        removal.insert("remove_all_abilities".into(), json!(true));
+        ability.handlers[0] = json!({
+            "handler_id": super::super::HANDLER_FIXED_SETTING_V1,
+            "schema_version": 1, "event": EVENT_EVALUATE,
+            "target": {
+                "controller": null,
+                "exclude_source": false,
+                "kind": "attached",
+                "predicate": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": [],
+                    "types_any": [],
+                    "zones": [
+                        "battlefield"
+                    ]
+                }
+            },
+            "modifier": removal
+        });
+        ability.handlers[1]["fragment"]["value"]["types_all"] = json!([]);
+        let (_, AbilityKind::UntapStepRule { rule }) =
+            lower_attached_untap_pair(&ctx, &ability).unwrap()
+        else {
+            panic!("expected a separate untap rule");
+        };
+        assert!(matches!(rule.rule, UntapStepRuleKind::ProhibitAttached { filter: None, .. }));
+        ability.handlers[0]["target"]["kind"] = json!("source");
+        assert!(lower_attached_untap_pair(&ctx, &ability).is_err());
+    }
+
     fn artifact_controller_zone_quantity() -> Value {
         json!({
             "counter_name": null,
@@ -1418,6 +1943,128 @@ mod tests {
             "schema_version": 1,
             "scope": "controller_zone",
         })
+    }
+
+    #[test]
+    fn expanded_creature_types_preserve_attached_bonuses_and_reject_near_misses() {
+        use _np_rules_native::game::effects::CREATURE_SUBTYPES;
+        let names: Vec<String> = CREATURE_SUBTYPES.iter().map(|name| {
+            let mut result = String::new();
+            for word in name.split_inclusive(|c: char| !c.is_ascii_alphabetic()) {
+                result.push_str(&word[..1].to_ascii_uppercase());
+                result.push_str(&word[1..]);
+            }
+            result
+        }).collect();
+        assert_eq!(names.len(), 367);
+        let operation = json!({"op":"add_types", "field":"subtypes", "values":names});
+        for (face, power, toughness, reach) in [
+            ("Artifact — Equipment", 1, 1, false),
+            ("Artifact — Equipment", 3, 0, false),
+            ("Enchantment — Aura", 2, 2, true),
+        ] {
+            let (rec, prog) = test_record_and_program(face, "");
+            let lower = |op: Value, version| {
+                let ctx = LoweringContext::new(&rec, &prog, version);
+                let mut modifier = base_attachment_modifier();
+                modifier.insert("power".into(), json!(power));
+                modifier.insert("toughness".into(), json!(toughness));
+                modifier.insert("type_operations".into(), json!([op]));
+                if reach {
+                    modifier.insert("add_abilities".into(), json!(["Reach"]));
+                }
+                lower_attached_form(
+                    &ctx,
+                    RecipientBinding::AttachedObject { predicate: bare_creature_predicate() },
+                    &Value::Object(modifier),
+                )
+            };
+            let AbilityKind::QualifiedContinuous { modifier } = lower(operation.clone(), 6).unwrap()
+            else { panic!("expected a qualified attachment") };
+            assert_eq!(modifier.form, Some(AttachedFormChange::AllCreatureTypes));
+            assert!(modifier.form_changes.is_empty());
+            assert_eq!(modifier.base.modifier.power, power);
+            assert_eq!(modifier.base.modifier.toughness, toughness);
+            assert_eq!(modifier.base.modifier.keywords.contains(&Keyword::Reach), reach);
+            assert!(lower(operation.clone(), 5).is_err());
+            let mut partial = operation.clone();
+            partial["values"].as_array_mut().unwrap().pop();
+            assert!(lower(partial, 6).is_err());
+            let mut duplicate = operation.clone();
+            duplicate["values"][190] = json!(names[189]);
+            assert!(lower(duplicate, 6).is_err());
+            let mut foreign = operation.clone();
+            foreign["values"][101] = json!("Equipment");
+            assert!(lower(foreign, 6).is_err());
+            let mut extra = operation.clone();
+            extra["except"] = json!("Elf");
+            assert!(lower(extra, 6).is_err());
+        }
+    }
+
+    #[test]
+    fn attached_name_and_controller_life_preserve_the_full_form() {
+        use _np_rules_native::game::artifacts::ManaColor;
+        let (rec, prog) = test_record_and_program("Enchantment — Aura", "Enchant creature");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ability = ctrl_ability(&[CAP_ATTACHED_FIXED, "continuous.attached.fixed_name_setting",
+            "quantity_expression.current_player_value"]);
+        ability.provenance = json!({"template_id":"continuous-attached-fixed-characteristics-v1"});
+        let lower = |raw: &Value| lower_attached_setting(&ctx, &ability,
+            RecipientBinding::AttachedObject { predicate: bare_creature_predicate() }, raw);
+        let mut named = Value::Object(base_attachment_modifier());
+        named["set_name"] = json!("New Name");
+        named["remove_all_abilities"] = json!(true);
+        named["base_power"] = json!(1);
+        named["base_toughness"] = json!(1);
+        named["type_operations"] = json!([
+            {"field":"card_types","op":"set_types","values":["Creature"]},
+            {"field":"subtypes","op":"set_types","values":["Citizen"]}
+        ]);
+        named["color_operations"] = json!([{"op":"set_colors","values":["G","W"]}]);
+        let AbilityKind::QualifiedContinuous { modifier } = lower(&named).unwrap()
+            else { panic!("expected named form") };
+        assert_eq!(modifier.form_changes, vec![
+            AttachedFormChange::SetName { name: "New Name".into() },
+            AttachedFormChange::CreatureForm { subtype: "citizen".into(), base_power: 1,
+                base_toughness: 1, color: None },
+            AttachedFormChange::SetColors { colors: vec![ManaColor::Green, ManaColor::White] },
+        ]);
+        named["remove_all_abilities"] = json!(false);
+        assert!(lower(&named).is_err());
+        let mut life = Value::Object(base_attachment_modifier());
+        life["base_stats_from_quantity"] = json!(true);
+        life["quantity"] = json!({
+            "schema_version":11,"scope":"defining_life_total","counter_name":null,
+            "exclude_attached_object":false,"exclude_source":false,"query":null
+        });
+        assert!(matches!(lower(&life).unwrap(), AbilityKind::QualifiedContinuous { modifier }
+            if modifier.form_changes == [AttachedFormChange::SetBaseToControllerLife]));
+        life["quantity"]["scope"] = json!("opponent_life_total");
+        assert!(lower(&life).is_err());
+    }
+
+    #[test]
+    fn enchanted_player_rule_keeps_its_target_and_rejects_extra_clauses() {
+        let (rec, prog) = test_record_and_program("Enchantment — Aura Curse", "Enchant player");
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut ability = ctrl_ability(&["continuous.characteristics.enchanted_player_query",
+            "continuous.characteristics.fixed_public_setting"]);
+        ability.provenance = json!({"template_id":"static-enchanted-player-scope-v1"});
+        let mut modifier = Value::Object(base_attachment_modifier());
+        modifier["power"] = json!(-1);
+        modifier["toughness"] = json!(-1);
+        let id = "continuous.characteristics.enchanted-player.v1";
+        let mut handler = json!({"handler_id":id,"schema_version":1,
+            "event":EVENT_EVALUATE,"target":{"nonlegendary":false},"modifier":modifier});
+        ability.handlers = vec![handler.clone()];
+        assert!(matches!(lower_relationship_grant(&ctx,&ability,&handler,id).unwrap(),
+            AbilityKind::Continuous { modifier } if matches!(modifier.recipients,
+                RecipientBinding::EnchantedPlayerCreatures { .. }) && modifier.modifier.power == -1));
+        handler["target"]["opponent"] = json!(true);
+        assert!(lower_relationship_grant(&ctx,&ability,&handler,id).is_err());
+        assert!(!_np_rules_native::game::effects::complete_creature_subtype_sequence(
+            ["Advisor", "Zubera"].into_iter()));
     }
 
     #[test]

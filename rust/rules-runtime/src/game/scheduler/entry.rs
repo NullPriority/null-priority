@@ -272,6 +272,9 @@ pub(crate) fn zone_choice_slot(choice: &ZoneChoice) -> Result<ChoiceSlot, Error>
             .into_iter()
             .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
             .collect(),
+        ZoneChoiceKind::EntryKeywordCounter { options } => options.iter()
+            .map(|keyword| ChoiceValue::Option { id: keyword.name().replace(' ', "_") })
+            .collect(),
         ZoneChoiceKind::EntryRiot { .. } => riot_options()
             .into_iter()
             .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
@@ -336,6 +339,8 @@ pub(crate) fn zone_choice_slot(choice: &ZoneChoice) -> Result<ChoiceSlot, Error>
             }
             values
         }
+        ZoneChoiceKind::EntryLandSacrifice { candidates } if !candidates.is_empty() =>
+            candidates.iter().map(|&object| ChoiceValue::CostObject { object }).collect(),
         ZoneChoiceKind::RevealFromHand { candidates } => {
             let mut values = Vec::with_capacity(candidates.len() + 1);
             let mut seen = Vec::with_capacity(candidates.len());
@@ -416,6 +421,14 @@ pub(crate) fn decode_zone_choice(
                 _ => Err(invalid_reply()),
             }
         }
+        ZoneChoiceKind::EntryLandSacrifice { candidates } => {
+            let value = super::choices::exact_single_value(reply, &slot.id).map_err(|_| invalid_reply())?;
+            match value {
+                ChoiceValue::CostObject { object } if candidates.contains(object) =>
+                    Ok(ZoneSelection::SacrificeLand { object: *object }),
+                _ => Err(invalid_reply()),
+            }
+        }
         ZoneChoiceKind::RevealFromHand { candidates } => {
             let value = super::choices::exact_single_value(reply, &slot.id)
                 .map_err(|_| invalid_reply())?;
@@ -455,6 +468,9 @@ pub(crate) fn decode_zone_choice(
                 ZoneChoiceKind::EntryOptionalCounters { .. } => optional_counters_options()
                     .into_iter()
                     .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
+                ZoneChoiceKind::EntryKeywordCounter { options } => options.iter().copied()
+                    .find(|keyword| keyword.name().replace(' ', "_") == id)
+                    .map(|counter| ZoneSelection::EnterWithKeywordCounter { counter }),
                 ZoneChoiceKind::EntryRiot { .. } => riot_options()
                     .into_iter()
                     .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
@@ -476,6 +492,7 @@ pub(crate) fn decode_zone_choice(
                 ZoneChoiceKind::CommanderDestination
                 | ZoneChoiceKind::EntryPlayer { .. }
                 | ZoneChoiceKind::EntryOpponent { .. }
+                | ZoneChoiceKind::EntryLandSacrifice { .. }
                 | ZoneChoiceKind::RevealFromHand { .. } => None,
             }
             .ok_or_else(invalid_reply)
@@ -490,12 +507,14 @@ fn slot_id(kind: &ZoneChoiceKind) -> &'static str {
         ZoneChoiceKind::EntryColor { .. } => "entry_color",
         ZoneChoiceKind::EntrySiegeMode => "siege_mode",
         ZoneChoiceKind::EntryOptionalCounters { .. } => "entry_optional_counters",
+        ZoneChoiceKind::EntryKeywordCounter { .. } => "entry_keyword_counter",
         ZoneChoiceKind::EntryRiot { .. } => "entry_riot",
         ZoneChoiceKind::EntryTribute { .. } => "entry_tribute",
         ZoneChoiceKind::EntryReadAhead { .. } => "entry_read_ahead",
         ZoneChoiceKind::EntryCreatureType { .. } => "entry_creature_type",
         ZoneChoiceKind::EntryPlayer { .. } => "entry_player",
         ZoneChoiceKind::EntryOpponent { .. } => "entry_opponent",
+        ZoneChoiceKind::EntryLandSacrifice { .. } => "entry_land_sacrifice",
         ZoneChoiceKind::RevealFromHand { .. } => "reveal_from_hand",
     }
 }
@@ -851,8 +870,22 @@ mod tests {
     }
 
     #[test]
+    fn keyword_counter_choice_requires_one_authorized_keyword() {
+        use crate::game::artifacts::instruction::CounterKeyword::{Flying, FirstStrike};
+        let held = choice(ZoneChoiceKind::EntryKeywordCounter { options: [Flying, FirstStrike] });
+        let slot = zone_choice_slot(&held).unwrap();
+        assert_eq!(slot.id, "entry_keyword_counter");
+        assert_eq!(slot.options.len(), 2);
+        assert_eq!(decode_zone_choice(&held, &reply(&slot.id, "first_strike")).unwrap(),
+            ZoneSelection::EnterWithKeywordCounter { counter: FirstStrike });
+        assert!(decode_zone_choice(&held, &reply(&slot.id, "haste")).is_err());
+        assert!(decode_zone_choice(&held, &reply(&slot.id, "decline")).is_err());
+        assert!(decode_zone_choice(&held, &Selection::default()).is_err());
+    }
+
+    #[test]
     fn riot_choice_roundtrips_and_rejects_invalid_options() {
-        let held = choice(ZoneChoiceKind::EntryRiot { amount: 1 });
+        let held = choice(ZoneChoiceKind::EntryRiot { amount: 1, provider: None });
         let slot = zone_choice_slot(&held).unwrap();
         assert_eq!("entry_riot", slot.id);
         assert_eq!(

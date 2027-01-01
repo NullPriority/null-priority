@@ -43,7 +43,7 @@ pub(super) fn is_modifier_slot(id: &str) -> bool {
     matches!(id, CONVOKE_SLOT | DELVE_SLOT | IMPROVISE_SLOT)
 }
 
-fn slot_name(slot: CostSlotId) -> String {
+pub(super) fn slot_name(slot: CostSlotId) -> String {
     format!("{PREFIX}{}", slot.0)
 }
 
@@ -114,7 +114,7 @@ fn origin(cost: &ObjectCost) -> Zone {
         | ObjectCost::AnnouncedXLife
         | ObjectCost::Alternative { .. }
         | ObjectCost::RemoveCounter { .. }
-        | ObjectCost::Blight { .. } => Zone::Battlefield,
+        | ObjectCost::CounterPlacement { .. } | ObjectCost::Blight { .. } => Zone::Battlefield,
     }
 }
 
@@ -298,6 +298,17 @@ fn matches_object_predicate(
     let Ok(card) = frame.state().object(chosen) else {
         return Ok(false);
     };
+    let mut ordinary;
+    let predicate = if let Some(history) = predicate.damage_history {
+        if !super::matches_damage_history_before(frame.state(), chosen, actor, history, None) {
+            return Ok(false);
+        }
+        ordinary = predicate.clone();
+        ordinary.damage_history = None;
+        &ordinary
+    } else {
+        predicate
+    };
     Ok(frame.current(chosen)?.as_ref().is_some_and(|facts| {
         matches_with_state(
             frame.state(),
@@ -382,11 +393,11 @@ fn available(
                 chosen,
             )
         }
-        ObjectCost::Blight { amount, predicate } => {
+        ObjectCost::CounterPlacement { amount, predicate } | ObjectCost::Blight { amount, predicate } => {
             if *amount == 0
                 || predicate.types_any != [CardType::Creature]
                 || !payer_access_ok(card, actor, PayerAccess::ControlledBattlefield)
-                || card.face_down
+                || (card.face_down && matches!(cost, ObjectCost::Blight { .. }))
             {
                 return Ok(false);
             }
@@ -580,6 +591,28 @@ fn resolve_live_spell_ref(
     Ok(card.reference())
 }
 
+pub(super) fn crew_contribution(
+    frame: &CharacteristicRead<'_>,
+    object: ObjectRef,
+    facts: &crate::game::layers::CharacteristicFacts,
+) -> Result<i64, Error> {
+    let uses_toughness = active_source_abilities(frame, object)?.is_some_and(|active| {
+        active.programs.iter().any(|ability| {
+            let modifiers = match &ability.kind {
+                AbilityKind::QualifiedContinuous { modifier } => std::slice::from_ref(modifier),
+                AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.as_slice(),
+                _ => return false,
+            };
+            modifiers.iter().any(|m| m.granted_abilities.contains(&GrantedAbility::CrewWithToughness))
+        })
+    });
+    let stat = if uses_toughness { facts.toughness } else { facts.power }
+        .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "missing crew contribution stat"))?;
+    if uses_toughness { return Ok(i64::from(stat)); }
+    let bonus = crew_power_bonus_for_object(frame, object, false)?;
+    Ok(i64::from(stat) + i64::from(bonus))
+}
+
 /// Fail-closed CR 702.122 Crew aggregate-power payment validator.
 ///
 /// Verifies that `creatures` are distinct, live incarnations of untapped
@@ -626,16 +659,8 @@ pub(super) fn validate_crew_tap(
         if !facts.has_type(CardType::Creature) {
             return Err(reject("Only creatures may be tapped to pay a crew cost"));
         }
-        let power = facts.power.ok_or_else(|| {
-            Error::new(
-                ErrorCode::InvalidArtifact,
-                "Crew creature lacks a resolved power value",
-            )
-        })?;
-        let bonus = crew_power_bonus_for_object(frame, chosen, false)?;
         total_power = total_power
-            .checked_add(i64::from(power))
-            .and_then(|sum| sum.checked_add(i64::from(bonus)))
+            .checked_add(crew_contribution(frame, chosen, &facts)?)
             .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Crew total power overflowed"))?;
     }
     if total_power < i64::from(required_power) {
@@ -828,6 +853,80 @@ pub(super) fn ensure_random_discard_available(
     Ok(())
 }
 
+/// One closed choice: select a controlled legendary creature, or add two
+/// generic mana to the spell before applying reductions.
+pub(crate) fn sacrifice_or_mana(
+    spec: &CostSpec,
+) -> Option<(&ObjectCost, crate::game::artifacts::ManaCost)> {
+    use crate::game::artifacts::selected_cost::SelectedCost;
+    let [term] = spec.objects.as_slice() else { return None };
+    let [AlternativeCostOption::Object(object), AlternativeCostOption::Mana(mana)] =
+        term.alternative_options()? else { return None };
+    if mana.generic != 2 || mana.colored != [0; 6]
+        || *spec != (CostSpec { objects: vec![term.clone()], ..Default::default() })
+    {
+        return None;
+    }
+    let expected = SelectedCost::sacrifice(1, SourceRelation::Eligible, Some(ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        legendary: Some(true),
+        ..ObjectPredicate::default()
+    }));
+    matches!(object, ObjectCost::Selected { term } if term == &expected).then_some((object, *mana))
+}
+
+const PAY_MANA: &str = "pay_generic_2";
+
+pub(super) fn sacrifice_or_mana_slot(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    object_cost: &ObjectCost,
+    payable: bool,
+) -> Result<Option<ChoiceSlot>, Error> {
+    let mut options = Vec::new();
+    for card in frame.state().battlefield() {
+        if available(frame, actor, source, object_cost, card.reference())? {
+            options.push(ChoiceValue::CostObject { object: card.reference() });
+        }
+    }
+    if payable {
+        options.push(ChoiceValue::Option { id: PAY_MANA.into() });
+    }
+    Ok((!options.is_empty()).then(|| ChoiceSlot {
+        id: slot_name(CostSlotId(0)), min: 1, max: 1, options,
+    }))
+}
+
+pub(super) fn additional_mana(
+    spec: Option<&CostSpec>,
+    selection: &Selection,
+) -> Result<Option<crate::game::artifacts::ManaCost>, Error> {
+    let Some((_, mana)) = spec.and_then(sacrifice_or_mana) else { return Ok(None) };
+    match choice_values(selection, &slot_name(CostSlotId(0))) {
+        [] | [ChoiceValue::CostObject { .. }] => Ok(None),
+        [ChoiceValue::Option { id }] if id == PAY_MANA => Ok(Some(mana)),
+        _ => Err(reject("Select one sacrifice or the authored mana payment")),
+    }
+}
+
+pub(super) fn squad_discard_slot(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    slot: CostSlotId,
+) -> Result<ChoiceSlot, Error> {
+    let mut options = Vec::new();
+    for object in frame.state().hand_objects(actor).map_err(Error::from)? {
+        if available(frame, actor, source, &ObjectCost::Discard, object)? {
+            options.push(ChoiceValue::CostObject { object });
+        }
+    }
+    Ok(ChoiceSlot { id: slot_name(slot), min:0,
+        max: u16::try_from(options.len()).unwrap_or(u16::MAX), options })
+}
+
 pub(super) fn offer_slots(
     frame: &CharacteristicRead<'_>,
     actor: SeatId,
@@ -845,6 +944,10 @@ pub(super) fn offer_slots(
         return Ok(None);
     }
     let mut slots = Vec::with_capacity(spec.objects.len());
+    if let Some(slot) = spec.squad_discard_slot() {
+        let offered = squad_discard_slot(frame, actor, source, slot)?;
+        if !offered.options.is_empty() { slots.push(offered); }
+    }
     for (position, cost) in spec.objects.iter().enumerate() {
         match cost {
             ObjectCost::LifePayment { amount } => {
@@ -958,6 +1061,15 @@ pub(super) fn offer_slots(
                 options.push(ChoiceValue::CostObject { object });
             }
         }
+        if spec.announced_x_objects {
+            slots.push(ChoiceSlot {
+                id: slot_name(id),
+                min: 0,
+                max: u16::try_from(options.len()).unwrap_or(u16::MAX),
+                options,
+            });
+            continue;
+        }
         if options.len() < usize::from(cost.count()) {
             return Ok(None);
         }
@@ -1060,11 +1172,35 @@ pub(super) fn declare(
         ..CostDeclaration::default()
     };
     if let Some(spec) = spec {
+        if let Some(slot) = spec.squad_discard_slot() {
+            let count = declaration.repetitions(slot)
+                .ok_or_else(|| reject("discard squad requires an announced count"))?;
+            let selected = choice_values(selection, &slot_name(slot));
+            if count > u16::MAX as u32 || selected.len() != count as usize {
+                return Err(reject("one discard is required per squad payment"));
+            }
+            for (index, value) in selected.iter().enumerate() {
+                let ChoiceValue::CostObject { object } = value else {
+                    return Err(reject("discard squad requires exact hand cards"));
+                };
+                if !available(frame, actor, source, &ObjectCost::Discard, *object)? {
+                    return Err(reject("squad discard must use another card in the payer's hand"));
+                }
+                declaration.objects.push(ObjectCostChoice { slot, occurrence:index as u16, object:*object });
+            }
+        }
         let life_total = spec.checked_life_payment_total()?;
         if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, life_total)? {
             return Err(reject("Insufficient life to pay the additional cost"));
         }
         let mut total_life = life_total;
+        if sacrifice_or_mana(spec).is_some() {
+            declaration.alternative_option = Some(match choice_values(selection, &slot_name(CostSlotId(0))) {
+                [ChoiceValue::CostObject { .. }] => 0,
+                [ChoiceValue::Option { id }] if id == PAY_MANA => 1,
+                _ => return Err(reject("One explicit alternative payment is required")),
+            });
+        }
         for (position, cost) in spec.objects.iter().enumerate() {
             let slot = index(position)?;
             let values = choice_values(selection, &slot_name(slot));
@@ -1085,11 +1221,10 @@ pub(super) fn declare(
                     match option {
                         AlternativeCostOption::Object(inner) => inner,
                         AlternativeCostOption::Mana(_) => {
-                            if !values.is_empty() {
-                                return Err(Error::new(
-                                    ErrorCode::InvalidSelection,
-                                    "Mana alternative additional cost does not accept object choices",
-                                ));
+                            if !matches!(values, [ChoiceValue::Option { id }] if id == PAY_MANA)
+                                || sacrifice_or_mana(spec).is_none()
+                            {
+                                return Err(reject("Mana alternative requires its explicit issued choice"));
                             }
                             continue;
                         }
@@ -1221,13 +1356,19 @@ pub(super) fn declare(
                 }
                 _ => {}
             }
-            if values.len() != usize::from(cost.count()) {
+            let count = if spec.announced_x_objects {
+                declaration.announced_x.and_then(|x| u16::try_from(x).ok())
+                    .ok_or_else(|| reject("Object payment needs an exact announced X"))?
+            } else {
+                cost.count()
+            };
+            if values.len() != usize::from(count) {
                 return Err(Error::new(
                     ErrorCode::InvalidSelection,
                     "An exact object price choice is required",
                 ));
             }
-            for (value, occurrence) in values.iter().zip(0..cost.count()) {
+            for (value, occurrence) in values.iter().zip(0..count) {
                 let ChoiceValue::CostObject { object } = value else {
                     return Err(reject("Expected an issued price object"));
                 };
@@ -1605,9 +1746,12 @@ pub(super) fn commit(
     let mut moved_is_discard = Vec::new();
     let mut handled_counter_slots = BTreeSet::new();
     for selected in &declaration.objects {
-        let cost = spec
-            .object(selected.slot)
-            .ok_or_else(|| reject("Additional cost slot is stale"))?;
+        let squad_discard = spec.squad_discard_slot() == Some(selected.slot);
+        let cost = if squad_discard {
+            &ObjectCost::Discard
+        } else {
+            spec.object(selected.slot).ok_or_else(|| reject("Additional cost slot is stale"))?
+        };
         let cost = match cost {
             ObjectCost::Alternative { options } => {
                 let idx = declaration.alternative_option.ok_or_else(|| {
@@ -1721,14 +1865,14 @@ pub(super) fn commit(
             }
             continue;
         }
-        if let ObjectCost::Blight { amount, .. } = cost {
+        if let ObjectCost::CounterPlacement { amount, .. } | ObjectCost::Blight { amount, .. } = cost {
             verify_chosen_object(
                 &CharacteristicRead::new(state, catalog),
                 actor,
                 source,
                 cost,
                 selected.object,
-                "Additional blight cost creature changed before payment",
+                "Counter cost creature changed before payment",
             )?;
             let prepared = prepare_resolved_counters_with_actor(
                 state,
@@ -1744,7 +1888,7 @@ pub(super) fn commit(
             let receipts = commit_counters_with_catalog(state, catalog, prepared)?;
             let [receipt] = receipts.as_slice() else {
                 return Err(reject(
-                    "Paid blight cost did not commit an exact single counter placement receipt",
+                    "Counter cost did not commit one exact placement receipt",
                 ));
             };
             objects.push(PaidObjectCost {
@@ -1828,6 +1972,7 @@ pub(super) fn commit(
             ObjectCost::LifePayment { .. }
             | ObjectCost::AnnouncedXLife
             | ObjectCost::RemoveCounter { .. }
+            | ObjectCost::CounterPlacement { .. }
             | ObjectCost::Blight { .. } => {
                 return Err(reject(
                     "Life payment additional costs are not executed here",
@@ -1840,6 +1985,9 @@ pub(super) fn commit(
                 ));
             }
         };
+        if declaration.cast_method == crate::game::artifacts::CastMethod::WebSlinging {
+            demand.effective = true;
+        }
         if operation == PaidDepartureKind::Sacrifice {
             append_paid_object_demands(ability, selected.slot, &mut demand);
         }
@@ -1858,7 +2006,12 @@ pub(super) fn commit(
         };
         let movement =
             ZoneProposal::for_object(state, selected.object, destination, None).map_err(context)?;
-        let cause = if matches!(
+        let movement = if squad_discard {
+            movement.with_discard_actor(actor)?
+        } else {
+            movement
+        };
+        let cause = if squad_discard || matches!(
             cost,
             ObjectCost::Selected { .. }
                 | ObjectCost::TapOther { .. }
@@ -2685,6 +2838,48 @@ mod tests {
     }
 
     #[test]
+    fn damage_sacrifice_checks_turn_and_exact_incarnation() {
+        use crate::game::events;
+        use crate::game::artifacts::object_predicate::DamageHistoryFilter;
+        let id = "00000000-0000-0000-0000-000000000206";
+        let catalog = fixture_catalog_v6(vec![simple_card_def(id, "Creature",
+            vec![CardType::Creature], vec![], false, None)]).unwrap();
+        let a = SeatId(0);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id:"damage-payment".into(), seed:1, first_player:a, config:GameConfig::default(),
+            players:["A","B"].into_iter().map(|name| FixturePlayer { label:name.into(), life:40 }).collect(),
+            cards:vec![FixtureCard { definition:id.into(), owner:a, controller:a,
+                zone:Zone::Battlefield, tapped:false, commander:false }],
+        }).unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.step = crate::game::scheduler::Step::PrecombatMain;
+        let object = state.battlefield().next().unwrap().reference();
+        let source = events::damage_source_for_object(&state, &catalog, object).unwrap().unwrap();
+        let predicate = ObjectPredicate {
+            zones:vec![Zone::Battlefield], types_all:vec![CardType::Creature],
+            damage_history:Some(DamageHistoryFilter::DealtDamage), ..Default::default()
+        };
+        let eligible = |state:&State, chosen| matches_object_predicate(
+            &CharacteristicRead::new(state, &catalog), a, object, chosen, &predicate,
+        ).unwrap();
+        assert!(!eligible(&state, object));
+        let damage = events::emit(&mut state, EventKind::Damage {
+            source, target:events::DamageTarget::Player(SeatId(1)), attempted:1, dealt:1, combat:false,
+            assigned_target:None, combat_source:None, affected:None, equipment:vec![],
+        }).unwrap();
+        assert!(eligible(&state, object));
+        assert!(!super::super::matches_damage_history_before(&state, object, a,
+            DamageHistoryFilter::DealtDamage, Some(damage)));
+        let mut next = state.clone();
+        next.scheduler.turn.number = 2;
+        assert!(!eligible(&next, object));
+        let exiled = state.move_object(object, Zone::Exile, None).unwrap();
+        let returned = state.move_object(exiled, Zone::Battlefield, Some(a)).unwrap();
+        assert!(!eligible(&state, returned));
+    }
+
+    #[test]
     fn conspire_offers_declares_taps_and_rejects_illegal_pairs_atomically() {
         use crate::game::artifacts::cost::{ConspireCostSpec, ConspirePayment};
         use crate::game::wire::ChoiceInput;
@@ -3177,6 +3372,55 @@ mod tests {
             assert_eq!(card.zone, Zone::Graveyard);
         }
         assert_eq!(state.object(cre_ref).unwrap().zone, Zone::Battlefield);
+    }
+
+    #[test]
+    fn discard_squad_reserves_other_hand_cards_and_commits_distinct_receipts() {
+        use crate::game::artifacts::cost::{DeclaredAddon, PaidEntryCopyCostSpec, PaidEntryCopyKeyword, RepeatableAddon};
+        use crate::game::wire::ChoiceInput;
+        let actor = SeatId(0);
+        let slot = CostSlotId(0);
+        let spec = CostSpec {
+            addons: vec![RepeatableAddon { slot, mana: ManaCost {generic:1, colored:[0;6]} }],
+            paid_entry_copy:Some(PaidEntryCopyCostSpec {
+                instance_id:"squad:fixture".into(), slot, keyword:PaidEntryCopyKeyword::SquadWithDiscard,
+            }),
+            ..Default::default()
+        };
+        let id = "00000000-0000-0000-0000-000000000901";
+        let def = simple_card_def(id, "Test squad cost", vec![CardType::Sorcery],
+            vec![ManaColor::Black], false, Some(spec.clone()));
+        let catalog = fixture_catalog_v6(vec![def]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id:"squad-discard".into(), seed:11, first_player:actor, config:GameConfig::default(),
+            players: vec![FixturePlayer {label:"A".into(),life:20},FixturePlayer {label:"B".into(),life:20}],
+            cards:(0..3).map(|_| FixtureCard {definition:id.into(),owner:actor,controller:actor,
+                zone:Zone::Hand,tapped:false,commander:false}).collect(),
+        }).unwrap();
+        let source = state.hand_objects(actor).unwrap()[0];
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let offered = squad_discard_slot(&frame, actor, source, slot).unwrap();
+        assert_eq!(offered.options.len(), 2);
+        assert_eq!((offered.min,offered.max), (0,2));
+        let terms = super::super::declaration::Terms {
+            addon:Some(DeclaredAddon {slot,repetitions:2}), ..Default::default()
+        };
+        let read = |values| declare(&frame,actor,source,Some(&spec),&Selection {
+            choices:vec![ChoiceInput {slot:offered.id.clone(),values}],
+        },terms);
+        assert!(read(vec![offered.options[0].clone()]).is_err());
+        assert!(read(vec![offered.options[0].clone();2]).is_err());
+        assert!(read(vec![ChoiceValue::CostObject {object:source},offered.options[0].clone()]).is_err());
+        let declaration = read(offered.options.clone()).unwrap();
+        let ability = &catalog.card(id).unwrap().abilities[0];
+        let paid = commit(&mut state,&catalog,actor,source,ability,&declaration,DepartureDemand::default()).unwrap();
+        assert_eq!(paid.len(),2);
+        assert_eq!(state.hand_objects(actor).unwrap(), vec![source]);
+        for (i, payment) in paid.iter().enumerate() {
+            let event = crate::game::events::paid_selected_departure(&state,payment.object,
+                payment.departure_event,actor,&ability.id,slot,i as u16,PaidDepartureKind::Discard).unwrap();
+            assert_eq!(event.before.discard_actor,Some(actor));
+        }
     }
 
     #[test]
@@ -4002,6 +4246,7 @@ mod tests {
                 counter,
                 amount: 2,
                 actor: Some(SeatId(0)),
+                was_creature: Some(true),
             }) if *subject == blight_src && counter == "-1/-1"
         ));
         assert_eq!(state.object(blight_src).unwrap().counters.get("-1/-1"), Some(&2));

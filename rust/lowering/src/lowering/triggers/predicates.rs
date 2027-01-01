@@ -202,7 +202,8 @@ impl PredicateAccumulator {
         if schema_version >= 6
             && matches!(
                 fields.zone_mode,
-                Some(ZoneTiming::EnterGraveyard | ZoneTiming::Enter | ZoneTiming::Leave)
+                Some(ZoneTiming::EnterGraveyard | ZoneTiming::Enter | ZoneTiming::Leave
+                    | ZoneTiming::PutIntoGraveyard)
             )
             && let Some(rel) = parse_owner_relation(clause)
         {

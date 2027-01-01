@@ -255,7 +255,7 @@ fn check_preceded_by_private_draw_one(ctx: &LoweringContext<'_>, op: &str) -> Lo
 /// - `card == "$target.0"` with `destination == "hand"` -> `Operation::ReturnToHand`
 /// - `card == "$source.zone_object"` -> `Operation::MoveSourceToOwnerZone`
 ///
-/// Fails closed on `stack_spell_owner_hand_return`, `source_attachment`, unknown keys,
+/// Fails closed on mismatched stack or attachment bindings, unknown keys,
 /// unsupported destinations, and invalid positions.
 pub fn lower_move(
     ctx: &LoweringContext<'_>,
@@ -286,9 +286,28 @@ pub fn lower_move(
         Value::Object(obj)
             if obj.get("kind").and_then(Value::as_str) == Some("source_attachment") =>
         {
-            Err(err(
-                "`move` with `source_attachment` requires missing variant: MoveAttachedToOwnerZone",
-            ))
+            if ctx.schema_version < 6 || !targets.is_empty()
+                || !ctx.has_capability(CAP_FIXED_OWNER_ZONE_MOVE)
+                || !ctx.has_capability("attachment.reference.current_or_lki")
+                || !ctx.current_ability.is_some_and(|ab| ab.event == "activate"
+                    && ab.active_zone == "battlefield" && ab.modes.is_empty()
+                    && matches!(ab.effects.as_slice(), [node] if node.as_object() == Some(map)))
+                || card != &serde_json::json!({
+                    "kind":"source_attachment","relation":"enchanted_object",
+                    "required_card_type":"creature","schema_version":1
+                })
+            {
+                return Err(err("attachment move requires an untargeted V6 enchanted creature activation"));
+            }
+            let destination = parse_move_destination(map, "move")?;
+            let position = parse_position_for_destination(map, destination, "move")?;
+            match (destination, position) {
+                (Zone::Hand, None) => require_exact_keys(map, &["op","card","destination"], "move")?,
+                (Zone::Library, Some(LibraryPosition::FromTop(3))) =>
+                    require_exact_keys(map, &["op","card","destination","position"], "move")?,
+                _ => return Err(err("unrepresented attachment move destination")),
+            }
+            Ok(Operation::MoveEnchantedCreature { destination, position })
         }
         _ => Err(err(
             "`move` requires `card` to be `$target.0` or `$source.zone_object`",
@@ -302,9 +321,23 @@ fn lower_move_target(
     targets: &[TargetRequirement],
 ) -> LoweringResult<Operation> {
     if map.contains_key("stack_spell_owner_hand_return") {
-        return Err(err(
-            "`move` with `stack_spell_owner_hand_return` requires missing variant: Zone::Stack -> Zone::Hand",
-        ));
+        require_exact_keys(map, &["op", "card", "destination", "stack_spell_owner_hand_return"], "move")?;
+        if ctx.schema_version < 6 || !ctx.current_ability.is_some_and(|ab|
+            ab.event == "resolve" && ab.active_zone == "stack")
+            || !ctx.has_capability("zone.move.stack_spell_owner_hand")
+            || !ctx.has_capability(CAP_FIXED_OWNER_ZONE_MOVE)
+            || !ctx.has_capability("zone.change.destination_replacement")
+            || map["destination"] != "hand"
+        {
+            return Err(err("spell return requires a V6 resolving spell and owner hand"));
+        }
+        return match (map["stack_spell_owner_hand_return"].as_u64(), targets) {
+            (Some(1), [TargetRequirement::StackSpell { predicate: None, .. }])
+                => Ok(Operation::ReturnSpellToHand { or_creature: false }),
+            (Some(2), [target]) if target.is_spell_or_battlefield_creature()
+                => Ok(Operation::ReturnSpellToHand { or_creature: true }),
+            _ => Err(err("spell return version does not match the exact target domain")),
+        };
     }
     if map.contains_key("draw_source_owner_top_version") {
         return Err(err(
@@ -517,9 +550,9 @@ pub fn lower_discard_whole_hands(
 }
 
 /// Lower `discard_random_cards` / `discard_random_hand` into `Operation::DiscardHands`
-/// with `random_count: Some(1..=4)`.
+/// with a fixed count or an authenticated announced-X operand.
 pub fn lower_discard_random_cards(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
@@ -531,6 +564,36 @@ pub fn lower_discard_random_cards(
         return Err(err(
             "`discard_random_cards` requires `actor` to be `$controller`",
         ));
+    }
+    if ctx.schema_version >= 6 && ctx.instruction_child_depth == 0
+        && ctx.has_capability("zone.discard.fixed_random")
+        && map.get("op").and_then(Value::as_str) == Some("discard_random_cards")
+        && let Some(ab) = ctx.current_ability
+        && matches!(ab.effects.as_slice(), [node] if node.as_object() == Some(map))
+    {
+        if map["players"] == serde_json::json!(["$context.target"]) && targets.is_empty()
+            && ab.event == "damage.dealt.self" && ab.active_zone == "battlefield"
+            && ab.has_capability("trigger.event.normalized_damage")
+            && map["count"].as_u64() == Some(1)
+        {
+            return Ok(Operation::DiscardHands {
+                players: RecipientRef::ContextPlayer, random_count: Some(1),
+            });
+        }
+        if map["players"] == serde_json::json!(["$target.0"])
+            && matches!(targets, [TargetRequirement::Player])
+            && ab.event == "resolve" && ab.active_zone == "stack"
+            && ab.has_capability("quantity_expression.declared_effect_amount")
+            && ctx.record.mana_cost.as_deref().is_some_and(|cost| cost.matches("{X}").count() == 1)
+            && map["count"] == serde_json::json!({
+                "kind":"cast_x_effect_amount", "coefficient":1, "schema_version":1
+            })
+        {
+            use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+            return Ok(Operation::DiscardRandomAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            });
+        }
     }
     let count = map
         .get("count")
@@ -1600,6 +1663,59 @@ mod tests {
     }
 
     #[test]
+    fn enchanted_creature_move_accepts_hand_and_third_from_top_only() {
+        let mut effect = json!({"op":"move","destination":"hand","card":{
+            "kind":"source_attachment","relation":"enchanted_object",
+            "required_card_type":"creature","schema_version":1
+        }});
+        let check = |effect: &Value, version| {
+            let (record, program) = make_ctx_data("activate","battlefield",
+                vec![CAP_FIXED_OWNER_ZONE_MOVE, "attachment.reference.current_or_lki"], vec![effect.clone()]);
+            let ctx = LoweringContext::new(&record,&program,version).for_ability(&program.abilities[0]).unwrap();
+            lower_move(&ctx, as_map(effect), &[], &mut Vec::new())
+        };
+        assert!(matches!(check(&effect,6), Ok(Operation::MoveEnchantedCreature {
+            destination:Zone::Hand, position:None
+        })));
+        assert!(check(&effect,5).is_err());
+        effect["position"] = json!(3);
+        assert!(check(&effect,6).is_err());
+        effect["destination"] = json!("library");
+        assert!(matches!(check(&effect,6), Ok(Operation::MoveEnchantedCreature {
+            destination:Zone::Library, position:Some(LibraryPosition::FromTop(3))
+        })));
+        effect["position"] = json!(2);
+        assert!(check(&effect,6).is_err());
+        effect["position"] = json!(3);
+        effect["card"]["relation"] = json!("equipped_object");
+        assert!(check(&effect,6).is_err());
+    }
+
+    #[test]
+    fn spell_return_versions_match_only_their_exact_domains() {
+        let (record, program) = make_ctx_data("resolve", "stack",
+            vec!["zone.move.stack_spell_owner_hand", CAP_FIXED_OWNER_ZONE_MOVE,
+                "zone.change.destination_replacement"], vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let spell = TargetRequirement::StackSpell { exclude_self: false, predicate: None };
+        let mixed = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Stack, Zone::Battlefield], exclude_source: true,
+            any_of: vec![
+                ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() },
+                ObjectPredicate { zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                    ..Default::default() },
+            ], ..Default::default()
+        }};
+        for (version, target, expected) in [(1, &spell, Some(false)), (2, &mixed, Some(true)),
+            (1, &mixed, None), (2, &spell, None), (3, &spell, None)] {
+            let effect = json!({"op":"move","card":"$target.0","destination":"hand",
+                "stack_spell_owner_hand_return":version});
+            let actual = lower_move(&ctx, as_map(&effect), std::slice::from_ref(target), &mut Vec::new());
+            assert_eq!(actual.ok(), expected.map(|or_creature| Operation::ReturnSpellToHand { or_creature }));
+        }
+    }
+
+    #[test]
     fn move_rejects_invalid_and_unsupported_shapes() {
         let (rec, prog) = make_ctx_data(
             "activate",
@@ -1667,7 +1783,7 @@ mod tests {
             );
         }
 
-        // Deferred variants fail closed
+        // Missing capabilities and mismatched target domains fail closed.
         let stack_return = json!({
             "op": "move",
             "card": "$target.0",
@@ -1765,6 +1881,30 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn random_discard_requires_exact_damage_context_or_announced_x() {
+        let triggered = json!({"op":"discard_random_cards","players":["$context.target"],
+            "actor":"$controller","count":1});
+        let (record, program) = make_ctx_data("damage.dealt.self", "battlefield",
+            vec!["zone.discard.fixed_random","trigger.event.normalized_damage"], vec![triggered.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        assert!(matches!(lower_discard_random_cards(&ctx, as_map(&triggered), &[], &mut vec![]),
+            Ok(Operation::DiscardHands { players: RecipientRef::ContextPlayer, random_count: Some(1) })));
+        assert!(lower_discard_random_cards(&ctx, as_map(&triggered), &[TargetRequirement::Player], &mut vec![]).is_err());
+        let x = json!({"op":"discard_random_cards","players":["$target.0"],"actor":"$controller",
+            "count":{"kind":"cast_x_effect_amount","coefficient":1,"schema_version":1}});
+        let (mut record, program) = make_ctx_data("resolve", "stack",
+            vec!["zone.discard.fixed_random","quantity_expression.declared_effect_amount"], vec![x.clone()]);
+        let lower = |record: &CardRecord, version| {
+            let ctx = LoweringContext::new(record, &program, version).for_ability(&program.abilities[0]).unwrap();
+            lower_discard_random_cards(&ctx, as_map(&x), &[TargetRequirement::Player], &mut vec![])
+        };
+        assert!(lower(&record, 6).is_err());
+        record.mana_cost = Some("{X}{B}".into());
+        assert!(matches!(lower(&record, 6), Ok(Operation::DiscardRandomAmount { .. })));
+        assert!(lower(&record, 5).is_err());
     }
 
     #[test]

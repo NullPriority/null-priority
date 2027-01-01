@@ -38,6 +38,9 @@ pub enum AlternativeCastCondition {
     OpponentCastThreeSpells,
     OpponentCreatureArrivals,
     OpponentLandArrivals,
+    DamagedByTwoCreatures,
+    OpponentGraveyardArrivals,
+    ProwlRogue,
 }
 
 impl AlternativeCastCondition {
@@ -57,6 +60,9 @@ impl AlternativeCastCondition {
                 | Self::OpponentDrewThree
                 | Self::OpponentCastThreeSpells
                 | Self::OpponentCreatureArrivals
+                | Self::DamagedByTwoCreatures
+                | Self::OpponentGraveyardArrivals
+                | Self::ProwlRogue
                 | Self::OpponentLandArrivals
         )
     }
@@ -115,6 +121,9 @@ impl AlternativeCastCondition {
             | Self::OpponentDrewThree
             | Self::OpponentCastThreeSpells
             | Self::OpponentCreatureArrivals
+            | Self::DamagedByTwoCreatures
+            | Self::OpponentGraveyardArrivals
+            | Self::ProwlRogue
             | Self::OpponentLandArrivals => Ok(()),
         }
     }
@@ -129,6 +138,7 @@ pub enum FlashCondition {
     OpponentTurn,
     CastAnotherSpellThisTurn,
     LifeLostThisTurn,
+    ControllerPowerFour,
     OpponentControlsCreature,
 }
 
@@ -148,6 +158,7 @@ pub enum FaceDownMethod {
 pub enum TopOfLibraryFilter {
     Any,
     Lands,
+    NoncreatureOrSpider,
     Nonland,
     Spell,
     CardType {
@@ -177,10 +188,18 @@ pub enum TopOfLibraryFilter {
     },
 }
 
+pub(crate) fn is_noncreature_or_spider_spell(
+    types: &[CardType], subtypes: &[String], keywords: &[Keyword],
+) -> bool {
+    !types.contains(&CardType::Land)
+        && (!types.contains(&CardType::Creature) || keywords.contains(&Keyword::Changeling)
+            || subtypes.iter().any(|s| s.eq_ignore_ascii_case("spider")))
+}
+
 impl TopOfLibraryFilter {
     /// True when this filter requires pack schema v6 or newer.
     pub const fn requires_v6(&self) -> bool {
-        matches!(self, Self::Filtered { .. })
+        matches!(self, Self::Filtered { .. } | Self::NoncreatureOrSpider)
     }
 
     /// True when this filter can authorize playing a land card from the top of the library.
@@ -191,7 +210,7 @@ impl TopOfLibraryFilter {
             | Self::CardType {
                 card_type: CardType::Land,
             } => true,
-            Self::Nonland | Self::Spell | Self::CardType { .. } => false,
+            Self::NoncreatureOrSpider | Self::Nonland | Self::Spell | Self::CardType { .. } => false,
             Self::Filtered {
                 allow_lands,
                 exclude_lands,
@@ -203,7 +222,7 @@ impl TopOfLibraryFilter {
     /// Validate filter-local invariants.
     pub fn validate(&self) -> Result<(), &'static str> {
         match self {
-            Self::Any | Self::Lands | Self::Nonland | Self::Spell | Self::CardType { .. } => Ok(()),
+            Self::Any | Self::Lands | Self::NoncreatureOrSpider | Self::Nonland | Self::Spell | Self::CardType { .. } => Ok(()),
             Self::Filtered {
                 types_all,
                 types_any,
@@ -590,6 +609,12 @@ pub enum CastPermission {
         #[serde(default)]
         condition: AlternativeCastCondition,
     },
+    /// Conditional timing never grants permission to cast from a new zone.
+    FlashIf { condition: Box<super::quantity::PublicCondition> },
+    /// Printed price and ordinary timing, from the owner's graveyard only.
+    GraveyardIf { condition: Box<super::quantity::PublicCondition> },
+    GraveyardAfterDifferentNameDeath,
+    GraveyardDiscard { count: u16 },
     PrintedPublicZones {
         zones: Vec<Zone>,
     },
@@ -629,6 +654,67 @@ pub enum CastRestriction {
     ExcludeFirstOwnTurns { max_excluded: u8 },
     ControllerControlsBattlefieldSubtype { subtype: String, amount: u8 },
     ControllerControlsBattlefieldSnowLand { amount: u8 },
+}
+
+/// Only stable, controller-scoped, public counts have a cast-time owner.
+fn validate_cast_condition(
+    condition: &super::quantity::PublicCondition,
+    flash: bool,
+) -> Result<(), &'static str> {
+    use super::quantity::{
+        ConditionSubject, PublicCondition, QueryDomain, QueryReduction, TurnMetric, ZoneScope,
+    };
+    condition.validate_stable().map_err(|_| "invalid public cast condition")?;
+    let PublicCondition::QuantityAtLeast {
+        subject: ConditionSubject::Source, quantity, minimum,
+    } = condition else {
+        return Err("conditional casting requires a source quantity threshold");
+    };
+    if quantity.reduction != QueryReduction::Count || *minimum <= 0 {
+        return Err("conditional casting requires a positive count");
+    }
+    let predicate = &quantity.predicate;
+    let supported = match &quantity.domain {
+        QueryDomain::Battlefield => {
+            let base = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                ..Default::default()
+            };
+            (*minimum == 1 && predicate.colors_any.len() == 2
+                && *predicate == ObjectPredicate {
+                    colors_any: predicate.colors_any.clone(), ..base.clone()
+                })
+                || (flash && *minimum == 1 && predicate.subtypes_all.len() == 1
+                    && *predicate == ObjectPredicate {
+                        subtypes_all: predicate.subtypes_all.clone(), ..base.clone()
+                    })
+                || (!flash && *minimum == 3 && predicate.subtypes_any.len() == 2
+                    && *predicate == ObjectPredicate {
+                        subtypes_any: predicate.subtypes_any.clone(), tapped: Some(true), ..base
+                    })
+        }
+        QueryDomain::Graveyard { scope: ZoneScope::Controller } if flash => {
+            let base = ObjectPredicate {
+                zones: vec![Zone::Graveyard], token: Some(false), ..Default::default()
+            };
+            (*minimum == 2
+                && matches!(predicate.types_any.as_slice(),
+                    [CardType::Instant, CardType::Sorcery] | [CardType::Sorcery, CardType::Instant])
+                && *predicate == ObjectPredicate {
+                    types_any: predicate.types_any.clone(), ..base.clone()
+                })
+                || (*minimum == 3 && predicate.subtypes_all.len() == 1
+                    && *predicate == ObjectPredicate {
+                        subtypes_all: predicate.subtypes_all.clone(), ..base
+                    })
+        }
+        QueryDomain::TurnHistory(TurnMetric::LifeGained { scope: ZoneScope::Controller }) => {
+            !flash && *minimum == 1 && *predicate == ObjectPredicate::default()
+        }
+        _ => false,
+    };
+    supported.then_some(()).ok_or("unsupported conditional casting predicate")
 }
 
 impl CastPermission {
@@ -716,6 +802,10 @@ impl CastPermission {
             | Self::Affinity { .. }
             | Self::PlayFromTopOfLibrary { .. }
             | Self::Offering { .. }
+            | Self::GraveyardDiscard { .. }
+            | Self::FlashIf { .. }
+            | Self::GraveyardIf { .. }
+            | Self::GraveyardAfterDifferentNameDeath
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. } => None,
         }
@@ -779,12 +869,37 @@ impl CastPermission {
         !self.morph_additional_costs().is_empty()
     }
 
+    /// One controlled tapped creature returned to its owner's hand. Other
+    /// alternate object payments need their own origin and receipt checks.
+    pub(crate) fn web_slinging_term(&self) -> Option<&SelectedCost> {
+        let Self::AlternateCostWithObjectCost {
+            object_cost,
+            condition: AlternativeCastCondition::Always,
+            ..
+        } = self else {
+            return None;
+        };
+        (object_cost.operation == SelectedOperation::ReturnToOwnerHand
+            && object_cost.access == PayerAccess::ControlledBattlefield
+            && object_cost.source_relation == SourceRelation::Eligible
+            && object_cost.count == 1
+            && object_cost.predicate.as_ref() == Some(&ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::Any,
+                types_all: vec![CardType::Creature],
+                tapped: Some(true),
+                ..ObjectPredicate::default()
+            }))
+        .then_some(object_cost)
+    }
+
     /// Return the matching `CastMethod` for an alternate-cost permission.
     ///
     /// Newer v6 lifecycle/payment/face-down permissions return `None` until
     /// action commit paths wire their dedicated `CastMethod` variants.
     pub fn cast_method(&self) -> Option<CastMethod> {
         match self {
+            Self::GraveyardDiscard { .. } => Some(CastMethod::GraveyardDiscard),
             Self::Flashback { .. } => Some(CastMethod::Flashback),
             Self::Escape { .. } => Some(CastMethod::Escape),
             Self::Evoke { .. } => Some(CastMethod::Evoke),
@@ -794,6 +909,9 @@ impl CastPermission {
             Self::Foretell { .. } => Some(CastMethod::Foretell),
             Self::Plot { .. } => Some(CastMethod::Plot),
             Self::Warp { .. } => Some(CastMethod::Warp),
+            Self::AlternateCostWithObjectCost { .. } if self.web_slinging_term().is_some() => {
+                Some(CastMethod::WebSlinging)
+            }
             Self::AlternativeFixedMana { .. } => Some(CastMethod::AlternativeFixedMana),
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
@@ -834,6 +952,9 @@ impl CastPermission {
             | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
             | Self::AlternateCostWithObjectCost { .. }
+            | Self::FlashIf { .. }
+            | Self::GraveyardIf { .. }
+            | Self::GraveyardAfterDifferentNameDeath
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. }
             | Self::Sneak { .. } => None,
@@ -844,7 +965,10 @@ impl CastPermission {
     pub fn is_graveyard_permission(&self) -> bool {
         matches!(
             self,
-            Self::Flashback { .. }
+            Self::GraveyardIf { .. }
+                | Self::GraveyardAfterDifferentNameDeath
+                | Self::GraveyardDiscard { .. }
+                | Self::Flashback { .. }
                 | Self::Escape { .. }
                 | Self::Retrace
                 | Self::JumpStart
@@ -1061,6 +1185,10 @@ impl CastPermission {
             | Self::CastFromExile { .. }
             | Self::AlternativeFixedMana { .. }
             | Self::AlternateCostWithObjectCost { .. }
+            | Self::GraveyardDiscard { .. }
+            | Self::FlashIf { .. }
+            | Self::GraveyardIf { .. }
+            | Self::GraveyardAfterDifferentNameDeath
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. } => None,
         }
@@ -1069,9 +1197,12 @@ impl CastPermission {
     /// True when this permission can authorize or modify casting from `zone`.
     pub fn can_cast_from_zone(&self, zone: Zone) -> bool {
         match self {
+            Self::GraveyardIf { .. } | Self::GraveyardAfterDifferentNameDeath => zone == Zone::Graveyard,
+            Self::FlashIf { .. } => zone == Zone::Hand,
             Self::PrintedPublicZones { zones } => zones.contains(&zone),
             Self::PlayFromTopOfLibrary { .. } => zone == Zone::Library,
-            Self::Flashback { .. }
+            Self::GraveyardDiscard { .. }
+            | Self::Flashback { .. }
             | Self::Escape { .. }
             | Self::Retrace
             | Self::JumpStart
@@ -1141,6 +1272,9 @@ impl CastPermission {
             Self::PrintedFlash
             | Self::Escape { .. }
             | Self::PrintedPublicZones { .. } => false,
+            Self::FlashIf { .. } | Self::GraveyardIf { .. }
+            | Self::GraveyardAfterDifferentNameDeath => true,
+            Self::GraveyardDiscard { .. } => true,
             Self::Flashback { life_payment, .. } => *life_payment > 0,
             Self::FlashWithCondition { .. }
             | Self::ClassicFlashCleanup
@@ -1256,6 +1390,11 @@ impl CastPermission {
                     .validate()
                     .map_err(|_| "Alternate cost object operand is invalid")
             }
+            Self::FlashIf { condition } => validate_cast_condition(condition, true),
+            Self::GraveyardIf { condition } => validate_cast_condition(condition, false),
+            Self::GraveyardAfterDifferentNameDeath => Ok(()),
+            Self::GraveyardDiscard { count: 1 | 2 } => Ok(()),
+            Self::GraveyardDiscard { .. } => Err("Graveyard discard requires one or two cards"),
             Self::AlternativeFixedMana { condition, .. } => condition.validate(),
             Self::CastFromExile { timing, mana }
                 if *timing == ExileCastTiming::MayPlayLand && mana.is_some() =>
@@ -1545,9 +1684,57 @@ pub enum CastMethod {
     Plot,
     Warp,
     AlternativeFixedMana,
+    WebSlinging,
+    GraveyardDiscard,
     WithoutManaCost,
     Overload,
     Cleave,
+}
+
+/// Use the same method-specific spell costs for the offer, payment and restore.
+/// Never add the alternative's object choice to the printed route.
+pub(crate) fn priced_spell<'a>(
+    definition: &super::CardDefinition,
+    ability: &'a super::AbilityDefinition,
+    method: CastMethod,
+) -> Result<std::borrow::Cow<'a, super::AbilityDefinition>, crate::game::wire::Error> {
+    use crate::game::wire::{Error, ErrorCode};
+    if !matches!(method, CastMethod::WebSlinging | CastMethod::GraveyardDiscard) {
+        return Ok(std::borrow::Cow::Borrowed(ability));
+    }
+    let mut payments = definition.abilities.iter().filter_map(|ab| match &ab.kind {
+        super::AbilityKind::CastPermission { permission }
+            if method == CastMethod::WebSlinging => permission.web_slinging_term().cloned(),
+        super::AbilityKind::CastPermission {
+            permission: CastPermission::GraveyardDiscard { count },
+        } if method == CastMethod::GraveyardDiscard => Some(SelectedCost {
+            operation: SelectedOperation::Discard,
+            access: PayerAccess::OwnHand,
+            source_relation: SourceRelation::Another,
+            count: *count,
+            predicate: None,
+        }),
+        _ => None,
+    });
+    let invalid = || Error::new(ErrorCode::InvalidState, "Invalid cast payment program");
+    let term = payments.next().ok_or_else(invalid)?;
+    if payments.next().is_some()
+        || definition.secondary_face.is_some()
+        || (method == CastMethod::WebSlinging && !definition.has_type(CardType::Creature))
+        || !matches!(ability.kind, super::AbilityKind::Spell)
+        || definition.spell_ability().is_none_or(|spell| spell.id != ability.id)
+        || ability.costs.is_some()
+    {
+        return Err(invalid());
+    }
+    let spec = super::cost::CostSpec {
+        objects: vec![ObjectCost::Selected { term }],
+        ..Default::default()
+    };
+    spec.validate()?;
+    let mut priced = ability.clone();
+    priced.costs = Some(spec);
+    Ok(std::borrow::Cow::Owned(priced))
 }
 
 impl CastMethod {
@@ -1558,7 +1745,8 @@ impl CastMethod {
 
     /// True for any printed fixed-mana alternate cost method.
     pub fn is_alternate_mana(&self) -> bool {
-        self.is_printed_permission_method() || matches!(*self, Self::Overload | Self::Cleave)
+        (self.is_printed_permission_method() && *self != Self::GraveyardDiscard)
+            || matches!(*self, Self::Overload | Self::Cleave)
     }
 
     /// True for alternate cast methods authorized strictly by a printed face
@@ -1576,6 +1764,8 @@ impl CastMethod {
                 | Self::Plot
                 | Self::Warp
                 | Self::AlternativeFixedMana
+                | Self::WebSlinging
+                | Self::GraveyardDiscard
         )
     }
 }

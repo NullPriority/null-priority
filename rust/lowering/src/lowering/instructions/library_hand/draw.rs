@@ -69,6 +69,11 @@ pub(crate) fn lower_draw_w9(
     let count_val = req_field(map, "count", "draw")?;
 
     match player_str {
+        "$context.player" if targets.is_empty() && ctx.current_instruction_index == Some(0)
+            && ctx.instruction_child_depth == 0 && ctx.current_ability.is_some_and(|ab| {
+                crate::lowering::triggers::combat::player_attacked::grouped_opponent_life_trigger(ctx.schema_version, ab)
+                    && ab.effects[0].as_object() == Some(map)
+            }) => Ok(Operation::DrawFor { amount: 1, recipient: RecipientRef::ContextPlayer }),
         "$controller" => {
             let bounded = if ctx.schema_version == 1 {
                 targets.is_empty()
@@ -83,6 +88,31 @@ pub(crate) fn lower_draw_w9(
             }
             if ctx.schema_version < 6 {
                 return Err(err("dynamic draw `count` requires schema version 6+"));
+            }
+            if let Some(ability) = ctx.current_ability
+                && ability.event == "activate"
+                && ability.active_zone == "battlefield"
+                && targets.is_empty()
+                && ctx.has_capability("activation.mana_cost.announced_x")
+                && ctx.has_capability("quantity_expression.declared_effect_amount")
+                && count_val == &serde_json::json!({
+                    "kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1
+                })
+            {
+                // The catalog separately checks this same cost against the handler
+                // and binds CostSpec.x_units when the activation is announced.
+                let cost = ability.cost_schema.as_ref().and_then(Value::as_object)
+                    .ok_or_else(|| err("activation draw X requires an announced mana cost"))?;
+                let spec = crate::lowering::costs::announced_x::parse_announced_x_activation_cost(
+                    ctx.schema_version, cost,
+                )?;
+                if spec.announced_x_symbols == 0 {
+                    return Err(err("activation draw X requires a positive X symbol count"));
+                }
+                use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+                return Ok(Operation::DrawAmount {
+                    amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+                });
             }
             reject_unrepresented_amount_kind(count_val, "draw.count")?;
             let amount = lower_dynamic_amount(ctx, targets, count_val, "draw.count")?;
@@ -675,6 +705,7 @@ const HANDLER_DRAW_MULTIPLY_V1: &str = "replacement.draw.result.multiply.v1";
 
 const HANDLER_DRAW_MULTIPLY_AFTER_FIRST_V1: &str = "replacement.draw.result.multiply_after_first.v1";
 
+const HANDLER_DRAW_EXILE_TOP_TURN_PLAY: &str = "replacement.draw.result.exile_top_turn_play.v1";
 const HANDLER_DRAW_WIN_EMPTY_LIBRARY_V1: &str = "replacement.draw.result.win_empty_library.v1";
 
 fn req_obj<'a>(
@@ -711,6 +742,7 @@ pub(crate) fn try_lower_draw_replacement(
         HANDLER_DRAW_DREDGE_V1
             | HANDLER_DRAW_MULTIPLY_V1
             | HANDLER_DRAW_MULTIPLY_AFTER_FIRST_V1
+            | HANDLER_DRAW_EXILE_TOP_TURN_PLAY
             | HANDLER_DRAW_WIN_EMPTY_LIBRARY_V1
     ) {
         return Ok(None);
@@ -791,6 +823,22 @@ pub(crate) fn try_lower_draw_replacement(
                 factor,
                 after_first_in_own_draw_step: handler_id == HANDLER_DRAW_MULTIPLY_AFTER_FIRST_V1,
             }
+        }
+        HANDLER_DRAW_EXILE_TOP_TURN_PLAY => {
+            if ability.active_zone != "battlefield" || !ability.effects.is_empty()
+                || !ability.modes.is_empty() || ability.target_schema.is_some()
+                || ability.cost_schema.is_some() || ability.trigger_limit.is_some()
+                || ability.destination.is_some() || ability.event_condition.is_some()
+                || !ability.has_capability("zone.draw.replacement.exile_top_turn_play")
+                || ability.handlers[0] != serde_json::json!({
+                    "handler_id":HANDLER_DRAW_EXILE_TOP_TURN_PLAY, "event":"draw","schema_version":1,
+                    "condition":{"affected_player_relation":"source_controller"},
+                    "modification":{"operation":"exile_top_for_turn_play"}
+                })
+            {
+                return Err(err("draw exile requires the exact controller turn-play replacement"));
+            }
+            DrawReplacementRule::ExileTopTwoForTurnPlay
         }
         HANDLER_DRAW_WIN_EMPTY_LIBRARY_V1 => {
             if ability.active_zone != "battlefield" {
@@ -895,6 +943,41 @@ mod tests {
 
     fn obj(v: Value) -> Map<String, Value> {
         v.as_object().expect("json object").clone()
+    }
+
+    #[test]
+    fn activated_draw_x_requires_declared_mana_symbols() {
+        let rec = test_record(None);
+        let prog = test_program();
+        let mut ability = AbilityIR {
+            event: "activate".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: vec![
+                "activation.mana_cost.announced_x".into(),
+                "quantity_expression.declared_effect_amount".into(),
+            ],
+            cost_schema: Some(json!({"activation_limit": "exhaust_once", "announced_x_symbols": 1, "choices": [], "complex_symbols": [], "discard_source": false, "energy_payment": 0, "exile_source": false, "life_payment": 0, "loyalty_delta": null, "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": 0, "R": 0, "U": 2, "W": 0}, "sacrifice_source": false, "source_counter_removal_cost": null, "tap_source": true, "text": "{X}{U}{U}, {T}", "uncompiled_costs": [], "untap_source": false})),
+            ..AbilityIR::default()
+        };
+        let draw = obj(json!({
+            "op": "draw", "player": "$controller", "private": true,
+            "count": {"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}
+        }));
+        let lower = |ability: &AbilityIR, schema_version| {
+            let mut ctx = LoweringContext::new(&rec, &prog, schema_version);
+            ctx.current_ability = Some(ability);
+            lower_draw_w9(&ctx, &draw, &[], &mut Vec::new())
+        };
+        let op = lower(&ability, 6).unwrap();
+        assert_eq!(op, Operation::DrawAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+        });
+        assert_eq!(serde_json::from_value::<Operation>(serde_json::to_value(&op).unwrap()).unwrap(), op);
+        assert!(lower(&ability, 5).is_err());
+        ability.cost_schema.as_mut().unwrap()["announced_x_symbols"] = json!(0);
+        assert!(lower(&ability, 6).is_err());
+        ability.cost_schema = None;
+        assert!(lower(&ability, 6).is_err());
     }
 
     #[test]
@@ -1460,6 +1543,24 @@ mod tests {
             handlers: vec![handler],
             ..AbilityIR::default()
         };
+
+        let mut exile = make("battlefield", "draw", json!({
+            "handler_id":"replacement.draw.result.exile_top_turn_play.v1",
+            "event":"draw","schema_version":1,
+            "condition":{"affected_player_relation":"source_controller"},
+            "modification":{"operation":"exile_top_for_turn_play"}
+        }));
+        exile.capability_dependencies.push("zone.draw.replacement.exile_top_turn_play".into());
+        assert!(matches!(try_lower_draw_replacement(&ctx_v6, &exile).unwrap(),
+            Some(AbilityKind::Entry { rule: EntryRule::DrawReplacement {
+                rule: DrawReplacementRule::ExileTopTwoForTurnPlay
+            }})));
+        assert!(try_lower_draw_replacement(&ctx_v5, &exile).is_err());
+        exile.handlers[0]["condition"]["affected_player_relation"] = json!("opponent");
+        assert!(try_lower_draw_replacement(&ctx_v6, &exile).is_err());
+        exile.handlers[0]["condition"]["affected_player_relation"] = json!("source_controller");
+        exile.handlers[0]["modification"]["count"] = json!(3);
+        assert!(try_lower_draw_replacement(&ctx_v6, &exile).is_err());
 
         // 1. Dredge (Dakmor Salvage)
         let dredge_ab = make(

@@ -572,6 +572,99 @@ mod tests {
     }
 
     #[test]
+    fn two_card_graveyard_exile_keeps_the_same_owner_constraint() {
+        use crate::lowering::{instructions::lower_instruction_with_groups, targets::lower_target_group};
+        for event in ["activate", "permanent.enter.self", "permanent.leave.self"] {
+            let (rec, prog) = make_ctx(event, "battlefield", 6);
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let mut group = lower_target_group(&ctx, &json!({
+                "zones":["graveyard"],"categories":["card"],"owner_relation":"any",
+                "same_owner":true,"up_to":2
+            })).unwrap();
+            let node = json!({"op":"exile_public_graveyard_targets","cards":"$targets","maximum_targets":2});
+            let result = lower_instruction_with_groups(&ctx, &node, &[], &[group.clone()], &mut vec![]);
+            if event == "permanent.leave.self" {
+                assert!(result.is_err());
+            } else {
+                assert_eq!(result.unwrap(), Operation::ExileTargets { targets: vec![0, 1] });
+            }
+            group.same_owner = false;
+            assert!(lower_instruction_with_groups(&ctx, &node, &[], &[group], &mut vec![]).is_err());
+        }
+    }
+
+    #[test]
+    fn opposing_return_keeps_one_owner_and_offsets_the_independent_result() {
+        use crate::lowering::{instructions::lower_instruction_with_groups, targets::lower_target_groups};
+        for count in [2u8, 3] {
+            let (record, mut program) = make_ctx("activate", "battlefield", 6);
+            let followup = if count == 2 {
+                json!({"categories":["permanent"],"count":1,"id":"clause_1","zones":["battlefield"],
+                       "types_any":["creature"],"combat_state":"attacking"})
+            } else {
+                json!({"categories":["card"],"count":1,"id":"clause_1","owner_relation":"you",
+                       "types_any":["creature"],"zones":["graveyard"]})
+            };
+            let schema = json!({"groups":[{"categories":["card"],"count":count,"id":"clause_0",
+                "owner_relation":"opponent","same_owner":true,"zones":["graveyard"]},followup]});
+            program.abilities[0].capability_dependencies = vec![
+                "card.return.opponent_graveyard_to_owner_hand".into(), "target.revalidate_resolution".into(),
+            ];
+            program.abilities[0].target_schema = Some(schema.clone());
+            program.abilities[0].effects = vec![
+                json!({"op":"return_opposing_graveyard_targets_to_owner_hand",
+                       "cards":"$target_group.clause_0","maximum_targets":count}),
+                if count == 2 { json!({"op":"destroy","card":"$target_group.clause_1.0"}) }
+                else { json!({"op":"reanimate","card":"$target_group.clause_1.0",
+                    "controller":"$controller","tapped":false}) },
+            ];
+            let base = LoweringContext::new(&record, &program, 6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap();
+            let mut groups = lower_target_groups(&ctx, &schema).unwrap();
+            let lower = |index: usize, groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup]| {
+                lower_instruction_with_groups(&ctx.for_instruction(index), &program.abilities[0].effects[index],
+                    &[], groups, &mut vec![])
+            };
+            assert_eq!(lower(0, &groups).unwrap(), Operation::ReturnToHandTargets { targets:(0..count).collect() });
+            assert_eq!(lower(1, &groups).unwrap().target_slot(), Some(usize::from(count)));
+            groups[0].same_owner = false;
+            assert!(lower(0, &groups).is_err());
+        }
+    }
+
+    #[test]
+    fn grouped_graveyard_exile_checks_binding_and_maximum() {
+        use crate::lowering::instructions::lower_instruction_with_groups;
+        use crate::lowering::targets::lower_target_group;
+        for (event, zone) in [("resolve", "stack"), ("activate", "battlefield")] {
+            let (rec, prog) = make_ctx(event, zone, 6);
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let group = lower_target_group(&ctx, &json!({
+                "zones":["graveyard"], "categories":["card"], "owner_relation":"any",
+                "same_owner":true, "up_to":3
+            })).unwrap();
+            let lower = |node: &Value| lower_instruction_with_groups(
+                &ctx, node, &[], std::slice::from_ref(&group), &mut Vec::new(),
+            );
+            let node = json!({
+                "op":"exile_public_graveyard_targets", "cards":"$targets", "maximum_targets":3
+            });
+            assert_eq!(lower(&node).unwrap(), Operation::ExileTargets { targets: vec![0, 1, 2] });
+            for (key, value) in [
+                ("maximum_targets", json!(2)),
+                ("cards", json!("$target.0")),
+                ("owner_seat", json!("$controller")),
+            ] {
+                let mut bad = node.clone();
+                bad[key] = value;
+                assert!(lower(&bad).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn exile_public_graveyard_targets_exact_shapes() {
         let (rec, prog) = make_ctx("creature.attacks", "battlefield", 6);
         let base = LoweringContext::new(&rec, &prog, 6);

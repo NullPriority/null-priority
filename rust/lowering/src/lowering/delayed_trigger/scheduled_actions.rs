@@ -33,6 +33,49 @@ fn require_allowed_keys(
 }
 
 
+fn graveyard_return_pair(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>,
+) -> Option<(DelayedObjectBinding, DelayedFixedObjectAction)> {
+    let ability = ctx.current_ability?;
+    if ctx.schema_version < 6 || ability.active_zone != "battlefield"
+        || ability.target_schema.is_some() || !ctx.has_capability("trigger.delayed.fixed_object_action")
+        || map.len() != 5 || str_field(map, "op") != Some("schedule_fixed_object_action")
+        || str_field(map, "timing") != Some("next_end_step")
+    {
+        return None;
+    }
+    match (str_field(map, "action")?, str_field(map, "object")?, map.get("schema_version")?.as_u64()?) {
+        ("return_source_death_to_owner_hand", "$context.death_battlefield_arrivals", 12)
+            if ability.event == "permanent.graveyard.self"
+                && ctx.has_capability("trigger.delayed.source_death_owner_hand") =>
+            Some((DelayedObjectBinding::SourceDeathArrival, DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand)),
+        ("return_paid_sacrifice_to_owner", "$context.paid_sacrifice_arrivals", 17)
+            if ability.event == "activate"
+                && ctx.has_capability("activation.sacrifice_nontoken.delayed_end_step_return") =>
+            Some((DelayedObjectBinding::PaidSacrificeArrival, DelayedFixedObjectAction::ReturnSacrificeArrivalToOwnerBattlefield)),
+        _ => None,
+    }
+}
+
+pub(super) fn source_bound_return(ctx: &LoweringContext<'_>, map: &Map<String, Value>) -> bool {
+    ctx.schema_version >= 6 && ctx.current_ability.is_some_and(|ab| {
+        ab.event == "permanent.graveyard" && ab.active_zone == "battlefield"
+            && ab.target_schema.is_none() && ab.effects.len() == 1
+            && ab.has_capability("trigger.delayed.source_bound_graveyard_return")
+            && ab.has_capability("effect.choice.optional_fixed")
+            && ab.has_capability("trigger.delayed.fixed_object_action")
+            && ab.event_condition.as_ref() == Some(&serde_json::json!({"all":[
+                {"all":[{"field":"types","op":"contains_any","value":["creature"]},
+                         {"field":"power","op":"lte","value":1}]},
+                {"field":"owner","op":"eq","value":"$source.controller"}
+            ]}))
+    }) && serde_json::json!({
+        "op":"schedule_fixed_object_action", "action":"source_bound_return",
+        "object":"$context.small_creature_death_arrivals", "source":"$source.zone_object",
+        "schema_version":8, "timing":"next_end_step"
+    }).as_object() == Some(map)
+}
+
 /// Synthesize the companion `DelayedBoundary` operation for supported
 /// `schedule_fixed_object_action` shapes so `delayed_trigger.rs` and
 /// `lower_schedule_fixed_object_action` share one contract.
@@ -41,6 +84,19 @@ pub(crate) fn companion_op_for_schedule_fixed_object_action(
     map: &Map<String, Value>,
     timing: Option<&str>,
 ) -> Option<Operation> {
+    if source_bound_return(ctx, map) {
+        return Some(Operation::OptionalControlled {
+            optional: _np_rules_native::game::artifacts::recipient::OptionalControlled {
+                actor: _np_rules_native::game::artifacts::RecipientRef::Controller,
+                body: vec![Operation::ApplyDelayedReferredObject {
+                    action: DelayedFixedObjectAction::ReturnWhileSourcePresent,
+                }],
+            },
+        });
+    }
+    if let Some((_, action)) = graveyard_return_pair(ctx, map) {
+        return Some(Operation::ApplyDelayedReferredObject { action });
+    }
     let object = map.get("object").and_then(Value::as_str)?;
     let action = map.get("action").and_then(Value::as_str)?;
     let is_source = matches!(object, "$source" | "$source.zone_object");
@@ -162,6 +218,23 @@ pub(crate) fn lower_schedule_fixed_object_action(
             )));
         }
     };
+    if source_bound_return(ctx, map) && _targets.is_empty() {
+        return Ok(Operation::ScheduleDelayedTrigger {
+            timing: schedule_timing, ability_id: schedule_fixed_object_companion_id(ctx)?,
+            bind_source: true, object_binding: Some(DelayedObjectBinding::SmallOwnedDeathArrival),
+        });
+    }
+    if let Some((binding, _)) = graveyard_return_pair(ctx, map) {
+        if !_targets.is_empty() {
+            return Err(err("delayed graveyard return cannot carry targets"));
+        }
+        return Ok(Operation::ScheduleDelayedTrigger {
+            timing: schedule_timing,
+            ability_id: schedule_fixed_object_companion_id(ctx)?,
+            bind_source: false,
+            object_binding: Some(binding),
+        });
+    }
     let source_ok = map
         .get("source")
         .and_then(Value::as_str)
@@ -421,6 +494,33 @@ mod tests {
                 .message
                 .contains("DelayedScheduleTiming")
         );
+    }
+
+    #[test]
+    fn delayed_graveyard_return_requires_matching_binding_and_companion() {
+        let (record, program) = make_record_and_program();
+        for (event, cap, sv, action, object, expected) in [
+            ("permanent.graveyard.self", "trigger.delayed.source_death_owner_hand", 12,
+             "return_source_death_to_owner_hand", "$context.death_battlefield_arrivals", DelayedObjectBinding::SourceDeathArrival),
+            ("activate", "activation.sacrifice_nontoken.delayed_end_step_return", 17,
+             "return_paid_sacrifice_to_owner", "$context.paid_sacrifice_arrivals", DelayedObjectBinding::PaidSacrificeArrival),
+        ] {
+            let ab = make_ability(event, "battlefield", &[], &["trigger.delayed.fixed_object_action", cap]);
+            let mut ctx = LoweringContext::new(&record, &program, 6);
+            ctx.current_ability = Some(&ab);
+            let mut map = parse_obj(json!({
+                "op":"schedule_fixed_object_action","schema_version":sv,"timing":"next_end_step",
+                "object":object,"action":action
+            }));
+            assert!(matches!(
+                lower_schedule_fixed_object_action(&ctx, &map, &[], &mut vec![]).unwrap(),
+                Operation::ScheduleDelayedTrigger { timing: DelayedScheduleTiming::NextEndStep,
+                    bind_source: false, object_binding: Some(binding), .. } if binding == expected
+            ));
+            assert!(companion_op_for_schedule_fixed_object_action(&ctx, &map, Some("next_end_step")).is_some());
+            map.insert("schema_version".into(), json!(11));
+            assert!(lower_schedule_fixed_object_action(&ctx, &map, &[], &mut vec![]).is_err());
+        }
     }
 
     #[test]

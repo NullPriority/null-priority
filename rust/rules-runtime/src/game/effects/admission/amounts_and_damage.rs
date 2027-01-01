@@ -64,12 +64,70 @@ pub(super) fn validate_amounts(
     targets: &[TargetRequirement],
     operation: &Operation,
 ) -> Result<(), Error> {
+        if matches!(operation, Operation::AddCountersAmount {
+            target:0, kind:crate::game::artifacts::CounterKind::PlusOnePlusOne,
+            amount:AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+        }) && matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.access == crate::game::artifacts::ActivationAccess::HandOwner
+                && activation.result == ActivationResult::Stack && activation.cost.discard_source)
+        {
+            if catalog.schema_version() < 6 || !ability.costs.as_ref().is_some_and(|cost| cost.x_units == 1)
+                || ability.instructions.as_slice() != std::slice::from_ref(operation)
+                || !(matches!(targets,[TargetRequirement::Creature])
+                    || matches!(targets,[TargetRequirement::Object { predicate }] if battlefield_creature(predicate)))
+            {
+                return Err(invalid_artifact("variable reinforce requires a paid X and one creature"));
+            }
+            operation.validate()?;
+            return Ok(());
+        }
     for amount in operation.amount_operands() {
         amount.validate()?;
         if catalog.schema_version() < 6 && amount.requires_v6() {
             return Err(invalid_artifact(
                 "effect amount operand requires artifact schema 6",
             ));
+        }
+        let mut base = amount;
+        while let AmountExpr::Adjusted { expr, .. } = base {
+            base = expr;
+        }
+        let activated_stat = matches!(operation,
+            Operation::ModifyTargetDynamic { target: 0, up_to: None, condition: None, .. }
+            | Operation::ModifySourceDynamic { .. })
+            && matches!(ability.kind, AbilityKind::Activated { .. });
+        if activated_stat && matches!(base, AmountExpr::Captured(BoundAmountRef::AnnouncedX)) {
+            use crate::game::artifacts::activation::ActivationAccess;
+            use crate::game::artifacts::quantity::AmountArithmetic;
+            let x = AmountExpr::Captured(BoundAmountRef::AnnouncedX);
+            let zero = AmountExpr::Fixed(0);
+            let minus_x = AmountExpr::Adjusted {
+                expr: Box::new(x.clone()),
+                arithmetic: AmountArithmetic { multiplier: -1, ..AmountArithmetic::default() },
+            };
+            let supported_pair = match operation {
+                Operation::ModifyTargetDynamic { power, toughness, keywords, .. } =>
+                    keywords.is_empty()
+                        && ((power == &minus_x && toughness == &x)
+                            || (power == &x && toughness == &zero)
+                            || (power == &zero && toughness == &minus_x)),
+                Operation::ModifySourceDynamic { power, toughness, keywords } =>
+                    keywords.is_empty() && power == &x && toughness == &zero,
+                _ => false,
+            };
+            if catalog.schema_version() < 6 || !supported_pair
+                || !matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.access == ActivationAccess::BattlefieldController
+                        && activation.result == ActivationResult::Stack)
+                || !ability.costs.as_ref().is_some_and(|cost| cost.x_units == 1)
+                || !(matches!(targets, [TargetRequirement::Creature])
+                    || matches!(targets, [TargetRequirement::Object { predicate }] if battlefield_creature(predicate)))
+            {
+                return Err(invalid_artifact("activated stat modifier requires a paid X and one creature target"));
+            }
+            // The exact activation price supplies this operand. Other operands
+            // are still validated independently on their own iteration.
+            continue;
         }
         if contains_fraction_of_subject(amount) {
             let subject_admitted = match operation {
@@ -95,28 +153,75 @@ pub(super) fn validate_amounts(
             }
         }
         if matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+            && !(catalog.schema_version() >= 6 && stack_activation(&ability.kind)
+                && ability.costs.as_ref().is_some_and(|cost| cost.loyalty_x)
+                && matches!(operation, Operation::DamageBatch { .. }))
+            && !(catalog.schema_version() >= 6
+                && stack_activation(&ability.kind)
+                && ability.costs.as_ref().is_some_and(|costs| matches!(costs.x_units, 1 | 2))
+                && matches!(operation,
+                    Operation::CreateTokenAmount { recipient: None, tapped: false, attacking: false, cleanup: None, .. }
+                    | Operation::AddSourceCountersAmount { .. }
+                    | Operation::DrawAmount { amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX) })
+                || catalog.schema_version() >= 6
+                    && matches!(&ability.kind, AbilityKind::Activated { activation }
+                        if activation.access == crate::game::artifacts::ActivationAccess::BattlefieldController
+                            && activation.result == ActivationResult::Stack)
+                    && ability.costs.as_ref().is_some_and(|cost| cost.x_units == 1)
+                    && ability.targets.len() == 1 && ability.target_groups.is_empty()
+                    && ability.modes.is_empty()
+                    && matches!(ability.instructions.as_slice(), [Operation::DamageAmount {
+                        target: 0, amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX)
+                    }])
+                || catalog.schema_version() >= 6
+                    && matches!(&ability.kind, AbilityKind::Activated { activation }
+                        if activation.cost.tap_source && activation.cost.sacrifice_source
+                            && activation.result == ActivationResult::Stack)
+                    && ability.costs.as_ref().is_some_and(|cost| cost.x_units == 1)
+                    && matches!(operation, Operation::CreateTokenDynamicPT {
+                        amount: AmountExpr::Fixed(1), recipient: None, tapped: false, attacking: false, cleanup: None,
+                        power_expr: Some(AmountExpr::Captured(BoundAmountRef::AnnouncedX)),
+                        toughness_expr: Some(AmountExpr::Captured(BoundAmountRef::AnnouncedX)), ..
+                    }))
             && (catalog.schema_version() < 4
                 || !matches!(ability.kind, AbilityKind::Spell)
                 || !ability
                     .costs
                     .as_ref()
-                    .is_some_and(|costs| costs.x_units > 0 || costs.has_announced_x_life()))
+                    .is_some_and(|costs| costs.x_units > 0 || costs.has_announced_x_life() || costs.announced_x_objects))
         {
             return Err(invalid_artifact(
                 "X operand lacks its exact declared spell price",
             ));
         }
-        if let AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) = amount
-            && (catalog.schema_version() < 6
-                || !matches!(ability.kind, AbilityKind::Spell)
-                || !ability
-                    .costs
-                    .as_ref()
-                    .is_some_and(|costs| costs.addons.iter().any(|addon| addon.slot == *slot)))
-        {
-            return Err(invalid_artifact(
-                "paid addon quantity lacks its declared spell addon slot",
-            ));
+        let mut original = amount;
+        while let AmountExpr::Adjusted { expr, .. } = original {
+            original = expr;
+        }
+        if matches!(original, AmountExpr::Captured(BoundAmountRef::SourceEntryX | BoundAmountRef::PaidAddonCount { .. })) {
+            let entry_trigger = matches!(ability.kind, AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield });
+            let cost = if entry_trigger {
+                catalog.card_for_ability(&ability.id).and_then(|card| card.spell_ability())
+                    .and_then(|spell| spell.costs.as_ref())
+            } else if matches!(ability.kind, AbilityKind::Spell) {
+                ability.costs.as_ref()
+            } else {
+                None
+            };
+            let valid = match original {
+                AmountExpr::Captured(BoundAmountRef::SourceEntryX) => {
+                    entry_trigger && cost.is_some_and(|spec| spec.x_units > 0)
+                }
+                AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
+                    cost.is_some_and(|spec| spec.addons.iter().any(|a| a.slot == *slot)
+                        && (!entry_trigger || (spec.addons.len() == 1 && spec.replicate.is_none()
+                            && spec.paid_entry_copy.is_none())))
+                }
+                _ => false,
+            };
+            if catalog.schema_version() < 6 || !valid {
+                return Err(invalid_artifact("captured amount lacks the exact spell price"));
+            }
         }
         if matches!(
             amount,
@@ -185,7 +290,9 @@ pub(super) fn validate_amounts(
                         | events::Timing::SelfCombatDamage { .. }
                         | events::Timing::EquippedCombatDamageToPlayer
                         | events::Timing::CounterPlaced { .. }
-                )
+                ) || (matches!(sub.timing, events::Timing::Discard {
+                    player: crate::game::artifacts::trigger::PlayerRelation::Controller
+                }) && sub.cardinality == events::Cardinality::OneOrMore)
             });
             if !ok {
                 return Err(invalid_artifact(format!(
@@ -283,7 +390,11 @@ pub(super) fn validate_amounts(
                     "target_characteristic requires artifact schema 6",
                 ));
             }
-            if usize::from(*slot) >= targets.len() {
+            if usize::from(*slot) >= targets.len()
+                && !matches!(operation, Operation::ModifyTargetCharacteristics {
+                    target: 0, until_controller_next_turn: true, ..
+                } if *slot == 0 && targets.is_empty())
+            {
                 return Err(invalid_artifact(
                     "target_characteristic slot exceeds declared target count",
                 ));
@@ -295,7 +406,7 @@ pub(super) fn validate_amounts(
                     "target_player_hand_count requires artifact schema 6",
                 ));
             }
-            if usize::from(*slot) >= targets.len() {
+            if !matches!(targets.get(usize::from(*slot)), Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)) {
                 return Err(invalid_artifact(
                     "target_player_hand_count slot exceeds declared target count",
                 ));
@@ -315,6 +426,13 @@ pub(super) fn validate_amounts(
                     "target_player_graveyard_count requires a declared player target",
                 ));
             }
+        }
+        if matches!(amount, AmountExpr::Captured(BoundAmountRef::CounterTargetManaValue))
+            && !matches!(ability.instructions.as_slice(),
+                [Operation::CounterStackFollowup { follow_if_uncounterable: true,
+                    target: 0, body, .. }] if body.as_slice() == std::slice::from_ref(operation))
+        {
+            return Err(invalid_artifact("counter target amount needs its own counter instruction"));
         }
         if let AmountExpr::Captured(BoundAmountRef::PaidObject { slot, .. }) = amount {
             if !ability
@@ -352,6 +470,55 @@ pub(super) fn validate_target_reference(
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
     let is_spell = matches!(ability.kind, AbilityKind::Spell);
+    if matches!(operation, Operation::ReturnToHandTargets { .. }) && target_groups.len() > 1 {
+        use crate::game::artifacts::action_targets::TargetGroup;
+        let body = TargetGroup::opposing_return_body(target_groups)
+            .ok_or_else(|| invalid_artifact("missing same-owner return group or independent result"))?;
+        if catalog.schema_version() < 6 || !stack_activation(&ability.kind) || !targets.is_empty()
+            || ability.has_mode_shape() || ability.instructions.as_slice() != body.as_slice()
+            || operation != &body[0]
+        {
+            return Err(invalid_artifact("opposing return needs its exact ordered activation"));
+        }
+        return Ok(());
+    }
+    if let Operation::ExileTargets { targets: slots } = operation
+        && !target_groups.is_empty()
+    {
+        use crate::game::artifacts::action_targets::TargetGroup;
+        use crate::game::artifacts::activation::ActivationAccess;
+        let activated = matches!(&ability.kind, AbilityKind::Activated { activation }
+            if activation.access == ActivationAccess::BattlefieldController
+                && activation.result == ActivationResult::Stack);
+        let self_entry = matches!(ability.kind,
+            AbilityKind::Triggered { event: TriggerEvent::SelfEnteredBattlefield });
+        let contract = match slots.as_slice() {
+            [0, 1] => (activated || self_entry)
+                && target_groups == [TargetGroup::same_owner_graveyard_cards(2)],
+            [0, 1, 2] => (is_spell || activated)
+                && target_groups == [TargetGroup::same_owner_graveyard_cards(3)],
+            _ => false,
+        };
+        if catalog.schema_version() < 6 || !contract || !targets.is_empty()
+        {
+            return Err(invalid_artifact(
+                "grouped exile requires the complete same-owner graveyard slot set",
+            ));
+        }
+        return Ok(());
+    }
+    if let Operation::ReanimateTargets { targets: slots, tapped, entry_counter } = operation
+        && !target_groups.is_empty()
+    {
+        use crate::game::artifacts::action_targets::TargetGroup;
+        if catalog.schema_version() < 6 || !is_spell || !targets.is_empty()
+            || *tapped || entry_counter.is_some() || slots.as_slice() != [0, 1, 2, 3]
+            || target_groups != [TargetGroup::own_recent_graveyard_creatures()]
+        {
+            return Err(invalid_artifact("invalid grouped graveyard creature return"));
+        }
+        return Ok(());
+    }
     if let Operation::ReanimateTargets { targets: slots, .. }
     | Operation::ExileTargets { targets: slots }
     | Operation::ReturnToHandTargets { targets: slots }
@@ -370,6 +537,14 @@ pub(super) fn validate_target_reference(
         ) && targets.is_empty()
             && target_groups.len() == 1
         {
+            if target_groups[0] == crate::game::artifacts::action_targets::TargetGroup::attack_history_creatures(true)
+                && matches!(operation, Operation::AddCountersToTargets {
+                    targets:slots, announced_target_count:true, ..
+                } if slots.is_empty())
+            {
+                // The admission root checked the exact trigger, counter kind and count.
+                return Ok(());
+            }
             let group = &target_groups[0];
             if let Operation::AddCountersToTargets {
                 count: crate::game::artifacts::instruction::MultiTargetCounterAmount::AnnouncedX,
@@ -491,6 +666,17 @@ pub(super) fn validate_target_reference(
             ability.id
         )));
     }
+    if let Operation::CreateToken { recipient: Some(RecipientRef::TargetOwner { slot }), .. } = operation {
+        if catalog.schema_version() < 6 || *slot != 0
+            || !matches!(previous, Some(Operation::Exile { target: 0 }))
+            || !target_groups.is_empty() || targets.len() != 1
+            || !(matches!(targets, [TargetRequirement::Object { predicate }] if predicate.zones == [Zone::Graveyard])
+                || matches!(targets, [TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }]))
+        {
+            return Err(invalid_artifact("owner token creation requires a preceding graveyard exile of the same card"));
+        }
+        return Ok(());
+    }
     if let Some(slot) = operation.target_controller_slot() {
         let choose_option_bound = catalog.schema_version() >= 6
             && (matches!(
@@ -509,12 +695,16 @@ pub(super) fn validate_target_reference(
                     previous,
                     Operation::CounterStackTarget { .. }
                         | Operation::CounterStackFollowup { .. }
+                        | Operation::CounterUnlessPaidAmount { result: Some(_), .. }
                         | Operation::Damage { .. }
                         | Operation::ReturnToHand { .. }
                 )))
                 && previous.target_slot() == Some(slot)
         });
-        if !choose_option_bound && !has_preceding_departure {
+        let retarget_payment = catalog.schema_version() >= 6 && is_spell
+            && operation.is_retarget_payment() && slot == 0
+            && matches!(targets, [TargetRequirement::SingleTargetSpell]) && target_groups.is_empty();
+        if !choose_option_bound && !has_preceding_departure && !retarget_payment {
             return Err(invalid_artifact(
                 "target-controller token lacks preceding destruction or exile of the same target",
             ));
@@ -701,6 +891,25 @@ pub(super) fn validate_target_reference(
             )?;
         }
     }
+    if let Operation::ModifyTargetCharacteristics { until_controller_next_turn: true, .. } = operation {
+        use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+        use crate::game::artifacts::{CardType, ObjectPredicate};
+        let expected = TargetGroup::new(TargetGroupId(0), TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Artifact],
+                types_none: vec![CardType::Creature], ..Default::default()
+            },
+        }, TargetCount::up_to(1));
+        if catalog.schema_version() != 6 || !targets.is_empty()
+            || target_groups != std::slice::from_ref(&expected)
+            || !stack_activation(&ability.kind)
+            || ability.instructions.as_slice() != std::slice::from_ref(operation)
+        {
+            return Err(invalid_artifact("controller-turn animation requires a single optional artifact"));
+        }
+        operation.validate()?;
+        return Ok(());
+    }
     if let Operation::ModifyTargetDynamic {
         target,
         up_to: Some(limit),
@@ -829,7 +1038,7 @@ pub(super) fn validate_damage(
 ) -> Result<(), Error> {
     let current = catalog.schema_version() >= 4;
     match operation {
-        Operation::Damage { .. } | Operation::DamageAmount { .. }
+        Operation::Damage { .. } | Operation::UnpreventableDamage { .. } | Operation::DamageAmount { .. }
             if !has_targeted_damage_frame(catalog, ability) =>
         {
             return Err(Error::unsupported(
@@ -874,6 +1083,13 @@ pub(super) fn validate_damage(
                 ));
             }
         }
+        Operation::DamageTo {
+            amount: 1.., recipient: RecipientRef::TargetController { slot: 0 },
+        } if catalog.schema_version() >= 6 && matches!(ability.kind, AbilityKind::Spell)
+            && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
+            && matches!(previous, Some(Operation::CounterStackFollowup {
+                target: 0, body, follow_if_uncounterable: true, ..
+            }) if body.as_slice() == std::slice::from_ref(operation)) => {}
         Operation::DamageTo { recipient, .. }
             if !matches!(
                 recipient,
@@ -918,6 +1134,32 @@ pub(super) fn validate_damage(
                 ability.id
             )));
         }
+        Operation::DamageToAmount {
+            recipient: RecipientRef::Controller,
+            amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+        } if catalog.schema_version() >= 6 && targets.is_empty() && ability.target_groups.is_empty()
+            && matches!(&ability.kind, AbilityKind::Triggered { event }
+                if matches!(event, TriggerEvent::DamageDealtToSelf { .. })
+                    || matches!(event, TriggerEvent::Subscription(sub)
+                        if sub.source == events::SourceRoster::Battlefield
+                            && sub.cardinality == events::Cardinality::EachMember
+                            && matches!(sub.timing, events::Timing::DamageDealtToSelf { .. }))) => {}
+        Operation::DamageToAmount {
+            amount: AmountExpr::Captured(BoundAmountRef::ContextPlayerHandCount), ..
+        } if !matches!(&ability.kind, AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(sub)
+        } if sub.cardinality == events::Cardinality::EachMember
+            && matches!(sub.timing, events::Timing::EquippedCombatDamageToPlayer)) =>
+        {
+            return Err(invalid_artifact("damaged hand count requires equipped combat damage to a player"));
+        }
+        Operation::DamageToAmount { recipient: RecipientRef::TargetController { slot: 0 }, .. }
+            if catalog.schema_version() >= 6 && matches!(ability.kind, AbilityKind::Spell)
+                && matches!(previous, Some(Operation::CounterUnlessPaidAmount {
+                    result: Some(crate::game::artifacts::instruction::CounterPaymentResult::Always {
+                        effect,
+                    }), ..
+                }) if effect.as_ref() == operation) => {}
         Operation::DamageToAmount { recipient, .. }
             if catalog.schema_version() < 6
                 || !targets.is_empty()
@@ -939,6 +1181,35 @@ pub(super) fn validate_damage(
             )));
         }
         Operation::DamageBatch { batch }
+            if batch.recipients.iter().any(|recipient| recipient.predicate().is_some_and(
+                |predicate| predicate.controller_seat == Some(crate::game::artifacts::ControllerSeatBinding::DefendingPlayer)
+            )) =>
+        {
+            use crate::game::artifacts::{CardType, ControllerSeatBinding, ObjectPredicate};
+            let expected = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller_seat: Some(ControllerSeatBinding::DefendingPlayer),
+                types_all: vec![CardType::Creature],
+                ..Default::default()
+            };
+            if catalog.schema_version() < 6 || !targets.is_empty()
+                || !ability.target_groups.is_empty()
+                || !is_attack_occurrence_binding(catalog.schema_version(), &ability.kind)
+                || !matches!(batch.amount, AmountExpr::Fixed(1..))
+                || !matches!(batch.recipients.as_slice(), [RecipientRef::Battlefield { predicate }] if predicate == &expected)
+            {
+                return Err(invalid_artifact("defending creature damage requires an untargeted attack trigger"));
+            }
+        }
+        Operation::DamageBatch { batch } if batch.targets_player_and_permanents() => {
+            if catalog.schema_version() < 6 || !stack_activation(&ability.kind)
+                || targets != [TargetRequirement::Player] || !ability.target_groups.is_empty()
+                || ability.instructions.as_slice() != std::slice::from_ref(operation)
+            {
+                return Err(invalid_artifact("player damage group requires one announced player activation"));
+            }
+        }
+        Operation::DamageBatch { batch }
             if !batch.has_closed_groups()
                 || !(is_spell_or_triggered(&ability.kind)
                     || (catalog.schema_version() >= 6 && stack_activation(&ability.kind))) =>
@@ -954,6 +1225,40 @@ pub(super) fn validate_damage(
 
 pub(super) fn has_targeted_damage_frame(catalog: &Catalog, ability: &AbilityDefinition) -> bool {
     let kind = &ability.kind;
+    if let AbilityKind::Activated { activation } = kind
+        && activation.access == crate::game::artifacts::activation::ActivationAccess::HandOwner
+    {
+        return catalog.schema_version() >= 6
+            && activation.result == ActivationResult::Stack
+            && activation.timing == ActivationTiming::Priority
+            && activation.cost.discard_source
+            && activation.cost.costs_mana()
+            && ability.modes.is_empty()
+            && ability.target_groups.is_empty()
+            && ability.targets.len() == 1
+            && match ability.instructions.as_slice() {
+                [Operation::Damage { target: 0, amount: 1.. }] => true,
+                [Operation::Damage { target: 0, amount: 1.. }, Operation::GainLife { amount: 1.. }] => {
+                    matches!(ability.targets.as_slice(), [TargetRequirement::Creature])
+                }
+                [Operation::DamageAmount { target: 0, amount }] => {
+                    use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+                    use crate::game::artifacts::quantity::{ObjectRead, QueryDomain, QueryReduction};
+                    use crate::game::artifacts::CardType;
+                    matches!(ability.targets.as_slice(), [TargetRequirement::Creature])
+                        && matches!(amount, AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }
+                            if quantity.domain == QueryDomain::Battlefield
+                                && quantity.reduction == QueryReduction::Count
+                                && quantity.predicate == (ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    controller: ControllerRelation::ContextController,
+                                    types_all: vec![CardType::Creature],
+                                    ..Default::default()
+                                }))
+                }
+                _ => false,
+            };
+    }
     if catalog.schema_version() >= 6
         && matches!(
             kind,

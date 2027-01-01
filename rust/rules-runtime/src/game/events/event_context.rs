@@ -27,14 +27,23 @@ pub fn event_scope(event: &Event) -> EventScope {
         ) => EventScope::Seat(*seat),
         EventKind::Scheduler(
             S::LandEntryAccepted { actor, .. }
+
+            | S::EnergyChoicePaid { actor, .. }
+            | S::CastLifeReply { actor, .. }
+            | S::PublicCardChosen { actor, .. }
+            | S::PermanentSpared { actor, .. }
+            | S::EnteringAttackChosen { actor, .. }
+            | S::HandSurplusChosen { actor, .. }
+            | S::CollectiveDamageReply { actor, .. }
             | S::EffectChoiceAccepted { actor, .. }
             | S::EffectObjectsAccepted { actor, .. },
         ) => EventScope::Seat(*actor),
         EventKind::Scheduler(S::StackNoteAuthored { note, .. }) => EventScope::Seat(note.author),
         EventKind::Scheduler(
             S::StackConcluded { .. }
-            | S::SpellPlaced { .. }
+            | S::RetargetPaymentDeclined { .. } | S::SpellTargetChanged { .. } | S::SpellPlaced { .. }
             | S::TriggerDeclared { .. }
+            | S::TriggerCopyDeclared { .. }
             | S::TurnDepartureReconciled { .. }
             | S::DepartedTurnVisited { .. }
             | S::BeginningPhaseAdvanced { .. }
@@ -66,6 +75,7 @@ pub fn event_scope(event: &Event) -> EventScope {
             | S::StackFizzled { .. }
             | S::StackTriggerConditionFailed { .. }
             | S::StackCountered { .. }
+            | S::StackRemovedByEffect { .. }
             | S::TriggerUnavailable { .. }
             | S::PlayerEliminated { .. }
             | S::GameEnded { .. },
@@ -105,6 +115,8 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::LifeLost { .. }
         | EventKind::ControlChanged { .. }
         | EventKind::PermanentPhased { .. }
+        | EventKind::AttackerBecameBlocked { .. }
+        | EventKind::CreatureKept { .. }
         | EventKind::PermanentGoaded { .. }
         | EventKind::Mutated { .. }
         | EventKind::ClassLevelChanged { .. }
@@ -314,6 +326,14 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
             for object in phased_in.iter().chain(phased_out) {
                 result.object(*object);
             }
+        }
+        E::AttackerBecameBlocked { attacker, controller, .. } => {
+            result.object(*attacker);
+            result.player(*controller);
+        }
+        E::CreatureKept { seat, creature } => {
+            result.player(*seat);
+            result.object(*creature);
         }
         E::PermanentGoaded { permanent, .. } => result.object(*permanent),
         E::Mutated { permanent, .. } => result.object(*permanent),

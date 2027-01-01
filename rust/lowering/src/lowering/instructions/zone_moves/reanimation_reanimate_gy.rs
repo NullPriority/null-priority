@@ -547,6 +547,25 @@ pub(crate) fn lower_reanimate(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("enchanted_departure_arrivals") {
+        let Some(ability) = ctx.current_ability else {
+            return Err(err("departure return requires its trigger"));
+        };
+        let coverage = match map.get("schema_version").and_then(Value::as_u64) {
+            Some(22) => "enchanted-departure-linked-return",
+            Some(39) => "coin-counter-departure-linked-return",
+            _ => return Err(err("unsupported departure return version")),
+        };
+        require_exact_keys(map, &["op", "schema_version", "controller", "enchanted_departure_arrivals"], "reanimate")?;
+        if ctx.schema_version < 6 || ability.event != "permanent.leave" || ability.active_zone != "battlefield"
+            || !ability.has_coverage(coverage) || !targets.is_empty()
+            || map["op"] != "reanimate" || map["controller"] != "$controller"
+            || map["enchanted_departure_arrivals"] != "$context.enchanted_departure_arrivals"
+        {
+            return Err(err("departure return requires its exact event, controller and arrival receipt"));
+        }
+        return Ok(Operation::ReanimateDepartedPermanent);
+    }
     if map.contains_key("followup") {
         return lower_reanimate_followup_wave3(ctx, map, targets);
     }
@@ -558,6 +577,22 @@ pub(crate) fn lower_reanimate(
     }
     if map.contains_key("attachment_return") {
         return lower_reanimate_attachment_departure_wave3(ctx, map, targets);
+    }
+
+    if map.contains_key("counterless_death_stun_return_version") {
+        if ctx.schema_version < 6 || !targets.is_empty()
+            || !ctx.current_ability.is_some_and(|ability|
+                ability.event == "creature.dies.self" && ability.active_zone == "battlefield"
+                && ability.has_coverage("counterless-death-tapped-stun-return")
+                && ability.has_coverage("intervening_condition"))
+            || serde_json::json!({
+                "op":"reanimate","source":"$stack","counterless_death_stun_return_version":1,
+                "death_battlefield_arrivals":"$context.death_battlefield_arrivals"
+            }).as_object() != Some(map)
+        {
+            return Err(err("counterless death requires its exact stun return"));
+        }
+        return Ok(Operation::ReturnCounterlessDeathTapped);
     }
 
     if let Some(gap) = reanimate_known_gap(map) {
@@ -828,6 +863,25 @@ mod tests {
                 ..ObjectPredicate::default()
             },
             maximum_mana_value: None,
+        }
+    }
+
+    #[test]
+    fn departure_return_requires_matching_version_and_link() {
+        for (version, tag) in [(22, "enchanted-departure-linked-return"), (39, "coin-counter-departure-linked-return")] {
+            let (rec, mut prog) = make_ctx("permanent.leave", "battlefield", vec![]);
+            prog.abilities[0].coverage.push(tag.into());
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let mut body = json!({"op":"reanimate","schema_version":version,"controller":"$controller",
+                "enchanted_departure_arrivals":"$context.enchanted_departure_arrivals"});
+            assert_eq!(lower_reanimate(&ctx, as_map(&body), &[], &mut vec![]).unwrap(),
+                Operation::ReanimateDepartedPermanent);
+            body["schema_version"] = json!(if version == 22 {39} else {22});
+            assert!(lower_reanimate(&ctx, as_map(&body), &[], &mut vec![]).is_err());
+            body["schema_version"] = json!(version);
+            body["extra"] = json!(true);
+            assert!(lower_reanimate(&ctx, as_map(&body), &[], &mut vec![]).is_err());
         }
     }
 

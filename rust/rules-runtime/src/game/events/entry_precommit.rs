@@ -76,6 +76,15 @@ struct OptionalCountersOption {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+struct KeywordCounterOption {
+    ability: AbilityId,
+    options: [crate::game::artifacts::instruction::CounterKeyword; 2],
+    // Replacement effects are applied independently to each alternative.
+    amounts: [Option<EntryCounters>; 2],
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 #[allow(dead_code)]
 struct RiotOption {
     ability: AbilityId,
@@ -123,9 +132,13 @@ pub(super) struct EntryPlan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     keyword_counter: Option<EntryCounters>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    keyword_choice: Option<KeywordCounterOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     optional_counters: Option<OptionalCountersOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     riot: Option<RiotOption>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    granted_riot: Vec<(ObjectRef, AbilityId)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tribute: Option<TributeOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -167,6 +180,7 @@ pub(super) struct EntryResult {
     pub creature_type: Option<String>,
     pub player: Option<SeatId>,
     pub opponent: Option<SeatId>,
+    pub unpaid_tribute_link: Option<String>,
     pub siege_mode: Option<SiegeMode>,
     pub revealed_card: Option<ObjectRef>,
     pub granted_keyword: Option<Keyword>,
@@ -323,7 +337,7 @@ pub(super) fn prepare_entry_plan(
     proposal: &ZoneProposal,
     before: &ZoneDeparture,
 ) -> Result<Option<EntryPlan>, EventError> {
-    prepare_entry_plan_for_face(state, catalog, proposal, before, false)
+    prepare_entry_plan_for_face(state, catalog, proposal, before, false, false, false, false)
 }
 
 /// CR 712.14a: Prepare battlefield entry replacements for either the primary
@@ -334,6 +348,9 @@ pub(super) fn prepare_entry_plan_for_face(
     proposal: &ZoneProposal,
     before: &ZoneDeparture,
     transformed: bool,
+    counterless_stun_return: bool,
+    distinct_land_entry: bool,
+    face_down: bool,
 ) -> Result<Option<EntryPlan>, EventError> {
     if proposal.destination != Zone::Battlefield || before.origin == Zone::Battlefield {
         return Ok(None);
@@ -341,6 +358,34 @@ pub(super) fn prepare_entry_plan_for_face(
     let definition = catalog
         .card(&before.definition)
         .ok_or(EventError::Invalid("entry source has no loaded definition"))?;
+    // CR 708.2: external entry replacements see the prospective 2/2.
+    // Printed self-entry abilities are not present on this face.
+    let mut anonymous;
+    let definition = if face_down {
+        if transformed || counterless_stun_return || distinct_land_entry {
+            return Err(EventError::Invalid("conflicting face-down entry options"));
+        }
+        anonymous = definition.clone();
+        anonymous.name.clear();
+        anonymous.layout = Default::default();
+        anonymous.card_types = vec![CardType::Creature];
+        anonymous.legendary = false;
+        anonymous.basic = false;
+        anonymous.snow = false;
+        anonymous.world = false;
+        anonymous.subtypes.clear();
+        anonymous.power = Some(2);
+        anonymous.toughness = Some(2);
+        anonymous.keywords.clear();
+        anonymous.colors.clear();
+        anonymous.color_identity.clear();
+        anonymous.mana_cost = None;
+        anonymous.secondary_face = None;
+        anonymous.aura_enchant = None;
+        anonymous.saga_final_chapter = None;
+        anonymous.abilities.clear();
+        &anonymous
+    } else { definition };
     let transformed_face = if transformed {
         Some(definition.secondary_face.as_ref().ok_or(EventError::Invalid(
             "transformed entry requires a secondary face",
@@ -356,8 +401,10 @@ pub(super) fn prepare_entry_plan_for_face(
         prepared: false,
         counters: None,
         keyword_counter: None,
+        keyword_choice: None,
         optional_counters: None,
         riot: None,
+        granted_riot: Vec::new(),
         tribute: None,
         read_ahead: None,
         life: None,
@@ -399,7 +446,8 @@ pub(super) fn prepare_entry_plan_for_face(
         }
         if matches!(
             rule,
-            EntryRule::DynamicCounters { .. }
+            EntryRule::MeasuredCounters { .. }
+                | EntryRule::DynamicCounters { .. }
                 | EntryRule::ThresholdCounters { .. }
                 | EntryRule::IfKickedCounters { .. }
         ) {
@@ -460,6 +508,11 @@ pub(super) fn prepare_entry_plan_for_face(
                         amount: *amount,
                     },
                 )?;
+            }
+            EntryRule::MeasuredCounters { measure } => {
+                plan.extended = true;
+                let amount = measured_entry_count(state, catalog, definition, proposal, before, controller, *measure)?;
+                push_planned_counter(&mut plan, EntryCounters { kind: measure.counter(), amount })?;
             }
             EntryRule::DynamicCounters {
                 counter,
@@ -590,6 +643,19 @@ pub(super) fn prepare_entry_plan_for_face(
                     ability: ability.id.clone(),
                     counter: *counter,
                     amount: *amount,
+                });
+            }
+            EntryRule::KeywordCounterChoice { options } => {
+                if plan.keyword_choice.is_some() || options[0] == options[1] {
+                    return Err(EventError::Invalid("ambiguous keyword counter choice"));
+                }
+                plan.extended = true;
+                plan.keyword_choice = Some(KeywordCounterOption {
+                    ability: ability.id.clone(),
+                    options: *options,
+                    amounts: options.map(|keyword| Some(EntryCounters {
+                        kind: CounterKind::Keyword(keyword), amount: 1,
+                    })),
                 });
             }
             EntryRule::Riot { amount } => {
@@ -1000,14 +1066,17 @@ pub(super) fn prepare_entry_plan_for_face(
                 // replacement does not modify its own entry before it is on the
                 // battlefield; active battlefield modifiers are evaluated below.
             }
-            EntryRule::ExternalEntryTapped { .. }
+            EntryRule::SacrificeLandAsEntry { .. }
+            | EntryRule::ExternalEntryTapped { .. }
             | EntryRule::ExternalEntryCounters { .. }
             | EntryRule::ControlledLandsEnterUntapped => {
                 // Under CR 614.12, a permanent's own external-entry replacement
                 // does not apply to its own entry before it is on the
                 // battlefield; active battlefield sources are evaluated below.
             }
-            EntryRule::GraveyardExileReplacement { .. }
+            EntryRule::SelfGraveyardShuffle
+            | EntryRule::GraveyardExileReplacement { .. }
+            | EntryRule::SelfDeathToLibrary { .. }
             | EntryRule::NoncastCreatureEntryExile { .. } => {
                 // Graveyard exile and noncast entry exile replacements apply in
                 // events/zone.rs, not battlefield entry precommit.
@@ -1041,6 +1110,56 @@ pub(super) fn prepare_entry_plan_for_face(
             }
         }
     }
+    if catalog.schema_version() >= 6 {
+        use crate::game::artifacts::{ControllerRelation, ObjectPredicate, RecipientBinding};
+        use crate::game::layers::{CharacteristicRead, active_source_abilities};
+        let creature = transformed_face.map_or_else(
+            || definition.has_type(CardType::Creature),
+            |face| face.card_types.contains(&CardType::Creature),
+        );
+        if creature {
+            let read = CharacteristicRead::new(state, catalog);
+            let common = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                ..Default::default()
+            };
+            let nontoken = ObjectPredicate { token: Some(false), ..common.clone() };
+            let spiders = ObjectPredicate {
+                exclude_source: true, subtypes_any: vec!["spider".into()], ..common
+            };
+            let subtypes = transformed_face.map_or(&definition.subtypes, |face| &face.subtypes);
+            let keywords = transformed_face.map_or(&definition.keywords, |face| &face.keywords);
+            let printed_spider = subtypes.iter().any(|s| s.eq_ignore_ascii_case("spider"))
+                || keywords.contains(&Keyword::Changeling);
+            for source in state.battlefield() {
+                if source.controller != controller || source.reference() == proposal.object
+                    || source.phased_out || source.face_down { continue; }
+                let Some(active) = active_source_abilities(&read, source.reference())
+                    .map_err(EventError::Dependency)? else { continue };
+                for ability in active.programs {
+                    let AbilityKind::Continuous { modifier } = &ability.kind else { continue };
+                    let RecipientBinding::Battlefield { predicate } = &modifier.recipients else { continue };
+                    if modifier.modifier.keywords.as_slice() != [Keyword::Riot] { continue; }
+                    let matches = (predicate == &nontoken && before.physical.is_some())
+                        || (predicate == &spiders && (printed_spider || (!transformed &&
+                            current_characteristics(state, catalog, proposal.object)
+                                .map_err(EventError::Dependency)?.is_some_and(|facts|
+                                    facts.all_creature_types || facts.subtypes.iter().any(|s| s.eq_ignore_ascii_case("spider"))))));
+                    if matches {
+                        if plan.riot.as_ref().is_some_and(|r| r.amount != 1)
+                            || plan.granted_riot.iter().any(|(provider, _)| *provider == source.reference())
+                        {
+                            return Err(EventError::Unsupported("ambiguous granted riot occurrence"));
+                        }
+                        plan.granted_riot.push((source.reference(), ability.id.clone()));
+                        plan.extended = true;
+                    }
+                }
+            }
+        }
+    }
     apply_battlefield_external_entry_tapped(
         state,
         catalog,
@@ -1065,7 +1184,29 @@ pub(super) fn prepare_entry_plan_for_face(
         definition,
         &mut plan,
     )?;
-    if plan.counters.is_some() || plan.keyword_counter.is_some() {
+    if counterless_stun_return {
+        // Installed as part of entry, before replacement modifiers and before
+        // the public arrival. This is independent of the resulting card types.
+        push_planned_counter(&mut plan, EntryCounters { kind: CounterKind::Stun, amount: 2 })?;
+        plan.extended = true;
+    }
+    if distinct_land_entry {
+        let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+        let mut names = std::collections::BTreeSet::new();
+        for land in state.battlefield().filter(|c| c.controller == controller && !c.phased_out) {
+            if let Some(facts) = read.current(land.reference()).map_err(EventError::Dependency)?
+                && facts.has_type(CardType::Land) && !facts.name.is_empty()
+            {
+                names.insert(facts.name);
+            }
+        }
+        let amount = u32::try_from(names.len())
+            .map_err(|_| EventError::Invalid("distinct land count overflow"))?;
+        add_distinct_land_counters(&mut plan, definition, amount)?;
+    }
+    if plan.riot.is_none() && plan.granted_riot.is_empty()
+        && (plan.counters.is_some() || plan.keyword_counter.is_some() || plan.keyword_choice.is_some())
+    {
         apply_battlefield_entry_counter_modifiers(
             state,
             catalog,
@@ -1128,7 +1269,10 @@ fn verified_stack_spell_receipt<'a>(
         .ok_or(EventError::Invalid(
             "paid entry receipt names an unknown spell ability",
         ))?;
-    paid.validate_for(spell_ability.costs.as_ref())
+    let priced = crate::game::artifacts::cast_permissions::priced_spell(
+        definition, spell_ability, paid.declaration.cast_method,
+    ).map_err(EventError::Dependency)?;
+    paid.validate_for(priced.costs.as_ref())
         .map_err(EventError::Dependency)?;
     let cast_event = entry.action_announcement.ok_or(EventError::Invalid(
         "self-entry spell lacks its committed SpellCast announcement",
@@ -1211,6 +1355,18 @@ fn resolve_threshold_entry_counters(
         ThresholdEntrySource::ControllerSpellsCast => read_metric(TurnMetric::SpellsCast {
             scope: ZoneScope::Controller,
         })?,
+        ThresholdEntrySource::ManaWasSpent => {
+            let cast = verified_stack_spell_receipt(state, definition, proposal, before)?;
+            i64::from(cast.is_some_and(|(paid, _, _)| paid.mana_spent.iter().any(|n| *n > 0)))
+        }
+        ThresholdEntrySource::ManaColorsSpent =>
+            i64::from(resolve_sunburst_entry_counters(state, definition, proposal, before)?),
+        ThresholdEntrySource::ManaOfColorSpent(color) => {
+            match verified_stack_spell_receipt(state, definition, proposal, before)? {
+                None => 0,
+                Some((paid, _, _)) => i64::from(paid.mana_spent[color.index()]),
+            }
+        }
         ThresholdEntrySource::CastFromHand => {
             if verified_stack_spell_receipt(state, definition, proposal, before)?.is_none() {
                 0
@@ -1258,6 +1414,85 @@ fn resolve_sunburst_entry_counters(
     };
     u32::try_from(paid.mana_colors_spent().count())
         .map_err(|_| EventError::Invalid("sunburst color count overflow"))
+}
+
+fn measured_entry_count(
+    state: &State, catalog: &Catalog, definition: &CardDefinition,
+    proposal: &ZoneProposal, before: &ZoneDeparture, controller: SeatId,
+    measure: crate::game::artifacts::entry::EntryCounterMeasure,
+) -> Result<u32, EventError> {
+    use crate::game::artifacts::entry::EntryCounterMeasure as Measure;
+    use crate::game::artifacts::quantity::{QueryQuantity, QueryReduction};
+    use crate::game::layers::CharacteristicRead;
+    let overflow = || EventError::Invalid("entry counter measurement overflow");
+    match measure {
+        Measure::ManaSpent => {
+            let Some((paid, _, _)) = verified_stack_spell_receipt(state, definition, proposal, before)?
+                else { return Ok(0) };
+            return paid.mana_spent.iter().try_fold(0u32, |sum, n|
+                sum.checked_add(u32::from(*n)).ok_or_else(overflow));
+        }
+        Measure::PaidColors | Measure::TwicePaidColors => {
+            let colors = resolve_sunburst_entry_counters(state, definition, proposal, before)?;
+            return colors.checked_mul(if measure == Measure::TwicePaidColors { 2 } else { 1 })
+                .ok_or_else(overflow);
+        }
+        Measure::ControllerLife => return Ok(state.player(controller)?.life.max(0) as u32),
+        Measure::GreatestOpponentDrawCount => {
+            let quantity = QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::CardsDrawn { scope: ZoneScope::Controller }),
+                predicate: Default::default(), reduction: QueryReduction::Count,
+            };
+            let mut highest = 0;
+            for seat in state.live_seats().filter(|seat| *seat != controller) {
+                let draws = read_quantity_wide(state, catalog, &quantity,
+                    MatchContext { controller: seat, source: None }, ReadStage::StablePublic)
+                    .map_err(EventError::Dependency)?
+                    .ok_or(EventError::Invalid("opponent draw count unavailable"))?;
+                highest = highest.max(u32::try_from(draws).map_err(|_| overflow())?);
+            }
+            return Ok(highest);
+        }
+        _ => {}
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    let mut total = 0i64;
+    let mut counts = std::collections::BTreeMap::<SeatId,u32>::new();
+    for card in state.battlefield() {
+        if card.phased_out || card.reference() == proposal.object { continue; }
+        let Some(facts) = read.current(card.reference()).map_err(EventError::Dependency)? else { continue };
+        if !facts.has_type(CardType::Creature) { continue; }
+        if measure == Measure::GreatestCreatureCount {
+            let n = counts.entry(facts.controller).or_default();
+            *n = n.checked_add(1).ok_or_else(overflow)?;
+            total = total.max(i64::from(*n));
+            continue;
+        }
+        if facts.controller != controller { continue; }
+        let add = match measure {
+            Measure::GreatestControlledPower | Measure::GreatestControlledOrGraveyardPower => {
+                total = total.max(i64::from(facts.power.unwrap_or(0)));
+                continue;
+            }
+            Measure::RedAndGreenCreatures => i64::from(facts.colors.contains(&ManaColor::Red))
+                + i64::from(facts.colors.contains(&ManaColor::Green)),
+            Measure::ControlledPlusOneCounters => i64::from(state.counter_count(card.reference(), "+1/+1")?),
+            Measure::ControlledToughness => i64::from(facts.toughness.unwrap_or(0)),
+            _ => return Err(EventError::Invalid("invalid creature measurement")),
+        };
+        total = total.checked_add(add).ok_or_else(overflow)?;
+    }
+    if measure == Measure::GreatestControlledOrGraveyardPower {
+        for &id in state.objects_in(controller, Zone::Graveyard) {
+            let Some(card) = state.card(id) else { continue };
+            if !card.kind.is_card() { continue; }
+            let Some(facts) = read.current(card.reference()).map_err(EventError::Dependency)? else { continue };
+            if facts.has_type(CardType::Creature) {
+                total = total.max(i64::from(facts.power.unwrap_or(0)));
+            }
+        }
+    }
+    u32::try_from(total.max(0)).map_err(|_| overflow())
 }
 
 fn resolve_multikicked_entry_counters(
@@ -1448,6 +1683,26 @@ fn has_subtype_label(subtypes: &[String], expected: &str) -> bool {
     subtypes
         .iter()
         .any(|subtype| subtype.eq_ignore_ascii_case(expected))
+}
+
+fn add_distinct_land_counters(
+    plan: &mut EntryPlan,
+    definition: &CardDefinition,
+    amount: u32,
+) -> Result<(), EventError> {
+    let creature = definition.has_type(CardType::Creature);
+    let spacecraft = has_subtype_label(&definition.subtypes, "spacecraft");
+    if !creature && !spacecraft {
+        return Err(EventError::Invalid("distinct-land entry lost its qualifying card"));
+    }
+    if creature {
+        push_planned_counter(plan, EntryCounters { kind: CounterKind::PlusOnePlusOne, amount })?;
+    }
+    if spacecraft {
+        push_planned_counter(plan, EntryCounters { kind: CounterKind::Charge, amount })?;
+    }
+    plan.extended = true;
+    Ok(())
 }
 
 fn card_type_matches_label(card_type: CardType, label: &str) -> bool {
@@ -2148,7 +2403,8 @@ fn apply_battlefield_entry_counter_modifiers(
         return Ok(());
     }
     let mut modified = false;
-    for slot in [&mut plan.counters, &mut plan.keyword_counter] {
+    let choices = plan.keyword_choice.iter_mut().flat_map(|choice| choice.amounts.iter_mut());
+    for slot in [&mut plan.counters, &mut plan.keyword_counter].into_iter().chain(choices) {
         let Some(entry) = *slot else {
             continue;
         };
@@ -2504,6 +2760,7 @@ impl EntryPlan {
             creature_type: None,
             player: None,
             opponent: None,
+            unpaid_tribute_link: None,
             siege_mode: None,
             revealed_card: None,
             granted_keyword: None,
@@ -2559,6 +2816,23 @@ impl EntryPlan {
                 "tribute opponent is outside the live choice domain",
             )),
         }
+    }
+
+    pub(super) fn finish_riot_counters(
+        &mut self, state: &State, catalog: &Catalog, before: &ZoneDeparture, result: &mut EntryResult,
+    ) -> Result<(), EventError> {
+        if self.riot.is_none() && self.granted_riot.is_empty() { return Ok(()); }
+        self.counters = result.counters;
+        self.keyword_counter = result.keyword_counter;
+        self.keyword_choice = None;
+        let entering = catalog.card(&before.definition)
+            .ok_or(EventError::Invalid("riot entry lacks its definition"))?;
+        apply_battlefield_entry_counter_modifiers(
+            state, catalog, self.controller, self.subject, entering, self,
+        )?;
+        result.counters = self.counters;
+        result.keyword_counter = self.keyword_counter;
+        Ok(())
     }
 
     pub(super) fn choices(
@@ -2637,10 +2911,12 @@ impl EntryPlan {
             (
                 &option.ability,
                 ZoneChoiceKind::EntryRiot {
-                    amount: option.amount,
+                    amount: option.amount, provider: None,
                 },
             )
-        });
+        }).chain(self.granted_riot.iter().map(|(provider, ability)| (
+            ability, ZoneChoiceKind::EntryRiot { amount: 1, provider: Some(*provider) },
+        )));
         let tribute = self.tribute.iter().map(|option| {
             (
                 &option.ability,
@@ -2663,6 +2939,9 @@ impl EntryPlan {
             .chain(opponent)
             .chain(siege_mode)
             .chain(reveal_hand)
+            .chain(self.keyword_choice.iter().map(|choice| (
+                &choice.ability, ZoneChoiceKind::EntryKeywordCounter { options: choice.options },
+            )))
             .chain(optional_counters)
             .chain(riot)
             .chain(tribute)
@@ -2686,8 +2965,10 @@ impl EntryPlan {
         let mut siege_mode = None;
         let mut revealed_card = None;
         let mut reveal_answered = false;
+        let mut chosen_counter = None;
         let mut optional_counters = None;
-        let mut riot = None;
+        let riot_count = usize::from(self.riot.is_some()) + self.granted_riot.len();
+        let mut riot = Vec::new();
         let mut tribute = None;
         let mut read_ahead = None;
         for selection in selections {
@@ -2778,11 +3059,18 @@ impl EntryPlan {
                     revealed_card = object;
                     reveal_answered = true;
                 }
+                ZoneSelection::EnterWithKeywordCounter { counter } if chosen_counter.is_none() => {
+                    let option = self.keyword_choice.as_ref()
+                        .ok_or(EventError::Invalid("unexpected keyword counter choice"))?;
+                    let index = option.options.iter().position(|keyword| *keyword == counter)
+                        .ok_or(EventError::Invalid("unoffered entry counter keyword"))?;
+                    chosen_counter = Some(option.amounts[index]);
+                }
                 ZoneSelection::EnterWithCounters => {
                     if self.optional_counters.is_some() && optional_counters.is_none() {
                         optional_counters = Some(true);
-                    } else if self.riot.is_some() && riot.is_none() {
-                        riot = Some(RiotChoice::Counters);
+                    } else if riot.len() < riot_count {
+                        riot.push(RiotChoice::Counters);
                     } else if self.tribute.is_some() && tribute.is_none() {
                         tribute = Some(true);
                     } else {
@@ -2803,9 +3091,9 @@ impl EntryPlan {
                     }
                 }
                 ZoneSelection::EnterWithKeyword { keyword }
-                    if self.riot.is_some() && riot.is_none() && keyword == Keyword::Haste =>
+                    if riot.len() < riot_count && keyword == Keyword::Haste =>
                 {
-                    riot = Some(RiotChoice::Haste);
+                    riot.push(RiotChoice::Haste);
                 }
                 ZoneSelection::ChooseReadAheadChapter { chapter } if read_ahead.is_none() => {
                     let Some(option) = &self.read_ahead else {
@@ -2841,12 +3129,15 @@ impl EntryPlan {
         if self.reveal_hand.is_some() && !reveal_answered {
             return Err(EventError::Invalid("entry hand reveal choice is missing"));
         }
+        if self.keyword_choice.is_some() && chosen_counter.is_none() {
+            return Err(EventError::Invalid("entry counter keyword choice is missing"));
+        }
         if self.optional_counters.is_some() && optional_counters.is_none() {
             return Err(EventError::Invalid(
                 "optional entry counter choice is missing",
             ));
         }
-        if self.riot.is_some() && riot.is_none() {
+        if riot.len() < riot_count {
             return Err(EventError::Invalid("riot entry choice is missing"));
         }
         if self.tribute.is_some() && tribute.is_none() {
@@ -2856,6 +3147,13 @@ impl EntryPlan {
             return Err(EventError::Invalid("read ahead chapter choice is missing"));
         }
         let mut counters = self.counters;
+        let mut keyword_counter = self.keyword_counter;
+        if let Some(selected) = chosen_counter.flatten()
+            && !merge_counter_slot(&mut counters, selected, "entry counter overflow")?
+            && !merge_counter_slot(&mut keyword_counter, selected, "entry counter overflow")?
+        {
+            return Err(EventError::Unsupported("third distinct entry counter kind"));
+        }
         if let Some(chosen) = read_ahead {
             let _ = self.apply_read_ahead_chapter(chosen, &mut counters)?;
         }
@@ -2875,16 +3173,15 @@ impl EntryPlan {
             ));
         }
         let mut granted_keyword = None;
-        if let Some(choice) = riot
-            && let Some(option) = &self.riot
-        {
+        for choice in riot {
+            let amount = self.riot.as_ref().map_or(1, |r| r.amount);
             match choice {
                 RiotChoice::Counters => {
                     if !merge_counter_slot(
                         &mut counters,
                         EntryCounters {
                             kind: CounterKind::PlusOnePlusOne,
-                            amount: option.amount,
+                            amount,
                         },
                         "entry counter total overflow",
                     )? {
@@ -2924,11 +3221,16 @@ impl EntryPlan {
                 || (self.reveal_hand.is_some() && revealed_card.is_none()),
             prepared: self.prepared,
             counters,
-            keyword_counter: self.keyword_counter,
+            keyword_counter,
             color,
             creature_type,
             player,
             opponent,
+            // A counter replacement can change the final counter total. Only
+            // the answering opponent's actual choice establishes nonpayment.
+            unpaid_tribute_link: self.tribute.as_ref()
+                .filter(|_| tribute == Some(false))
+                .map(|option| option.link_id.clone()),
             siege_mode,
             revealed_card,
             granted_keyword,
@@ -2992,8 +3294,10 @@ mod tests {
             prepared: false,
             counters: None,
             keyword_counter: None,
+            keyword_choice: None,
             optional_counters: None,
             riot: None,
+        granted_riot: Vec::new(),
             tribute: None,
             read_ahead: None,
             life: None,
@@ -3152,6 +3456,24 @@ mod tests {
                 .color,
             Some(ManaColor::Green)
         );
+    }
+
+    #[test]
+    fn distinct_land_counters_add_both_kinds_before_replacements() {
+        let mut def = creature_def("test", vec![]);
+        let mut plan = sample_plan(SeatId(0));
+        plan.counters = Some(EntryCounters { kind: CounterKind::PlusOnePlusOne, amount: 1 });
+        def.subtypes.push("Spacecraft".into());
+        add_distinct_land_counters(&mut plan, &def, 3).unwrap();
+        assert_eq!(plan.counters.unwrap().amount, 4);
+        let charge = plan.keyword_counter.unwrap();
+        assert_eq!((charge.kind, charge.amount), (CounterKind::Charge, 3));
+        def.card_types = vec![CardType::Artifact];
+        let mut zero = sample_plan(SeatId(0));
+        add_distinct_land_counters(&mut zero, &def, 0).unwrap();
+        assert!(zero.counters.is_none() && zero.keyword_counter.is_none());
+        def.subtypes.clear();
+        assert!(add_distinct_land_counters(&mut zero, &def, 1).is_err());
     }
 
     #[test]
@@ -3424,6 +3746,11 @@ mod tests {
             Vec::new(),
             Vec::new(),
         );
+        use crate::game::artifacts::entry::EntryCounterMeasure::*;
+        for (measure, expected) in [(ManaSpent, 4), (TwicePaidColors, 4), (PaidColors, 2)] {
+            assert_eq!(measured_entry_count(&state, &catalog, catalog.card(card_id).unwrap(),
+                &stack_prop, &stack_dep, SeatId(0), measure).unwrap(), expected);
+        }
         let plan = prepare_entry_plan(&state, &catalog, &stack_prop, &stack_dep)
             .unwrap()
             .unwrap();
@@ -3434,6 +3761,49 @@ mod tests {
                 amount: 2,
             })
         );
+    }
+
+    #[test]
+    fn measured_entry_counts_use_current_controllers_and_separate_colors() {
+        use crate::game::artifacts::entry::EntryCounterMeasure::*;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+        use crate::game::artifacts::fixture_ability;
+        let c = "00000000-0000-0000-0000-000000000311";
+        let other = "00000000-0000-0000-0000-000000000312";
+        let creature = |id: &str| creature_def(id, vec![
+            fixture_ability(format!("{id}:spell"), AbilityKind::Spell, vec![], vec![]),
+        ]);
+        let mut first = creature(c);
+        first.colors = vec![ManaColor::Red, ManaColor::Green];
+        first.color_identity = first.colors.clone();
+        let mut big = creature(other);
+        big.power = Some(8);
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![first,big]).unwrap();
+        let card = |id: &str, actor, zone| FixtureCard {
+            definition: id.into(), owner: actor, controller: actor, zone, tapped: false, commander: false,
+        };
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "measured-entry".into(), seed: 7, first_player: a, config: GameConfig::default(),
+            players: vec![FixturePlayer { label:"A".into(), life:21 }, FixturePlayer { label:"B".into(), life:32 }],
+            cards: vec![card(c,a,Zone::Hand), card(c,a,Zone::Battlefield), card(other,a,Zone::Graveyard),
+                card(other,b,Zone::Battlefield), card(c,b,Zone::Battlefield)],
+        }).unwrap();
+        let existing = state.card(state.objects_in(a,Zone::Battlefield)[0]).unwrap().reference();
+        state.add_counters(existing, "+1/+1", 3).unwrap();
+        let source = state.card(state.objects_in(a,Zone::Hand)[0]).unwrap().reference();
+        let proposal = ZoneProposal::for_object(&state,source,Zone::Battlefield,Some(a)).unwrap();
+        let before = ZoneDeparture::from_card(state.object(source).unwrap(),None);
+        for (measure, expected) in [
+            (GreatestControlledPower,5), (GreatestControlledOrGraveyardPower,8),
+            (ControlledToughness,5), (ControlledPlusOneCounters,3),
+            (GreatestCreatureCount,2), (RedAndGreenCreatures,2),
+            (ControllerLife,21), (ManaSpent,0), (TwicePaidColors,0),
+        ] {
+            assert_eq!(measured_entry_count(&state,&catalog,catalog.card(c).unwrap(),
+                &proposal,&before,a,measure).unwrap(),expected);
+        }
     }
 
     #[test]
@@ -3538,6 +3908,78 @@ mod tests {
             prepare_entry_plan(&state, &catalog, &stack_prop, &stack_dep),
             Err(EventError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn granted_riot_keeps_separate_providers_and_rejects_missing_choices() {
+        use crate::game::artifacts::{ContinuousModifier, ControllerRelation, ObjectPredicate,
+            RecipientBinding, fixture_ability, fixture_catalog_v6};
+        use crate::game::state::{FixtureCard, ObjectKind};
+        let id = "00000000-0000-0000-0000-000000000041";
+        let source_id = "00000000-0000-0000-0000-000000000042";
+        let mut source = creature_def(source_id, vec![fixture_ability(
+            format!("{source_id}:spell"), AbilityKind::Spell, vec![], vec![],
+        )]);
+        source.abilities.push(fixture_ability(format!("{source_id}:static"),
+            AbilityKind::Continuous { modifier: ContinuousModifier {
+                recipients: RecipientBinding::Battlefield { predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature], token: Some(false), ..Default::default()
+                }},
+                modifier: crate::game::layers::Modifier { keywords: vec![Keyword::Riot], ..Default::default() }
+            }}, vec![], vec![]));
+        let target = creature_def(id, vec![fixture_ability(format!("{id}:spell"),
+            AbilityKind::Spell, vec![], vec![])]);
+        let catalog = fixture_catalog_v6(vec![source, target]).unwrap();
+        let mut state = test_state_players(&catalog, 2);
+        let seat = SeatId(0);
+        let make = |definition: &str, zone| FixtureCard {
+            definition: definition.into(), zone, controller: seat, owner: seat, tapped: false, commander: false,
+        };
+        let first = state.insert_card(make(source_id, Zone::Battlefield), ObjectKind::Card).unwrap();
+        let second = state.insert_card(make(source_id, Zone::Battlefield), ObjectKind::Card).unwrap();
+        let subject = state.insert_card(make(id, Zone::Hand), ObjectKind::Card).unwrap();
+        let proposal = ZoneProposal::for_object(&state, subject, Zone::Battlefield, Some(seat)).unwrap();
+        let mut before = ZoneDeparture::from_card(state.object(subject).unwrap(), None);
+        let plan = prepare_entry_plan(&state, &catalog, &proposal, &before).unwrap().unwrap();
+        assert_eq!(plan.choices(0).count(), 2);
+        assert!(plan.result([ZoneSelection::EnterWithCounters]).is_err());
+        let both = plan.result([ZoneSelection::EnterWithCounters, ZoneSelection::EnterWithCounters]).unwrap();
+        assert_eq!(both.counters.unwrap().amount, 2);
+        let mixed = plan.result([ZoneSelection::EnterWithCounters,
+            ZoneSelection::EnterWithKeyword { keyword: Keyword::Haste }]).unwrap();
+        assert_eq!(mixed.counters.unwrap().amount, 1);
+        assert_eq!(mixed.granted_keyword, Some(Keyword::Haste));
+        let round: EntryPlan = serde_json::from_value(serde_json::to_value(&plan).unwrap()).unwrap();
+        assert_eq!(round, plan);
+        state.change_control(first, SeatId(1)).unwrap();
+        assert_eq!(prepare_entry_plan(&state,&catalog,&proposal,&before).unwrap().unwrap().choices(0).count(), 1);
+        before.physical = None;
+        assert_eq!(prepare_entry_plan(&state,&catalog,&proposal,&before).unwrap().unwrap().choices(0).count(), 0);
+        state.object_mut(second).unwrap().phased_out = true;
+        let before = ZoneDeparture::from_card(state.object(subject).unwrap(), None);
+        assert_eq!(prepare_entry_plan(&state,&catalog,&proposal,&before).unwrap().unwrap().choices(0).count(), 0);
+    }
+
+    #[test]
+    fn keyword_counter_choice_restores_exact_option_and_quantity() {
+        use crate::game::artifacts::instruction::CounterKeyword::{Flying, FirstStrike, Reach};
+        let mut plan = sample_plan(SeatId(0));
+        plan.keyword_choice = Some(KeywordCounterOption {
+            ability: "entry".into(), options: [Flying, FirstStrike],
+            amounts: [Some(EntryCounters { kind: CounterKind::Keyword(Flying), amount: 2 }), None],
+        });
+        let saved = serde_json::to_vec(&plan).unwrap();
+        let restored: EntryPlan = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(restored, plan);
+        let choose = |counter| ZoneSelection::EnterWithKeywordCounter { counter };
+        assert!(restored.result([]).is_err());
+        assert!(restored.result([choose(Reach)]).is_err());
+        assert!(restored.result([choose(Flying), choose(FirstStrike)]).is_err());
+        assert!(restored.result([choose(FirstStrike)]).unwrap().counters.is_none());
+        let entry = restored.result([choose(Flying)]).unwrap();
+        assert_eq!(entry.counters, Some(EntryCounters { kind: CounterKind::Keyword(Flying), amount: 2 }));
+        assert_eq!(entry.granted_keyword, None);
     }
 
     #[test]
@@ -3701,6 +4143,8 @@ mod tests {
             .unwrap();
         assert_eq!(declined_tribute.opponent, Some(SeatId(1)));
         assert_eq!(declined_tribute.counters, None);
+        assert_eq!(paid_tribute.unpaid_tribute_link, None);
+        assert_eq!(declined_tribute.unpaid_tribute_link.as_deref(), Some("trib_1"));
 
         // Snapshot compatibility: optional fields omitted when None.
         let legacy_plan = sample_plan(SeatId(0));
@@ -5343,6 +5787,18 @@ mod tests {
         let mut p_basic = sample_plan(SeatId(1));
         apply_battlefield_external_entry_tapped(&state, &catalog, SeatId(1), opp_basic, &basic_land, &mut p_basic).unwrap();
         assert!(!p_basic.tapped);
+        // The printed basic land has no tap replacement. Manifesting it gives
+        // the external creature-entry replacement an anonymous creature.
+        let masked = |reference| {
+            let prior = ZoneDeparture::from_card(state.object(reference).unwrap(), None);
+            let proposal = ZoneProposal::for_object(
+                &state, reference, Zone::Battlefield, Some(prior.owner),
+            ).unwrap();
+            prepare_entry_plan_for_face(
+                &state, &catalog, &proposal, &prior, false, false, false, true,
+            ).unwrap().unwrap()
+        };
+        assert!(masked(opp_basic).tapped);
         let mut p_nonbasic = sample_plan(SeatId(1));
         apply_battlefield_external_entry_tapped(&state, &catalog, SeatId(1), opp_nonbasic, &nonbasic_land, &mut p_nonbasic).unwrap();
         assert!(p_nonbasic.tapped);
@@ -5358,5 +5814,6 @@ mod tests {
         let mut p_angel = sample_plan(SeatId(0));
         apply_battlefield_external_entry_counters(&state, &catalog, SeatId(0), entering_angel, &angel_def, &mut p_angel).unwrap();
         assert_eq!(p_angel.counters.as_ref().map(|c| c.amount), Some(2));
+        assert!(masked(entering_angel).counters.is_none());
     }
 }

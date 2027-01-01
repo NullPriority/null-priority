@@ -33,6 +33,63 @@ pub(crate) struct GoadBatchResult {
     pub(crate) skipped: Vec<ObjectRef>,
 }
 
+fn current_creatures(
+    state: &State,
+    catalog: &Catalog,
+    goader: SeatId,
+    controller: Option<SeatId>,
+) -> Result<Vec<ObjectRef>, Error> {
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut selected = Vec::new();
+    for card in state.battlefield().filter(|c| !c.phased_out) {
+        let Some(facts) = read.current(card.reference())? else { continue };
+        if facts.has_type(crate::game::artifacts::CardType::Creature)
+            && controller.map_or(facts.controller != goader, |seat| facts.controller == seat)
+        {
+            selected.push(card.reference());
+        }
+    }
+    selected.sort_unstable();
+    Ok(selected)
+}
+
+/// Snapshot the public set before committing its individual designation receipts.
+pub(super) fn execute_creature_set(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    scope: crate::game::artifacts::instruction::GoadCreatureScope,
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::instruction::GoadCreatureScope;
+    use crate::game::events::{DamageTarget, EventKind, TriggerContext};
+    use crate::game::wire::Target;
+    let controller = match scope {
+        GoadCreatureScope::Opponents => None,
+        GoadCreatureScope::TargetPlayer => match super::bindings::current_bound_target(state, entry, 0)? {
+            None => return Ok(completed(false)),
+            Some(Target::Player { seat }) => Some(seat),
+            _ => return Err(super::invalid_state("creature-set goad requires a player target")),
+        },
+        GoadCreatureScope::CombatDamageRecipient => {
+            let TriggerContext::Damage { event } = &entry.trigger_context else {
+                return Err(super::invalid_state("creature-set goad lacks its damage occurrence"));
+            };
+            let Some(EventKind::Damage { target: DamageTarget::Player(seat), combat: true, dealt: 1.., .. })
+                = events::event_at(state, *event).map(|e| &e.kind)
+            else {
+                return Err(super::invalid_state("creature-set goad requires combat damage to a player"));
+            };
+            if !state.player(*seat).is_ok_and(|p| p.in_game) {
+                return Ok(completed(false));
+            }
+            Some(*seat)
+        }
+    };
+    let objects = current_creatures(state, catalog, entry.object.controller, controller)?;
+    let result = execute_goad_many(state, catalog, entry, &objects, false)?;
+    Ok(completed(!result.goaded.is_empty()))
+}
+
 /// Goad a single creature permanent (CR 701.38a) using the canonical
 /// `events::commit_goad` helper (which delegates to
 /// `State::prepare_goad_designation`, emits `EventKind::PermanentGoaded`, and
@@ -403,6 +460,20 @@ mod tests {
             tapped: false,
             commander: false,
         }
+    }
+
+    #[test]
+    fn creature_set_goad_filters_current_controller_zone_type_and_phasing() {
+        let (catalog, mut state) = fixture_state(vec![
+            card(CREATURE, P0, Zone::Battlefield), card(CREATURE, P1, Zone::Battlefield),
+            card(LAND, P1, Zone::Battlefield), card(CREATURE, P1, Zone::Hand),
+        ]);
+        let own = state.battlefield().find(|c| c.controller == P0).unwrap().reference();
+        let opposing = state.battlefield().find(|c| c.controller == P1 && c.definition == CREATURE).unwrap().reference();
+        assert_eq!(current_creatures(&state, &catalog, P0, None).unwrap(), vec![opposing]);
+        assert_eq!(current_creatures(&state, &catalog, P0, Some(P0)).unwrap(), vec![own]);
+        state.object_mut(opposing).unwrap().phased_out = true;
+        assert!(current_creatures(&state, &catalog, P0, Some(P1)).unwrap().is_empty());
     }
 
     #[test]

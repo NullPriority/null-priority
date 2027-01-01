@@ -91,11 +91,39 @@ pub(super) fn execute(
     haste: bool,
     untap_before_control: bool,
 ) -> Result<EffectProgress, Error> {
+    execute_control_set(state, catalog, entry, predicate, duration, untap, haste, untap_before_control, false)
+}
+
+pub(super) fn restore_creatures(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    let creatures = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![crate::game::artifacts::CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    execute_control_set(state, catalog, entry, &creatures, Duration::ZoneObject, false, false, false, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_control_set(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    predicate: &ObjectPredicate,
+    duration: Duration,
+    untap: bool,
+    haste: bool,
+    untap_before_control: bool,
+    to_owners: bool,
+) -> Result<EffectProgress, Error> {
     validate_gain_control_set_operand(predicate, duration, untap, untap_before_control)?;
 
     let controller = entry.object.controller;
     // CR 800.4b: an effect cannot give control to a player who has left the game.
-    if !state.player(controller).is_ok_and(|player| player.in_game) {
+    if !to_owners && !state.player(controller).is_ok_and(|player| player.in_game) {
         return Ok(completed(false));
     }
 
@@ -122,17 +150,25 @@ pub(super) fn execute(
     let control_result = (|| -> Result<bool, Error> {
         let applied_turn = state.turn_sequence();
         let mut pushed = false;
+        // All assignments made by the single owner-restoration effect share a timestamp.
+        let restoration_time = if to_owners {
+            Some(state.next_timestamp().map_err(|error| effect_error(entry, error))?)
+        } else {
+            None
+        };
         for &target in &matched {
-            let (current_controller, live_target) = match state.object(target) {
+            let (current_controller, owner, live_target) = match state.object(target) {
                 Ok(card) => (
                     card.controller,
+                    card.owner,
                     card.zone == Zone::Battlefield
                         && !card.phased_out
                         && card.reference() == target,
                 ),
                 Err(_) => continue,
             };
-            if !live_target {
+            let controller = if to_owners { owner } else { controller };
+            if !live_target || !state.player(controller).is_ok_and(|player| player.in_game) {
                 continue;
             }
             // Record an immutable origin baseline before the first control effect
@@ -154,9 +190,10 @@ pub(super) fn execute(
             }
             // CR 613.7: always allocate a new timestamp, even when controller is
             // unchanged, so a newer effect outlasts an earlier steal's expiration.
-            let timestamp = state
-                .next_timestamp()
-                .map_err(|error| effect_error(entry, error))?;
+            let timestamp = match restoration_time {
+                Some(timestamp) => timestamp,
+                None => state.next_timestamp().map_err(|error| effect_error(entry, error))?,
+            };
             journal.push(gain_control::ControlEffect {
                 target,
                 controller,
@@ -666,6 +703,32 @@ mod tests {
                 .has_keyword(Keyword::Haste)
         );
         assert_eq!(state.object(ench).unwrap().controller, B);
+    }
+
+    #[test]
+    fn restoration_moves_each_creature_to_its_own_owner_in_one_layer_batch() {
+        let catalog = base_catalog();
+        let mut state = state_with(&catalog, vec![
+            bf_card(BEAR, A, B, true),
+            bf_card(DRAGON, B, A, false),
+            bf_card(ARTIFACT, B, A, false),
+            bf_card(GIANT, A, B, false),
+        ]);
+        let bear = ref_of(&state, B, BEAR);
+        let dragon = ref_of(&state, A, DRAGON);
+        let artifact = ref_of(&state, A, ARTIFACT);
+        let phased = ref_of(&state, B, GIANT);
+        state.object_mut(phased).unwrap().phased_out = true;
+        assert!(completed_changed(restore_creatures(&mut state, &catalog, &stack_entry(10, A)).unwrap()));
+        assert_eq!(state.object(bear).unwrap().controller, A);
+        assert!(state.object(bear).unwrap().tapped);
+        assert_eq!(state.object(dragon).unwrap().controller, B);
+        assert_eq!(state.object(artifact).unwrap().controller, A);
+        assert_eq!(state.object(phased).unwrap().controller, B);
+        let rows: Vec<_> = state.control_effects.iter().filter(|row| !row.is_origin()).collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].timestamp, rows[1].timestamp);
+        gain_control::validate_control_journal(&state, &catalog, &state.control_effects).unwrap();
     }
 
     #[test]

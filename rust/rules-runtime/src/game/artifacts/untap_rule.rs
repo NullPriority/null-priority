@@ -133,6 +133,8 @@ impl UntapPublicCondition {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum UntapStepRuleKind {
+    /// An enchanted creature cannot become untapped by effects, steps or costs.
+    ProhibitAttachedCreatureAlways,
     /// `participation.untap-step.static.v1` — prohibits untapping the attached permanent.
     ProhibitAttached {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -211,6 +213,7 @@ impl UntapStepRule {
     /// Canonical upstream handler identifier for this rule variant.
     pub const fn handler_id(&self) -> &'static str {
         match &self.rule {
+            UntapStepRuleKind::ProhibitAttachedCreatureAlways => "ability.static.attached-untap-restraint.v1",
             UntapStepRuleKind::ProhibitAttached { .. }
             | UntapStepRuleKind::ProhibitSource { .. }
             | UntapStepRuleKind::ProhibitQuery { .. }
@@ -231,6 +234,7 @@ impl UntapStepRule {
     /// Effect class performed during untap-step resolution.
     pub const fn effect(&self) -> UntapStepEffect {
         match &self.rule {
+            UntapStepRuleKind::ProhibitAttachedCreatureAlways => UntapStepEffect::Prohibit,
             UntapStepRuleKind::ProhibitAttached { .. }
             | UntapStepRuleKind::ProhibitSource { .. }
             | UntapStepRuleKind::ProhibitQuery { .. }
@@ -247,6 +251,7 @@ impl UntapStepRule {
     /// Turn ownership relation for this rule.
     pub const fn turn_relation(&self) -> UntapTurnRelation {
         match &self.rule {
+            UntapStepRuleKind::ProhibitAttachedCreatureAlways => UntapTurnRelation::SubjectController,
             UntapStepRuleKind::AdditionalOtherPlayer { .. } => UntapTurnRelation::OtherPlayer,
             UntapStepRuleKind::ProhibitAttached { .. }
             | UntapStepRuleKind::ProhibitSource { .. }
@@ -261,6 +266,7 @@ impl UntapStepRule {
     /// Whether the rule's source permanent must be untapped for the rule to apply.
     pub const fn source_must_be_untapped(&self) -> bool {
         match &self.rule {
+            UntapStepRuleKind::ProhibitAttachedCreatureAlways => false,
             UntapStepRuleKind::ProhibitAttached {
                 source_must_be_untapped,
                 ..
@@ -304,6 +310,7 @@ impl UntapStepRule {
         }
 
         match &self.rule {
+            UntapStepRuleKind::ProhibitAttachedCreatureAlways => Ok(()),
             UntapStepRuleKind::ProhibitAttached { filter, .. } => {
                 if let Some(predicate) = filter {
                     predicate.validate()?;
@@ -384,6 +391,10 @@ mod tests {
 
     #[test]
     fn prohibit_attached_roundtrip_and_validate() {
+        let absolute = UntapStepRule::new(UntapStepRuleKind::ProhibitAttachedCreatureAlways);
+        assert!(absolute.validate().is_ok());
+        assert_eq!(absolute.handler_id(), "ability.static.attached-untap-restraint.v1");
+        roundtrip(&absolute);
         let rule = UntapStepRule::new(UntapStepRuleKind::ProhibitAttached {
             filter: Some(creature_predicate()),
             source_must_be_untapped: false,

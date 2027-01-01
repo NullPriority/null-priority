@@ -4,6 +4,7 @@ use super::{
     EffectProgress, PendingInstruction, bindings, completed, effect_error, invalid_state, path,
     pending_effect,
 };
+use crate::game::artifacts::library::LibraryInstruction;
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::{CardType, Catalog, Operation, RecipientRef};
 use crate::game::attachments::{
@@ -178,10 +179,11 @@ pub(crate) fn begin_top_reveal(
     Ok(Some(RevealedTop { receipt, proposal }))
 }
 
-pub(super) fn begin_land_or_hand_reveal(
+pub(super) fn begin_controller_reveal(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
+    instruction: &LibraryInstruction,
 ) -> Result<Option<RevealedTop>, Error> {
     let owner = entry.object.controller;
     let Some(receipt) =
@@ -190,7 +192,7 @@ pub(super) fn begin_land_or_hand_reveal(
     else {
         return Ok(None);
     };
-    let destination = land_or_hand_destination(catalog, &receipt)?;
+    let destination = controller_reveal_destination(catalog, &receipt, instruction)?;
     let proposal = ZoneProposal::for_object(
         state,
         receipt.object(),
@@ -253,11 +255,12 @@ pub(crate) fn validate_revealed_entry(
 ) -> Result<(), Error> {
     let (owner, cause, destination, shuffle_caused) = match path::operation_at(catalog, entry, authored)? {
         Operation::Library {
-            instruction: crate::game::artifacts::library::LibraryInstruction::RevealLandOrHand,
+            instruction: instruction @ (LibraryInstruction::RevealLandOrHand
+                | LibraryInstruction::RevealCreatureOrGraveyard),
         } => (
             entry.object.controller,
             super::cause(entry),
-            land_or_hand_destination(catalog, receipt)?,
+            controller_reveal_destination(catalog, receipt, instruction)?,
             false,
         ),
         _ => {
@@ -378,8 +381,14 @@ pub(crate) fn validate_aura_choice(
 ) -> Result<(), Error> {
     let (owner, cause, shuffle_caused) = match path::operation_at(catalog, entry, authored)? {
         Operation::Library {
-            instruction: crate::game::artifacts::library::LibraryInstruction::RevealLandOrHand,
-        } => (entry.object.controller, super::cause(entry), false),
+            instruction: instruction @ (LibraryInstruction::RevealLandOrHand
+                | LibraryInstruction::RevealCreatureOrGraveyard),
+        } => {
+            if controller_reveal_destination(catalog, receipt, instruction)? != Zone::Battlefield {
+                return Err(invalid_state("held Aura does not qualify for entry"));
+            }
+            (entry.object.controller, super::cause(entry), false)
+        }
         _ => {
             let prior = entry
                 .previous_effect_result
@@ -497,17 +506,23 @@ pub(crate) fn finish_revealed_entry(
     }
 }
 
-fn land_or_hand_destination(
+fn controller_reveal_destination(
     catalog: &Catalog,
     receipt: &LibraryRevealReceipt,
+    instruction: &LibraryInstruction,
 ) -> Result<Zone, Error> {
     let revealed = catalog
         .card(receipt.card())
         .ok_or_else(|| invalid_state("revealed top has no actual definition"))?;
-    Ok(if revealed.has_type(CardType::Land) {
+    let (required, fallback) = match instruction {
+        LibraryInstruction::RevealLandOrHand => (CardType::Land, Zone::Hand),
+        LibraryInstruction::RevealCreatureOrGraveyard => (CardType::Creature, Zone::Graveyard),
+        _ => return Err(invalid_state("unrecognized controller reveal instruction")),
+    };
+    Ok(if revealed.has_type(required) {
         Zone::Battlefield
     } else {
-        Zone::Hand
+        fallback
     })
 }
 

@@ -2120,6 +2120,7 @@ fn counter_unless_paid_amount_dynamic_query_paid_declined_and_zero() {
     .unwrap();
     let counter_op = serde_json::to_value(Operation::CounterUnlessPaidAmount {
         target: 0,
+        result: None,
         amount: AmountExpr::PublicQuery {
             quantity: QueryQuantity {
                 domain: QueryDomain::Graveyard {

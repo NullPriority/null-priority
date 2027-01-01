@@ -53,7 +53,8 @@ pub(super) fn selection(
                             },
                     },
             ) => true,
-            PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { count }) => {
+            PrivateOperand::Hand(HandSelection::PutCardBack { count, .. })
+            | PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { count }) => {
                 advice.options.len().min(usize::from(*count)) > 1
             }
             _ => false,
@@ -178,7 +179,8 @@ fn optional_effect(
                     .sum();
                 enemies > own
             }
-            PublicZoneSelection::Filtered { .. } | PublicZoneSelection::SameName { .. } => false,
+            PublicZoneSelection::CurrentTurnGraveyard { .. }
+            | PublicZoneSelection::Filtered { .. } | PublicZoneSelection::SameName { .. } => false,
         },
         [
             Operation::Draw { amount },

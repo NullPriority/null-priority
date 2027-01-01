@@ -37,6 +37,10 @@ pub enum LibraryActionKind {
     },
     Explore {
         subject: ObjectRef,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        creature: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        departed: bool,
         revealed_land: bool,
         graveyard: bool,
         counter_placed: bool,
@@ -66,12 +70,13 @@ impl LibraryActionKind {
                 revealed_land,
                 graveyard,
                 counter_placed,
+                departed,
                 ..
             } => {
                 if revealed_land {
                     !graveyard && !counter_placed
                 } else {
-                    counter_placed
+                    counter_placed != departed
                 }
             }
         };
@@ -131,6 +136,25 @@ impl CommittedLibraryAction {
     }
 }
 
+/// Use only the original battlefield incarnation, including its departure
+/// snapshot if it left before its own explore instruction resolved.
+pub(crate) fn explorer_facts(
+    state: &State, catalog: &Catalog, subject: ObjectRef,
+) -> Result<(SeatId, bool, bool), EventError> {
+    use crate::game::artifacts::CardType;
+    if state.object(subject).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+        let facts = crate::game::layers::current_characteristics(state, catalog, subject)
+            .map_err(EventError::Dependency)?
+            .ok_or(EventError::Invalid("explorer lacks current characteristics"))?;
+        return Ok((facts.controller, facts.has_type(CardType::Creature), false));
+    }
+    let facts = super::departure(state, subject)
+        .filter(|receipt| receipt.before.origin == Zone::Battlefield)
+        .and_then(|receipt| receipt.effective())
+        .ok_or(EventError::Invalid("explorer lacks departure characteristics"))?;
+    Ok((facts.controller, facts.has_type(CardType::Creature), true))
+}
+
 /// Call once after the actual authorized partition or search+shuffle batch.
 /// The active effect retains any permitted private selection separately.
 pub fn publish_library_result(
@@ -138,6 +162,14 @@ pub fn publish_library_result(
     catalog: &Catalog,
     result: CommittedLibraryAction,
 ) -> Result<EventId, EventError> {
+    if let LibraryActionKind::Explore { subject, creature, departed, .. } = result.kind {
+        let (controller, was_creature, was_departed) = explorer_facts(state, catalog, subject)?;
+        if result.actor != controller || result.library_owner != controller
+            || creature != was_creature || departed != was_departed
+        {
+            return Err(EventError::Invalid("explore occurrence lost its original subject"));
+        }
+    }
     result.validate_committed(state)?;
     super::history::reserve_event_ids(state, 1, "event ID exhausted")?;
     let kind = EventKind::LibraryAction {
@@ -302,6 +334,8 @@ mod tests {
         assert!(
             LibraryActionKind::Explore {
                 subject,
+                creature: true,
+                departed: false,
                 revealed_land: true,
                 graveyard: false,
                 counter_placed: false
@@ -312,6 +346,8 @@ mod tests {
         assert!(
             LibraryActionKind::Explore {
                 subject,
+                creature: true,
+                departed: false,
                 revealed_land: false,
                 graveyard: true,
                 counter_placed: true
@@ -322,6 +358,8 @@ mod tests {
         assert!(
             LibraryActionKind::Explore {
                 subject,
+                creature: true,
+                departed: false,
                 revealed_land: false,
                 graveyard: false,
                 counter_placed: true
@@ -332,6 +370,8 @@ mod tests {
         assert!(
             LibraryActionKind::Explore {
                 subject,
+                creature: true,
+                departed: false,
                 revealed_land: true,
                 graveyard: false,
                 counter_placed: true
@@ -342,6 +382,8 @@ mod tests {
         assert!(
             LibraryActionKind::Explore {
                 subject,
+                creature: true,
+                departed: false,
                 revealed_land: true,
                 graveyard: true,
                 counter_placed: false
@@ -352,6 +394,18 @@ mod tests {
         assert!(
             LibraryActionKind::Explore {
                 subject,
+                creature: true,
+                departed: true,
+                revealed_land: false,
+                graveyard: false,
+                counter_placed: false
+            }.validate().is_ok()
+        );
+        assert!(
+            LibraryActionKind::Explore {
+                subject,
+                creature: true,
+                departed: false,
                 revealed_land: false,
                 graveyard: false,
                 counter_placed: false

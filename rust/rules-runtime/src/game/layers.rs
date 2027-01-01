@@ -25,6 +25,18 @@ use super::wire::{Error, ErrorCode};
 pub use continuity::{
     SourceContinuityHistory, SourceContinuitySnapshot, SourceTransition, source_continuity_holds,
 };
+/// A changeling shares a type with any typed creature, including another
+/// changeling. Artifact, enchantment and land subtypes never qualify.
+pub(crate) fn share_creature_type(left: &CharacteristicFacts, right: &CharacteristicFacts) -> bool {
+    let typed = |facts: &CharacteristicFacts| facts.all_creature_types
+        || facts.subtypes.iter().any(|kind| !forms::is_non_creature_subtype(kind));
+    if left.all_creature_types || right.all_creature_types {
+        return typed(left) && typed(right);
+    }
+    left.subtypes.iter().any(|kind| !forms::is_non_creature_subtype(kind)
+        && right.subtypes.iter().any(|other| kind.eq_ignore_ascii_case(other)))
+}
+
 pub use forms::{
     CopyValues, FaceDownPreset, FaceDownValues, NameStickerEdit, TextBoxSnapshot,
     TextTransferMode, add_oracle_names, apply_color_add, apply_color_remove, apply_color_set,
@@ -48,7 +60,10 @@ pub use facts::{
     current_characteristics, effective_creature, printed_mana_value, printed_mana_value_for_face,
 };
 pub(crate) use facts::{
-    CharacteristicRead, activation_available, active_granted_triggers, active_source_abilities,
+    CharacteristicRead, activation_available, active_granted_abilities, active_granted_triggers, active_source_abilities,
+    match_outcome_prohibited,
+    granted_as_unblocked,
+    owned_creature_flash,
     active_source_abilities_for_intrinsic_mana, has_active_activated_tap_ability,
 };
 pub(crate) use hand_limit::{HandLimit, hand_limit};
@@ -84,7 +99,7 @@ pub use quantities::{
     object_exceeds_reference_stats, public_condition_holds, quantity_stat_deltas, read_quantity,
     read_quantity_wide, read_source_stat, read_target_stat,
 };
-pub(crate) use quantities::reduce_extended;
+pub(crate) use quantities::{current_turn_events, players_attacked_by_source, reduce_extended, unique_player_maximum};
 pub use state_marks::{PermanentStatusChange, PermanentStatuses};
 pub use soulbond::{PreparedSoulbond, SoulbondMember, SoulbondPair};
 pub(crate) use soulbond::{

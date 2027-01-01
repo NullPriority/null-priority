@@ -58,6 +58,11 @@ fn plan(
     let Operation::ChooseBasicLandType { choices, .. } = operation else {
         return Err(invalid_state("basic land type path changed"));
     };
+    if choices.len() == 1 && matches!(operation, Operation::ChooseBasicLandType {
+        targets: crate::game::artifacts::instruction::BasicLandTypeTargetSet::Target0, ..
+    }) {
+        return Err(invalid_state("fixed land type cannot carry a pending choice"));
+    }
     if let Some(slot) = operation.target_slot()
         && bindings::current_bound_target(state, entry, slot)?.is_none()
     {

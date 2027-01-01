@@ -23,6 +23,9 @@ pub enum Restriction<A> {
     MinimumWhenUsed { opponent: A, minimum: u16 },
     Maximum { opponent: A, maximum: u16 },
     RequiresAnother { source: ObjectRef },
+    /// Distinct declared creatures, independent of how many edges each selects.
+    /// A named participant activates the bounds only if it is declared.
+    Participants { source: Option<ObjectRef>, minimum: usize, maximum: usize },
 }
 
 /// The domain is already restricted by exact actors, current layers, and
@@ -87,6 +90,7 @@ impl<A: Copy + Ord> DeclarationProblem<A> {
         let mut min_opp = BTreeMap::<A, usize>::new();
         let mut max_opp = BTreeMap::<A, usize>::new();
         let mut requires_another = BTreeSet::<ObjectRef>::new();
+        let mut coupled_counts = false;
         for rule in &self.restrictions {
             match *rule {
                 Restriction::MinimumWhenUsed { opponent, minimum } => {
@@ -97,6 +101,7 @@ impl<A: Copy + Ord> DeclarationProblem<A> {
                     let entry = max_opp.entry(opponent).or_insert(usize::MAX);
                     *entry = (*entry).min(usize::from(maximum));
                 }
+                Restriction::Participants { .. } => coupled_counts = true,
                 Restriction::RequiresAnother { source } => {
                     requires_another.insert(source);
                 }
@@ -148,6 +153,69 @@ impl<A: Copy + Ord> DeclarationProblem<A> {
             .enumerate()
             .filter_map(|(idx, req)| (!req.acceptable.is_disjoint(&surviving_edges)).then_some(idx))
             .collect();
+        // With only participant counts, all surviving aims for one source are
+        // interchangeable. A source can join a declaration of size n exactly
+        // when it permits n and at least n distinct sources permit that size.
+        if coupled_counts && active_requirements.is_empty()
+            && self.restrictions.iter().all(|rule| matches!(rule,
+                Restriction::Participants { source: Some(_), .. }
+                | Restriction::Participants { source: None, minimum: 0, .. }
+                | Restriction::RequiresAnother { .. }))
+        {
+            let mut bounds: BTreeMap<_, _> = domains.iter()
+                .map(|(source, _)| {
+                    let min = if requires_another.contains(source) { 2 } else { 1 };
+                    (*source, (min, domains.len()))
+                }).collect();
+            let mut cap = domains.len();
+            for rule in &self.restrictions {
+                if let Restriction::Participants { source, minimum, maximum } = *rule {
+                    if let Some(id) = source {
+                        if let Some((lo, hi)) = bounds.get_mut(&id) {
+                            *lo = (*lo).max(minimum);
+                            *hi = (*hi).min(maximum);
+                        }
+                    } else {
+                        cap = cap.min(maximum);
+                    }
+                }
+            }
+            let mut possible = BTreeSet::new();
+            for n in 1..=cap {
+                let eligible = || bounds.iter().filter_map(|(&id, &(lo, hi))| {
+                    (lo <= n && n <= hi).then_some(id)
+                });
+                if eligible().take(n).count() == n {
+                    possible.extend(eligible());
+                    if possible.len() == bounds.len() {
+                        break;
+                    }
+                }
+            }
+            return Ok(OptimalDeclaration {
+                satisfied: 0,
+                example: BTreeSet::new(),
+                possible_edges: surviving_edges.into_iter()
+                    .filter(|edge| possible.contains(&edge.source))
+                    .collect(),
+                mandatory_participants: BTreeSet::new(),
+            });
+        }
+        // With no duties or lower bounds, any single edge witnesses its own
+        // feasibility. Avoid enumerating every optional subset on wide boards.
+        if coupled_counts && active_requirements.is_empty()
+            && self.restrictions.iter().all(|rule| matches!(rule,
+                Restriction::Participants { minimum: 0, .. } | Restriction::Maximum { .. }))
+        {
+            return Ok(OptimalDeclaration {
+                satisfied: 0,
+                example: BTreeSet::new(),
+                possible_edges: surviving_edges.into_iter()
+                    .filter(|edge| self.restrictions_hold(&BTreeSet::from([*edge])))
+                    .collect(),
+                mandatory_participants: BTreeSet::new(),
+            });
+        }
         let req_edges: BTreeSet<Edge<A>> = active_requirements
             .iter()
             .flat_map(|&idx| self.requirements[idx].acceptable.iter().copied())
@@ -165,7 +233,7 @@ impl<A: Copy + Ord> DeclarationProblem<A> {
         let mut coupled = Vec::new();
         let mut decoupled_edges = BTreeSet::new();
         for (source, opts) in domains {
-            let is_decoupled = !any_requires_another
+            let is_decoupled = !coupled_counts && !any_requires_another
                 && opts.iter().all(|edge| {
                     !req_edges.contains(edge)
                         && min_opp.get(&edge.opponent).copied().unwrap_or(0) == 0
@@ -334,6 +402,10 @@ impl<A: Copy + Ord> DeclarationProblem<A> {
                 Restriction::RequiresAnother { source } => {
                     !source_count.contains_key(&source) || source_count.len() >= 2
                 }
+                Restriction::Participants { source, minimum, maximum } => {
+                    source.is_some_and(|id| !source_count.contains_key(&id))
+                        || (minimum..=maximum).contains(&source_count.len())
+                }
             })
     }
 }
@@ -377,6 +449,17 @@ impl<A: Copy + Ord> Search<'_, A> {
             }
             return Ok(());
         };
+        // A maximum, once exceeded, cannot be repaired by assigning more edges.
+        if self.problem.restrictions.iter().any(|rule| {
+            let Restriction::Participants { source, maximum, .. } = rule else {
+                return false;
+            };
+            current.len() > *maximum
+                && source.is_none_or(|id| current.iter().any(|e| e.source == id))
+                && current.iter().map(|e| e.source).collect::<BTreeSet<_>>().len() > *maximum
+        }) {
+            return Ok(());
+        }
         let limit = self.problem.capacity(*source);
         let remaining_slots = limit - count;
 
@@ -540,6 +623,65 @@ mod tests {
             id: ObjectId(id),
             incarnation: 1,
         }
+    }
+
+    #[test]
+    fn wide_participant_bounds_preserve_all_feasible_aims() {
+        let edges: BTreeSet<_> = (1..=12).flat_map(|id| {
+            (1..=3).map(move |seat| Edge { source: exact(id), opponent: SeatId(seat) })
+        }).collect();
+        let mut problem = DeclarationProblem {
+            edges: edges.clone(),
+            capacities: BTreeMap::new(),
+            costed: BTreeSet::new(),
+            restrictions: vec![
+                Restriction::Participants { source: Some(exact(1)), minimum: 3, maximum: usize::MAX },
+                Restriction::Participants { source: Some(exact(2)), minimum: 0, maximum: 1 },
+                Restriction::RequiresAnother { source: exact(3) },
+            ],
+            requirements: vec![],
+        };
+        let none = BTreeSet::new();
+        assert_eq!(problem.optimum(&none).unwrap().possible_edges, edges);
+        problem.restrictions.push(Restriction::Participants { source: None, minimum: 0, maximum: 2 });
+        let best = problem.optimum(&none).unwrap();
+        assert!(best.mandatory_participants.is_empty());
+        assert_eq!(best.possible_edges, edges.into_iter().filter(|e| e.source != exact(1)).collect());
+        problem.restrictions.push(Restriction::Participants { source: None, minimum: 0, maximum: 0 });
+        assert!(problem.optimum(&none).unwrap().possible_edges.is_empty());
+    }
+
+    #[test]
+    fn participant_bounds_count_distinct_sources_and_optimize_conflicting_duties() {
+        let first = Edge { source: exact(1), opponent: SeatId(1) };
+        let extra = Edge { source: exact(1), opponent: SeatId(2) };
+        let second = Edge { source: exact(2), opponent: SeatId(1) };
+        let third = Edge { source: exact(3), opponent: SeatId(2) };
+        let mut problem = DeclarationProblem {
+            edges: BTreeSet::from([first, extra, second, third]),
+            capacities: BTreeMap::from([(exact(1), 2)]),
+            costed: BTreeSet::new(),
+            restrictions: vec![Restriction::Participants { source: None, minimum: 0, maximum: 1 }],
+            requirements: vec![],
+        };
+        let empty = BTreeSet::new();
+        assert!(problem.validate_selection(&BTreeSet::from([first, extra]), &empty).is_ok());
+        assert!(problem.validate_selection(&BTreeSet::from([first, third]), &empty).is_err());
+        problem.restrictions = vec![Restriction::Participants {
+            source: Some(exact(1)), minimum: 3, maximum: usize::MAX,
+        }];
+        assert!(problem.validate_selection(&BTreeSet::from([first, extra, second]), &empty).is_err());
+        assert!(problem.validate_selection(&BTreeSet::from([first, second, third]), &empty).is_ok());
+        assert!(problem.validate_selection(&BTreeSet::from([second]), &empty).is_ok());
+        problem.restrictions = vec![Restriction::Participants {
+            source: Some(exact(1)), minimum: 0, maximum: 1,
+        }];
+        problem.requirements = [first, second, third].into_iter()
+            .map(|edge| Requirement { acceptable: BTreeSet::from([edge]) }).collect();
+        let optimum = problem.optimum(&empty).unwrap();
+        assert_eq!(optimum.satisfied, 2);
+        assert_eq!(optimum.possible_edges, BTreeSet::from([second, third]));
+        assert!(problem.validate_selection(&BTreeSet::from([first]), &empty).is_err());
     }
 
     #[test]

@@ -164,7 +164,9 @@ fn lower_w8_grouped_scoped_damage(
             }
             let raw_amount = req_field(map, "amount")?;
             let lowered = lower_amount_with_bindings(raw_amount, None, None, ctx.schema_version)?;
-            if matches!(&lowered, AmountExpr::Captured(BoundAmountRef::AnnouncedX)) {
+            if matches!(&lowered, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                && !(ctx.schema_version >= 6 && ctx.current_ability.is_some_and(crate::lowering::activations::has_loyalty_x))
+            {
                 require_announced_x(ctx)?;
             }
             lowered
@@ -571,6 +573,36 @@ pub(crate) fn lower_damage_batch_w9(
                     map,
                     has_stack_cap,
                 ) {
+                    use super::targeted_damage_scoped_damage::{DamageGroupRecipient, ScopedDamageAmount};
+                    if let [DamageGroupRecipient::TargetPlayer { .. },
+                        DamageGroupRecipient::Permanents { controller_relation, target_controller, query }]
+                        = spec.groups.as_slice()
+                        && controller_relation == "target_player"
+                        && target_controller.as_deref() == Some("$target.0")
+                        && let ScopedDamageAmount::FixedPositive(n) = &spec.amount
+                        && targets == [TargetRequirement::Player]
+                        && ctx.current_ability.is_some_and(|a| a.event == "activate" && a.active_zone == "battlefield")
+                        && ["damage.amount.positive", "damage.batch.fixed_set", "damage.result.multitype_permanent",
+                            "damage.result.player_life", "target.revalidate_resolution"].iter().all(|cap| ctx.has_capability(cap))
+                    {
+                        use _np_rules_native::game::artifacts::object_predicate::ControllerSeatBinding;
+                        let mut predicate = lower_object_predicate_ext(
+                            query, Some(&[Zone::Battlefield]), Some(ControllerRelation::Any),
+                            Some(false), ctx.schema_version, false, false, false,
+                        )?;
+                        if predicate.controller_seat.is_some() {
+                            return Err(err("unexpected controller binding in damage_fixed_set query"));
+                        }
+                        predicate.controller_seat = Some(ControllerSeatBinding::TargetPlayer);
+                        let batch = DamageBatch {
+                            amount: AmountExpr::Fixed(i32::try_from(*n).map_err(|_| err("damage amount overflow"))?),
+                            recipients: vec![RecipientRef::AnnouncedTarget { slot: 0 }, RecipientRef::Battlefield { predicate }],
+                        };
+                        if !batch.has_closed_groups() {
+                            return Err(err("unsupported target_player damage batch"));
+                        }
+                        return Ok(Operation::DamageBatch { batch });
+                    }
                     if all_target_slots_owned_by_siblings(ctx, targets, map) {
                         return lower_w8_grouped_scoped_damage(ctx, map, spec);
                     }
@@ -972,6 +1004,24 @@ mod tests {
         )
         .expect_err("missing coverage must fail closed");
         assert!(err_no_cov.message.contains("source frame"));
+    }
+
+    #[test]
+    fn player_and_controlled_damage_requires_exact_scope() {
+        let ability = ability_with("activate", "battlefield", &[
+            "damage.source.stack_current_or_lki", "damage.amount.positive", "damage.batch.fixed_set",
+            "damage.result.multitype_permanent", "damage.result.player_life", "target.revalidate_resolution",
+        ], &[]);
+        let mut raw = json!({"amount": 10, "groups": [{"kind": "target_player", "schema_version": 1, "target": "$target.0"}, {"controller_relation": "target_player", "kind": "permanents", "query": {"colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null, "excluded_types": [], "include_phased_out": false, "keywords_all": [], "known_to_actor": null, "owner": null, "subtypes_all": [], "supertypes_all": [], "tapped": null, "token": null, "types_all": [], "types_any": ["creature", "planeswalker"], "zones": ["battlefield"]}, "target_controller": "$target.0"}], "op": "damage_fixed_set", "source": "$source"});
+        let lower = |value: &Value, target| run(6, &ability, value.clone(), &[target], lower_damage_batch_w9);
+        let op = lower(&raw, TargetRequirement::Player).unwrap();
+        assert_eq!(op.target_slot(), Some(0));
+        assert_eq!(serde_json::from_value::<Operation>(serde_json::to_value(&op).unwrap()).unwrap(), op);
+        assert!(lower(&raw, TargetRequirement::Creature).is_err());
+        raw["groups"][1]["query"]["types_any"] = json!(["creature"]);
+        assert!(lower(&raw, TargetRequirement::Player).is_ok());
+        raw["groups"][1]["query"]["types_any"] = json!(["artifact"]);
+        assert!(lower(&raw, TargetRequirement::Player).is_err());
     }
 
     #[test]

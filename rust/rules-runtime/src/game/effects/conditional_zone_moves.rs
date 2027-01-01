@@ -582,6 +582,43 @@ mod tests {
     }
 
     #[test]
+    fn reflexive_exile_requires_original_death_arrival_and_defers_target_selection() {
+        use crate::game::artifacts::instruction::DeathExileResult;
+        let catalog = test_catalog();
+        let mut state = build_state(&catalog, 19, vec![FixtureCard {
+            definition: GREENWARDEN_ID.into(), owner: CASTER, controller: CASTER,
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }]);
+        let source = state.battlefield().next().unwrap().reference();
+        let proposal = ZoneProposal::for_object(&state, source, Zone::Graveyard, None).unwrap();
+        let death = events::move_zone(&mut state, &catalog, proposal).unwrap();
+        let mut entry = make_entry(CASTER, StackKind::TriggeredAbility, Some(source), vec![],
+            TriggerContext::SubscribedZone { subject: source, event: death.event });
+        let operation = Operation::ExileDeathForReflexive { result: DeathExileResult::ReturnOwnCreature };
+        assert!(super::super::movement_proposals(&state, &catalog, &entry, &operation, None).is_err());
+        entry.trigger_occurrence = Some(events::TriggerReceiptId {
+            id: events::TriggerId(1), cause: death.event, discovery: None,
+        });
+        let mut proposals = super::super::movement_proposals(&state, &catalog, &entry, &operation, None).unwrap();
+        assert_eq!(proposals.len(), 1);
+        assert_eq!(proposals[0].object, death.object);
+        let exile = events::move_zone(&mut state, &catalog, proposals.pop().unwrap()).unwrap();
+        let back = ZoneProposal::for_object(&state, exile.object, Zone::Graveyard, None).unwrap();
+        events::move_zone(&mut state, &catalog, back).unwrap();
+        assert!(super::super::movement_proposals(&state, &catalog, &entry, &operation, None).unwrap().is_empty());
+        let trigger = DeathExileResult::ReturnOwnCreature.trigger();
+        assert!(operation.target_slot().is_none());
+        let (_, targets, groups) = super::super::reflexive_trigger_parts(std::slice::from_ref(&trigger));
+        assert_eq!(targets.len(), 1);
+        assert!(groups.is_empty());
+        let trigger = DeathExileResult::ExileCreaturePerOpponent.trigger();
+        let (_, targets, groups) = super::super::reflexive_trigger_parts(std::slice::from_ref(&trigger));
+        assert!(targets.is_empty());
+        assert!(groups[0].validates_controllers(&[OPPONENT]));
+        assert!(!groups[0].validates_controllers(&[OPPONENT, OPPONENT]));
+    }
+
+    #[test]
     fn greenwarden_exiles_death_arrival_and_returns_other_graveyard_card() {
         let catalog = test_catalog();
         let mut state = build_state(

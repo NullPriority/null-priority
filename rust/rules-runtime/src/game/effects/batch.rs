@@ -546,6 +546,13 @@ impl<'a> Binding<'a> {
                     }
                 }
             }
+            TriggerContext::PermanentActivation { event } => {
+                match events::event_at(self.state, *event).map(|row| &row.kind) {
+                    Some(EventKind::AbilityActivated { seat, permanent_types, .. })
+                        if !permanent_types.is_empty() => *seat,
+                    _ => return Err(invalid_state("missing committed permanent activation")),
+                }
+            }
             TriggerContext::Tap { event } => {
                 let recorded = events::event_at(self.state, *event).ok_or_else(|| {
                     invalid_state("context player tap event is missing from journal")
@@ -577,9 +584,35 @@ impl<'a> Binding<'a> {
                     )
                 })?
             }
+            TriggerContext::Entry { .. } if self.entry.trigger_occurrence.is_some() => {
+                bindings::bound_entry_controller(self.state, self.entry)?.1
+            }
+            TriggerContext::SubscribedZone { subject, event } => {
+                if !self.entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == *event) {
+                    return Err(invalid_state("zone event does not match triggering receipt"));
+                }
+                match events::event_at(self.state, *event).map(|row| &row.kind) {
+                    Some(EventKind::ZoneChanged {
+                        origin, destination: Zone::Battlefield, to: Some(arrival),
+                        entry: Some(facts), ..
+                    }) if *origin != Zone::Battlefield
+                        && arrival == subject
+                        && facts.reference == *subject
+                        && facts.zone == Zone::Battlefield => facts.controller,
+                    Some(EventKind::ZoneChanged {
+                        from: Some(prior), origin: Zone::Battlefield, destination,
+                        details: Some(details), ..
+                    }) if *destination != Zone::Battlefield && prior == subject => {
+                        details.before.as_ref()
+                            .filter(|before| before.reference == *subject && before.zone == Zone::Battlefield)
+                            .ok_or_else(|| invalid_state("departure lost its exact pre-move subject"))?
+                            .controller
+                    }
+                    _ => return Err(invalid_state("zone context lacks its exact battlefield member")),
+                }
+            }
             TriggerContext::Entry { .. }
             | TriggerContext::BlockPair { .. }
-            | TriggerContext::SubscribedZone { .. }
             | TriggerContext::CounterPlaced { .. }
             | TriggerContext::CounterRemoved { .. }
             | TriggerContext::AttachmentChanged { .. }
@@ -714,6 +747,10 @@ impl<'a> Binding<'a> {
                     .collect())
             }
             RecipientRef::ContextPlayer => self.context_player(),
+            RecipientRef::OccurrenceOwner => Ok(
+                bindings::bound_player_set(self.state, self.entry, recipient)?
+                    .into_iter().map(Recipient::Player).collect(),
+            ),
             RecipientRef::OccurrenceController => Ok(
                 bindings::occurrence_controller(self.state, self.entry)?
                     .into_iter()
@@ -746,6 +783,7 @@ impl<'a> Binding<'a> {
                     .collect(),
             ),
             RecipientRef::HandOfTarget { .. }
+            | RecipientRef::UniquePlayerMaximum { .. }
             | RecipientRef::SharedTargetSet { .. } => Err(self.unsupported(
                 "resolution.recipient.binding",
                 "recipient binding variant is not yet wired in the executor",
@@ -767,6 +805,10 @@ impl<'a> Binding<'a> {
                         .collect(),
                 )
             }
+            RecipientRef::CursesAttachedToController => Ok(
+                bindings::curses_on_controller(self.state, self.catalog, self.entry)?
+                    .into_iter().map(Recipient::Object).collect(),
+            ),
             RecipientRef::BattlefieldRelativePower {
                 slot,
                 scope,
@@ -887,8 +929,47 @@ impl<'a> Binding<'a> {
         &self,
         scopes: &[RecipientRef],
     ) -> Result<Vec<DamageTarget>, Error> {
+        use crate::game::artifacts::object_predicate::{ControllerRelation, ControllerSeatBinding};
+        if let [RecipientRef::AnnouncedTarget { slot: 0 }, RecipientRef::Battlefield { predicate }] = scopes
+            && predicate.controller_seat == Some(ControllerSeatBinding::TargetPlayer)
+        {
+            // One announced player, followed by an untargeted live battlefield cohort.
+            // Bind the seat before selecting, then propose one simultaneous damage batch.
+            let Some(Target::Player { seat }) = bindings::current_bound_target(self.state, self.entry, 0)? else {
+                return Ok(Vec::new());
+            };
+            let mut fixed = predicate.clone();
+            fixed.controller_seat = None;
+            fixed.controller = ControllerRelation::ContextController;
+            let context = MatchContext { controller: seat, source: self.entry.object.source };
+            let mut result = vec![DamageTarget::Player(seat)];
+            result.extend(layers::select_battlefield(self.state, self.catalog, &fixed, context)?
+                .into_iter().map(DamageTarget::Object));
+            return Ok(result);
+        }
         let mut targets = Vec::new();
         for scope in scopes {
+            if let RecipientRef::Battlefield { predicate } = scope
+                && predicate.controller_seat == Some(crate::game::artifacts::ControllerSeatBinding::DefendingPlayer)
+            {
+                let TriggerContext::Attack { recipient, .. } = self.entry.trigger_context else {
+                    return Err(invalid_state("defending creatures require a declared attacker"));
+                };
+                // Verify the declaration even when the attacked permanent has
+                // since left combat. The declaration still names its defender.
+                let aim = events::attack_recipient_for_trigger(self.state, &self.entry.trigger_context)
+                    .map_err(|error| effect_error(self.entry, error))?;
+                let controller = aim.unwrap_or(recipient).defending_player();
+                if self.state.player(controller).map_err(invalid_state)?.in_game {
+                    let mut bound = predicate.clone();
+                    bound.controller_seat = None;
+                    bound.controller = crate::game::artifacts::ControllerRelation::ContextController;
+                    let context = MatchContext { controller, source: self.entry.object.source };
+                    targets.extend(layers::select_battlefield(self.state, self.catalog, &bound, context)?
+                        .into_iter().map(DamageTarget::Object));
+                }
+                continue;
+            }
             for subject in self.bind(scope)? {
                 targets.push(match subject {
                     Recipient::Player(seat) => DamageTarget::Player(seat),
@@ -1088,6 +1169,16 @@ pub(super) fn token_controllers(
     recipient: Option<&RecipientRef>,
 ) -> Result<Vec<SeatId>, Error> {
     let recipient = recipient.unwrap_or(&RecipientRef::Controller);
+    if let RecipientRef::TargetOwner { slot } = recipient {
+        if catalog.schema_version() < 6 || *slot != 0 {
+            return Err(invalid_state("token creation lacks a supported controller binding"));
+        }
+        let departure = bindings::prior_zone_target_in(state, entry, 0, Zone::Graveyard)
+            .map_err(|_| invalid_state("owner token lacks a supported controller binding"))?;
+        let owner = departure.before.owner;
+        return Ok(state.player(owner)?.in_game.then_some(owner).into_iter().collect());
+    }
+
     if !matches!(
         recipient,
         RecipientRef::Controller
@@ -1140,6 +1231,8 @@ pub(super) fn bound_player(
 #[cfg(test)]
 mod tests {
     use super::{Binding, token_controller, token_controllers};
+    use crate::game::artifacts::ObjectPredicate;
+    use crate::game::events::{DamageTarget, ZoneProposal};
     use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroupId};
     use crate::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
     use crate::game::artifacts::recipient::RecipientRef;
@@ -1216,11 +1309,12 @@ mod tests {
     }
 
     fn setup() -> (Catalog, State, ObjectRef, ObjectRef) {
+        setup_with_creature(fixture_def(CREATURE, CardType::Creature))
+    }
+
+    fn setup_with_creature(creature: CardDefinition) -> (Catalog, State, ObjectRef, ObjectRef) {
         let catalog = fixture_catalog_v6_with_tokens(
-            vec![
-                fixture_def(SPELL, CardType::Sorcery),
-                fixture_def(CREATURE, CardType::Creature),
-            ],
+            vec![fixture_def(SPELL, CardType::Sorcery), creature],
             vec![],
         )
         .unwrap();
@@ -1514,6 +1608,26 @@ mod tests {
     }
 
     #[test]
+    fn entry_loss_distinguishes_arrival_player_from_current_controller() {
+        let (catalog, mut state, source, creature) = setup();
+        let mut entry = make_entry(source, Vec::new());
+        let mut facts = crate::game::layers::current_characteristics(&state, &catalog, creature)
+            .unwrap().unwrap();
+        facts.controller = CASTER;
+        let event = events::emit(&mut state, events::EventKind::ZoneChanged {
+            from: None, origin: Zone::Hand, destination: Zone::Battlefield, to: Some(creature),
+            entry: Some(facts), details: None,
+        }).unwrap();
+        entry.trigger_context = TriggerContext::SubscribedZone { event, subject: creature };
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause: event, discovery: None });
+        let binding = Binding::new(&state, &catalog, &entry);
+        assert_eq!(binding.bind_players(&RecipientRef::ContextPlayer, "arrival").unwrap(), vec![CASTER]);
+        assert_eq!(binding.bind_players(&RecipientRef::OccurrenceController, "current").unwrap(), vec![OPPONENT]);
+        entry.trigger_context = TriggerContext::SubscribedZone { event, subject: source };
+        assert!(Binding::new(&state, &catalog, &entry).bind_players(&RecipientRef::ContextPlayer, "arrival").is_err());
+    }
+
+    #[test]
     fn linked_destruction_rechecks_controller_and_individual_creature_eligibility() {
         use crate::game::artifacts::{ObjectPredicate, TargetRequirement};
         let (catalog, state, source, creature) = setup();
@@ -1534,6 +1648,94 @@ mod tests {
         assert!(legal(OPPONENT, ManaColor::Black));
         assert!(!legal(CASTER, ManaColor::Black));
         assert!(!legal(OPPONENT, ManaColor::Green));
+    }
+
+    #[test]
+    fn context_player_requires_the_committed_zone_subject_and_receipt() {
+        use crate::game::artifacts::{ObjectPredicate, TriggerEvent};
+        use events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+
+        let mut card = fixture_def(CREATURE, CardType::Creature);
+        for (key, transition) in [("leave", ZoneTiming::Leave), ("enter", ZoneTiming::Enter)] {
+            let mut watcher = card.abilities[0].clone();
+            watcher.id = format!("{CREATURE}:{key}");
+            watcher.kind = AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition,
+                        subject: SubjectRelation::Source,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            ..Default::default()
+                        },
+                        token: None,
+                        mana_value_at_most: None,
+                        equipped: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            };
+            watcher.instructions = vec![Operation::Draw { amount: 1 }];
+            card.abilities.push(watcher);
+        }
+        let (catalog, mut state, _, creature) = setup_with_creature(card);
+        let leave = events::ZoneProposal::for_object(&state, creature, Zone::Graveyard, None).unwrap();
+        let left = events::move_zone(&mut state, &catalog, leave).unwrap();
+        let enter = events::ZoneProposal::for_object(
+            &state, left.object, Zone::Battlefield, Some(CASTER),
+        ).unwrap();
+        let entered = events::move_zone(&mut state, &catalog, enter).unwrap();
+
+        // The same card returned under a different controller. Each occurrence
+        // must resolve against its own incarnation, even after both moves.
+        for (subject, event, controller) in [
+            (creature, left.event, OPPONENT),
+            (entered.object, entered.event, CASTER),
+        ] {
+            let waiting = events::waiting_triggers_for_source(&state, subject);
+            let [trigger] = waiting.as_slice() else { panic!("expected one bound zone trigger") };
+            assert_eq!(trigger.context, TriggerContext::SubscribedZone { subject, event });
+            let mut entry = make_entry(subject, Vec::new());
+            entry.trigger_context = trigger.context;
+            let recipients = |entry: &StackEntry| Binding::new(&state, &catalog, entry)
+                .bind_players(&RecipientRef::ContextPlayer, "zone change");
+            assert!(recipients(&entry).is_err());
+            entry.trigger_occurrence = Some(TriggerReceiptId {
+                id: trigger.id,
+                cause: trigger.cause,
+                discovery: trigger.discovery,
+            });
+            assert_eq!(recipients(&entry).unwrap(), vec![controller]);
+            entry.trigger_context = TriggerContext::SubscribedZone { subject: left.object, event };
+            assert!(recipients(&entry).is_err());
+            entry.trigger_context = trigger.context;
+            entry.trigger_occurrence.as_mut().unwrap().cause =
+                if event == left.event { entered.event } else { left.event };
+            assert!(recipients(&entry).is_err());
+        }
+    }
+
+    #[test]
+    fn graveyard_owner_loss_tracks_the_original_owner_of_a_stolen_permanent() {
+        let (catalog, mut state, source, creature) = setup();
+        let leave = events::ZoneProposal::for_object(&state, creature, Zone::Graveyard, None).unwrap();
+        let left = events::move_zone(&mut state, &catalog, leave).unwrap();
+        let steal = events::ZoneProposal::for_object(&state, left.object, Zone::Battlefield, Some(CASTER)).unwrap();
+        let stolen = events::move_zone(&mut state, &catalog, steal).unwrap().object;
+        assert_eq!(state.object(stolen).unwrap().controller, CASTER);
+        let leave = events::ZoneProposal::for_object(&state, stolen, Zone::Graveyard, None).unwrap();
+        let event = events::move_zone(&mut state, &catalog, leave).unwrap().event;
+        let mut entry = make_entry(source, vec![]);
+        entry.trigger_context = TriggerContext::SubscribedZone { subject: stolen, event };
+        entry.trigger_occurrence = Some(TriggerReceiptId { id: TriggerId(1), cause: event, discovery: None });
+        let resolve = |entry: &StackEntry| Binding::new(&state, &catalog, entry)
+            .bind_players(&RecipientRef::OccurrenceOwner, "owner loss");
+        assert_eq!(resolve(&entry).unwrap(), vec![OPPONENT]);
+        entry.trigger_context = TriggerContext::SubscribedZone { subject: creature, event };
+        assert!(resolve(&entry).is_err());
     }
 
     #[test]
@@ -1677,6 +1879,14 @@ mod tests {
                         tapped: false,
                         commander: false,
                     },
+                    FixtureCard {
+                        definition: CREATURE.into(),
+                        owner: OPPONENT,
+                        controller: OPPONENT,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
                 ],
             },
         )
@@ -1719,6 +1929,19 @@ mod tests {
                 defending_player: OPPONENT,
             }),
         };
+
+        let defenders = [RecipientRef::Battlefield { predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller_seat: Some(crate::game::artifacts::ControllerSeatBinding::DefendingPlayer),
+            types_all: vec![CardType::Creature],
+            ..Default::default()
+        }}];
+        let guard = state.battlefield().find(|card| card.definition == CREATURE
+            && card.controller == OPPONENT).unwrap().reference();
+        assert_eq!(Binding::new(&state, &catalog, &entry).bind_damage_targets(&defenders).unwrap(),
+                   vec![crate::game::events::DamageTarget::Object(guard)]);
+        assert!(Binding::new(&state, &catalog, &make_entry(stack_source, vec![]))
+            .bind_damage_targets(&defenders).is_err());
 
         // Player-scoped consumers (LifeBatch / Campaign of Vengeance / Agate-Blade Assassin)
         // receive the defending player even when attacking a planeswalker (CR 508.5).
@@ -1772,6 +1995,44 @@ mod tests {
                 .unwrap(),
             Vec::<SeatId>::new()
         );
+    }
+
+    #[test]
+    fn grouped_damage_binds_only_the_target_players_live_permanents() {
+        use crate::game::artifacts::{ObjectPredicate, object_predicate::ControllerSeatBinding};
+        let (catalog, mut state, source, creature) = setup();
+        let recipients = vec![RecipientRef::AnnouncedTarget { slot: 0 }, RecipientRef::Battlefield {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                controller_seat: Some(ControllerSeatBinding::TargetPlayer), ..Default::default()
+            },
+        }];
+        let entry = make_entry(source, vec![Target::Player { seat: OPPONENT }]);
+        let controlled = make_entry(source, vec![Target::Player { seat: CASTER }]);
+        let bind = |state: &State, entry: &StackEntry| {
+            Binding::new(state, &catalog, entry).bind_damage_targets(&recipients).unwrap()
+        };
+        assert_eq!(bind(&state, &entry), [DamageTarget::Player(OPPONENT), DamageTarget::Object(creature)]);
+        assert_eq!(bind(&state, &controlled), [DamageTarget::Player(CASTER)]);
+        state.object_mut(creature).unwrap().phased_out = true;
+        assert_eq!(bind(&state, &entry), [DamageTarget::Player(OPPONENT)]);
+    }
+
+    #[test]
+    fn graveyard_token_owner_uses_exact_departure_not_current_controller() {
+        let (catalog,mut state,source,object) = setup();
+        let owner = RecipientRef::TargetOwner { slot:0 };
+        let entry = make_entry(source,vec![Target::Object { object }]);
+        assert!(token_controllers(&state,&catalog,&entry,Some(&owner)).is_err());
+        let grave = state.move_object(object,Zone::Graveyard,None).unwrap();
+        let entry = make_entry(source,vec![Target::Object { object:grave }]);
+        assert!(token_controllers(&state,&catalog,&entry,Some(&owner)).is_err());
+        let proposal = ZoneProposal::for_object(&state,grave,Zone::Exile,None).unwrap();
+        let events::ZoneProgress::Complete(draft) = events::prepare_zone_change(
+            &state,&catalog,vec![proposal]).unwrap() else { panic!("unexpected replacement") };
+        events::commit_zone_change_with_demands(&mut state,&catalog,draft,
+            std::collections::BTreeMap::from([(grave,events::DepartureDemand::default())])).unwrap();
+        assert_eq!(token_controllers(&state,&catalog,&entry,Some(&owner)).unwrap(),vec![OPPONENT]);
     }
 
     #[test]

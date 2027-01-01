@@ -179,6 +179,8 @@ pub(super) fn options<'a>(
                             format!("Exert ability {}", index + 1)
                         }
                     }
+                    "library_top" if slot.id == "choose_option" => "Top of owner's library".into(),
+                    "library_bottom" if slot.id == "choose_option" => "Bottom of owner's library".into(),
                     "command" => "Move to command zone".into(),
                     "remain" => "Leave in this zone".into(),
                     "decline" => "Decline".into(),

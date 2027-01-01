@@ -61,7 +61,7 @@ fn draw_one_card(
         .map_err(|error| effect_error(entry, error))?
     {
         DrawResult::Drawn { card, .. } => Ok(Some(card)),
-        DrawResult::Empty | DrawResult::Replaced { .. } => Ok(None),
+        DrawResult::Empty | DrawResult::Replaced { .. } | DrawResult::ExiledForTurn => Ok(None),
     }
 }
 

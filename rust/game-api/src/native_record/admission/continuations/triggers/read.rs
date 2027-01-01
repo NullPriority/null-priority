@@ -200,7 +200,8 @@ impl DelayedTriggerInput {
                 | DelayClock::EndOfCombat { turn }
                 | DelayClock::Upkeep { turn, .. }
                 | DelayClock::AnyUpkeep { turn }
-                | DelayClock::SameTurnSpellCast { turn, .. },
+                | DelayClock::SameTurnSpellCast { turn, .. }
+                | DelayClock::SameTurnAttack { turn, .. },
             ) => Some(turn),
             DelayedTriggerClock::UnsupportedWatcher { .. } => None,
         }
@@ -561,7 +562,8 @@ fn read_delayed_trigger(
                 | DelayClock::EndOfCombat { turn }
                 | DelayClock::Upkeep { turn, .. }
                 | DelayClock::AnyUpkeep { turn }
-                | DelayClock::SameTurnSpellCast { turn, .. },
+                | DelayClock::SameTurnSpellCast { turn, .. }
+                | DelayClock::SameTurnAttack { turn, .. },
             ) = clock
                 && expires < turn
             {

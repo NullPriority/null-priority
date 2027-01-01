@@ -222,6 +222,25 @@ fn announced_player_group(
     Ok(seats)
 }
 
+/// Entry-trigger subject and the controller recorded at its battlefield arrival.
+/// Revalidate both references so a later incarnation cannot replace the entrant.
+pub(super) fn bound_entry_controller(state: &State, entry: &StackEntry) -> Result<(ObjectRef, SeatId), Error> {
+    let event = entry.trigger_occurrence
+        .ok_or_else(|| invalid_state("entry controller requires its trigger receipt"))?.cause;
+    let subject = match entry.trigger_context {
+        TriggerContext::Entry { permanent } => permanent,
+        TriggerContext::SubscribedZone { subject, event: bound } if bound == event => subject,
+        _ => return Err(invalid_state("entry controller requires the committed arrival context")),
+    };
+    match events::event_at(state, event).map(|row| &row.kind) {
+        Some(EventKind::ZoneChanged {
+            destination: Zone::Battlefield, to: Some(to), entry: Some(facts), ..
+        }) if *to == subject && facts.reference == subject && facts.zone == Zone::Battlefield =>
+            Ok((subject, facts.controller)),
+        _ => Err(invalid_state("entry controller lost its exact battlefield arrival")),
+    }
+}
+
 /// Resolve the triggering occurrence's context player seat without requiring
 /// that player to remain in the game (CR 113.7a / 800.4a). Fails closed when
 /// missing or playerless.
@@ -235,9 +254,9 @@ fn context_player_seat(state: &State, entry: &StackEntry) -> Result<SeatId, Erro
         | TriggerContext::Discard { event }
         | TriggerContext::Damage { event }
         | TriggerContext::Tap { event }
+        | TriggerContext::PermanentActivation { event }
         | TriggerContext::Library { event }
         | TriggerContext::ActualStep { event, .. }
-        | TriggerContext::SubscribedZone { event, .. }
         | TriggerContext::AttachmentChanged { event, .. }
         | TriggerContext::ClassLevelChanged { event, .. }
         | TriggerContext::Delayed { event } => {
@@ -245,6 +264,21 @@ fn context_player_seat(state: &State, entry: &StackEntry) -> Result<SeatId, Erro
                 invalid_state("context_player occurrence event is missing from journal")
             })?;
             event_context_player(&ev.kind)
+        }
+        TriggerContext::SubscribedZone { subject, event } => {
+            let ev = events::event_at(state, *event)
+                .ok_or_else(|| invalid_state("context player zone event is missing"))?;
+            match &ev.kind {
+                EventKind::ZoneChanged { destination: Zone::Battlefield, to, entry: Some(facts), .. } => {
+                    if *to != Some(*subject) || facts.reference != *subject
+                        || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == *event)
+                    {
+                        return Err(invalid_state("context player entry differs from its bound occurrence"));
+                    }
+                    Some(facts.controller)
+                }
+                _ => event_context_player(&ev.kind),
+            }
         }
         TriggerContext::Entry { .. }
         | TriggerContext::BlockPair { .. }
@@ -365,6 +399,10 @@ pub(super) fn occurrence_controller(
     entry: &StackEntry,
 ) -> Result<Option<SeatId>, Error> {
     let (object, fallback_controller) = match &entry.trigger_context {
+        TriggerContext::Entry { .. } | TriggerContext::SubscribedZone { .. } => {
+            let (object, _) = bound_entry_controller(state, entry)?;
+            (object, None)
+        }
         TriggerContext::Attack {
             declaration,
             member,
@@ -544,6 +582,24 @@ pub(super) fn bound_player_set(
         RecipientRef::OpponentGroup { group } => announced_player_group(state, entry, *group, true),
         RecipientRef::TargetControllers { group } => target_group_controllers(state, entry, *group),
         RecipientRef::ContextPlayer => Ok(vec![context_player(state, entry)?]),
+        RecipientRef::OccurrenceOwner => {
+            let TriggerContext::SubscribedZone { event, subject } = entry.trigger_context else {
+                return Err(invalid_state("owner loss requires the original departure"));
+            };
+            if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+                || !matches!(events::event_at(state, event).map(|row| &row.kind),
+                    Some(EventKind::ZoneChanged {
+                        origin: Zone::Battlefield, destination: Zone::Graveyard,
+                        from: Some(prior), ..
+                    }) if *prior == subject)
+            {
+                return Err(invalid_state("owner loss names another departure"));
+            }
+            // The immutable object owner survives control changes and token cessation.
+            let seat = state.retained_object_owner(subject.id)
+                .ok_or_else(|| invalid_state("departing permanent lost its owner"))?;
+            Ok(state.player(seat).map_err(invalid_state)?.in_game.then_some(seat).into_iter().collect())
+        }
         RecipientRef::OccurrenceController => Ok(occurrence_controller(state, entry)?
             .into_iter()
             .collect()),
@@ -554,16 +610,41 @@ pub(super) fn bound_player_set(
                 .filter(|seat| *seat != context_seat)
                 .collect())
         }
+        RecipientRef::UniquePlayerMaximum { .. } => Err(invalid_state(
+            "unique player maximum needs a catalog and a control transfer",
+        )),
         RecipientRef::BattlefieldControllers { .. } => Err(invalid_state(
             "battlefield controllers recipient requires catalog resolution",
         )),
         RecipientRef::HandOfTarget { .. }
         | RecipientRef::SharedTargetSet { .. }
         | RecipientRef::Battlefield { .. }
+        | RecipientRef::CursesAttachedToController
         | RecipientRef::BattlefieldRelativePower { .. } => Err(invalid_state(
             "recipient binding does not denote a player set",
         )),
     }
+}
+
+/// Use current subtypes and the actual player attachment, regardless of
+/// who controls the Curse. Battlefield selection excludes phased-out cards.
+pub(super) fn curses_on_controller(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Vec<ObjectRef>, Error> {
+    use crate::game::artifacts::ObjectPredicate;
+    use crate::game::state::AttachmentTarget;
+    let actor = entry.object.controller;
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        subtypes_all: vec!["curse".into()],
+        ..ObjectPredicate::default()
+    };
+    let mut objects = layers::select_battlefield(state, catalog, &predicate, super::match_context(entry))?;
+    objects.retain(|object| state.object(*object)
+        .is_ok_and(|card| card.attached_to == Some(AttachmentTarget::Player(actor))));
+    Ok(objects)
 }
 
 /// Unified exhaustive binding for all 13 `RecipientRef` variants.
@@ -585,11 +666,16 @@ pub(super) fn resolve_recipient(
         | RecipientRef::OpponentGroup { .. }
         | RecipientRef::TargetControllers { .. }
         | RecipientRef::ContextPlayer
+        | RecipientRef::OccurrenceOwner
         | RecipientRef::OccurrenceController
         | RecipientRef::ContextPlayerOpponents => Ok(bound_player_set(state, entry, recipient)?
             .into_iter()
             .map(ResolvedRecipient::Player)
             .collect()),
+        RecipientRef::UniquePlayerMaximum { metric } => Ok(
+            crate::game::layers::unique_player_maximum(state, catalog, metric)?
+                .into_iter().map(ResolvedRecipient::Player).collect()
+        ),
         RecipientRef::BattlefieldControllers { predicate } => {
             Ok(battlefield_controllers(state, catalog, entry, predicate)?
                 .into_iter()
@@ -630,11 +716,16 @@ pub(super) fn resolve_recipient(
                 .map(ResolvedRecipient::Object)
                 .collect())
         }
+        RecipientRef::CursesAttachedToController => Ok(curses_on_controller(state, catalog, entry)?
+            .into_iter().map(ResolvedRecipient::Object).collect()),
         RecipientRef::BattlefieldRelativePower { .. } => Err(invalid_state(
             "battlefield relative-power recipient binding is not supported in resolve_recipient",
         )),
     }
 }
+
+// Equipment attachment and damage use the same per-slot legality check.
+pub(super) use self::legal_target_object as legal_bound_object;
 
 /// For a single instruction, each role can become independently illegal
 /// during the response window even when another target is still legal.
@@ -723,6 +814,18 @@ pub(super) fn source_facts(
                         "activation source sacrifice names a different object",
                     ));
                 }
+                let kind = if catalog.schema_version() >= 6
+                    && paid.source_payment.as_ref() == Some(payment)
+                    && super::resolution_ability(catalog, entry)?.is_some_and(|ability| {
+                        matches!(&ability.kind, crate::game::artifacts::AbilityKind::Activated { activation }
+                            if activation.access == crate::game::artifacts::ActivationAccess::HandOwner
+                                && activation.cost.discard_source)
+                    })
+                {
+                    PaidDepartureKind::Discard
+                } else {
+                    PaidDepartureKind::Sacrifice
+                };
                 let receipt = events::paid_departure(
                     state,
                     source,
@@ -730,7 +833,7 @@ pub(super) fn source_facts(
                     paid.payer,
                     &paid.ability,
                     payment.slot,
-                    PaidDepartureKind::Sacrifice,
+                    kind,
                 )
                 .map_err(|error| effect_error(entry, error))?;
                 receipt.damage_source().or(paid.source_damage)
@@ -904,6 +1007,7 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
         | TriggerContext::Mutated { event, .. }
         | TriggerContext::ClassLevelChanged { event, .. }
         | TriggerContext::Tap { event }
+        | TriggerContext::PermanentActivation { event }
         | TriggerContext::Library { event } => *event == receipt.cause,
         TriggerContext::None | TriggerContext::Delayed { .. } => false,
     };
@@ -1013,14 +1117,27 @@ pub(super) fn paid_announced_x(catalog: &Catalog, entry: &StackEntry) -> Result<
         {
             return Err(invalid_state("activated X requires a stack activation"));
         }
-        let costs = ability.costs.as_ref().filter(|cost| cost.x_units > 0)
-            .ok_or_else(|| invalid_state("activated X requires variable mana"))?;
+        // Each operation's admission rule checks its supported X multiplier.
+        // The reader authenticates the exact variable price for this frame.
+        let costs = ability.costs.as_ref().filter(|cost| cost.x_units > 0 || cost.loyalty_x)
+            .ok_or_else(|| invalid_state("activated X requires variable mana or loyalty"))?;
         paid.validate_for(Some(costs))?;
+        if costs.loyalty_x {
+            match (paid.declaration.announced_x, paid.counter) {
+                (Some(0), None) => {}
+                (Some(x), Some(receipt)) if x > 0 && receipt.amount == x
+                    && receipt.object == paid.announced_source
+                    && receipt.counter == crate::game::artifacts::CounterKind::Loyalty => {}
+                _ => return Err(invalid_state("Loyalty X differs from its paid removal")),
+            }
+        }
         (costs, &paid.declaration)
     } else {
         paid_spell_declaration(catalog, entry)?
     };
-    if costs.x_units == 0 && !costs.has_announced_x_life() {
+    if costs.x_units == 0 && !costs.loyalty_x
+        && !costs.has_announced_x_life() && !costs.announced_x_objects
+    {
         return Err(invalid_state("X amount lacks its authored variable cost"));
     }
     declaration.announced_x.ok_or_else(|| invalid_state("X quantity is missing its announced value"))
@@ -1837,11 +1954,13 @@ mod tests {
                 declaration: Some(AttackDeclaration {
                     active: other,
                     members: vec![DeclaredAttack {
+                        attached_attack_sources: Vec::new(),
                         facts: make_facts(10, other),
                         recipient: AttackRecipient::Player(controller),
                         commander: None,
                         token: None,
                         equipment: vec![],
+                        had_counter: false,
                         saddled: false,
                     }],
                 }),

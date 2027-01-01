@@ -336,7 +336,7 @@ pub(crate) fn publish_hand_disclosure(
 
 pub fn publish_effect_discard(
     state: &mut State,
-    _catalog: &crate::game::artifacts::Catalog,
+    catalog: &crate::game::artifacts::Catalog,
     actor: SeatId,
     owner: SeatId,
     arrivals: &[ZoneArrival],
@@ -380,17 +380,85 @@ pub fn publish_effect_discard(
             ));
         }
     }
+    if catalog.schema_version() >= 6 {
+        if super::journal(state).iter().any(|row| matches!(&row.kind,
+            EventKind::EffectDiscarded { members: earlier, .. }
+                if earlier.iter().any(|member| members.contains(member))))
+        {
+            return Err(EventError::Invalid("discard member already published"));
+        }
+        for arrival in arrivals {
+            if authorized_discard(state, arrival.event, actor, owner).is_none() {
+                return Err(EventError::Invalid("invalid discard departure authority"));
+            }
+        }
+    }
     let members = arrivals.iter().map(|row| row.event).collect();
-    disclose(
-        state,
-        cause,
-        EventKind::EffectDiscarded {
-            actor,
-            owner,
-            members,
-        },
-    )
-    .map(Some)
+    let event = disclose(state, cause, EventKind::EffectDiscarded { actor, owner, members })?;
+    if catalog.schema_version() >= 6 {
+        super::occurrences::publish_discard_subscribers(state, catalog, event)?;
+    }
+    Ok(Some(event))
+}
+
+fn authorized_discard(
+    state: &State,
+    member: EventId,
+    actor: SeatId,
+    owner: SeatId,
+) -> Option<&super::DepartureReceipt> {
+    use super::departures::{DepartureCause, PaidDepartureKind};
+    let receipt = state.events.departures.discard_member(member)?;
+    let EventKind::ZoneChanged { origin: Zone::Hand, destination, from, to, .. } =
+        &event_at(state, member)?.kind else { return None };
+    if receipt.before.origin != Zone::Hand || receipt.before.owner != owner
+        || receipt.before.discard_actor.is_some_and(|actual| actual != actor)
+        || receipt.destination != *destination
+        || from.is_some_and(|prior| prior != receipt.before.object)
+        || to.is_some_and(|arrival| arrival != receipt.arrival)
+    {
+        return None;
+    }
+    match &receipt.cause {
+        DepartureCause::Move if receipt.before.discard_actor == Some(actor) => Some(receipt),
+        DepartureCause::PaidCost { payer, operation: PaidDepartureKind::Discard, .. }
+        | DepartureCause::SelectedPaidCost { payer, operation: PaidDepartureKind::Discard, .. }
+            if actor == owner && *payer == owner => Some(receipt),
+        _ => None,
+    }
+}
+
+/// Resolve one owner-specific action. The private member list contains only
+/// publicly identified opponent-effect arrivals. Costs still count toward the batch.
+pub(super) fn discard_receipt(
+    state: &State,
+    event: EventId,
+) -> Option<(SeatId, Vec<ObjectRef>)> {
+    let EventKind::EffectDiscarded { actor, owner, members } = &event_at(state, event)?.kind
+        else { return None };
+    if members.is_empty() { return None; }
+    let mut seen = BTreeSet::new();
+    let mut opponents = Vec::new();
+    for &member in members {
+        if member >= event || !seen.insert(member) { return None; }
+        let receipt = authorized_discard(state, member, *actor, *owner)?;
+        if actor != owner
+            && matches!(receipt.cause, super::departures::DepartureCause::Move)
+            && receipt.before.discard_actor == Some(*actor)
+            && matches!(&event_at(state, member)?.kind, EventKind::ZoneChanged {
+                to: Some(actual), destination: Zone::Graveyard | Zone::Exile | Zone::Battlefield, ..
+            } if *actual == receipt.arrival)
+        {
+            opponents.push(receipt.arrival);
+        }
+    }
+    if super::journal(state).iter().any(|row| row.id != event && matches!(&row.kind,
+        EventKind::EffectDiscarded { members: other, .. }
+            if other.iter().any(|id| seen.contains(id))))
+    {
+        return None;
+    }
+    Some((*owner, opponents))
 }
 
 fn disclose(
@@ -444,6 +512,52 @@ pub fn publish_face_up_exile_with_duration(
     price: PermittedPlayPrice,
     duration: PlayPermissionDuration,
 ) -> Result<FaceUpExileProof, EventError> {
+    if price == PermittedPlayPrice::PrintedAnyColor {
+        return Err(EventError::Invalid("attacker-only permission lacks an opponent binding"));
+    }
+    publish_exile_for_owner(state, actor, actor, arrivals, cause, price, duration)
+}
+
+/// Only the actual face-up arrival from the separately bound opponent's
+/// library can grant the ability controller a one-turn, printed-price play.
+pub(crate) fn publish_opponent_top_for_turn(
+    state: &mut State,
+    actor: SeatId,
+    owner: SeatId,
+    arrivals: &[ZoneArrival],
+    cause: Option<EventId>,
+) -> Result<FaceUpExileProof, EventError> {
+    if actor == owner || arrivals.len() != 1 || arrivals[0].departure.origin != Zone::Library {
+        return Err(EventError::Invalid("opponent top permission requires one foreign library arrival"));
+    }
+    require_live_seat(state, owner, "opponent library owner departed")?;
+    publish_exile_for_owner(
+        state, actor, owner, arrivals, cause, PermittedPlayPrice::Printed, PlayPermissionDuration::ThisTurn,
+    )
+}
+
+pub(crate) fn publish_attacking_opponent_top(
+    state: &mut State, actor: SeatId, owner: SeatId, arrivals: &[ZoneArrival], cause: Option<EventId>,
+) -> Result<FaceUpExileProof, EventError> {
+    if cause.and_then(|id| super::occurrences::attacking_opponent_for_exile(state, actor, id)) != Some(owner)
+        || !matches!(arrivals, [a] if a.departure.origin == Zone::Library && a.departure.owner == owner)
+    {
+        return Err(EventError::Invalid("foreign permission lacks one attacking player's library departure"));
+    }
+    require_live_seat(state, owner, "attacking player departed")?;
+    publish_exile_for_owner(state, actor, owner, arrivals, cause,
+        PermittedPlayPrice::PrintedAnyColor, PlayPermissionDuration::WhileExiled)
+}
+
+fn publish_exile_for_owner(
+    state: &mut State,
+    actor: SeatId,
+    owner: SeatId,
+    arrivals: &[ZoneArrival],
+    cause: Option<EventId>,
+    price: PermittedPlayPrice,
+    duration: PlayPermissionDuration,
+) -> Result<FaceUpExileProof, EventError> {
     let issued_turn = if duration.is_default() {
         None
     } else {
@@ -488,10 +602,10 @@ pub fn publish_face_up_exile_with_duration(
                 "face-up exile differs from the authorized exact arrival",
             ));
         }
-        let expected_owner = if discarded_graveyard_exile {
+        let expected_owner = if discarded_graveyard_exile && owner == actor {
             actual.before.owner
         } else {
-            actor
+            owner
         };
         let actual = validate_retained_arrival(
             state,
@@ -556,6 +670,15 @@ pub fn face_up_exile_proof_matches_timing(
     state:&State,event:EventId,actor:SeatId,object:ObjectRef,price:PermittedPlayPrice,
     issued_own_turn:u64,duration:PlayPermissionDuration,issued_turn:Option<u64>,
 ) -> bool {
+    if price == PermittedPlayPrice::PrintedAnyColor {
+        let owner = event_at(state, event).and_then(|row| row.cause)
+            .and_then(|cause| super::occurrences::attacking_opponent_for_exile(state, actor, cause));
+        if duration != PlayPermissionDuration::WhileExiled || owner.is_none()
+            || state.card(object.id).map(|card| card.owner) != owner
+        {
+            return false;
+        }
+    }
     matches!(event_at(state, event).map(|row| &row.kind),
         Some(EventKind::FaceUpExiled { actor: actual, price: actual_price, issued_own_turn: actual_turn, duration: actual_duration, issued_turn: global_turn, contents }) if *actual == actor
             && *actual_price == price && *actual_turn == issued_own_turn

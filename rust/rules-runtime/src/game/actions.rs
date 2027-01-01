@@ -10,6 +10,7 @@ mod grouped_targets;
 mod land_entry;
 mod modal_targets;
 pub(crate) mod ninjutsu;
+pub(crate) use object_payment::sacrifice_or_mana as supported_sacrifice_or_mana;
 mod object_payment;
 mod payment;
 mod resolution_payment;
@@ -48,6 +49,7 @@ pub(crate) use resolution_payment::{
     WardResolutionOutcome, open_ward_payment, quote_ward_payment, submit_ward_payment,
 };
 pub use rules::{ActionRuleModes, AnnouncementTiming, CastSourcePlacement, LegendarySorceryRule};
+pub(crate) use targets::matches_damage_history_before;
 pub use targets::{TargetContext, target_index, target_is_legal};
 pub(crate) use targets::{announced_targets, count_legal_targets, legal_target_candidates, trigger_target_slots};
 
@@ -206,6 +208,11 @@ fn add_offer(
 }
 
 fn spell_cost_blocker(cost: &CostSpec) -> Result<Option<&'static str>, Error> {
+    if cost.objects.iter().any(ObjectCost::has_choice)
+        && object_payment::sacrifice_or_mana(cost).is_none()
+    {
+        return Ok(Some("Unsupported alternative spell payment"));
+    }
     let fixed_life_total = cost.checked_life_payment_total()?;
     if cost
         .objects
@@ -242,7 +249,7 @@ fn spell_payment<'a>(
         player,
         catalog,
         scope,
-        price,
+        price.spending_demand(scope),
         sources,
         None,
         catalog.schema_version() == 1,
@@ -848,24 +855,48 @@ pub(crate) fn priority_offers(
             continue;
         }
         for quote in cast_quotes(state, catalog, player, context, card, printed)? {
+            let context_window = context;
             let context = TargetContext::announcing(*actor, source);
             let Some(mut choices) =
-                modal_targets::offer_ability_targets(&frame, context, quote.ability)?
+                modal_targets::offer_ability_targets(&frame, context, quote.ability.as_ref())?
             else {
                 continue;
             };
-            let addon_ceiling = addon_target_ceiling(&frame, context, quote.ability)?;
+            // An otherwise unaffordable spell can be cast for less by
+            // selecting a qualifying target. Price only actual candidates.
+            let mut quote = quote;
+            if quote.ability.targets.len() == 1
+                && quote.ability.target_groups.is_empty() && quote.ability.modes.is_empty()
+                && !spell_payment(state, player, catalog, quote.price, quote.spend_scope, &funding)?.payable()
+                && state.battlefield().any(|permanent| catalog.card(&permanent.definition)
+                    .is_some_and(|def| def.cast_cost_modifiers().any(|m|
+                        m.generic_reduction > 0 && m.target_condition.is_some())))
+            {
+                let route = quote.path.offered_route();
+                for value in choices.iter().flat_map(|slot| slot.options.iter()) {
+                    let ChoiceValue::Target { target } = value else { continue };
+                    if let Some(candidate) = cast_quotes_with_targets(
+                        state, catalog, player, context_window, card, printed, &[*target],
+                    )?.into_iter().find(|candidate|
+                        candidate.ability.id == quote.ability.id && candidate.path.offered_route() == route)
+                        && candidate.reduction > quote.reduction
+                    {
+                        quote = candidate;
+                    }
+                }
+            }
+            let addon_ceiling = addon_target_ceiling(&frame, context, quote.ability.as_ref())?;
             let mut modifier_slots = Vec::new();
             let mut modifier_generic_capacity = 0i64;
             if let Some(cost) = quote.ability.costs.as_ref() {
                 if spell_cost_blocker(cost)?.is_some() {
                     continue;
                 }
-                let Some(additional) = object_payment::offer_slots(&frame, *actor, source, cost)?
-                else {
-                    continue;
-                };
-                choices.extend(additional);
+                if object_payment::sacrifice_or_mana(cost).is_none() {
+                    let Some(additional) = object_payment::offer_slots(&frame, *actor, source, cost)?
+                    else { continue };
+                    choices.extend(additional);
+                }
                 if catalog.schema_version() >= 6 && !cost.payment_modifiers.is_empty() {
                     modifier_slots = object_payment::offer_modifier_slots(
                         &frame,
@@ -881,8 +912,8 @@ pub(crate) fn priority_offers(
                 .costs
                 .as_ref()
                 .is_some_and(CostSpec::has_entwine)
-                && modal_targets::entwine_modes_legal(&frame, context, quote.ability)?;
-            let Some(prices) = declaration::offer(
+                && modal_targets::entwine_modes_legal(&frame, context, quote.ability.as_ref())?;
+            let Some(mut prices) = declaration::offer(
                 state,
                 &quote,
                 player,
@@ -895,6 +926,25 @@ pub(crate) fn priority_offers(
             else {
                 continue;
             };
+            if let Some(cost) = quote.ability.costs.as_ref().filter(|spec| spec.announced_x_objects) {
+                let id = object_payment::slot_name(CostSlotId(0));
+                let mut ceiling = choices.iter().find(|slot| slot.id == id)
+                    .map(|slot| u32::from(slot.max)).ok_or_else(|| reject("Missing X payment domain"))?;
+                for lane in &choices {
+                    if matches!(declaration_slot(&lane.id), Some(DeclarationSlot::TargetGroup(_))) {
+                        ceiling = ceiling.min(u32::from(lane.max));
+                    }
+                }
+                if cost.x_units == 0 {
+                    prices.declaration.push(declaration::numeric_slot(declaration::X_SLOT.into(), ceiling));
+                } else {
+                    let slot = prices.declaration.iter_mut().find(|s| s.id == declaration::X_SLOT)
+                        .ok_or_else(|| reject("Missing printed X price"))?;
+                    let [ChoiceValue::NumberRange { maximum, .. }] = slot.options.as_mut_slice()
+                    else { return Err(reject("Malformed printed X domain")) };
+                    *maximum = (*maximum).min(ceiling);
+                }
+            }
             match escape_exile_slot(
                 state,
                 *actor,
@@ -907,7 +957,28 @@ pub(crate) fn priority_offers(
                 EscapeSlotOffer::Unpayable => continue,
                 EscapeSlotOffer::Slot(slot) => choices.push(slot),
             }
+            if !targets::restrict_affordable_x_targets(
+                &frame, &quote.ability.targets, &prices.declaration, &mut choices,
+            )? {
+                continue;
+            }
             let mut payment_slots = prices.payment;
+            if let Some((object, mana)) = quote.ability.costs.as_ref()
+                .and_then(object_payment::sacrifice_or_mana)
+            {
+                if quote.path.method != CastMethod::Printed || card.zone != Zone::Hand {
+                    continue;
+                }
+                let price = declaration::Terms::default().checked_price_with_extra_mana(&quote, &[mana])?;
+                let window = spell_payment(state, player, catalog, price, quote.spend_scope, &funding)?;
+                let Some(slot) = object_payment::sacrifice_or_mana_slot(
+                    &frame, *actor, source, object, window.payable(),
+                )? else { continue };
+                if window.payable() {
+                    declaration::merge_payment_slots(&mut payment_slots, window.slots()?);
+                }
+                choices.push(slot);
+            }
             if catalog.schema_version() >= 6 {
                 let splice_offer = splice::offer_splice_slots(&frame, *actor, source, printed, quote.path.face)?;
                 if !splice_offer.slots.is_empty() {
@@ -935,6 +1006,17 @@ pub(crate) fn priority_offers(
             choices.extend(modifier_slots);
             choices.extend(quote.path.offered_route().slot());
             choices.extend(prices.declaration);
+            if quote.ability.costs.as_ref().and_then(|spec| spec.gift).is_some_and(|gift|
+                gift.kind == super::artifacts::cost::GiftKind::Octopus)
+            {
+                let options = gift_options(*actor, state.live_seats());
+                if !options.is_empty() {
+                    choices.push(ChoiceSlot {
+                        id: GIFT_PROMISE.into(), min: 0, max: 1,
+                        options: options.into_iter().map(|(_, value)| value).collect(),
+                    });
+                }
+            }
             choices.extend(payment_slots);
             choices.extend(stack_note_slot(state));
             add_offer(
@@ -945,6 +1027,25 @@ pub(crate) fn priority_offers(
                 },
                 choices,
             )?;
+        }
+    }
+    // Only explicit public activations may be offered on another player's permanent.
+    if catalog.schema_version() >= 6 {
+        for card in state.battlefield().filter(|card| card.controller != *actor
+            && !card.face_down && !card.phased_out && state.synthetic_token_form(card.reference()).is_none())
+        {
+            for ability in &definition(catalog, card)?.abilities {
+                if matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.access == crate::game::artifacts::ActivationAccess::BattlefieldAnyPlayer)
+                    && let Some(choices) = activation::offer_choices(
+                        &frame, player, context, card, ability, &funding,
+                    )?
+                {
+                    add_offer(&mut offers, Action::Activate {
+                        source: card.reference(), ability: ability.id.clone(),
+                    }, choices)?;
+                }
+            }
         }
     }
     for &id in state
@@ -1003,11 +1104,42 @@ fn addon_target_ceiling(
     context: TargetContext,
     ability: &crate::game::artifacts::AbilityDefinition,
 ) -> Result<Option<u32>, Error> {
+    if let Some(slot) = ability.costs.as_ref().and_then(CostSpec::squad_discard_slot) {
+        let source = context.source.ok_or_else(|| reject("squad discard lost its spell"))?;
+        let choices = object_payment::squad_discard_slot(frame, context.actor, source, slot)?;
+        return Ok(Some(u32::from(choices.max)));
+    }
     if let Some(addon) = ability.costs.as_ref().and_then(|cost| cost.addons.first()) {
         grouped_targets::addon_target_ceiling(frame, context, &ability.target_groups, addon.slot)
     } else {
         Ok(None)
     }
+}
+
+const GIFT_PROMISE: &str = "gift_recipient";
+
+fn gift_options(actor: SeatId, seats: impl Iterator<Item = SeatId>) -> Vec<(SeatId, ChoiceValue)> {
+    // A promise does not target the opponent and must not participate in ward.
+    seats.filter(|seat| *seat != actor).map(|seat|
+        (seat, ChoiceValue::Option { id: format!("opponent_{}", seat.0) })
+    ).collect()
+}
+
+fn promised_opponent(
+    actor: SeatId,
+    seats: impl Iterator<Item = SeatId>,
+    cost: Option<&CostSpec>,
+    values: &[ChoiceValue],
+) -> Result<Option<SeatId>, Error> {
+    if values.is_empty() { return Ok(None); }
+    if let [chosen] = values
+        && cost.and_then(|spec| spec.gift).is_some_and(|gift|
+            gift.kind == super::artifacts::cost::GiftKind::Octopus)
+        && let Some((seat, _)) = gift_options(actor, seats).into_iter().find(|(_, option)| option == chosen)
+    {
+        return Ok(Some(seat));
+    }
+    Err(Error::new(ErrorCode::InvalidSelection, "Gift needs one live opponent and its authored cost"))
 }
 
 fn choice_values<'a>(selection: &'a Selection, slot: &str) -> &'a [ChoiceValue] {
@@ -1097,6 +1229,7 @@ fn cast(
     {
         return Err(reject(reason));
     }
+    object_payment::ensure_random_discard_available(state, actor, source, quote.ability.costs.as_ref())?;
     let target_context = TargetContext::announcing(actor, source);
     let terms = declaration::Terms::read(quote.ability.costs.as_ref(), selection, true)?;
     declaration::validate_x_limit(state, quote.ability.costs.as_ref(), terms.announced_x)?;
@@ -1106,7 +1239,7 @@ fn cast(
         catalog,
         &frame,
         target_context,
-        quote.ability,
+        quote.ability.as_ref(),
         terms.addon.as_slice(),
         terms.entwine_paid,
         selection,
@@ -1122,12 +1255,12 @@ fn cast(
     )?;
     let mut targets = host_targets.clone();
     targets.extend(splice_plan.extra_targets.iter().cloned());
-    let quote = if host_targets.is_empty() {
+    let quote = if targets.is_empty() {
         quote
     } else {
         let route = quote.path.offered_route();
         cast_quotes_with_targets(
-            state, catalog, player, context, card, definition, &host_targets,
+            state, catalog, player, context, card, definition, &targets,
         )?
         .into_iter()
         .find(|candidate| {
@@ -1213,21 +1346,28 @@ fn cast(
             }
         }
     }
-    modal_targets::record_modes(&mut declaration, quote.ability, modes);
+    modal_targets::record_modes(&mut declaration, quote.ability.as_ref(), modes);
     if let Some(group) = group {
         declaration.target_groups = group.groups;
         declaration.damage_shares = group.shares;
     }
+    declaration.gift_recipient = promised_opponent(
+        actor, state.live_seats(), quote.ability.costs.as_ref(), choice_values(selection, GIFT_PROMISE),
+    )?;
     declaration.cast_method = quote.path.method;
     declaration.play_permission = quote.path.permission();
     declaration.splice_paid = splice_plan.payments.clone();
+    let mut extra_mana = splice_plan.extra_mana.clone();
+    if let Some(mana) = object_payment::additional_mana(quote.ability.costs.as_ref(), selection)? {
+        extra_mana.push(mana);
+    }
     let plan = spell_payment(
         state,
         player,
         catalog,
         terms.checked_discounted_price_with_extra_mana(
             &quote,
-            &splice_plan.extra_mana,
+            &extra_mana,
             &modifier_plan.discount,
         )?,
         quote.spend_scope,
@@ -1391,7 +1531,9 @@ fn cast(
         // added there.
     }
     let mut objects = if let Some(plan) = &escape_plan {
-        let mut paid = if authored_object_count > 0 {
+        let mut paid = if authored_object_count > 0
+            || quote.ability.costs.as_ref().is_some_and(|spec| spec.random_discard > 0)
+        {
             let mut authored_decl = declaration.clone();
             authored_decl.objects.truncate(authored_object_count);
             object_payment::commit(
@@ -1399,7 +1541,7 @@ fn cast(
                 catalog,
                 actor,
                 source,
-                quote.ability,
+                quote.ability.as_ref(),
                 &authored_decl,
                 DepartureDemand::default(),
             )?
@@ -1421,7 +1563,7 @@ fn cast(
             catalog,
             actor,
             source,
-            quote.ability,
+            quote.ability.as_ref(),
             &declaration,
             DepartureDemand::default(),
         )?
@@ -1447,7 +1589,7 @@ fn cast(
             catalog,
             actor,
             spell,
-            quote.ability,
+            quote.ability.as_ref(),
             &declaration,
         )?
     };
@@ -1577,6 +1719,29 @@ pub(crate) fn apply_priority_offer(
     })
 }
 
+fn narrow_announced_mana_value_targets(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    ability: &crate::game::artifacts::AbilityDefinition,
+    prefix: &Selection,
+    required: &mut Vec<ChoiceSlot>,
+    updates: &mut Vec<QuoteDomainUpdate>,
+) -> Result<(), Error> {
+    let Some(slots) = targets::quoted_x_slots(frame, context, &ability.targets, prefix)? else {
+        return Ok(());
+    };
+    for slot in slots {
+        if choice_values(prefix, &slot.id).iter().any(|value| !slot.options.contains(value)) {
+            return Err(reject("Selected target is outside the announced mana value"));
+        }
+        updates.push(QuoteDomainUpdate::constrained(&slot));
+        if let Some(old) = required.iter_mut().find(|old| old.id == slot.id) {
+            *old = slot;
+        }
+    }
+    Ok(())
+}
+
 /// Offers and their independent target/output choices are already authorized by the scheduler.
 pub(crate) fn quote_payment(
     state: &State,
@@ -1595,6 +1760,8 @@ pub(crate) fn quote_payment(
         .filter(|slot| {
             (target_index(&slot.id).is_some()
                 || slot.id == activation::OUTPUT_SLOT
+                || slot.id == activation::WATERBEND_SLOT
+                || activation::is_storage_slot(&slot.id)
                 || activation::is_crew_slot(&slot.id)
                 || activation::is_saddle_slot(&slot.id)
                 || object_payment::is_slot(&slot.id)
@@ -1637,7 +1804,7 @@ pub(crate) fn quote_payment(
                 state,
                 catalog,
                 TargetContext::announcing(*actor, *source),
-                quote.ability,
+                quote.ability.as_ref(),
                 terms.entwine_paid,
                 prefix,
             )?;
@@ -1650,6 +1817,11 @@ pub(crate) fn quote_payment(
             }
             required.extend(modal.next);
             let mut modal_updates = modal.updates;
+            narrow_announced_mana_value_targets(
+                &CharacteristicRead::new(state, catalog),
+                TargetContext::announcing(*actor, *source),
+                quote.ability.as_ref(), prefix, &mut required, &mut modal_updates,
+            )?;
             if !mode_ready || required.iter().any(|slot| slot.id == declaration::X_SLOT) {
                 return Ok(PaymentQuote {
                     updates: modal_updates,
@@ -1657,6 +1829,26 @@ pub(crate) fn quote_payment(
                     can_finish: false,
                     price: None,
                 });
+            }
+            if quote.ability.costs.as_ref().is_some_and(|cost| cost.announced_x_objects) {
+                let id = object_payment::slot_name(CostSlotId(0));
+                let mut lane = offer.choices.iter().find(|s| s.id == id).cloned()
+                    .ok_or_else(|| reject("Missing variable object price"))?;
+                let count = terms.announced_x.and_then(|n| u16::try_from(n).ok())
+                    .ok_or_else(|| reject("Missing bounded X payment"))?;
+                let selected = choice_values(prefix, &id);
+                if count > lane.max || selected.len() > usize::from(count)
+                    || selected.iter().any(|v| !lane.options.contains(v))
+                    || selected.iter().enumerate().any(|(i, v)| selected[..i].contains(v))
+                {
+                    return Err(reject("Object price is outside the announced X domain"));
+                }
+                lane.min = count;
+                lane.max = count;
+                modal_updates.push(QuoteDomainUpdate::constrained(&lane));
+                if selected.len() < usize::from(count) {
+                    required.push(lane);
+                }
             }
             let complete = required.is_empty();
             if choice_values(prefix, declaration::KICKER_SLOT).is_empty() {
@@ -1712,7 +1904,7 @@ pub(crate) fn quote_payment(
                     catalog,
                     &fuel,
                     terms,
-                    addon_target_ceiling(&frame, target_context, quote.ability)?,
+                    addon_target_ceiling(&frame, target_context, quote.ability.as_ref())?,
                 )?;
                 if terms
                     .addon
@@ -1730,6 +1922,31 @@ pub(crate) fn quote_payment(
                         options: slot_choice.options.clone(),
                     },
                 });
+                if let Some(slot) = quote.ability.costs.as_ref().and_then(CostSpec::squad_discard_slot) {
+                    let mut cards = object_payment::squad_discard_slot(&frame, *actor, *source, slot)?;
+                    let selected = choice_values(prefix, &cards.id);
+                    let count = terms.addon.map_or(0, |declared| declared.repetitions);
+                    if count > u32::from(cards.max) || selected.len() > count as usize
+                        || selected.iter().enumerate().any(|(i, value)|
+                            !cards.options.contains(value) || selected[..i].contains(value))
+                    {
+                        return Err(reject("squad discard choices differ from the declared payment count"));
+                    }
+                    if !cards.options.is_empty() {
+                        cards.min = count as u16;
+                        cards.max = count as u16;
+                        updates.push(QuoteDomainUpdate {
+                            slot: cards.id.clone(),
+                            domain: QuotedSlotDomain::Constrained {
+                                min:cards.min, max:cards.max, options:cards.options.clone(),
+                            },
+                        });
+                        if selected.len() < count as usize {
+                            required.push(cards);
+                            complete = false;
+                        }
+                    }
+                }
                 if terms.addon.is_none() {
                     required.push(slot_choice);
                     complete = false;
@@ -1741,13 +1958,46 @@ pub(crate) fn quote_payment(
             let splice_complete = splice_plan.missing_slots.is_empty();
             required.extend(splice_plan.missing_slots);
             let complete = complete && splice_complete;
+            // Quote the same declared target set used to freeze the total cost at cast.
+            let quote = if complete {
+                let (_, mut targets, _) = modal_targets::declare_ability_targets_with_entwine(
+                    state,
+                    catalog,
+                    &frame,
+                    target_context,
+                    quote.ability.as_ref(),
+                    terms.addon.as_slice(),
+                    terms.entwine_paid,
+                    prefix,
+                )?;
+                targets.extend(splice_plan.extra_targets.iter().cloned());
+                if targets.is_empty() {
+                    quote
+                } else {
+                    let route = quote.path.offered_route();
+                    cast_quotes_with_targets(
+                        state, catalog, player, context, card, printed, &targets,
+                    )?
+                    .into_iter()
+                    .find(|candidate| {
+                        candidate.ability.id == *ability && candidate.path.offered_route() == route
+                    })
+                    .ok_or_else(|| reject("Spell is no longer available"))?
+                }
+            } else {
+                quote
+            };
+            let mut extra_mana = splice_plan.extra_mana;
+            if let Some(mana) = object_payment::additional_mana(quote.ability.costs.as_ref(), prefix)? {
+                extra_mana.push(mana);
+            }
             let mut result = spell_payment(
                 state,
                 player,
                 catalog,
                 terms.checked_discounted_price_with_extra_mana(
                     &quote,
-                    &splice_plan.extra_mana,
+                    &extra_mana,
                     &modifier_plan.discount,
                 )?,
                 quote.spend_scope,
@@ -1784,7 +2034,7 @@ pub(crate) fn quote_payment(
                     price: None,
                 });
             }
-            let modal = modal_targets::modal_quote(
+            let mut modal = modal_targets::modal_quote(
                 state,
                 catalog,
                 TargetContext::announcing(*actor, *source),
@@ -1804,8 +2054,22 @@ pub(crate) fn quote_payment(
                     price: None,
                 });
             }
-            let complete = required.is_empty();
+            if entry.costs.as_ref().is_some_and(|price| price.loyalty_x) && !entry.target_groups.is_empty() {
+                let groups = grouped_targets::quote_groups(
+                    &CharacteristicRead::new(state,catalog), TargetContext::announcing(*actor,*source),
+                    None, &entry.target_groups, &[], prefix,
+                )?;
+                modal.complete &= groups.complete;
+                required.extend(groups.next);
+                modal.updates.extend(groups.updates);
+            }
+            let complete = required.is_empty() && modal.complete;
             let fuel = funding::discover(state, catalog, player)?;
+            narrow_announced_mana_value_targets(
+                &CharacteristicRead::new(state, catalog),
+                TargetContext::announcing(*actor, *source),
+                entry, prefix, &mut required, &mut modal.updates,
+            )?;
             let mut result = activation::quote_stack_payment(
                 state, player, catalog, card, spec, &fuel, offer, prefix, required, complete,
             )?;
@@ -1840,6 +2104,8 @@ pub fn requires_declaration_quote(offer: &Offer) -> bool {
             || object_payment::is_modifier_slot(&slot.id)
             || activation::is_crew_slot(&slot.id)
             || activation::is_saddle_slot(&slot.id)
+            || slot.id == activation::WATERBEND_SLOT
+            || activation::is_storage_slot(&slot.id)
             || slot.id.starts_with("restrict_")
     }) || offer
         .choices
@@ -1869,6 +2135,10 @@ pub fn offer_quote_dependencies(offer: &Offer) -> Vec<(String, Vec<String>)> {
                     if lane.id == selector.id {
                         return false;
                     }
+                    if selector.id == activation::WATERBEND_SLOT { return is_payment(&lane.id); }
+                    if activation::is_storage_slot(&selector.id) {
+                        return activation::is_storage_slot(&lane.id);
+                    }
                     match role {
                         Some(DeclarationSlot::Mode) => {
                             modal_targets::mode_slot_parts(&lane.id).is_some()
@@ -1879,6 +2149,7 @@ pub fn offer_quote_dependencies(offer: &Offer) -> Vec<(String, Vec<String>)> {
                         }
                         Some(DeclarationSlot::Addon(_)) => {
                             is_payment(&lane.id)
+                                || (object_payment::is_slot(&lane.id) && lane.min == 0)
                                 || matches!(
                                     declaration_slot(&lane.id),
                                     Some(
@@ -1890,6 +2161,11 @@ pub fn offer_quote_dependencies(offer: &Offer) -> Vec<(String, Vec<String>)> {
                         }
                         Some(DeclarationSlot::X) => {
                             is_payment(&lane.id)
+                                || (object_payment::is_slot(&lane.id) && lane.min != lane.max)
+                                || matches!(declaration_slot(&lane.id), Some(DeclarationSlot::TargetGroup(_)))
+                                || target_index(&lane.id).is_some()
+                                || mode_target_index(&lane.id).is_some()
+                                || matches!(declaration_slot(&lane.id), Some(DeclarationSlot::TargetGroup(_)))
                                 || matches!(
                                     declaration_slot(&lane.id),
                                     Some(DeclarationSlot::Addon(_))
@@ -2082,6 +2358,24 @@ mod announced_x_life_tests {
             in_main_phase: true,
             stack_is_empty: true,
         }
+    }
+
+    #[test]
+    fn permanent_gift_requires_one_live_opponent_or_no_promise() {
+        use crate::game::artifacts::cost::{GiftCostSpec, GiftKind};
+        let cost = CostSpec { gift: Some(GiftCostSpec { kind: GiftKind::Octopus }), ..Default::default() };
+        let actor = SeatId(0);
+        let seats = || [actor, SeatId(1), SeatId(2)].into_iter();
+        let choices = gift_options(actor, seats());
+        assert_eq!(choices.len(), 2);
+        let values: Vec<_> = choices.into_iter().map(|(_, option)| option).collect();
+        assert_eq!(promised_opponent(actor, seats(), Some(&cost), &[]).unwrap(), None);
+        assert_eq!(promised_opponent(actor, seats(), Some(&cost), &values[1..]).unwrap(), Some(SeatId(2)));
+        assert!(promised_opponent(actor, seats(), Some(&cost), &values).is_err());
+        assert!(promised_opponent(actor, seats(), None, &values[..1]).is_err());
+        assert!(promised_opponent(actor, seats().take(2), Some(&cost), &values[1..]).is_err());
+        assert!(promised_opponent(actor, seats(), Some(&cost),
+            &[ChoiceValue::Option { id: "opponent_0".into() }]).is_err());
     }
 
     fn selection_with_x(x: u32) -> Selection {

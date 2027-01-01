@@ -87,12 +87,45 @@ pub(super) struct GroupQuote {
     pub complete: bool,
 }
 
+fn live_verse_bound(frame: &CharacteristicRead<'_>, context: TargetContext) -> Result<u16,Error> {
+    let source = context.source.ok_or_else(|| invalid("verse activation lacks a source"))?;
+    let card = frame.state().object(source).map_err(|_| invalid("stale verse source"))?;
+    if card.zone != Zone::Battlefield || card.phased_out || card.controller != context.actor {
+        return Err(invalid("verse activation needs a controlled battlefield source"));
+    }
+    Ok(u16::try_from(card.counters.get("verse").copied().unwrap_or(0)).unwrap_or(u16::MAX))
+}
+
+fn live_group_bounds(
+    frame: &CharacteristicRead<'_>, context: TargetContext, trigger: Option<&Trigger>, group: &TargetGroup,
+    addons: &[DeclaredAddon], announced_x: Option<u32>,
+) -> Result<Option<(u16,u16)>,Error> {
+    if group.count == TargetCount::OpponentsAttackedThisTurn {
+        return Ok(Some((0,attack_bound(frame,trigger)?)));
+    }
+    if group.count == TargetCount::UpToSourceVerse {
+        if announced_x.is_some() || has_division(group) {
+            return Err(invalid("verse targets cannot use announced X or allocation"));
+        }
+        return Ok(Some((0, live_verse_bound(frame,context)?)));
+    }
+    division_group_bounds(group, addons, announced_x)
+}
+
+fn attack_bound(frame: &CharacteristicRead<'_>, trigger: Option<&Trigger>) -> Result<u16, Error> {
+    let trigger = trigger.ok_or_else(|| invalid("Attack limit requires its triggering occurrence"))?;
+    crate::game::events::attack_target_limit(frame.state(), trigger.controller, trigger.cause)
+}
+
+
+
 fn group_bounds(count: TargetCount, addons: &[DeclaredAddon]) -> Result<Option<(u16, u16)>, Error> {
     match count {
+        TargetCount::OpponentsAttackedThisTurn => Ok(None),
         TargetCount::Fixed(count) => Ok(Some((count, count))),
         TargetCount::UpTo(maximum) => Ok(Some((0, maximum))),
         TargetCount::Range { minimum, maximum } => Ok(Some((minimum, maximum))),
-        TargetCount::AnnouncedX { .. } | TargetCount::AnyNumber { .. } => Ok(None),
+        TargetCount::UpToSourceVerse | TargetCount::AnnouncedX { .. } | TargetCount::AnyNumber { .. } => Ok(None),
         TargetCount::PaidAddon { slot, base } => {
             let Some(addon) = addons.iter().find(|addon| addon.slot == slot) else {
                 return Ok(None);
@@ -157,7 +190,8 @@ fn division_group_bounds(
 fn group_floor(count: TargetCount) -> u16 {
     match count {
         TargetCount::Fixed(count) => count,
-        TargetCount::UpTo(_) => 0,
+        TargetCount::OpponentsAttackedThisTurn => 0,
+        TargetCount::UpTo(_) | TargetCount::UpToSourceVerse => 0,
         TargetCount::Range { minimum, .. }
         | TargetCount::AnnouncedX { minimum, .. }
         | TargetCount::AnyNumber { minimum } => minimum,
@@ -312,7 +346,7 @@ fn resolved_division(
     let Some(total) = resolve_division_total(&spec.total, announced_x)? else {
         return Ok(None);
     };
-    if total == 0 {
+    if total == 0 && !group.optional_combat_x_split() {
         return Err(invalid("A division requires a positive total"));
     }
     Ok(Some(ResolvedDivision {
@@ -765,15 +799,20 @@ pub(super) fn group_slots(
             capacity(frame.state(), group, &options)
         };
         let maximum = match group.count {
+            TargetCount::OpponentsAttackedThisTurn => attack_bound(frame,trigger)?.min(group_capacity),
             TargetCount::Fixed(count) => count.min(group_capacity),
+            TargetCount::UpToSourceVerse => live_verse_bound(frame, context)?.min(group_capacity),
             TargetCount::UpTo(maximum) => maximum.min(group_capacity),
             TargetCount::Range { maximum, .. } => maximum.min(group_capacity),
+            TargetCount::AnyNumber { .. } if group.optional_combat_x_split() => group_capacity,
             TargetCount::AnyNumber { .. } if has_division(group) => {
                 let Some((_, bound)) = division_group_bounds(group, &[], None)? else {
                     return Ok(None);
                 };
                 bound.min(group_capacity)
             }
+            TargetCount::AnnouncedX { minimum: 0, coefficient: 1, .. }
+                if groups.len() == 1 && !has_division(group) => group_capacity,
             TargetCount::AnnouncedX { .. } | TargetCount::AnyNumber { .. } => return Ok(None),
             TargetCount::PaidAddon { .. } => group_capacity,
         };
@@ -801,7 +840,13 @@ pub(super) fn group_slots(
         slots.push(targets_choice(group.id, minimum, maximum, &options));
         if has_division(group) {
             let Some(division) = resolved_division(group, None)? else {
-                // Announced-X divisions cannot be offered until X is declared.
+                if group.optional_combat_x_split() && groups.len() == 1 {
+                    // Reserve slots in the parent envelope. quote_groups constrains
+                    // the range to the paid X and the selected creatures.
+                    slots.extend((0..maximum).map(|occurrence|
+                        share_choice(group.id, occurrence, 1, u32::MAX, false)));
+                    continue;
+                }
                 return Ok(None);
             };
             if division.total < division.min_per_target {
@@ -943,7 +988,7 @@ pub(super) fn quote_groups(
     let mut all_chosen: Vec<Target> = Vec::new();
     for (group_idx, group) in groups.iter().enumerate() {
         let Some((minimum, authored_maximum)) =
-            division_group_bounds(group, addons, announced_x)?
+            live_group_bounds(frame, context, trigger, group, addons, announced_x)?
         else {
             if !choice_values(selection, &target_slot(group.id)).is_empty() {
                 return Err(invalid(
@@ -956,6 +1001,13 @@ pub(super) fn quote_groups(
             }
             quote.complete = false;
             incomplete_groups.insert(group.id);
+            if group.optional_combat_x_split() {
+                shares_in(group, false, 1, 0, selection)?;
+                let options = group_candidates(frame, context, trigger, &group.requirement)?;
+                for slot in 0..capacity(frame.state(), group, &options) {
+                    quote.updates.push(QuoteDomainUpdate::inactive(share_slot(group.id, slot)));
+                }
+            }
             quote
                 .updates
                 .push(QuoteDomainUpdate::inactive(target_slot(group.id)));
@@ -1137,8 +1189,10 @@ pub(super) fn quote_groups(
             TargetCount::Fixed(count) => count,
             TargetCount::UpTo(maximum) => maximum,
             TargetCount::Range { maximum, .. } => maximum,
+            TargetCount::AnyNumber { .. } if group.optional_combat_x_split() => group_capacity,
             TargetCount::AnyNumber { .. } if has_division(group) => authored_maximum,
-            TargetCount::PaidAddon { .. }
+            TargetCount::OpponentsAttackedThisTurn |
+            TargetCount::UpToSourceVerse | TargetCount::PaidAddon { .. }
             | TargetCount::AnnouncedX { .. }
             | TargetCount::AnyNumber { .. } => {
                 if group.division_spec.is_some() {
@@ -1172,6 +1226,9 @@ pub(super) fn quote_groups(
                 quote.next.push(slot);
             }
         }
+        if count == 0 && (group.optional_damage_split().is_some() || group.optional_combat_x_split()) {
+            continue;
+        }
         if missing != 0 || remaining != 0 {
             quote.complete = false;
         }
@@ -1204,7 +1261,7 @@ pub(super) fn announce_groups(
     let mut chosen_by_group: Vec<(TargetGroupId, Vec<Target>)> = Vec::new();
     let mut globally_locked = BTreeSet::new();
     for group in groups {
-        let (minimum, maximum) = division_group_bounds(group, addons, announced_x)?
+        let (minimum, maximum) = live_group_bounds(frame, context, trigger, group, addons, announced_x)?
             .ok_or_else(|| {
                 invalid(if has_division(group) {
                     "Division requires its announced X value"
@@ -1324,7 +1381,9 @@ pub(super) fn announce_groups(
                         .ok_or_else(|| invalid("Missing one exact divided share"))
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            validate_division_allocation(&legal, minimum, maximum, division, &allocations)?;
+            if !allocations.is_empty() || (group.optional_damage_split().is_none() && !group.optional_combat_x_split()) {
+                validate_division_allocation(&legal, minimum, maximum, division, &allocations)?;
+            }
             let _ = division.kind;
             result
                 .shares
@@ -1428,8 +1487,11 @@ pub(super) fn validate_locked_groups_with_x(
         if previous.is_some_and(|id| id >= scoped.group) {
             return Err(invalid("Target groups do not follow authored order"));
         }
-        let (minimum, maximum) = division_group_bounds(group, addons, announced_x)?
-            .ok_or_else(|| {
+        // Restoration validates the cap against the trigger receipt in scheduler::continuation.
+        let bounds = if group.count == TargetCount::OpponentsAttackedThisTurn {
+            Some((0, scoped.count))
+        } else { division_group_bounds(group, addons, announced_x)? };
+        let (minimum, maximum) = bounds.ok_or_else(|| {
                 invalid(if has_division(group) {
                     "Saved division_spec requires its announced X value"
                 } else if matches!(group.count, TargetCount::AnnouncedX { .. }) {
@@ -1559,7 +1621,9 @@ pub(super) fn validate_locked_groups_with_x(
                     })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            validate_division_allocation(scoped_targets, minimum, maximum, division, &alloc)?;
+            if !alloc.is_empty() || (group.optional_damage_split().is_none() && !group.optional_combat_x_split()) {
+                validate_division_allocation(scoped_targets, minimum, maximum, division, &alloc)?;
+            }
         }
     }
     if target_start != targets.len() || ordered_shares.next().is_some() {
@@ -2193,6 +2257,23 @@ mod tests {
             }
         };
 
+        let combat = TargetGroup {
+            requirement: TargetRequirement::Object {
+                predicate: crate::game::artifacts::ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                    combat_state: Some(crate::game::artifacts::CombatStateFilter::Attacking),
+                    ..Default::default()
+                },
+            },
+            ..make_any_div(0, TargetDivisionTotal::AnnouncedX { increment: 0, double_from: None }, 1)
+        };
+        let empty = [DeclaredTargetGroup { group: combat.id, count: 0, controllers: vec![] }];
+        for x in [0, 3] {
+            assert_eq!(division_group_bounds(&combat, &[], Some(x)).unwrap(), Some((0, x as u16)));
+            assert!(validate_locked_groups_with_x(std::slice::from_ref(&combat), &empty, &[], &[], &[], Some(x)).is_ok());
+        }
+        assert!(validate_locked_groups_with_x(&[combat], &empty, &[], &[], &[], None).is_err());
+
         // Fixed(5) with min_per_target=1 bounds AnyNumber to 5; min_per_target=2 bounds to 2.
         let g1 = make_any_div(0, TargetDivisionTotal::Fixed(5), 1);
         assert_eq!(division_group_bounds(&g1, &[], None).unwrap(), Some((0, 5)));
@@ -2282,6 +2363,16 @@ mod tests {
         assert!(
             validate_locked_groups_with_x(&[g1.clone()], &empty_decl, &[], &[], &[], None).is_err()
         );
+        let bounded = TargetGroup {
+            count: TargetCount::Range { minimum: 0, maximum: 5 },
+            ..g1.clone()
+        };
+        assert!(validate_locked_groups_with_x(
+            &[bounded.clone()], &empty_decl, &[], &[], &[], None
+        ).is_ok());
+        assert!(validate_locked_groups_with_x(
+            &[bounded], &empty_decl, &[], &[], &ok_shares, None
+        ).is_err());
         let zero_shares = [
             DamageShare {
                 group: TargetGroupId(0),

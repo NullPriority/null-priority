@@ -55,6 +55,7 @@ pub enum DepartureCause {
 #[serde(tag = "kind", content = "operand", rename_all = "snake_case")]
 pub enum QuantityDemand {
     SourceStat(EffectiveStat),
+    DestroyedTargetManaValue,
     AttachedQuery(QueryQuantity),
 }
 
@@ -115,6 +116,10 @@ pub struct DepartureFacts {
     pub counters_before: Option<BTreeMap<String, u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified_before: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tapped_before_return: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ordinary_squad_source: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -501,6 +506,15 @@ impl CapturedDeparture {
                 continue;
             }
             let value = match query {
+                QuantityDemand::DestroyedTargetManaValue => {
+                    if before.origin != Zone::Battlefield || cause != DepartureCause::Move {
+                        return Err(EventError::Invalid("target mana value needs a battlefield departure"));
+                    }
+                    let amount = crate::game::layers::predicates::mana_value_of(state, catalog, source)
+                        .map_err(EventError::Dependency)?
+                        .ok_or(EventError::Invalid("destroy target lacks a mana value"))?;
+                    Some(i32::try_from(amount).map_err(|_| EventError::Invalid("target mana value overflow"))?)
+                }
                 QuantityDemand::SourceStat(stat) => {
                     if let Some(facts) = &full {
                         match stat {
@@ -554,6 +568,18 @@ impl CapturedDeparture {
                     || enchanted_by_controller_aura
                     || card.counters.values().any(|&count| count > 0))
         });
+        let tapped_before_return = (demand.effective && matches!(
+            &cause,
+            DepartureCause::SelectedPaidCost {
+                operation: PaidDepartureKind::ReturnToOwnerHand, ..
+            }
+        )).then_some(card.tapped);
+        let ordinary_squad_source = demand.effective && before.origin == Zone::Battlefield
+            && before.is_physical_card() && !card.face_down
+            && card.face_state() == crate::game::state::FaceState::Front
+            && state.copied_token_form(source).is_none() && state.synthetic_token_form(source).is_none()
+            && catalog.card(&before.definition).is_some_and(|def| def.abilities.iter().any(|ability|
+                ability.costs.as_ref().and_then(|cost| cost.squad_discard_slot()).is_some()));
         Ok(Self {
             before,
             cause,
@@ -565,6 +591,8 @@ impl CapturedDeparture {
                 quantities,
                 counters_before,
                 modified_before,
+                tapped_before_return,
+                ordinary_squad_source,
             },
         })
     }
@@ -751,6 +779,16 @@ impl DepartureHistory {
         };
         Ok(row)
     }
+    /// Use the private ledger, never expose a hand reference in the public event.
+    pub(super) fn discard_member(&self, event: EventId) -> Option<&DepartureReceipt> {
+        let mut rows = self.0.iter().filter_map(|row| match row {
+            DepartureRow::Committed(receipt) if receipt.event == event => Some(receipt),
+            _ => None,
+        });
+        let row = rows.next()?;
+        rows.next().is_none().then_some(row)
+    }
+
     pub fn at_event(&self, reference: ObjectRef, event: EventId) -> Option<&DepartureReceipt> {
         self.get(reference).filter(|receipt| receipt.event == event)
     }
@@ -868,6 +906,36 @@ pub fn paid_departure<'a>(
         .paid(reference, event, payer, ability, slot, kind)
 }
 
+/// Match the private payment to this exact casting window. The random
+/// object is never an input choice or part of another player's offer.
+pub(crate) fn validate_random_spell_discard(
+    state: &State,
+    spell: ObjectRef,
+    payer: SeatId,
+    ability: &str,
+    cast: EventId,
+) -> Result<(), EventError> {
+    let arrival = super::journal(state).iter().rev().find(|row| {
+        row.id < cast && matches!(row.kind,
+            EventKind::ZoneChanged { to: Some(object), destination: Zone::Stack, .. }
+            if object == spell)
+    }).ok_or(EventError::Invalid("random discard lacks the exact spell arrival"))?;
+    let count = state.events.departures.0.iter().filter(|row| {
+        let DepartureRow::Committed(receipt) = row else { return false };
+        receipt.event > arrival.id && receipt.event < cast
+            && receipt.before.owner == payer && receipt.before.origin == Zone::Hand
+            && receipt.before.object.id != spell.id
+            && matches!(&receipt.cause, DepartureCause::SelectedPaidCost {
+                payer: actor, ability: program, cost_slot: CostSlotId::RANDOM_DISCARD,
+                occurrence: 0, operation: PaidDepartureKind::Discard,
+            } if *actor == payer && program == ability)
+    }).count();
+    if count != 1 {
+        return Err(EventError::Invalid("random spell discard lacks one committed hand payment"));
+    }
+    Ok(())
+}
+
 pub fn paid_selected_departure<'a>(
     state: &'a State, reference:ObjectRef, event:EventId, payer:SeatId,
     ability:&str, slot:CostSlotId, occurrence:u16, kind:PaidDepartureKind,
@@ -931,16 +999,16 @@ pub(super) fn capture_batch(
             let read_ref = read.get_or_insert_with(|| {
                 crate::game::layers::CharacteristicRead::new(state, catalog)
             });
-            let needs_modular_counters =
+            let needs_departure_counters =
                 super::occurrences::source_programs(read_ref, catalog, card)?.is_some_and(
                     |(definition, programs)| {
                         definition.keywords.contains(&Keyword::Modular)
                             || programs.iter().any(|ability| {
-                                instructions_use_modular_transfer(&ability.instructions)
+                                instructions_use_departure_counters(&ability.instructions)
                             })
                     },
                 );
-            if needs_modular_counters {
+            if needs_departure_counters {
                 ensure_demand(&mut requests, departure.object).counters = true;
             }
         }
@@ -953,7 +1021,9 @@ pub(super) fn capture_batch(
                 .as_deref()
                 .and_then(|id| catalog.ability(id))
             {
+                note_defended_cohort(state, &mut requests, &refs, entry.trigger_context, ability);
                 capture_mentor_power(&mut requests, &refs, entry.object.source, ability);
+                capture_comparison_power(&mut requests, &refs, entry.trigger_context, ability);
                 if let Some(remaining) = ability.instructions.get(entry.instruction..) {
                     if matches!(remaining, [Operation::Station])
                         && let Some(paid) = &entry.paid_cost
@@ -986,7 +1056,9 @@ pub(super) fn capture_batch(
         {
             note_attack(&mut requests, &refs, waiting.context);
             if let Some(ability) = catalog.ability(&waiting.ability) {
+                note_defended_cohort(state, &mut requests, &refs, waiting.context, ability);
                 capture_mentor_power(&mut requests, &refs, waiting.source, ability);
+                capture_comparison_power(&mut requests, &refs, waiting.context, ability);
                 capture_event_object_lki(
                     state,
                     &mut requests,
@@ -1029,6 +1101,27 @@ fn ensure_demand(
         .entry(subject)
         .or_insert_with(|| (DepartureCause::Move, DepartureDemand::default()))
         .1
+}
+
+fn note_defended_cohort(
+    state: &State,
+    requests: &mut DepartureRequests,
+    refs: &std::collections::BTreeSet<ObjectRef>,
+    context: super::TriggerContext,
+    ability: &crate::game::artifacts::AbilityDefinition,
+) {
+    if !super::occurrences::tracks_defended_attack(ability) {
+        return;
+    }
+    let super::TriggerContext::Attack { declaration, .. } = context else { return };
+    let Some(EventKind::Combat(CombatEvent::AttackersDeclared { declaration: Some(decl), .. })) =
+        super::event_at(state, declaration).map(|row| &row.kind)
+    else { return };
+    for row in &decl.members {
+        if refs.contains(&row.facts.reference) {
+            ensure_demand(requests, row.facts.reference).attack_declaration = Some(declaration);
+        }
+    }
 }
 
 fn note_attack(
@@ -1074,6 +1167,26 @@ fn capture_station_creature(
         && refs.contains(&tap.object)
     {
         ensure_demand(requests, tap.object).effective = true;
+    }
+}
+
+fn capture_comparison_power(
+    requests: &mut DepartureRequests,
+    refs: &std::collections::BTreeSet<ObjectRef>,
+    context: super::TriggerContext,
+    ability: &crate::game::artifacts::AbilityDefinition,
+) {
+    if let super::TriggerContext::SubscribedZone { subject, .. } = context
+        && refs.contains(&subject)
+        && let crate::game::artifacts::AbilityKind::Triggered { event } = &ability.kind
+        && event.subscriptions().iter().any(|subscription| matches!(
+            subscription.intervening,
+            Some(super::InterveningCondition::EntryComparison {
+                comparison: super::EntryComparison::OtherGreaterPower,
+            })
+        ))
+    {
+        ensure_demand(requests, subject).effective = true;
     }
 }
 
@@ -1137,6 +1250,7 @@ fn instructions_use_event_object_departure(instructions: &[Operation]) -> bool {
             .amount_operands()
             .any(amount_uses_event_object_departure)
             || match operation {
+                Operation::EntrantPower { .. } => true,
                 Operation::OptionalControlled { optional } => {
                     instructions_use_event_object_departure(&optional.body)
                 }
@@ -1181,6 +1295,21 @@ fn capture_event_object_lki(
     let Some(subject) = trigger_context_event_subject(state, context) else {
         return;
     };
+    if refs.contains(&subject)
+        && matches!(context, super::TriggerContext::Entry { .. } | super::TriggerContext::SubscribedZone { .. })
+        && instructions.iter().any(|op| matches!(op, Operation::LifeBatch { batch }
+            if batch.losers == crate::game::artifacts::RecipientRef::OccurrenceController))
+    {
+        let _ = ensure_demand(requests, subject);
+    }
+    if refs.contains(&subject) && instructions.iter().any(|op| matches!(op, Operation::DamageFromOccurrence { .. })) {
+        ensure_demand(requests, subject).damage = true;
+    }
+    if refs.contains(&subject) && matches!(context, super::TriggerContext::Attack { .. })
+        && matches!(instructions, [Operation::AttackerDamageEachOpponent { .. }])
+    {
+        ensure_demand(requests, subject).damage = true;
+    }
     if refs.contains(&subject) && instructions_use_event_object_departure(instructions) {
         ensure_demand(requests, subject).effective = true;
     }
@@ -1204,20 +1333,20 @@ fn capture_event_object_lki(
     }
 }
 
-fn instructions_use_modular_transfer(instructions: &[Operation]) -> bool {
+fn instructions_use_departure_counters(instructions: &[Operation]) -> bool {
     instructions.iter().any(|operation| match operation {
-        Operation::OfferModularCounterTransfer { .. } => true,
+        Operation::OfferModularCounterTransfer { .. } | Operation::PlaceSourceDepartureCounters { .. } => true,
         Operation::OptionalControlled { optional } => {
-            instructions_use_modular_transfer(&optional.body)
+            instructions_use_departure_counters(&optional.body)
         }
-        Operation::Sequence { body } => instructions_use_modular_transfer(body),
+        Operation::Sequence { body } => instructions_use_departure_counters(body),
         Operation::Conditional {
             then_body,
             else_body,
             ..
         } => {
-            instructions_use_modular_transfer(then_body)
-                || instructions_use_modular_transfer(else_body)
+            instructions_use_departure_counters(then_body)
+                || instructions_use_departure_counters(else_body)
         }
         _ => false,
     })
@@ -1232,13 +1361,24 @@ fn add_program_demands<'a>(
 ) {
     for operation in instructions {
         if let Some(source) = source.filter(|reference| refs.contains(reference)) {
+            if matches!(operation, Operation::CreateTokenCopy {
+                amount: AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount),
+                origin: crate::game::artifacts::instruction::CopySpecOrigin::Source, ..
+            }) {
+                ensure_demand(requests, source).effective = true;
+            }
             if operation.uses_damage_source() {
                 ensure_demand(requests, source).damage = true;
             }
-            if matches!(operation, Operation::AddOneMana) {
+            if operation.uses_source_power_damage()
+                || matches!(operation, Operation::AddOneMana | Operation::EntrantPower { effect: crate::game::artifacts::instruction::EntrantPowerEffect::CounterOnEntrantIfLessOtherwiseSource, } | Operation::OfferManaForOpponentsIslands | Operation::Explore
+                    | Operation::Library {
+                        instruction: crate::game::artifacts::library::LibraryInstruction::Explore { target: None }
+                    })
+            {
                 ensure_demand(requests, source).effective = true;
             }
-            if matches!(operation, Operation::OfferModularCounterTransfer { .. }) {
+            if matches!(operation, Operation::OfferModularCounterTransfer { .. } | Operation::PlaceSourceDepartureCounters { .. }) {
                 ensure_demand(requests, source).counters = true;
             }
             for expression in operation.amount_operands() {
@@ -1366,7 +1506,13 @@ pub(crate) fn capture_elimination_departures(
         .map(|card| ZoneDeparture::from_card(card, None))
         .collect();
     let before = capture_zone_before(state, catalog, &prior)?;
-    let mut captures = capture_batch(state, catalog, &prior, BTreeMap::new())?;
+    let mut requests = BTreeMap::new();
+    if before.needs_departure_counters() {
+        for departure in &prior {
+            ensure_demand(&mut requests, departure.object).counters = true;
+        }
+    }
+    let mut captures = capture_batch(state, catalog, &prior, requests)?;
     for capture in captures.values_mut() {
         capture.cause = DepartureCause::EliminatedOwner {
             seat: capture.before.owner,

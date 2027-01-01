@@ -166,6 +166,9 @@ pub(crate) fn lower_search_library(
     };
 
     match destination {
+        LibrarySearchDestination::FirstTappedRestHand
+        | LibrarySearchDestination::FirstTwoTappedRestHand
+        | LibrarySearchDestination::FirstHandRestGraveyard => return Ok(None),
         LibrarySearchDestination::LibraryTop | LibrarySearchDestination::LibraryThird => {
             if shuffle_after != Some(false) || !shuffle_before_placement {
                 return Ok(None);

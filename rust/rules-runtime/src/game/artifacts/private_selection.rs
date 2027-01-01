@@ -34,11 +34,72 @@ pub enum LibrarySearchDestination {
     Exile,
     LibraryTop,
     LibraryThird,
+    FirstTappedRestHand,
+    FirstTwoTappedRestHand,
+    FirstHandRestGraveyard,
 }
 
 impl LibrarySearchDestination {
+    pub(crate) const fn is_split(self) -> bool {
+        matches!(self, Self::FirstTappedRestHand | Self::FirstTwoTappedRestHand | Self::FirstHandRestGraveyard)
+    }
+
+    pub(crate) const fn for_ordinal(self, ordinal: usize) -> Self {
+        match (self, ordinal) {
+            (Self::FirstTappedRestHand, 0) | (Self::FirstTwoTappedRestHand, 0 | 1) => Self::BattlefieldTapped,
+            (Self::FirstTappedRestHand | Self::FirstTwoTappedRestHand, _) | (Self::FirstHandRestGraveyard, 0) => Self::Hand,
+            (Self::FirstHandRestGraveyard, _) => Self::Graveyard,
+            _ => self,
+        }
+    }
+
+    fn valid_split(self, filter: &LibraryCardFilter, max: u16, reveal: bool) -> bool {
+        let basic = LibraryCardFilter {
+            types_all: vec![CardType::Land],
+            supertypes_all: vec!["basic".into()],
+            ..Default::default()
+        };
+        let forest = LibraryCardFilter {
+            types_all: vec![CardType::Land],
+            subtypes_any: vec!["forest".into()],
+            ..Default::default()
+        };
+        let basic_forest = LibraryCardFilter {
+            supertypes_all: vec!["basic".into()],
+            ..forest.clone()
+        };
+        let basic_or_gate = LibraryCardFilter {
+            any_of: vec![basic.clone(), LibraryCardFilter {
+                types_all: vec![CardType::Land],
+                subtypes_any: vec!["gate".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let creature = LibraryCardFilter {
+            types_all: vec![CardType::Creature],
+            ..Default::default()
+        };
+        match self {
+            Self::FirstTappedRestHand => reveal && match max {
+                2 => filter == &forest || filter == &basic_forest || filter == &basic_or_gate,
+                3 => filter == &basic_forest,
+                _ => false,
+            },
+            Self::FirstTwoTappedRestHand => max == 3 && reveal && filter == &basic,
+            Self::FirstHandRestGraveyard => max == 2 && if reveal {
+                filter == &basic || filter == &creature
+            } else {
+                filter == &LibraryCardFilter::default()
+            },
+            _ => false,
+        }
+    }
+
     pub(crate) const fn zone(self) -> Zone {
         match self {
+            Self::FirstTappedRestHand | Self::FirstTwoTappedRestHand | Self::FirstHandRestGraveyard =>
+                panic!("split destination requires a selected ordinal"),
             Self::Hand => Zone::Hand,
             Self::Battlefield | Self::BattlefieldTapped => Zone::Battlefield,
             Self::Graveyard => Zone::Graveyard,
@@ -56,10 +117,103 @@ impl LibrarySearchDestination {
     }
 }
 
+/// Search-specific restrictions, disallowed in targeted searches and nested filters.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LibrarySearchRule {
+    DistinctCreatures,
+    DistinctAuras,
+    DistinctDragonsExcept { name: String },
+    DistinctBasicLandsOrTowns,
+    CreaturePowerAtMostTwo,
+    CreatureToughnessAtMostTwo,
+    CreaturePowerOrToughnessAtLeastSix,
+    ManaArtifactOrBasicLand,
+    LandTappedOtherwiseCreatureToHand,
+    BasicPlainsTappedIfBehind,
+    SmallArtifactToBattlefield,
+}
+
+impl LibrarySearchRule {
+    /// Emit the single closed combination of filter, capacity and reveal policy.
+    /// Admission reconstructs it so changing any sibling field fails closed.
+    pub fn selection(&self) -> LibrarySelection {
+        use LibrarySearchDestination::{BattlefieldTapped, Hand};
+        let mut filter = LibraryCardFilter {
+            search_rule: Some(self.clone()),
+            ..Default::default()
+        };
+        let (max_count, destination) = match self {
+            Self::DistinctCreatures => {
+                filter.types_all.push(CardType::Creature);
+                (2, Hand)
+            }
+            Self::DistinctAuras => {
+                filter.types_all.push(CardType::Enchantment);
+                filter.subtypes_any.push("aura".into());
+                (3, Hand)
+            }
+            Self::DistinctDragonsExcept { .. } => {
+                filter.subtypes_any.push("dragon".into());
+                (5, Hand)
+            }
+            Self::DistinctBasicLandsOrTowns => {
+                filter.any_of = vec![
+                    LibraryCardFilter {
+                        types_all: vec![CardType::Land],
+                        supertypes_all: vec!["basic".into()],
+                        ..Default::default()
+                    },
+                    LibraryCardFilter {
+                        types_all: vec![CardType::Land],
+                        subtypes_any: vec!["town".into()],
+                        ..Default::default()
+                    },
+                ];
+                (2, BattlefieldTapped)
+            }
+            Self::CreaturePowerAtMostTwo | Self::CreatureToughnessAtMostTwo
+            | Self::CreaturePowerOrToughnessAtLeastSix => {
+                filter.types_all.push(CardType::Creature);
+                (1, Hand)
+            }
+            Self::ManaArtifactOrBasicLand => {
+                filter.types_any = vec![CardType::Artifact, CardType::Land];
+                (1, Hand)
+            }
+            Self::LandTappedOtherwiseCreatureToHand => {
+                filter.types_any = vec![CardType::Creature, CardType::Land];
+                (1, Hand)
+            }
+            Self::BasicPlainsTappedIfBehind => {
+                filter.types_all.push(CardType::Land);
+                filter.subtypes_any.push("plains".into());
+                filter.supertypes_all.push("basic".into());
+                (1, Hand)
+            }
+            Self::SmallArtifactToBattlefield => {
+                filter.types_all.push(CardType::Artifact);
+                (1, Hand)
+            }
+        };
+        LibrarySelection::SearchLibrary {
+            filter, max_count, destination, reveal: destination == Hand,
+            ordered: false, max_count_expr: None, exile_free_cast_this_turn: false,
+        }
+    }
+
+    pub(crate) fn distinct(&self) -> bool {
+        matches!(self, Self::DistinctCreatures | Self::DistinctAuras
+            | Self::DistinctDragonsExcept { .. } | Self::DistinctBasicLandsOrTowns)
+    }
+}
+
 /// Filter over library cards for `LibrarySelection::SearchLibrary`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LibraryCardFilter {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_rule: Option<LibrarySearchRule>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub types_all: Vec<CardType>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -98,7 +252,8 @@ const MAX_LIBRARY_FILTER_DEPTH: usize = 4;
 
 impl LibraryCardFilter {
     pub fn is_empty(&self) -> bool {
-        self.types_all.is_empty()
+        self.search_rule.is_none()
+            && self.types_all.is_empty()
             && self.types_any.is_empty()
             && self.subtypes_all.is_empty()
             && self.subtypes_any.is_empty()
@@ -121,6 +276,9 @@ impl LibraryCardFilter {
     }
 
     fn validate_depth(&self, depth: usize) -> Result<(), Error> {
+        if self.search_rule.is_some() {
+            return Err(invalid_artifact("search rule outside untargeted search"));
+        }
         if depth > MAX_LIBRARY_FILTER_DEPTH {
             return Err(invalid_artifact(
                 "library card filter nesting exceeds maximum depth",
@@ -233,6 +391,8 @@ pub enum LibrarySelection {
         #[serde(default, skip_serializing_if = "LibraryRestDestination::is_default")]
         rest: LibraryRestDestination,
     },
+    TopLandTapped,
+    TopLand,
     /// Look at the top `look_count` cards, optionally put a card matching
     /// `predicate` into the graveyard.
     TopOptionalGraveyard {
@@ -362,6 +522,32 @@ impl LandSearch {
 }
 
 impl LibrarySelection {
+    pub(crate) fn is_loyalty_x_artifact_search(&self) -> bool {
+        matches!(self, Self::SearchLibrary {
+            filter,
+            max_count: 1,
+            destination: LibrarySearchDestination::Battlefield,
+            reveal: false,
+            max_count_expr: None,
+            ordered: false,
+            exile_free_cast_this_turn: false,
+        } if *filter == (LibraryCardFilter {
+            types_all: vec![CardType::Artifact],
+            mana_value_at_most_announced_x: true,
+            ..LibraryCardFilter::default()
+        }))
+    }
+
+    pub(crate) fn is_opponent_battlefield_search(&self) -> bool {
+        matches!(self, Self::SearchTargetedLibrary {
+            filter, min_count: 0, max_count: 1, destination: LibrarySearchDestination::Battlefield,
+            reveal: false, library_player_slot: Some(0), name_target_slot: None,
+            actor_is_library_player: false,
+        } if [CardType::Artifact, CardType::Creature].into_iter().any(|kind| {
+            *filter == LibraryCardFilter { types_all: vec![kind], ..Default::default() }
+        }))
+    }
+
     pub(crate) fn is_closed(&self) -> bool {
         match self {
             // Counts are the exact initial source cohort. A short library
@@ -373,6 +559,7 @@ impl LibrarySelection {
             | Self::TopAllMatchingToHandAndRest { .. }
             | Self::TopOptionalSlotsToHandAndRest { .. }
             | Self::TopToHandAndTop { .. }
+            | Self::TopLandTapped | Self::TopLand
             | Self::TopOptionalGraveyard { .. }
             | Self::SearchLibrary { .. }
             | Self::SearchTargetedLibrary { .. } => false,
@@ -389,6 +576,7 @@ impl LibrarySelection {
             | Self::TopAllMatchingToHandAndRest { .. }
             | Self::TopOptionalSlotsToHandAndRest { .. }
             | Self::TopToHandAndTop { .. }
+            | Self::TopLandTapped | Self::TopLand
             | Self::TopOptionalGraveyard { .. }
             | Self::SearchLibrary { .. }
             | Self::SearchTargetedLibrary { .. } => true,
@@ -427,9 +615,13 @@ impl LibrarySelection {
                 let exact = eligible.min(total);
                 (exact, exact, *take_top > 0 && exact > 1)
             }
-            Self::TopOptionalGraveyard { .. } => (0, eligible.min(1), false),
+            Self::TopLandTapped | Self::TopLand | Self::TopOptionalGraveyard { .. } => (0, eligible.min(1), false),
             Self::SearchLand { search } => (0, eligible.min(search.maximum()), search.maximum() > 1),
-            Self::SearchLibrary { max_count, ordered, .. } => (0, eligible.min(usize::from(*max_count)), *ordered),
+            Self::SearchLibrary { filter, destination, max_count, ordered, .. } => {
+                let maximum = eligible.min(usize::from(*max_count));
+                let minimum = if destination.is_split() && filter.is_empty() { maximum } else { 0 };
+                (minimum, maximum, *ordered)
+            }
             Self::SearchTargetedLibrary {
                 min_count,
                 max_count,
@@ -443,6 +635,7 @@ impl LibrarySelection {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
+            Self::TopLandTapped | Self::TopLand => Ok(()),
             Self::OrderTop { count } => {
                 validate_positive_u16(*count, "library reorder count must be positive")
                     .map_err(invalid_artifact)
@@ -549,14 +742,27 @@ impl LibrarySelection {
                 destination,
                 ordered,
                 exile_free_cast_this_turn,
-                ..
+                reveal,
             } => {
+                if let Some(rule) = &filter.search_rule {
+                    if matches!(rule, LibrarySearchRule::DistinctDragonsExcept { name }
+                        if name.is_empty() || name.trim() != name)
+                        || rule.selection() != *self
+                    {
+                        return Err(invalid_artifact("search rule conflicts with selection fields"));
+                    }
+                    return Ok(());
+                }
                 validate_positive_u16(*max_count, "library search max_count must be positive")
                     .map_err(invalid_artifact)?;
                 if let Some(expr) = max_count_expr {
                     expr.validate()?;
                 }
-                if *ordered && *destination != LibrarySearchDestination::LibraryTop {
+                if destination.is_split() {
+                    if !*ordered || max_count_expr.is_some() || !destination.valid_split(filter, *max_count, *reveal) {
+                        return Err(invalid_artifact("invalid ordered split search"));
+                    }
+                } else if *ordered && *destination != LibrarySearchDestination::LibraryTop {
                     return Err(invalid_artifact(
                         "ordered library search requires library_top destination",
                     ));
@@ -580,6 +786,9 @@ impl LibrarySelection {
             } => {
                 validate_positive_u16(*max_count, "targeted library search max_count must be positive")
                     .map_err(invalid_artifact)?;
+                if destination.is_split() {
+                    return Err(invalid_artifact("targeted library search cannot split destinations"));
+                }
                 if min_count > max_count {
                     return Err(invalid_artifact(
                         "targeted library search min_count exceeds max_count",
@@ -612,12 +821,18 @@ impl LibrarySelection {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HandSelection {
+    RecruitDiscard { token: super::CardId },
     Discard {
         count: u16,
     },
     DiscardAll,
     PutLand,
     PutLandTapped,
+    PutCreatures { up_to_two: bool },
+    PutUpToTwoLandsTapped,
+    PutCreatureAndLand,
+    PutCardBack { count: u16, shuffle: bool },
+    PutCreatureOrSpacecraftWithLandCounters,
     PutCardToLibraryTop {
         count: u16,
     },
@@ -629,10 +844,35 @@ pub enum HandSelection {
 }
 
 impl HandSelection {
+    pub(crate) fn is_collection(&self) -> bool {
+        matches!(self, Self::PutCreatures { .. } | Self::PutUpToTwoLandsTapped | Self::PutCreatureAndLand)
+    }
+
+    /// Each pair records whether the card is a creature and whether it is a land.
+    /// A dual-type card occupies one slot and can fill either role.
+    pub(crate) fn accepts_collection(&self, types: &[(bool, bool)]) -> bool {
+        match self {
+            Self::PutCreatures { up_to_two } => {
+                (!*up_to_two || types.len() <= 2) && types.iter().all(|(creature, _)| *creature)
+            }
+            Self::PutUpToTwoLandsTapped => types.len() <= 2 && types.iter().all(|(_, land)| *land),
+            Self::PutCreatureAndLand => match types {
+                [] => true,
+                [(creature, land)] => *creature || *land,
+                [(c1, l1), (c2, l2)] => (*c1 && *l2) || (*c2 && *l1),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     pub(crate) fn is_closed(&self) -> bool {
         match self {
+            Self::RecruitDiscard { token } => !token.is_empty(),
             Self::Discard { count } => matches!(count, 1 | 2),
-            Self::PutLand | Self::PutLandTapped | Self::PutCard { .. } => true,
+            Self::PutCreatures { .. } | Self::PutUpToTwoLandsTapped | Self::PutCreatureAndLand => true,
+            Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters | Self::PutCard { .. } => true,
+            Self::PutCardBack { .. } => self.validate().is_ok(),
             Self::PutCardToLibraryTop { count } => *count > 0,
             Self::DiscardAll => false,
         }
@@ -641,8 +881,13 @@ impl HandSelection {
     pub(crate) fn requires_v6(&self) -> bool {
         matches!(
             self,
-            Self::PutLandTapped
+            Self::RecruitDiscard { .. } | Self::PutLandTapped
+                | Self::PutCreatures { .. }
+                | Self::PutUpToTwoLandsTapped
+                | Self::PutCreatureAndLand
+                | Self::PutCreatureOrSpacecraftWithLandCounters
                 | Self::DiscardAll
+                | Self::PutCardBack { .. }
                 | Self::PutCardToLibraryTop { .. }
                 | Self::PutCard { .. }
         )
@@ -650,15 +895,20 @@ impl HandSelection {
 
     pub(crate) fn selection_bounds(&self, eligible: usize) -> (usize, usize, bool) {
         match self {
+            Self::RecruitDiscard { .. } => (eligible.min(1), eligible.min(1), false),
             Self::Discard { count } => {
                 let exact = eligible.min(usize::from(*count));
                 (exact, exact, false)
             }
             Self::DiscardAll => (eligible, eligible, false),
-            Self::PutLand | Self::PutLandTapped | Self::PutCard { .. } => {
+            Self::PutCreatures { up_to_two: false } => (0, eligible, false),
+            Self::PutCreatures { up_to_two: true }
+            | Self::PutUpToTwoLandsTapped
+            | Self::PutCreatureAndLand => (0, eligible.min(2), false),
+            Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters | Self::PutCard { .. } => {
                 (0, eligible.min(1), false)
             }
-            Self::PutCardToLibraryTop { count } => {
+            Self::PutCardBack { count, .. } | Self::PutCardToLibraryTop { count } => {
                 let exact = eligible.min(usize::from(*count));
                 (exact, exact, exact > 1)
             }
@@ -667,16 +917,27 @@ impl HandSelection {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
+            Self::RecruitDiscard { token } => {
+                if token.is_empty() { Err(invalid_artifact("recruit lacks a token")) } else { Ok(()) }
+            }
             Self::Discard { count } => {
                 validate_positive_u16(*count, "hand discard count must be positive")
                     .map_err(invalid_artifact)
+            }
+            Self::PutCardBack { count, shuffle } => {
+                if *count == 1 || (*count == 2 && !*shuffle) {
+                    Ok(())
+                } else {
+                    Err(invalid_artifact("private putback requires one card or two ordered bottom cards"))
+                }
             }
             Self::PutCardToLibraryTop { count } => {
                 validate_positive_u16(*count, "hand-to-library-top count must be positive")
                     .map_err(invalid_artifact)
             }
             Self::PutCard { filter, .. } => filter.validate(),
-            Self::DiscardAll | Self::PutLand | Self::PutLandTapped => Ok(()),
+            Self::PutCreatures { .. } | Self::PutUpToTwoLandsTapped | Self::PutCreatureAndLand => Ok(()),
+            Self::DiscardAll | Self::PutLand | Self::PutLandTapped | Self::PutCreatureOrSpacecraftWithLandCounters => Ok(()),
         }
     }
 }
@@ -704,10 +965,25 @@ impl ApnapZone {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApnapAction {
+    SacrificeUnlessPay { generic: u16 },
+    LibraryTop,
+    KeepCreaturesByPower { limit: i32 },
+    SacrificeGreatestPower { lost_life_only: bool },
+    SacrificeGreatestManaValue,
+    SacrificeForLife { target_gains: bool, opponent_only: bool },
+    SacrificeOrLoseFour,
+    DiscardOrLoseLife { loss: u16 },
+    ExileGreatestManaValue,
+    DiscardDrawCount,
+    DiscardGreatestLifeLoss,
+    KeepThreeSacrificeRest,
+    CounterAttackChoice { goad: bool },
     Discard,
+    DiscardCompareTypes { loss: u32 },
     Sacrifice,
     Exile,
     ReturnToHand,
+    PlaceCounters { kind: super::instruction::CounterKind, amount: u32 },
 }
 
 /// Closed alternative-quality hand discard specification (`alternative_discard_count`).
@@ -836,8 +1112,188 @@ impl ApnapSelection {
                 "hidden APNAP selection is restricted to hand zones",
             ));
         }
+        if let ApnapAction::PlaceCounters { kind, amount } = self.action {
+            use super::instruction::{CounterKeyword, CounterKind};
+            use super::object_predicate::ControllerRelation;
+            let creature = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            };
+            let valid = match (&self.players, kind, amount, self.minimum) {
+                (RecipientRef::Controller, CounterKind::PlusOnePlusOne, 1, Some(1))
+                | (RecipientRef::Controller, CounterKind::PlusOnePlusOne, 2, Some(0 | 1))
+                | (RecipientRef::Controller, CounterKind::Shield, 1, Some(1))
+                | (RecipientRef::Controller, CounterKind::Keyword(CounterKeyword::Vigilance | CounterKeyword::Menace), 1, Some(1))
+                | (RecipientRef::AnnouncedTarget { slot: 0 }, CounterKind::Keyword(CounterKeyword::Deathtouch), 1, Some(1)) => true,
+                _ => false,
+            };
+            if !valid || self.zone != ApnapZone::Battlefield || self.count != 1
+                || self.count_expr.is_some() || self.predicate != creature
+            {
+                return Err(invalid_artifact("Invalid controlled creature counter choice"));
+            }
+        }
         match (self.zone, self.action) {
-            (ApnapZone::Hand, ApnapAction::Discard)
+            (_, ApnapAction::DiscardOrLoseLife { .. } | ApnapAction::SacrificeOrLoseFour) => {
+                let mut expected = ObjectPredicate {
+                    zones: vec![self.zone.as_zone()],
+                    ..ObjectPredicate::default()
+                };
+                let valid = match (self.action, &self.players, self.count) {
+                    (ApnapAction::DiscardOrLoseLife { loss: 5 }, RecipientRef::ContextPlayer, 1)
+                    | (ApnapAction::DiscardOrLoseLife { loss: 3 }, RecipientRef::Opponents, 1)
+                    | (ApnapAction::DiscardOrLoseLife { loss: 6 }, RecipientRef::Opponents, 2) =>
+                        self.zone == ApnapZone::Hand && self.hidden,
+                    (ApnapAction::SacrificeOrLoseFour, RecipientRef::AllPlayers, 1) => {
+                        expected.types_all.push(CardType::Creature);
+                        expected.token = Some(false);
+                        self.zone == ApnapZone::Battlefield && !self.hidden
+                    }
+                    _ => false,
+                };
+                if !valid || self.predicate != expected || self.minimum.is_some()
+                    || self.count_expr.is_some() || self.alternative_discard.is_some()
+                {
+                    return Err(invalid_artifact("declined life payment requires the exact affected-player domain"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::SacrificeForLife { target_gains, opponent_only }) => {
+                if self.players != (RecipientRef::AnnouncedTarget { slot: 0 })
+                    || self.zone != ApnapZone::Battlefield
+                    || self.count != 1 || self.count_expr.is_some() || self.minimum.is_some()
+                    || self.alternative_discard.is_some() || self.hidden || (target_gains && opponent_only)
+                    || self.predicate != (ObjectPredicate {
+                        types_all: vec![CardType::Creature], zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    })
+                {
+                    return Err(invalid_artifact("invalid sacrificial life gain selection"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::DiscardDrawCount | ApnapAction::DiscardGreatestLifeLoss) => {
+                if self.players != RecipientRef::Opponents || self.zone != ApnapZone::Hand || !self.hidden
+                    || self.minimum.is_some() || self.count_expr.is_some() || self.count != 1
+                    || self.alternative_discard.is_some()
+                    || self.predicate != (ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() })
+                {
+                    return Err(invalid_artifact("invalid committed opponent discard"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::CounterAttackChoice { .. }) => {
+                if self.zone != ApnapZone::Battlefield || self.players != RecipientRef::AllPlayers
+                    || self.minimum != Some(0) || self.count != 1 || self.count_expr.is_some()
+                    || self.hidden || self.alternative_discard.is_some()
+                    || self.predicate != (ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+                    })
+                {
+                    return Err(invalid_artifact("invalid optional counter choice"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::KeepThreeSacrificeRest | ApnapAction::ExileGreatestManaValue) => {
+                let mut expected = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+                let valid = if self.action == ApnapAction::ExileGreatestManaValue {
+                    expected.types_any = vec![CardType::Creature, CardType::Planeswalker];
+                    self.players == (RecipientRef::AnnouncedTarget { slot: 0 }) && self.count == 1
+                } else {
+                    if self.predicate.types_all == [CardType::Land] {
+                        expected.types_all.push(CardType::Land);
+                    }
+                    self.players == RecipientRef::AllPlayers && self.count == 3
+                };
+                if !valid || self.zone != ApnapZone::Battlefield || self.hidden
+                    || self.predicate != expected || self.count_expr.is_some()
+                    || self.alternative_discard.is_some() || self.minimum.is_some()
+                {
+                    return Err(invalid_artifact("invalid keep or ranked exile selection"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::SacrificeUnlessPay {generic}) => {
+                if self.zone != ApnapZone::Battlefield || self.players != RecipientRef::Opponents
+                    || !matches!(generic,1..=3) || self.count != 1 || self.minimum.is_some()
+                    || self.count_expr.is_some() || self.alternative_discard.is_some() || self.hidden
+                    || self.predicate != (ObjectPredicate {zones:vec![Zone::Battlefield], ..Default::default()})
+                {
+                    return Err(invalid_artifact("opponent payment requires exactly one unrestricted sacrifice"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::KeepCreaturesByPower { limit }) => {
+                let expected = ObjectPredicate {
+                    zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                    ..Default::default()
+                };
+                if limit != 4 || self.players != RecipientRef::AllPlayers
+                    || self.zone != ApnapZone::Battlefield || self.hidden
+                    || self.count != 1 || self.minimum != Some(0)
+                    || self.count_expr.is_some() || self.alternative_discard.is_some()
+                    || self.predicate != expected
+                {
+                    return Err(invalid_artifact("keep-power sacrifice requires every player's creatures"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::SacrificeGreatestPower { .. } | ApnapAction::SacrificeGreatestManaValue) => {
+                let mut expected = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                };
+                if self.action == ApnapAction::SacrificeGreatestManaValue {
+                    expected.types_any = vec![CardType::Creature, CardType::Planeswalker];
+                } else {
+                    expected.types_all = vec![CardType::Creature];
+                }
+                if self.players != RecipientRef::Opponents
+                    || self.zone != ApnapZone::Battlefield
+                    || self.predicate != expected
+                    || self.count != 1
+                    || self.minimum.is_some()
+                    || self.count_expr.is_some()
+                    || self.alternative_discard.is_some()
+                    || self.hidden
+                {
+                    return Err(invalid_artifact("ranked sacrifice requires the exact opponent selection"));
+                }
+                Ok(())
+            }
+            (_, ApnapAction::DiscardCompareTypes { loss }) => {
+                if self.zone != ApnapZone::Hand || self.players != RecipientRef::AllPlayers
+                    || self.count != 1 || !self.hidden || self.minimum.is_some()
+                    || self.count_expr.is_some() || self.alternative_discard.is_some()
+                    || loss != 3 || self.predicate != (ObjectPredicate {
+                        zones: vec![Zone::Hand], ..ObjectPredicate::default()
+                    })
+                {
+                    return Err(invalid_artifact("shared-type discard needs one private hand card per player"));
+                }
+                Ok(())
+            }
+            (ApnapZone::Hand, ApnapAction::LibraryTop)
+                if self.hidden
+                    && self.predicate == (ObjectPredicate {
+                        zones: vec![Zone::Hand],
+                        ..ObjectPredicate::default()
+                    })
+                    && self.count_expr.is_none()
+                    && self.alternative_discard.is_none()
+                    && self.minimum.is_none()
+                    && matches!(
+                        (&self.players, self.count),
+                        (RecipientRef::AllPlayers, 1)
+                            | (RecipientRef::AnnouncedTarget { slot: 0 }, 1 | 3)
+                    ) => Ok(()),
+            (_, ApnapAction::LibraryTop) => Err(invalid_artifact(
+                "library-top placement requires an unfiltered private hand and a fixed player binding",
+            )),
+            (_, ApnapAction::PlaceCounters { .. })
+            | (ApnapZone::Hand, ApnapAction::Discard)
             | (ApnapZone::Battlefield, ApnapAction::Sacrifice) => Ok(()),
             (_, ApnapAction::Discard) => {
                 Err(invalid_artifact("APNAP discard requires the hand zone"))
@@ -859,6 +1315,7 @@ impl ApnapSelection {
 pub enum SacrificeDomain {
     Permanents,
     OtherPermanents,
+    OtherCreatures,
     ArtifactCreatureLand,
     ArtifactEnchantmentToken,
     Lands,
@@ -872,6 +1329,8 @@ pub enum SacrificeDomain {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SacrificeFollowup {
+    PowerLifeDraw { optional: bool },
+    TokenPerSacrifice { token: super::CardId },
     Draw {
         per_sacrifice: u16,
     },
@@ -909,6 +1368,11 @@ impl SacrificeFollowup {
 
     pub fn validate(&self) -> Result<(), Error> {
         match *self {
+            Self::PowerLifeDraw { .. } => Ok(()),
+            Self::TokenPerSacrifice { ref token } => {
+                if token.trim().is_empty() { return Err(invalid_artifact("sacrifice needs a token definition")); }
+                Ok(())
+            }
             Self::Draw { per_sacrifice }
             | Self::GainLife { per_sacrifice }
             | Self::AddMana { per_sacrifice, .. }
@@ -947,6 +1411,12 @@ pub struct CommittedSacrificeSpec {
 impl CommittedSacrificeSpec {
     pub fn validate(&self) -> Result<(), Error> {
         self.players.validate()?;
+        if let SacrificeFollowup::TokenPerSacrifice { .. } = &self.followup {
+            if self.players != RecipientRef::Opponents || self.any_number || self.domain != SacrificeDomain::Creatures {
+                return Err(invalid_artifact("tokens require one creature from each opponent"));
+            }
+            return self.followup.validate();
+        }
         if !matches!(self.players, RecipientRef::Controller | RecipientRef::AllPlayers) {
             return Err(invalid_artifact(
                 "committed sacrifice requires `$controller` or `all` players",
@@ -959,6 +1429,12 @@ impl CommittedSacrificeSpec {
         }
         self.followup.validate()?;
         match &self.followup {
+            SacrificeFollowup::PowerLifeDraw { .. } => {
+                if self.players != RecipientRef::Controller || self.any_number || self.domain != SacrificeDomain::OtherCreatures {
+                    return Err(invalid_artifact("power result requires exactly one other controlled creature"));
+                }
+            }
+            SacrificeFollowup::TokenPerSacrifice { .. } => unreachable!(),
             SacrificeFollowup::Draw { .. } => {
                 if !self.any_number
                     || !matches!(
@@ -1225,6 +1701,22 @@ mod tests {
     }
 
     #[test]
+    fn shared_type_discard_requires_all_players_and_private_choices() {
+        let mut selection = ApnapSelection {
+            players: RecipientRef::AllPlayers, zone: ApnapZone::Hand,
+            predicate: ObjectPredicate { zones: vec![Zone::Hand], ..Default::default() },
+            count: 1, minimum: None, count_expr: None, alternative_discard: None, hidden: true,
+            action: ApnapAction::DiscardCompareTypes { loss: 3 },
+        };
+        assert!(selection.validate().is_ok() && selection.requires_v6());
+        selection.hidden = false;
+        assert!(selection.validate().is_err());
+        selection.hidden = true;
+        selection.players = RecipientRef::Opponents;
+        assert!(selection.validate().is_err());
+    }
+
+    #[test]
     fn apnap_selection_round_trip_and_validation() {
         let valid = ApnapSelection {
             players: RecipientRef::AllPlayers,
@@ -1242,6 +1734,19 @@ mod tests {
         };
         assert!(valid.requires_v6());
         assert!(valid.validate().is_ok());
+        let mut top = ApnapSelection {
+            action: ApnapAction::LibraryTop,
+            count: 1,
+            ..valid.clone()
+        };
+        assert!(top.requires_v6());
+        assert!(top.validate().is_ok());
+        top.count = 3;
+        assert!(top.validate().is_err());
+        top.players = RecipientRef::AnnouncedTarget { slot: 0 };
+        assert!(top.validate().is_ok());
+        top.hidden = false;
+        assert!(top.validate().is_err());
         let valid_json = serde_json::to_value(&valid).unwrap();
         assert!(valid_json.get("minimum").is_none());
         assert!(valid_json.get("alternative_discard").is_none());
@@ -1508,6 +2013,7 @@ mod tests {
                 }],
                 excluded_types: vec![CardType::Instant],
                 excluded_supertypes: vec!["legendary".to_string()],
+                search_rule: None,
                 keywords_all: vec!["flying".to_string()],
                 keywords_any: vec!["flash".to_string()],
             },
@@ -1908,6 +2414,35 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn hand_collection_enforces_distinct_slots_and_version() {
+        let c = (true, false);
+        let l = (false, true);
+        let both = (true, true);
+        let slots = HandSelection::PutCreatureAndLand;
+        for cards in [vec![], vec![c], vec![l], vec![c, l], vec![both, c], vec![l, both], vec![both, both]] {
+            assert!(slots.accepts_collection(&cards));
+        }
+        for cards in [vec![c, c], vec![l, l], vec![(false, false)], vec![c, l, both]] {
+            assert!(!slots.accepts_collection(&cards));
+        }
+        let any = HandSelection::PutCreatures { up_to_two: false };
+        let two = HandSelection::PutCreatures { up_to_two: true };
+        let lands = HandSelection::PutUpToTwoLandsTapped;
+        assert!(any.accepts_collection(&[c, both, c]));
+        assert!(!two.accepts_collection(&[c, both, c]));
+        assert!(lands.accepts_collection(&[both, l]));
+        assert!(!lands.accepts_collection(&[l, c]));
+        assert_eq!(any.selection_bounds(5), (0, 5, false));
+        for choice in [&slots, &two, &lands] {
+            assert_eq!(choice.selection_bounds(5), (0, 2, false));
+            assert_eq!(choice.selection_bounds(1), (0, 1, false));
+            assert!(choice.is_closed() && choice.requires_v6());
+            let wire = serde_json::to_value(choice).unwrap();
+            assert_eq!(&serde_json::from_value::<HandSelection>(wire).unwrap(), choice);
+        }
     }
 
     #[test]

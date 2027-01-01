@@ -189,8 +189,11 @@ fn eval_public_condition(
         | PublicCondition::ControllerBelowStartingLife
         | PublicCondition::OpponentHasGreaterMetric { .. }
         | PublicCondition::ControllerLargestCreatureTypeGroup { .. }
+        | PublicCondition::NamedEquipmentOnControlledCreature { .. }
         | PublicCondition::ControllerHasOtherNamedCreature { .. }
+        | PublicCondition::AttachedControllerHasOtherCreature { .. }
         | PublicCondition::AttachedCreatureHasGreatestPower
+        | PublicCondition::ControllerLacksRingBearer
         | PublicCondition::NoCurrentMonarch
         | PublicCondition::ControllerHasTheInitiative
         | PublicCondition::SourceSiegeModeEquals { .. }
@@ -578,6 +581,8 @@ fn declared_cast_cost(
                 "plot" => CastMethod::Plot,
                 "warp" => CastMethod::Warp,
                 "alternative_fixed_mana" => CastMethod::AlternativeFixedMana,
+                "web_slinging" => CastMethod::WebSlinging,
+                "graveyard_discard" => CastMethod::GraveyardDiscard,
                 "without_mana_cost" => CastMethod::WithoutManaCost,
                 "overload" => CastMethod::Overload,
                 "cleave" => CastMethod::Cleave,
@@ -606,6 +611,21 @@ pub(super) fn validate_held_conditions(
     let mut parent = InstructionPath::flat(active.root())
         .ok_or_else(|| invalid_state("invalid held instruction root"))?;
     for step in active.children() {
+        if let Operation::CounterUnlessPaidAmount { amount, result: Some(result), .. } =
+            operation_at(catalog, entry, &parent)?
+        {
+            let price = super::amounts::magnitude(state, catalog, entry, amount)?;
+            let paid_only = matches!(result,
+                crate::game::artifacts::instruction::CounterPaymentResult::Paid { .. });
+            if !super::conditional_counter::result_due(state, entry, price, paid_only) {
+                return Err(invalid_state("counter result lacks the exact payment or counter receipt"));
+            }
+        }
+        if let Operation::CollectiveSourceDamage { opponents_only, .. } = operation_at(catalog, entry, &parent)?
+            && !super::choose_option::result_due(state, entry, &parent, *opponents_only)?
+        {
+            return Err(invalid_state("Held collective damage result contradicts recorded replies"));
+        }
         if let Operation::Conditional { condition, .. } = operation_at(catalog, entry, &parent)?
             && !matches!(condition, EffectCondition::PublicCondition(_))
             && conditional_branch(state, catalog, entry, condition)? != step.branch

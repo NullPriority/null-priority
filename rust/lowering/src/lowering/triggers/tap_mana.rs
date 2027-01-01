@@ -1,6 +1,7 @@
 //! Tap subscriptions, triggered mana production, and untap-on-spell-cast validation.
 
-use _np_rules_native::game::artifacts::AbilityKind;
+use _np_rules_native::game::artifacts::{AbilityKind, CardType};
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::mana_rider::{ImmediateManaRider, ManaRiderSubject};
 use _np_rules_native::game::artifacts::trigger::TriggerEvent;
 use _np_rules_native::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, TapManaScope, Timing};
@@ -22,7 +23,82 @@ const SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY: &str = "mana.triggered.source_cho
 
 const CHOSEN_COLOR_MANA_KIND: &str = "source_chosen_color_mana";
 
+/// Qualified mana taps require actual positive production, unlike ordinary tap costs.
+fn lower_qualified_tap(ability: &AbilityIR) -> Option<AbilityKind> {
+    if ability.requires_arbiter
+        || ability.trust_level != "trusted"
+        || !ability.modes.is_empty()
+        || !eligible_shell(ability, &["battlefield"], true, false, false, false, false, true)
+    {
+        return None;
+    }
+    let mut predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        ..ObjectPredicate::default()
+    };
+    let mana_scope = match ability.event.as_str() {
+        "land.tapped_for_mana" => {
+            predicate.types_all.push(CardType::Land);
+            if let Some(condition) = condition_opt(ability) {
+                if is_atom(condition, "player", "eq").and_then(Value::as_str) == Some("$source.controller") {
+                    predicate.controller = ControllerRelation::ContextController;
+                } else if is_atom(condition, "player", "ne").and_then(Value::as_str) == Some("$source.controller") {
+                    predicate.controller = ControllerRelation::Opponent;
+                } else if is_atom(condition, "land_island", "eq").and_then(Value::as_bool) == Some(true) {
+                    predicate.subtypes_all.push("island".into());
+                } else if is_atom(condition, "land_basic", "eq").and_then(Value::as_bool) == Some(false) {
+                    predicate.supertypes_none.push("basic".into());
+                } else if json_exact_eq(condition, &json!({"all": [
+                    {"field": "land_mountain", "op": "eq", "value": true},
+                    {"field": "player_is_source_opponent", "op": "eq", "value": true}
+                ]})) {
+                    predicate.controller = ControllerRelation::Opponent;
+                    predicate.subtypes_all.push("mountain".into());
+                } else {
+                    return None;
+                }
+            }
+            TapManaScope::PositivePaidMana
+        }
+        "permanent.tap" => {
+            if !json_exact_eq(condition_opt(ability)?, &json!({"all": [
+                {"all": [
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "controller", "op": "ne", "value": "$source.controller"}
+                ]},
+                {"field": "declared_attacker", "op": "eq", "value": false}
+            ]})) {
+                return None;
+            }
+            predicate.controller = ControllerRelation::Opponent;
+            predicate.types_all.push(CardType::Creature);
+            TapManaScope::ExceptAttackDeclaration
+        }
+        _ => return None,
+    };
+    let subscription = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Tap {
+            subject: SubjectRelation::Any,
+            predicate,
+            becomes_tapped: true,
+            mana_scope,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    subscription.validate().ok()?;
+    Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) })
+}
+
 pub(super) fn lower_tap_subscription(schema_version: u16, ability: &AbilityIR) -> Option<AbilityKind> {
+    if schema_version >= 6
+        && matches!(ability.event.as_str(), "land.tapped_for_mana" | "permanent.tap")
+        && let Some(kind) = lower_qualified_tap(ability)
+    {
+        return Some(kind);
+    }
     if schema_version < 4 {
         return None;
     }
@@ -260,7 +336,6 @@ pub(super) fn check_untap_on_spell_cast(schema_version: u16, ability: &AbilityIR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
 
     fn make_tap_ability(
         event: &str,
@@ -278,6 +353,69 @@ mod tests {
             event_condition,
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn land_mana_taps_require_positive_production_and_exact_qualifiers() {
+        let cases = [
+            (None, ControllerRelation::Any, None, false),
+            (Some(json!({"field":"player","op":"eq","value":"$source.controller"})), ControllerRelation::ContextController, None, false),
+            (Some(json!({"field":"player","op":"ne","value":"$source.controller"})), ControllerRelation::Opponent, None, false),
+            (Some(json!({"field":"land_island","op":"eq","value":true})), ControllerRelation::Any, Some("island"), false),
+            (Some(json!({"field":"land_basic","op":"eq","value":false})), ControllerRelation::Any, None, true),
+            (Some(json!({"all":[
+                {"field":"land_mountain","op":"eq","value":true},
+                {"field":"player_is_source_opponent","op":"eq","value":true}
+            ]})), ControllerRelation::Opponent, Some("mountain"), false),
+        ];
+        for (condition, controller, subtype, nonbasic) in cases {
+            let ability = make_tap_ability("land.tapped_for_mana", condition, &[COVERAGE_FRAGMENT]);
+            assert!(lower_tap_subscription(5, &ability).is_none());
+            let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+                lower_tap_subscription(6, &ability) else { panic!("expected mana tap"); };
+            let Timing::Tap { predicate, mana_scope, becomes_tapped: true, .. } = sub.timing
+                else { panic!("expected committed tap"); };
+            assert_eq!(mana_scope, TapManaScope::PositivePaidMana);
+            assert_eq!(predicate.controller, controller);
+            assert_eq!(predicate.types_all, [CardType::Land]);
+            assert_eq!(predicate.subtypes_all.first().map(String::as_str), subtype);
+            assert_eq!(predicate.supertypes_none.contains(&"basic".to_string()), nonbasic);
+        }
+        let mut untrusted = make_tap_ability("land.tapped_for_mana", None, &[COVERAGE_FRAGMENT]);
+        untrusted.requires_arbiter = true;
+        assert!(lower_tap_subscription(6, &untrusted).is_none());
+        untrusted.requires_arbiter = false;
+        untrusted.trust_level.clear();
+        assert!(lower_tap_subscription(6, &untrusted).is_none());
+        for condition in [
+            json!({"field":"land_island","op":"eq","value":1}),
+            json!({"field":"land_basic","op":"eq","value":false,"extra":true}),
+            json!({"field":"land_tap_off_turn","op":"eq","value":true}),
+            json!({"all":[]}),
+        ] {
+            let ability = make_tap_ability("land.tapped_for_mana", Some(condition), &[COVERAGE_FRAGMENT]);
+            assert!(lower_tap_subscription(6, &ability).is_none());
+        }
+    }
+
+    #[test]
+    fn nondeclaration_tap_requires_exact_opponent_creature_filter() {
+        let condition = json!({"all":[
+            {"all":[
+                {"field":"types","op":"contains_any","value":["creature"]},
+                {"field":"controller","op":"ne","value":"$source.controller"}
+            ]},
+            {"field":"declared_attacker","op":"eq","value":false}
+        ]});
+        let mut ability = make_tap_ability("permanent.tap", Some(condition), &[COVERAGE_FRAGMENT]);
+        assert!(matches!(lower_tap_subscription(6, &ability),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::Tap { mana_scope: TapManaScope::ExceptAttackDeclaration, predicate, .. },
+                ..
+            }) }) if predicate.controller == ControllerRelation::Opponent
+                && predicate.types_all == [CardType::Creature]));
+        ability.event_condition.as_mut().unwrap()["all"][1]["value"] = json!(0);
+        assert!(lower_tap_subscription(6, &ability).is_none());
     }
 
     #[test]

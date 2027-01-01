@@ -587,6 +587,15 @@ pub fn has_battlefield_top_library_spell_permission(
             ) {
                 continue;
             }
+            if matches!(&program.kind, AbilityKind::CastPermission {
+                permission: crate::game::artifacts::CastPermission::PlayFromTopOfLibrary {
+                    filter: crate::game::artifacts::cast_permissions::TopOfLibraryFilter::NoncreatureOrSpider,
+                }
+            }) && crate::game::artifacts::cast_permissions::is_noncreature_or_spider_spell(
+                face.card_types, face.subtypes, face.keywords,
+            ) {
+                return Ok(true);
+            }
             // The v1 query lowerer emits CastPermission, while conditional
             // v2 queries use ActionPermissionRule. Test the selected face
             // only after current controller and Class eligibility checks.
@@ -878,6 +887,41 @@ mod tests {
             aura_enchant: def.aura_enchant.as_ref(),
             saga_final_chapter: def.saga_final_chapter,
             abilities: &def.abilities,
+        }
+    }
+
+    #[test]
+    fn top_noncreature_or_spider_rejects_lands_and_wrong_controllers() {
+        use crate::game::artifacts::{CastPermission, cast_permissions::TopOfLibraryFilter};
+        let id = "8b000000-0000-0000-0000-000000000099";
+        let grant = card_def(id, "Top gate", vec![CardType::Enchantment], vec![], vec![
+            fixture_ability(format!("{id}:spell"), AbilityKind::Spell, vec![], vec![]),
+            fixture_ability(format!("{id}:top"), AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: TopOfLibraryFilter::NoncreatureOrSpider,
+                },
+            }, vec![], vec![]),
+        ]);
+        let catalog = fixture_catalog_v6(vec![grant]).unwrap();
+        let state = State::from_fixture(&catalog, Fixture {
+            game_id: "top-filter".into(), seed: 3, first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label: "A".into(), life: 40 },
+                FixturePlayer { label: "B".into(), life: 40 },
+            ],
+            cards: vec![make_card(id, SeatId(0), Zone::Battlefield)],
+        }).unwrap();
+        for (kind, subtype, expected) in [
+            (CardType::Creature,"Spider",true), (CardType::Creature,"Cat",false),
+            (CardType::Sorcery,"Lesson",true), (CardType::Land,"Spider",false),
+        ] {
+            let subject = card_def("test", "Top", vec![kind], vec![subtype], vec![]);
+            for seat in [SeatId(0), SeatId(1)] {
+                assert_eq!(has_battlefield_top_library_spell_permission(
+                    &state, &catalog, seat, test_face_ref(&subject),
+                ).unwrap(), expected && seat == SeatId(0));
+            }
         }
     }
 

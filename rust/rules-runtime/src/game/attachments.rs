@@ -528,7 +528,14 @@ pub(crate) fn ongoing_attachment_is_legal_in(
         &recipient.protection,
         Some(ProtectionSource::from_facts(facts)),
     )? {
-        return Ok(false);
+        let Some(other) = characteristics.protection_without_own_color_grant(
+            link.recipient, link.source,
+        )? else {
+            return Ok(false);
+        };
+        if protected_from(&other, Some(ProtectionSource::from_facts(facts)))? {
+            return Ok(false);
+        }
     }
     if has_subtype(facts, "aura") {
         let source = state.object(link.source)?;
@@ -1032,6 +1039,84 @@ mod tests {
         assert!(validate_equip_requirement(&catalog, &legendary).is_ok());
         assert!(validate_equip_requirement(&catalog, &artifact_creature).is_ok());
         assert!(validate_equip_requirement(&catalog, &any_creature).is_err());
+    }
+
+    #[test]
+    fn chosen_color_exception_excludes_only_its_own_aura_across_restore() {
+        use crate::game::artifacts::{EntryRule, ManaColor, fixture_ability};
+        use crate::game::artifacts::continuous::{ContinuousModifier, QualifiedContinuousModifier, RecipientBinding};
+        use crate::game::artifacts::protection::ProtectionQuality;
+        use crate::game::layers::Modifier;
+        let aura_id = "60000000-0000-4000-8000-000000000063";
+        let host_id = "60000000-0000-4000-8000-000000000064";
+        let owner = SeatId(0);
+        let mut aura = card_def(aura_id, "Color Aura", vec![CardType::Enchantment],
+            vec!["aura"], Some(AuraEnchant {
+                ability: format!("{aura_id}:static:front:n1"),
+                predicate: Some(creature_predicate(ControllerRelation::Any, true)), player: None,
+            }));
+        aura.colors = vec![ManaColor::White];
+        aura.color_identity = aura.colors.clone();
+        aura.mana_cost.as_mut().unwrap().colored[ManaColor::White.index()] = 1;
+        let modifier = QualifiedContinuousModifier {
+            base: ContinuousModifier {
+                recipients: RecipientBinding::AttachedObject {
+                    predicate: creature_predicate(ControllerRelation::Any, false),
+                },
+                modifier: Modifier {
+                    power: 0, toughness: 0, keywords: vec![], remove_keywords: vec![],
+                    protection: vec![], granted_abilities: vec![],
+                },
+            },
+            protection: vec![ProtectionQuality::AttachedSourceChosenColor],
+            condition: None, quantity: None, exclude_recipient_from_quantity: false,
+            recipient_quantity: None, declaration_rules: vec![], form: None, form_changes: vec![],
+            hexproof_from: vec![], hexproof_from_qualities: vec![], granted_abilities: vec![],
+            all_creature_types: false, leveler_bands: None, station_symbols: None, control_change: None,
+        };
+        assert_eq!(serde_json::from_slice::<QualifiedContinuousModifier>(
+            &serde_json::to_vec(&modifier).unwrap()).unwrap(), modifier);
+        aura.abilities.push(fixture_ability(format!("{aura_id}:static:front:n3"),
+            AbilityKind::QualifiedContinuous { modifier }, vec![], vec![]));
+        let mut host = card_def(host_id, "Host", vec![CardType::Creature], vec!["bear"], None);
+        host.power = Some(2);
+        host.toughness = Some(2);
+        assert!(fixture_catalog_v6(vec![host.clone(), aura.clone()]).is_err());
+        aura.abilities.push(fixture_ability(format!("{aura_id}:static:front:n2"),
+            AbilityKind::Entry { rule: EntryRule::ChooseColor }, vec![], vec![]));
+        let catalog = fixture_catalog_v6(vec![host, aura]).unwrap();
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id:"attachment-exception".into(), seed: 37, first_player: owner,
+            config: GameConfig::default(),
+            players: ["A", "B"].into_iter().map(|label| FixturePlayer { label: label.into(), life:40 }).collect(),
+            cards: [(host_id, Zone::Battlefield), (aura_id, Zone::Hand), (aura_id, Zone::Hand)]
+                .into_iter().map(|(id, zone)| FixtureCard {
+                    definition:id.into(), owner, controller:owner, zone, tapped:false, commander:false
+                }).collect(),
+        }).unwrap();
+        let creature = state.battlefield().next().unwrap().reference();
+        let attach = |state: &mut State| {
+            let hand = state.card(state.objects_in(owner, Zone::Hand)[0]).unwrap().reference();
+            let source = state.move_object(hand, Zone::Battlefield, Some(owner)).unwrap();
+            state.install_entry_color(source, ManaColor::White).unwrap();
+            state.attach_to_object(source, creature).unwrap();
+            source
+        };
+        let first = attach(&mut state);
+        let check = |state: &State| {
+            let read = CharacteristicRead::new(state, &catalog);
+            let facts = read.current(first).unwrap().unwrap();
+            let protected = read.current(creature).unwrap().unwrap();
+            assert_eq!(protected.protection, [ProtectionQuality::Color(ManaColor::White)]);
+            ongoing_attachment_is_legal_in(&read, &facts).unwrap()
+        };
+        assert!(check(&state));
+        let mut restored: State = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+        assert!(check(&restored));
+        // Model two simultaneous grants. Deduplicated color alone must not
+        // suppress the second Aura's independent protection.
+        attach(&mut restored);
+        assert!(!check(&restored));
     }
 
     #[test]

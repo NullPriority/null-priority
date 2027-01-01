@@ -19,7 +19,9 @@ pub enum Magnitude {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DamageAuthority {
+    OccurrenceObject,
     TargetedSource,
+    UnpreventableTargetedSource,
     DeclaredAttack,
     TappedSourceController,
     FixedSetSource,
@@ -52,8 +54,19 @@ pub enum LifeOperand {
 pub enum CanonicalEffect {
     AllocatedDamage(super::allocated_damage::AllocatedDamage),
     Damage(DamageOperand),
+    DamageByPlayerCount {
+        predicate: super::ObjectPredicate,
+        multiplier: u32,
+        opponents_only: bool,
+    },
+    DamageOpponentsByArrivalCount,
+    AttackerDamageEachOpponent { amount: u32 },
+    RepeatCombatDamageToOtherOpponents,
+    DamageBlockCounterpart { amount: u32 },
+    DestroySource,
+    DestroyBlockingPair,
     Draw {
-        amount: u32,
+        amount: Magnitude,
         recipient: RecipientRef,
     },
     CreaturePowerDamage {
@@ -80,16 +93,42 @@ pub(crate) fn normalize_with_controller_damage_authority(
             allocation.validate()?;
             CanonicalEffect::AllocatedDamage(allocation)
         }
+        Operation::UnpreventableDamage { amount, target } => CanonicalEffect::Damage(DamageOperand {
+            amount: Magnitude::Fixed(amount),
+            recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
+            source: DamageAuthority::UnpreventableTargetedSource,
+        }),
         Operation::Damage { amount, target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Fixed(amount),
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
             source: DamageAuthority::TargetedSource,
+        }),
+        Operation::DamageFromOccurrence { amount, target } => CanonicalEffect::Damage(DamageOperand {
+            amount: Magnitude::Expression(amount),
+            recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
+            source: DamageAuthority::OccurrenceObject,
         }),
         Operation::DamageAmount { amount, target } => CanonicalEffect::Damage(DamageOperand {
             amount: Magnitude::Expression(amount),
             recipients: vec![RecipientRef::AnnouncedTarget { slot: target }],
             source: DamageAuthority::TargetedSource,
         }),
+        Operation::DamageByPlayerCount { predicate, multiplier, opponents_only } =>
+            CanonicalEffect::DamageByPlayerCount { predicate, multiplier, opponents_only },
+        Operation::DamageOpponentsByArrivalCount => CanonicalEffect::DamageOpponentsByArrivalCount,
+        Operation::DestroySource => CanonicalEffect::DestroySource,
+        Operation::DestroyBlockingPair => CanonicalEffect::DestroyBlockingPair,
+        Operation::AttackerDamageEachOpponent { amount } => {
+            if amount == 0 { return Err(invalid("attacker damage must be positive")); }
+            CanonicalEffect::AttackerDamageEachOpponent { amount }
+        }
+        Operation::RepeatCombatDamageToOtherOpponents => CanonicalEffect::RepeatCombatDamageToOtherOpponents,
+        Operation::DamageBlockCounterpart { amount } => {
+            if amount == 0 {
+                return Err(invalid("block counterpart damage must be positive"));
+            }
+            CanonicalEffect::DamageBlockCounterpart { amount }
+        }
         Operation::DamageTo { amount, recipient } => {
             let authority = match recipient {
                 RecipientRef::DeclaredAttack => DamageAuthority::DeclaredAttack,
@@ -114,7 +153,11 @@ pub(crate) fn normalize_with_controller_damage_authority(
         }
         Operation::DamageToAmount { amount, recipient } => {
             let authority = match recipient {
+                RecipientRef::Controller if matches!(&amount, AmountExpr::Captured(
+                    super::quantity::BoundAmountRef::CommittedEventAmount
+                )) => DamageAuthority::FixedSetSource,
                 RecipientRef::ContextPlayer => DamageAuthority::FixedSetSource,
+                RecipientRef::TargetController { slot: 0 } => DamageAuthority::TargetedSource,
                 _ => {
                     return Err(invalid(
                         "damage-to-amount source lost its authorized recipient",
@@ -149,10 +192,17 @@ pub(crate) fn normalize_with_controller_damage_authority(
             mode,
         },
         Operation::Draw { amount } => CanonicalEffect::Draw {
-            amount,
+            amount: Magnitude::Fixed(amount),
             recipient: RecipientRef::Controller,
         },
-        Operation::DrawFor { amount, recipient } => CanonicalEffect::Draw { amount, recipient },
+        Operation::DrawFor { amount, recipient } => CanonicalEffect::Draw {
+            amount: Magnitude::Fixed(amount),
+            recipient,
+        },
+        Operation::DrawForAmount { amount, target } => CanonicalEffect::Draw {
+            amount: Magnitude::Expression(amount),
+            recipient: RecipientRef::AnnouncedTarget { slot: target },
+        },
         Operation::GainLifeAmount { amount, recipient } => {
             CanonicalEffect::Life(LifeOperand::Gain {
                 amount: Magnitude::Expression(amount),

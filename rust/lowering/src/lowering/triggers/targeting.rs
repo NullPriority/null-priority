@@ -550,6 +550,47 @@ pub(crate) fn parse_committed_crime_spec(
     })
 }
 
+/// The effect lowerers share the same actor, source and usage checks as
+/// the subscription. A paid branch cannot be moved into the decline arm.
+pub(crate) fn controller_crime_effect(
+    ctx: &crate::lowering::context::LoweringContext<'_>,
+    zone: &str,
+    paid: bool,
+) -> bool {
+    use _np_rules_native::game::artifacts::instruction_path::{InstructionBranch, InstructionChild};
+    let Some(ability) = ctx.current_ability else { return false };
+    if ability.event != "player.committed_crime"
+        || ability.active_zone != zone
+        || !ability.has_capability("player.action.crime")
+        || !ability.has_capability("trigger.event.normalized_public_action")
+        || ability.target_schema.is_some()
+        || ability.effects.len() != 1
+        || ctx.current_instruction_index != Some(0)
+        || ctx.current_mode.is_some()
+    {
+        return false;
+    }
+    let Ok(spec) = parse_committed_crime_spec(ctx.schema_version, ability) else { return false };
+    if spec.actor != PlayerRelation::Controller || spec.during_controller_turn {
+        return false;
+    }
+    if !paid {
+        return !ctx.has_instruction_children()
+            && spec.limit == Some(UsageLimit::OncePerTurnLiveIncarnation)
+            && ability.has_capability("trigger.usage.once_per_turn");
+    }
+    let root = &ability.effects[0];
+    spec.limit.is_none()
+        && ability.has_capability("effect.choice.optional_fixed_mana_payment")
+        && ctx.instruction_child_depth == 1
+        && ctx.instruction_children[0] == Some(InstructionChild {
+            branch: InstructionBranch::Then, slot: 0,
+        })
+        && root.get("op").and_then(Value::as_str) == Some("offer_optional_mana_payment")
+        && root.get("player").and_then(Value::as_str) == Some("$controller")
+        && root.get("effects").and_then(Value::as_array).is_some_and(|ops| ops.len() == 1)
+}
+
 // ---------------------------------------------------------------------------
 // Focused unit tests
 // ---------------------------------------------------------------------------

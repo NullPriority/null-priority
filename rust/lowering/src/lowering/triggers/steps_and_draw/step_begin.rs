@@ -1637,6 +1637,14 @@ fn parse_condition_payload(
         }
     }
 
+    // Keep this fact in the step-dependent path until the step is known.
+    if kind == "public_fact_at_least"
+        && map.get("fact").and_then(Value::as_str) == Some("opponent_has_greater_metric")
+        && map.get("fact_parameter").and_then(Value::as_str) == Some("land_count")
+    {
+        return parse_public_fact_spec(map, cond_sv);
+    }
+
     // 2. Native-first attempt: anything already lowered cleanly by `quantities::lower_public_condition`
     //    becomes `NativePublic` (or `NativeIntervening` for closed battlefield count queries).
     if kind != "public_power_aggregate_at_least" {
@@ -4241,25 +4249,32 @@ mod tests {
 
     #[test]
     fn opponent_has_more_lands_requires_upkeep_timing() {
-        let land_fact = json!({
-            "kind": "public_fact_at_least",
-            "amount": 1,
-            "counter_name": null,
-            "predicate": null,
-            "quantity": null,
-            "schema_version": 4,
-            "fact": "opponent_has_greater_metric",
-            "fact_parameter": "land_count",
+        // Land Tax's captured trigger condition.
+        let condition = json!({
+            "all": [
+                {"all": [
+                    {"field": "player", "op": "eq", "value": "$source.controller"},
+                    {"field": "step", "op": "eq", "value": "upkeep"},
+                ]},
+                {
+                    "condition": {
+                        "amount": 1,
+                        "counter_name": null,
+                        "fact": "opponent_has_greater_metric",
+                        "fact_parameter": "land_count",
+                        "kind": "public_fact_at_least",
+                        "predicate": null,
+                        "quantity": null,
+                        "schema_version": 4,
+                    },
+                    "field": "fixed_public_state_condition",
+                    "op": "truthy",
+                    "value": true,
+                },
+            ],
         });
         with_ctx(6, |ctx| {
-            let upkeep = make_ability(
-                "battlefield",
-                fpsc_wrap(
-                    "upkeep",
-                    json!({"field": "player", "op": "eq", "value": "$source.controller"}),
-                    land_fact.clone(),
-                ),
-            );
+            let upkeep = make_ability("battlefield", condition.clone());
             match classify_step_begin_w8(ctx, &upkeep) {
                 StepBeginClassification::Lowered(AbilityKind::Triggered {
                     event: TriggerEvent::Subscription(sub),
@@ -4281,14 +4296,9 @@ mod tests {
             }
 
             // Non-upkeep step fails closed as PendingNativeExtension (matches subscriptions.rs).
-            let end_step = make_ability(
-                "battlefield",
-                fpsc_wrap(
-                    "end_step",
-                    json!({"field": "player", "op": "eq", "value": "$source.controller"}),
-                    land_fact,
-                ),
-            );
+            let mut end_condition = condition;
+            end_condition["all"][0]["all"][1]["value"] = json!("end_step");
+            let end_step = make_ability("battlefield", end_condition);
             match classify_step_begin_w8(ctx, &end_step) {
                 StepBeginClassification::PendingNativeExtension { gaps, .. } => {
                     assert_eq!(

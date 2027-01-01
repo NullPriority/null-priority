@@ -972,6 +972,62 @@ fn v6_prohibit_prevention_questing_beast_scopes_combat_controller_and_creature()
 }
 
 #[test]
+fn regenerated_shield_cannot_replace_destruction_while_prohibited() {
+    use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use _np_rules_native::game::events::{DestructionProposal, commit_destructions, prepare_destructions};
+    let creature_id = "70000000-0000-4000-8000-000000000031";
+    let prohibitor_id = "70000000-0000-4000-8000-000000000032";
+    let forest_id = "70000000-0000-4000-8000-000000000033";
+    let activation = |id: &str, tap: bool, targets: Vec<&str>, op: serde_json::Value| serde_json::json!({
+        "id": format!("{id}:activated:front:n1"),
+        "kind": {"kind":"activated","activation":{
+            "timing":"priority", "cost":{
+                "mana":{"generic": if tap { 0 } else { 1 }, "colored":[0,0,0,0,0,0]},
+                "tap_source":tap,"sacrifice_source":false
+            },
+            "result":{"kind":"stack"}
+        }},
+        "targets":targets, "instructions":[op]
+    });
+    let catalog = build_v6_catalog(vec![
+        v6_creature_def(creature_id,"Regenerator",2,2,&[],vec![activation(
+            creature_id,false,vec![],serde_json::json!({"op":"regenerate_source"}),
+        )]),
+        v6_creature_def(prohibitor_id,"Prohibitor",2,2,&["haste"],vec![activation(
+            prohibitor_id,true,vec!["creature"],serde_json::json!({"op":"prohibit_regeneration_this_turn","target":0}),
+        )]),
+        v6_forest_def(forest_id),
+    ]);
+    let mut game = v6_game(Arc::clone(&catalog), &[
+        (creature_id,A,Zone::Battlefield,false),
+        (prohibitor_id,A,Zone::Battlefield,false),
+        (forest_id,A,Zone::Battlefield,false),
+    ]);
+    let subject = reference(&game, A, "Regenerator");
+    let prohibitor = reference(&game, A, "Prohibitor");
+    let land = reference(&game, A, "Forest");
+    for source_ref in [land, subject] {
+        issue(&mut game, |action| matches!(action, Action::Activate { source, .. } if *source == source_ref), &[]);
+    }
+    pass(&mut game);
+    let granted = pass(&mut game);
+    assert!(granted.events.iter().any(|row| matches!(
+        row.kind, EventKind::RegenerationSourceShieldCreated { subject: protected, .. } if protected == subject
+    )));
+    issue(&mut game, |action| matches!(action, Action::Activate { source, .. } if *source == prohibitor), &[target(subject)]);
+    pass(&mut game);
+    pass(&mut game);
+    let mut state = game.snapshot().restore(&catalog).unwrap();
+    let draft = prepare_destructions(&state, &catalog, vec![DestructionProposal {
+        subject, cause: DestructionCause::Effect { event: None },
+        regeneration: RegenerationPolicy::Allowed,
+    }], vec![]).unwrap();
+    let result = commit_destructions(&mut state, &catalog, draft).unwrap();
+    assert!(result.regenerated.is_empty());
+    assert!(state.object(subject).is_err());
+}
+
+#[test]
 fn v6_regeneration_taps_clears_damage_and_removes_attacker_from_combat() {
     use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
     use _np_rules_native::game::events::{
@@ -1133,6 +1189,7 @@ fn v6_sweep2_prohibit_prevention_scoped_global_all_combat_self_predicate_matrix(
         target_is_player: true,
         target_types: &[],
         is_combat: true,
+        linked: Default::default(),
         source_matches_predicate: true,
         source_is_self: false,
         source_untapped: false,

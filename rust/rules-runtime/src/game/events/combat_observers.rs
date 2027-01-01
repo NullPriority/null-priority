@@ -84,12 +84,14 @@ pub(super) fn publish_blocks(
 }
 
 struct PlayerHit<'a> {
+    goaded: bool,
     controller: SeatId,
     recipient: SeatId,
     subtypes: &'a [String],
 }
 
 struct CommittedHit<'a> {
+    goaded: bool,
     event: EventId,
     source: Option<ObjectRef>,
     controller: SeatId,
@@ -170,6 +172,7 @@ fn committed_hits(state: &State, event: EventId) -> Result<Vec<CommittedHit<'_>>
             return Err(EventError::Invalid("missing combat source observation"));
         };
         result.push(CommittedHit {
+            goaded: facts.goaded,
             event: id,
             source: source.object,
             controller: source.controller,
@@ -190,6 +193,7 @@ fn hits(state: &State, event: EventId) -> Result<Vec<PlayerHit<'_>>, EventError>
         .into_iter()
         .filter_map(|row| match (row.target, row.creature) {
             (DamageTarget::Player(recipient), true) => Some(PlayerHit {
+                goaded: row.goaded,
                 controller: row.controller,
                 recipient,
                 subtypes: row.subtypes,
@@ -470,6 +474,13 @@ pub(crate) fn has_stronger_co_attacker(
     }))
 }
 
+fn goaded_opponent_hits(rows: &[PlayerHit<'_>], controller: SeatId) -> BTreeSet<SeatId> {
+    rows.iter()
+        .filter(|row| row.goaded && row.recipient != controller)
+        .map(|row| row.recipient)
+        .collect()
+}
+
 fn controller_player_hits(
     rows: &[PlayerHit<'_>],
     controller: SeatId,
@@ -531,27 +542,22 @@ pub fn publish_damage(
                 else {
                     continue;
                 };
-                let Some(Timing::ControlledCombatDamageToPlayer {
-                    excluded_subtype,
-                    required_subtype,
-                }) = trigger_event
-                    .subscriptions()
-                    .iter()
-                    .find_map(|sub| match &sub.timing {
-                        timing @ Timing::ControlledCombatDamageToPlayer { .. } => Some(timing),
+                let Some(recipients) = trigger_event.subscriptions().iter().find_map(|sub| {
+                    match &sub.timing {
+                        Timing::ControlledCombatDamageToPlayer { excluded_subtype, required_subtype } => {
+                            Some(controller_player_hits(
+                                &rows, controller, excluded_subtype.as_deref(), required_subtype.as_deref(),
+                            ))
+                        }
+                        Timing::GoadedCombatDamageToOpponent => Some(goaded_opponent_hits(&rows, controller)),
                         _ => None,
-                    })
-                else {
+                    }
+                }) else {
                     continue;
                 };
                 let source = card.reference();
                 let mut damage = None;
-                for recipient in controller_player_hits(
-                    &rows,
-                    controller,
-                    excluded_subtype.as_deref(),
-                    required_subtype.as_deref(),
-                ) {
+                for recipient in recipients {
                     let source_damage = match damage {
                         Some(cached) => cached,
                         None => {
@@ -596,6 +602,11 @@ pub(super) fn matches_receipt(
                 .get(pair as usize)
                 .is_some_and(|row| observes_attacker(row, source, trigger.controller)))
         }
+        (Timing::GoadedCombatDamageToOpponent, TriggerContext::CombatHits { event, recipient })
+            if event == trigger.cause =>
+        {
+            Ok(goaded_opponent_hits(&hits(state, event)?, trigger.controller).contains(&recipient))
+        }
         (
             Timing::ControlledCombatDamageToPlayer {
                 excluded_subtype,
@@ -618,11 +629,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn goaded_hits_group_by_damaged_opponent_across_source_controllers() {
+        let (a, b, c) = (SeatId(0), SeatId(1), SeatId(2));
+        let hit = |controller, recipient, goaded| PlayerHit {
+            controller, recipient, goaded, subtypes: &[],
+        };
+        let rows = [hit(c, b, true), hit(a, b, true), hit(b, a, true), hit(a, c, false)];
+        assert_eq!(goaded_opponent_hits(&rows, a), BTreeSet::from([b]));
+        assert_eq!(goaded_opponent_hits(&rows, c), BTreeSet::from([a, b]));
+        assert!(goaded_opponent_hits(&rows[3..], a).is_empty());
+    }
+
+    #[test]
     fn qualifying_damage_is_per_controller_per_recipient_not_per_creature() {
         let (a, b, c) = (SeatId(0), SeatId(1), SeatId(2));
         let excluded = ["Warrior".into(), "Human".into()];
         let included = ["Elf".into()];
         let hit = |controller, recipient| PlayerHit {
+            goaded: false,
             controller,
             recipient,
             subtypes: &included,
@@ -633,6 +657,7 @@ mod tests {
             hit(a, c),
             hit(b, c),
             PlayerHit {
+                goaded: false,
                 controller: b,
                 recipient: a,
                 subtypes: &excluded,
@@ -674,6 +699,7 @@ mod tests {
         let empty: [String; 0] = [];
         let rows = [
             CommittedHit {
+                goaded: false,
                 event: EventId(1),
                 source: Some(source),
                 controller: a,
@@ -684,6 +710,7 @@ mod tests {
                 subtypes: &empty,
             },
             CommittedHit {
+                goaded: false,
                 event: EventId(2),
                 source: Some(source),
                 controller: a,
@@ -694,6 +721,7 @@ mod tests {
                 subtypes: &empty,
             },
             CommittedHit {
+                goaded: false,
                 event: EventId(3),
                 source: Some(source),
                 controller: a,
@@ -704,6 +732,7 @@ mod tests {
                 subtypes: &empty,
             },
             CommittedHit {
+                goaded: false,
                 event: EventId(4),
                 source: Some(other),
                 controller: a,
@@ -714,6 +743,7 @@ mod tests {
                 subtypes: &empty,
             },
             CommittedHit {
+                goaded: false,
                 event: EventId(5),
                 source: Some(source),
                 controller: a,

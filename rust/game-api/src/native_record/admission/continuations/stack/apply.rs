@@ -297,6 +297,8 @@ pub(crate) fn classify_unsupported_stack_features(
                 CastMethod::Plot => "plot",
                 CastMethod::Warp => "warp",
                 CastMethod::AlternativeFixedMana => "alternative_fixed_mana",
+                CastMethod::WebSlinging => "web_slinging",
+                CastMethod::GraveyardDiscard => "graveyard_discard",
                 CastMethod::WithoutManaCost => "without_mana_cost",
                 CastMethod::Printed => unreachable!(),
             });

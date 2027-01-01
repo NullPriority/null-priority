@@ -84,6 +84,48 @@ pub(crate) fn is_cast_x_amount_descriptor(value: &Value) -> bool {
     })
 }
 
+pub(crate) fn lower_recent_group(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    flat: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup};
+    use serde_json::json;
+    let [group] = groups else { return Err(err("recent arrivals require a single group")) };
+    if ctx.schema_version < 6 || !flat.is_empty() {
+        return Err(err("recent arrivals require v6 grouped targets"));
+    }
+    let source = ctx.current_ability.map(|ab| (ab.event.as_str(), ab.active_zone.as_str()));
+    if source == Some(("permanent.enter.self", "battlefield"))
+        && group.count == TargetCount::up_to(1)
+        && matches!(&group.requirement, TargetRequirement::OwnGraveyard { predicate, .. }
+            if predicate.target_predicate == Some(_np_rules_native::game::artifacts::object_predicate::TargetPredicateFilter::CurrentTurnBattlefieldArrival))
+        && effect == &json!({"op":"return_graveyard_card_to_owner_hand","card":"$target.0"})
+    {
+        return Ok(Operation::ReturnToHandTargets { targets: vec![0] });
+    }
+    if source != Some(("resolve", "stack")) || *group != TargetGroup::own_recent_graveyard_creatures() {
+        return Err(err("grouped permanent returns need precommit Aura attachment choices"));
+    }
+    let expected = json!({
+        "op":"move_public_zone_set","source":"$source","set":{
+            "battlefield_controller":"owner","battlefield_tapped":false,
+            "destination":"battlefield","exclude_source":false,"origin":"graveyard",
+            "query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                "excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,
+                "owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":false,
+                "types_all":[],"types_any":["creature"],"zones":["graveyard"]},
+            "relation_axis":"owner","schema_version":8,"seat_relation":"actor",
+            "target_refs":"$targets","target_seat":null
+        }
+    });
+    if *effect != expected {
+        return Err(err("graveyard target group and zone movement must agree"));
+    }
+    Ok(Operation::ReanimateTargets { targets: vec![0, 1, 2, 3], tapped: false, entry_counter: None })
+}
+
 /// Closed lowerer for `"return_graveyard_card_to_owner_hand"` (405 corpus occ / 364 non-mirror).
 ///
 /// Admits:

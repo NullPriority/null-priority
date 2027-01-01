@@ -451,7 +451,26 @@ pub(super) fn price_options(
     if symbols_list.is_empty() && list.len() == 1 && is_power_up_ability(ability) {
         return derive_power_up_base_price_option(cost_text, mana, &list[0]);
     }
-    let symbols = if symbols_list.is_empty() {
+    let untap = ability.cost_schema.as_ref()
+        .and_then(|schema| schema.get("untap_source"))
+        .and_then(Value::as_bool) == Some(true);
+    let symbols = if untap || cost_text.to_ascii_uppercase().contains("{Q}") {
+        // The catalog and cost schema are independently compared by lower_activation.
+        // Remove exactly one paid untap tail, never an arbitrary extra cost.
+        let invalid = || LoweringError::native("hybrid untap price requires one printed hybrid and a paid {Q}");
+        let head = cost_text.strip_suffix(", {Q}").ok_or_else(invalid)?;
+        if !untap || tap_source || !symbols_list.is_empty() || head.contains(',')
+            || ability.event != "activate" || ability.active_zone != "battlefield"
+            || list.len() != 2
+        {
+            return Err(invalid());
+        }
+        let parsed = derive_complex_symbols_from_cost_text(head, mana)?;
+        if !matches!(parsed.as_slice(), [symbol] if TWO_COLOR_HYBRIDS.contains(&symbol.as_str())) {
+            return Err(invalid());
+        }
+        parsed
+    } else if symbols_list.is_empty() {
         derive_complex_symbols_from_cost_text(cost_text, mana)?
     } else {
         let mut parsed = Vec::with_capacity(symbols_list.len());

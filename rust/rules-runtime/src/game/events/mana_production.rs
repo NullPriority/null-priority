@@ -64,9 +64,11 @@ pub struct PreparedManaProduction {
     sacrifice: Option<ZoneProposal>,
     departed_source_event: Option<EventId>,
     paid_objects: Vec<PaidObjectCost>,
+    storage_payment: Option<super::PaidCounterRemoval>,
     tap_free_gold_sacrifice: bool,
     tap_free_non_token_sacrifice: bool,
     self_damage: Option<u32>,
+    life_gain: Option<crate::game::artifacts::activation_requirements::ManaLifeGain>,
     skip_actor_untap: bool,
     base_bundle: ManaBundle,
     lots: Vec<ManaLotSpec>,
@@ -156,8 +158,25 @@ fn eval_quantity_count(
 }
 
 fn count_opponents_attacked_this_turn(state: &State, actor: SeatId) -> Result<u32, Error> {
+    attack_count_through(state, actor, None)
+}
+
+/// The trigger's declaration is the upper bound even if a later event exists on restore.
+pub(crate) fn attack_target_limit(state: &State, actor: SeatId, cause: EventId) -> Result<u16, Error> {
+    if !matches!(super::event_at(state,cause).map(|row| &row.kind),
+        Some(EventKind::Combat(crate::game::combat::CombatEvent::AttackersDeclared { player, .. }))
+            if *player == actor)
+    {
+        return Err(Error::new(ErrorCode::InvalidState, "target count needs this controller's attack"));
+    }
+    u16::try_from(attack_count_through(state,actor,Some(cause))?)
+        .map_err(|_| Error::new(ErrorCode::InvalidState,"opponent count exceeds target capacity"))
+}
+
+fn attack_count_through(state: &State, actor: SeatId, through: Option<EventId>) -> Result<u32, Error> {
     let mut attacked = BTreeSet::new();
     for event in super::journal(state).iter().rev() {
+        if through.is_some_and(|limit| event.id > limit) { continue; }
         match &event.kind {
             EventKind::Scheduler(crate::game::scheduler::SchedulerEvent::TurnBegan {
                 number,
@@ -250,6 +269,7 @@ pub(crate) fn mana_modes(
 ) -> Result<Vec<(ManaModeId, ManaBundle)>, Error> {
     let commander;
     let chosen;
+    let queried;
     let mut amount = 1u32;
     let colors = match output {
         ManaOutput::FixedBundle(bundle) => return Ok(vec![(ManaModeId::Fixed, *bundle)]),
@@ -361,11 +381,8 @@ pub(crate) fn mana_modes(
                     commander.as_slice()
                 }
                 ManaColorDomain::QueryColors { .. } => {
-                    return Err(Error::unsupported(
-                        "mana.color_domain.query_colors",
-                        "mana_modes",
-                        "live query mana color domain is not yet supported in mana_modes",
-                    ));
+                    queried = super::mana_potential::live_mana_colors(state, catalog, actor, domain)?;
+                    queried.as_slice()
                 }
             };
             let mut bundle = [0; 6];
@@ -374,8 +391,11 @@ pub(crate) fn mana_modes(
             }
             return Ok(single_bundle_mode(bundle));
         }
-        ManaOutput::OneFrom(ManaColorDomain::QueryColors { .. })
-        | ManaOutput::MultipleOfOneColor {
+        ManaOutput::OneFrom(domain @ ManaColorDomain::QueryColors { .. }) => {
+            queried = super::mana_potential::live_mana_colors(state, catalog, actor, domain)?;
+            queried.as_slice()
+        }
+        ManaOutput::MultipleOfOneColor {
             domain: ManaColorDomain::QueryColors { .. },
             ..
         } => {
@@ -492,6 +512,15 @@ pub(crate) fn mana_modes(
                     Error::new(ErrorCode::InvalidState, "invalid opponents-attacked output")
                 })?;
             return Ok(single_bundle_mode(bundle));
+        }
+        ManaOutput::Scalar {
+            amount: crate::game::artifacts::activation::ScalarManaAmount::BasicLandTypeCombination,
+            ..
+        } => {
+            let count = crate::game::layers::count_controlled_distinct_basic_land_types(state, catalog, actor)?
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| Error::new(ErrorCode::InvalidState, "invalid domain mana controller"))?;
+            return super::scalar_mana::scalar_mana_modes_for_count(output, count, &[]);
         }
         ManaOutput::Scalar {
             amount: crate::game::artifacts::activation::ScalarManaAmount::Quantity { quantity },
@@ -806,6 +835,18 @@ fn validate_paid_supplemental_costs(
                                 ));
                             }
                         }
+                        SelectedOperation::Discard if cost_spec.is_single_hand_discard() => {
+                            if paid.tap_paid || paid.object.id == proposal.source.id {
+                                return Err(EventError::Invalid("discard mana requires another card from hand"));
+                            }
+                            let receipt = paid_selected_departure(
+                                state, paid.object, paid.departure_event, proposal.actor,
+                                &proposal.ability, slot, paid.occurrence, PaidDepartureKind::Discard,
+                            )?;
+                            if receipt.before.origin != Zone::Hand || receipt.before.owner != proposal.actor {
+                                return Err(EventError::Invalid("discard payment is not from the payer's hand"));
+                            }
+                        }
                         SelectedOperation::Discard
                         | SelectedOperation::Exile
                         | SelectedOperation::ReturnToOwnerHand => {
@@ -1043,7 +1084,16 @@ fn prepare_mana_production_inner(
             let valid_tap_free_non_token_sacrifice =
                 is_v6_non_token_sacrifice && !spec.cost.tap_source && !proposal.paid_tap;
 
-            if !valid_token_sacrifice && !is_v6_non_token_sacrifice {
+            let granted_treasure = catalog.schema_version() >= 6
+                && spec.cost.tap_source && proposal.paid_tap
+                && !spec.cost.costs_mana() && is_five_color_any_output(output)
+                && definition.abilities.iter().all(|ability| ability.id != proposal.ability)
+                && crate::game::layers::active_granted_abilities(
+                    &crate::game::layers::CharacteristicRead::new(state, catalog), card.reference(),
+                ).map_err(EventError::Dependency)?.contains(
+                    &crate::game::artifacts::continuous::GrantedAbility::TreasureManaTap
+                );
+            if !valid_token_sacrifice && !is_v6_non_token_sacrifice && !granted_treasure {
                 return Err(EventError::Unsupported(
                     "unrepresented sacrificial mana production",
                 ));
@@ -1093,7 +1143,31 @@ fn prepare_mana_production_inner(
             ));
         }
     }
-    let offered_modes = if super::scalar_mana::is_paid_sacrifice_mana_output(output) {
+    let mut storage_payment = None;
+    let offered_modes = if let Some(pair) = output.storage_pair() {
+        let price = crate::game::actions::activation::apply_global_activation_cost_modifiers(
+            state, catalog, proposal.actor, proposal.source, spec, spec.cost.mana, None,
+        ).map_err(EventError::Dependency)?;
+        if catalog.schema_version() < 6
+            || !proposal.input_spent.is_some_and(|spent| exact_mana_cost_payment(&spent, &price))
+            || ManaColor::ALL.into_iter().any(|color| !pair.contains(&color)
+                && proposal.replaced_bundle[color.index()] != 0)
+        {
+            return Err(EventError::Invalid("invalid storage price or output color"));
+        }
+        let amount = proposal.replaced_bundle[pair[0].index()]
+            .checked_add(proposal.replaced_bundle[pair[1].index()])
+            .ok_or(EventError::Invalid("storage output overflow"))?;
+        if amount > 0 {
+            let payment = super::PaidCounterRemoval {
+                payer: proposal.actor, ability: proposal.ability.clone(), slot: CostSlotId::SOURCE,
+                subject: proposal.source, counter: crate::game::artifacts::CounterKind::Storage, amount,
+            };
+            super::prepare_counter_payment(state, &payment)?;
+            storage_payment = Some(payment);
+        }
+        vec![(ManaModeId::Bundle(proposal.replaced_bundle), proposal.replaced_bundle)]
+    } else if super::scalar_mana::is_paid_sacrifice_mana_output(output) {
         super::scalar_mana::scalar_mana_modes_with_paid(
             state,
             catalog,
@@ -1120,7 +1194,7 @@ fn prepare_mana_production_inner(
         && spec.cost.costs_mana() != proposal.input_spent.is_some())
         || proposal
             .input_spent
-            .is_some_and(|bundle| !positive(&bundle))
+            .is_some_and(|bundle| !positive(&bundle) && output.storage_pair().is_none())
     {
         return Err(EventError::Invalid(
             "mana production lacks the exact priced input",
@@ -1237,6 +1311,7 @@ fn prepare_mana_production_inner(
             return Err(EventError::Unsupported("sacrificial mana self-damage"));
         }
     }
+    let life_gain = spec.requirements.mana_life_gain;
     let skip_actor_untap = spec.requirements.skip_actor_untap;
     if skip_actor_untap {
         if catalog.schema_version() < 6 {
@@ -1253,7 +1328,7 @@ fn prepare_mana_production_inner(
             if is_plain_single_lot_tap(
                 true,
                 sacrifice.is_some(),
-                self_damage.is_some() || skip_actor_untap,
+                self_damage.is_some() || skip_actor_untap || life_gain.is_some(),
                 lots.len(),
                 proposal.input_spent.as_ref(),
                 proposal.restriction.as_ref(),
@@ -1276,9 +1351,11 @@ fn prepare_mana_production_inner(
         sacrifice,
         departed_source_event: departed_source.map(|(event, _)| event),
         paid_objects: paid_objects.to_vec(),
+        storage_payment,
         tap_free_gold_sacrifice,
         tap_free_non_token_sacrifice,
         self_damage,
+        life_gain,
         skip_actor_untap,
         base_bundle,
         lots,
@@ -1847,8 +1924,9 @@ pub fn commit_mana_production_with_undo(
         .ok()
         .and_then(|count| {
             count.checked_add(
-                2 + u64::from(prepared.sacrifice.is_some())
-                    + if prepared.self_damage.is_some() { 2 } else { 0 },
+                2 + u64::from(prepared.sacrifice.is_some()) + u64::from(prepared.storage_payment.is_some())
+                    + if prepared.self_damage.is_some() { 2 } else { 0 }
+                    + u64::from(prepared.life_gain.is_some()),
             )
         })
         .ok_or(EventError::Invalid("mana event allocation overflow"))?;
@@ -1862,7 +1940,7 @@ pub fn commit_mana_production_with_undo(
             && is_plain_single_lot_tap(
                 prepared.tap.is_some(),
                 prepared.sacrifice.is_some(),
-                prepared.self_damage.is_some() || prepared.skip_actor_untap,
+                prepared.self_damage.is_some() || prepared.skip_actor_untap || prepared.life_gain.is_some(),
                 prepared.lots.len(),
                 production.input_spent.as_ref(),
                 production.restriction.as_ref(),
@@ -1892,6 +1970,14 @@ pub fn commit_mana_production_with_undo(
     let tap_cause = CommittedTapCause::ManaCost {
         positive_output: positive(&prepared.base_bundle),
     };
+    let removal = if let Some(price) = &prepared.storage_payment {
+        let plan = super::prepare_counter_payment(state, price)?;
+        let receipts = super::commit_counters_with_catalog(state, catalog, plan)?;
+        let [receipt] = receipts.as_slice() else {
+            return Err(EventError::Invalid("storage payment lacks a unique removal"));
+        };
+        Some(receipt.event)
+    } else { None };
     let first_new_lot = state.mana_source_lots(production.actor)?.len();
     let (tap, sacrifice, early_observer) = if let Some(movement) = prepared.sacrifice {
         let (tap, observed) = match prepared.tap.as_ref() {
@@ -1972,7 +2058,7 @@ pub fn commit_mana_production_with_undo(
         snow: prepared.base_snow,
         treasure: prepared.base_treasure,
     };
-    let base = emit_optional_cause(state, sacrifice.or(tap), base)?;
+    let base = emit_optional_cause(state, sacrifice.or(tap).or(removal), base)?;
     let mut immediate = Vec::new();
     let base_lots = usize::from(positive(&prepared.base_bundle));
     for lot in prepared.lots.iter().skip(base_lots) {
@@ -1996,6 +2082,33 @@ pub fn commit_mana_production_with_undo(
     }
     if let Some(draft) = self_damage_draft {
         super::damage::commit_damage_with_catalog_cause(state, catalog, draft, Some(base))?;
+    }
+    if let Some(rider) = prepared.life_gain {
+        use crate::game::artifacts::activation_requirements::ManaLifeGain;
+        let amount = match rider {
+            ManaLifeGain::One => 1,
+            ManaLifeGain::Two => 2,
+            ManaLifeGain::AnotherMutant | ManaLifeGain::NissaPlaneswalker => {
+                let mutant = rider == ManaLifeGain::AnotherMutant;
+                let predicate = ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    exclude_source: mutant,
+                    types_all: if mutant { vec![] } else { vec![CardType::Planeswalker] },
+                    subtypes_all: vec![if mutant { "mutant".into() } else { "nissa".into() }],
+                    ..Default::default()
+                };
+                let matched = select_battlefield(state, catalog, &predicate, MatchContext {
+                    controller: production.actor, source: Some(production.source),
+                }).map_err(EventError::Dependency)?;
+                if matched.is_empty() { 0 } else if mutant { 1 } else { 2 }
+            }
+        };
+        if amount > 0 {
+            let source = super::occurrences::damage_source_for_object(state, catalog, production.source)?
+                .ok_or(EventError::Invalid("life-gain mana lost its source"))?;
+            super::life::apply_life_gain(state, catalog, production.actor, amount, Some(source))?;
+        }
     }
     if prepared.skip_actor_untap {
         if prepared.sacrifice.is_some() {
@@ -2098,7 +2211,15 @@ pub(crate) fn publish_resolution_mana_paid_with_catalog(
                     && lower.iter().any(|candidate| {
                         candidate.id == target
                             && candidate.object.controller == payer
-                            && candidate.object.kind == crate::game::scheduler::StackKind::Spell
+                            && (candidate.object.kind == crate::game::scheduler::StackKind::Spell
+                                || (catalog.schema_version() >= 6 && item.instruction == 0
+                                    && item.object.kind == crate::game::scheduler::StackKind::ActivatedAbility
+                                    && item.object.targets == [crate::game::wire::Target::Stack { stack: target }]
+                                    && item.object.program.ability.as_deref()
+                                        .and_then(|id| catalog.ability(id))
+                                        .and_then(|ab| ab.hand_counter_price())
+                                        .is_some_and(|price| spent.iter().copied().map(u64::from).sum::<u64>()
+                                            == u64::from(price.generic))))
                     })
             }
             None if item.object.controller == payer => true,
@@ -2209,6 +2330,12 @@ fn operation_matches_optional_mana_payment(
 ) -> Result<bool, EventError> {
     use crate::game::artifacts::Operation;
     match operation {
+        Operation::ChooseCardsApnap {selection} if selection.validate().is_ok() => {
+            Ok(matches!(selection.action,
+                crate::game::artifacts::private_selection::ApnapAction::SacrificeUnlessPay {generic}
+                    if payer != item.object.controller
+                        && spent.iter().map(|v| u64::from(*v)).sum::<u64>() == u64::from(generic)))
+        }
         Operation::OfferOptionalManaPayment {
             payer: payer_ref,
             price,
@@ -2217,7 +2344,12 @@ fn operation_matches_optional_mana_payment(
         } => {
             if mana_cost_is_nonzero(price)
                 && spent_covers_mana_cost(spent, price)
-                && optional_mana_payer_matches(state, item, payer_ref, payer)?
+                && (optional_mana_payer_matches(state, item, payer_ref, payer)?
+                    || operation.is_retarget_payment() && matches!(item.object.targets.as_slice(),
+                        [crate::game::wire::Target::Stack { stack }] if crate::game::scheduler::stack(state)
+                            .iter().any(|spell| spell.id == *stack && spell.id != item.id
+                                && spell.object.kind == crate::game::scheduler::StackKind::Spell
+                                && spell.object.controller == payer && spell.object.targets.len() == 1)))
             {
                 return Ok(true);
             }
@@ -3678,6 +3810,57 @@ mod tests {
             source: fixture_card_provenance(),
             saga_final_chapter: None,
         }
+    }
+
+    #[test]
+    fn storage_price_binds_removal_and_rejects_stale_split() {
+        use crate::game::artifacts::{CounterKind, ManaCost, fixture_catalog_v6};
+        use crate::game::state::{FixtureCard, GameConfig};
+        let id = "00000000-0000-0000-0000-000000000101";
+        let pair = vec![ManaColor::White, ManaColor::Green];
+        let mut def = sacrifice_mana_card(
+            id, "Storage land", vec![CardType::Land], vec![], None, None,
+            vec![], pair.clone(), None, ManaCost { generic: 1, colored: [0; 6] },
+            false, 0, ManaOutput::StorageSplit {
+                domain: ManaColorDomain::FixedColors(pair), counter: CounterKind::Storage, base_amount: 0,
+            },
+        );
+        let AbilityKind::Activated { activation } = &mut def.abilities[0].kind else { unreachable!() };
+        activation.cost.sacrifice_source = false;
+        let catalog = fixture_catalog_v6(vec![def]).unwrap();
+        let mut state = State::empty("storage".into(), 1, SeatId(0), GameConfig::default(),
+            [("a".into(), 20), ("b".into(), 20)]).unwrap();
+        let source = state.insert_card(FixtureCard {
+            definition: id.into(), owner: SeatId(0), controller: SeatId(0), zone: Zone::Battlefield,
+            tapped: true, commander: false,
+        }, ObjectKind::Card).unwrap();
+        state.add_counters(source, "storage", 4).unwrap();
+        let proposal = ManaProductionProposal {
+            actor: SeatId(0), source, ability: format!("{id}:mana"), paid_tap: false,
+            replaced_bundle: [1, 0, 0, 0, 2, 0], input_spent: Some([0,0,0,0,0,1]), restriction: None,
+        };
+        let prepare = |state: &State, request: &ManaProductionProposal| prepare_mana_production(
+            state, &catalog, request, &BTreeSet::new());
+        for invalid in [
+            ManaProductionProposal { input_spent: None, ..proposal.clone() },
+            ManaProductionProposal { input_spent: Some([0;6]), ..proposal.clone() },
+            ManaProductionProposal { replaced_bundle: [0,1,0,0,0,0], ..proposal.clone() },
+            ManaProductionProposal { replaced_bundle: [3,0,0,0,2,0], ..proposal.clone() },
+        ] {
+            assert!(prepare(&state, &invalid).is_err());
+        }
+        let prepared = prepare(&state, &proposal).unwrap();
+        assert_eq!(prepared.storage_payment.as_ref().unwrap().amount, 3);
+        let stale = prepared.clone();
+        let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
+        assert!(!receipt.reversible);
+        assert_eq!(state.counter_kind_count(source, CounterKind::Storage).unwrap(), 1);
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, proposal.replaced_bundle);
+        assert!(state.object(source).unwrap().tapped);
+        assert!(commit_mana_production(&mut state, &catalog, stale).is_err());
+        assert_eq!(state.counter_kind_count(source, CounterKind::Storage).unwrap(), 1);
+        let zero = ManaProductionProposal { replaced_bundle: [0;6], ..proposal };
+        assert!(prepare(&state, &zero).unwrap().storage_payment.is_none());
     }
 
     #[test]

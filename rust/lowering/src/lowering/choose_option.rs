@@ -11,7 +11,7 @@
 //! Explicitly rejects all other marker-subsystem variants (e.g. `venture`,
 //! `take_initiative`, `entry_return_payment_version` [handled by
 //! `w7_inst_graveyard_mill::lower_entry_return_payment`],
-//! `optional_source_damage` v2, `collective_source_damage`, `ripple`,
+//! `optional_source_damage` v2 mill follow-up, `ripple`,
 //! `demonstrate`, `bounded_hand_cast`, `controlled_return` v3) so unsupported
 //! contracts never silently drop semantics.
 
@@ -408,6 +408,27 @@ fn lower_optional_source_damage(
         LABEL,
     )?;
     let version = map["optional_source_damage"].as_u64();
+    if version == Some(2) && matches!(targets, [TargetRequirement::Creature])
+        && ctx.current_ability.is_some_and(|a| a.event == "activate" && a.active_zone == "battlefield")
+        && serde_json::json!({
+            "op":"choose_option", "optional_source_damage":2,
+            "player":{"index":0,"kind":"target_controller_information","schema_version":1},
+            "prompt":"Allow the source to deal damage to the targeted creature?",
+            "options":[{"id":"accept_damage","label":"Allow 1 damage"},
+                       {"id":"decline_damage","label":"Decline the damage"}],
+            "then_by_choice":{
+                "accept_damage":[{"op":"damage","amount":1,"source":"$source","target":"$target.0"}],
+                "decline_damage":[]
+            }
+        }).as_object() == Some(map)
+    {
+        // The controller decides. Damage is dealt to the original creature.
+        return Ok(Operation::ChooseOption {
+            player: RecipientRef::TargetController { slot: 0 },
+            target: Some(0),
+            options: vec![vec![Operation::Damage { amount: 1, target: 0 }], vec![]],
+        });
+    }
     if !matches!(version, Some(1 | 3)) {
         return Err(err(
             "`choose_option.optional_source_damage` only supports versions 1 and 3",
@@ -1425,11 +1446,32 @@ pub(super) fn lower_choose_option(
         return Err(err("expected opcode `choose_option`"));
     }
 
+    if map.contains_key("paid_attacker_counter_choice") {
+        return lower_paid_attacker_counter(ctx, map, targets);
+    }
+    if map.contains_key("each_graveyard_return_version") && map.get("each_graveyard_return_version").and_then(Value::as_u64) == Some(2) {
+        if !targets.is_empty() || serde_json::json!({"op":"choose_option","player":"$controller",
+            "each_graveyard_return_version":2}).as_object() != Some(map)
+        {
+            return Err(err("graveyard reanimation requires the exact single creature choice"));
+        }
+        return Ok(Operation::ReanimateAfterMill);
+    }
+    if map.contains_key("cast_trigger_life_payment")
+        || map.contains_key("attacking_card_entry")
+        || map.contains_key("chosen_opponent_hand_surplus_version")
+        || map.get("target").and_then(|value| value.get("kind")).and_then(Value::as_str) == Some("source_attachment")
+    {
+        return lower_resolution_choice(ctx, map, targets);
+    }
     if map.contains_key("combat_keyword_share_version") {
         return lower_combat_keyword_share(ctx, map, targets, derivatives);
     }
     if map.contains_key("combat_artifact_counter_choice") {
         return lower_combat_artifact_counter_choice(map, targets);
+    }
+    if map.contains_key("collective_source_damage") {
+        return lower_collective_damage(map, targets);
     }
     if map.contains_key("optional_source_damage") {
         return lower_optional_source_damage(ctx, map, targets, derivatives);
@@ -1602,6 +1644,411 @@ pub(super) fn lower_choose_option(
     Ok(op)
 }
 
+fn lower_landfall_ordinal(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{
+        ObjectPredicate,
+        instruction::ManaRetention,
+        instruction_path::EffectCondition,
+        quantity::{AmountExpr, PublicCondition},
+        recipient::DamageBatch,
+    };
+    use serde_json::json;
+    let invalid = || err("LandfallOrdinal requires the original controlled landfall body");
+    let version = map
+        .get("landfall_resolution_ordinal")
+        .and_then(Value::as_u64)
+        .ok_or_else(invalid)?;
+    if ctx.schema_version < 6
+        || !targets.is_empty()
+        || ctx.has_instruction_children()
+        || !matches!(version, 1 | 2)
+        || json!({"op":"choose_objects","landfall_resolution_ordinal":version}).as_object()
+            != Some(map)
+        || !ctx.current_ability.is_some_and(|ability| {
+            ability.event == "land.enter"
+                && ability.active_zone == "battlefield"
+                && ability.effects.len() == 1
+                && ability.effects[0].as_object() == Some(map)
+                && ability.trigger_limit.is_none()
+                && ability.target_schema.is_none()
+                && ability.event_condition.as_ref()
+                    == Some(&json!({
+                        "field":"controller","op":"eq","value":"$source.controller"
+                    }))
+        })
+    {
+        return Err(invalid());
+    }
+    let ordinal = |ordinal, then_body, else_body| Operation::Conditional {
+        condition: EffectCondition::PublicCondition(PublicCondition::AbilityResolutionOrdinal {
+            ordinal,
+        }),
+        then_body,
+        else_body,
+    };
+    let operation = if version == 1 {
+        let mana = [
+            ManaColor::White,
+            ManaColor::Blue,
+            ManaColor::Red,
+            ManaColor::Green,
+        ]
+        .into_iter()
+        .map(|color| Operation::AddMana {
+            color,
+            amount: AmountExpr::Fixed(1),
+            retain_until: ManaRetention::EndOfStep,
+            spend_restriction: None,
+            recipient: None,
+        })
+        .collect();
+        let damage = Operation::DamageBatch {
+            batch: DamageBatch {
+                amount: AmountExpr::Fixed(4),
+                recipients: vec![
+                    RecipientRef::Opponents,
+                    RecipientRef::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::Opponent,
+                            types_all: vec![CardType::Planeswalker],
+                            ..Default::default()
+                        },
+                    },
+                ],
+            },
+        };
+        ordinal(
+            1,
+            vec![Operation::GainLife { amount: 4 }],
+            vec![ordinal(2, mana, vec![ordinal(3, vec![damage], vec![])])],
+        )
+    } else {
+        let child = ctx.with_instruction_child(InstructionBranch::Then, 1);
+        let investigate = lower_instruction_with_derivatives(
+            &child,
+            &json!({"op":"investigate_sequential","schema_version":1,"controller":"$controller","count":1}),
+            &[],
+            derivatives,
+        )?;
+        ordinal(
+            2,
+            vec![Operation::GainLife { amount: 1 }, investigate],
+            vec![Operation::GainLife { amount: 1 }],
+        )
+    };
+    operation.validate().map_err(|e| err(e.detail))?;
+    Ok(operation)
+}
+
+fn lower_paid_attacker_counter(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::{CounterKeyword, EventCounterBinding};
+    use serde_json::json;
+    let effect = |counter: &str| {
+        json!([{"amount":1,"card":"$context.card","counter":counter,
+        "op":"place_counters","source":"$stack"}])
+    };
+    let body = json!({"op":"choose_option","options":[
+        {"id":"+1/+1","label":"+1/+1"},{"id":"first strike","label":"First Strike"},
+        {"id":"trample","label":"Trample"}],"paid_attacker_counter_choice":1,"player":"$controller",
+        "prompt":"Choose a counter for the attacking artifact creature.",
+        "then_by_choice":{"+1/+1":effect("+1/+1"),"first strike":effect("first strike"),"trample":effect("trample")}});
+    if ctx.schema_version < 6 || !targets.is_empty() || body.as_object() != Some(map)
+        || ctx.instruction_child_depth != 1
+        || !ctx.instruction_children[0].as_ref().is_some_and(|child|
+            child.branch == InstructionBranch::Then && child.slot == 0)
+        || !ctx.current_ability.is_some_and(|ability| ability.event == "creature.attacks"
+            && ability.effects == [json!({
+                "op":"offer_optional_mana_payment","player":"$controller","schema_version":2,
+                "payment":{"kind":"energy","amount":1,"predicate":null,"requirements":null,"schema_version":2},
+                "effects":[body]
+            })])
+    {
+        return Err(err("paid attacker counter choice requires the exact attack payment branch"));
+    }
+    let options = [
+        CounterKind::PlusOnePlusOne,
+        CounterKind::Keyword(CounterKeyword::FirstStrike),
+        CounterKind::Keyword(CounterKeyword::Trample),
+    ]
+    .into_iter()
+    .map(|kind| {
+        vec![Operation::AddEventObjectCounters {
+            binding: EventCounterBinding::CounterObject,
+            kind,
+            count: 1,
+        }]
+    })
+    .collect();
+    Ok(Operation::ChooseOption {
+        player: RecipientRef::Controller,
+        options,
+        target: None,
+    })
+}
+
+fn lower_resolution_choice(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let invalid = || err("resolution choice requires its exact body, player and target domain");
+    if ctx.schema_version < 6 {
+        return Err(invalid());
+    }
+    let exact = |value: Value| value.as_object() == Some(map);
+    if exact(json!({
+        "op":"choose_option","player":"$controller","attacking_card_entry":{
+            "attacking_entry":{"schema_version":1},"card":"$target.0","controller":"$controller",
+            "destination":"battlefield","from":"graveyard","op":"move","tapped":true
+        }
+    })) && matches!(targets, [TargetRequirement::OwnGraveyard { predicate, .. }]
+        if predicate.zones == [Zone::Graveyard]
+            && (predicate.types_any == [CardType::Creature] || predicate.types_all == [CardType::Creature]))
+    {
+        return Ok(Operation::ReanimateAttacking);
+    }
+    if !targets.is_empty() {
+        return Err(invalid());
+    }
+    if exact(
+        json!({"op":"choose_option","chosen_opponent_hand_surplus_version":1,"player":"$controller"}),
+    ) {
+        return Ok(Operation::DrawOpponentHandSurplus);
+    }
+    if let Some(spec) = map.get("cast_trigger_life_payment") {
+        let price = spec.get("price").ok_or_else(invalid)?;
+        let half = price
+            == &json!({"kind":"half_current_payer_life","schema_version":1,
+            "quantity":{"divisor":2,"kind":"half_quantity","rounding":"up","schema_version":1}});
+        if (half || price.as_u64() == Some(5))
+            && exact(json!({
+                "op":"choose_option","cast_trigger_life_payment":{"price":price,"schema_version":1}
+            }))
+        {
+            return Ok(Operation::OfferLifeToCounterCast { half });
+        }
+        return Err(invalid());
+    }
+    if map.get("target").is_some_and(Value::is_object) {
+        use crate::lowering::attachments::source_source_attachment::{
+            lower_source_attachment_operation, lower_source_attachment_spec,
+        };
+        let card = json!({"kind":"source_attachment","relation":"enchanted_object",
+            "required_card_type":"permanent","schema_version":2});
+        let branch = |power: i32| {
+            json!([{"card":card,"op":"modify_stats_until_end_of_turn",
+            "power":power,"toughness":-power}])
+        };
+        if !exact(
+            json!({"op":"choose_option","player":"$controller","target":card,
+                "options":[{"id":"+1/-1","label":"+1/-1"},{"id":"-1/+1","label":"-1/+1"}],
+                "prompt":"Choose a temporary stat change.",
+                "then_by_choice":{"+1/-1":branch(1),"-1/+1":branch(-1)}
+            }),
+        ) {
+            return Err(invalid());
+        }
+        let mut options = Vec::new();
+        for key in ["+1/-1", "-1/+1"] {
+            let item = map["then_by_choice"][key][0]
+                .as_object()
+                .ok_or_else(invalid)?;
+            let spec = lower_source_attachment_spec(ctx, item, targets)?;
+            options.push(vec![
+                lower_source_attachment_operation(&spec).ok_or_else(invalid)?,
+            ]);
+        }
+        return Ok(Operation::ChooseOption {
+            player: RecipientRef::Controller,
+            options,
+            target: None,
+        });
+    }
+    Err(invalid())
+}
+
+fn lower_spared_permanent(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let invalid =
+        || err("spared permanent choice must preserve its selector, bounds and destruction scope");
+    if ctx.schema_version < 6 || !targets.is_empty() {
+        return Err(invalid());
+    }
+    let version = map
+        .get("spare_creature_or_planeswalker_before_destruction")
+        .and_then(Value::as_u64)
+        .ok_or_else(invalid)?;
+    let (types, minimum, prompt) = match version {
+        1 => (
+            json!(["creature", "planeswalker"]),
+            1,
+            "Choose a creature or planeswalker to spare.",
+        ),
+        2 => (
+            json!(["creature"]),
+            0,
+            "Choose up to one creature to spare.",
+        ),
+        _ => return Err(invalid()),
+    };
+    if json!({"op":"choose_objects","minimum":minimum,"maximum":1,"prompt":prompt,
+        "selector":{"categories":["permanent"],"types_any":types,"zones":["battlefield"]},
+        "spare_creature_or_planeswalker_before_destruction":version
+    })
+    .as_object()
+        != Some(map)
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::SpareBeforeDestruction {
+        include_planeswalkers: version == 1,
+    })
+}
+
+fn lower_collective_damage(
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{LibraryInstruction, MillPlayer};
+    use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
+    use serde_json::json;
+    let invalid = || err("invalid collective_source_damage audience, choice or fallback");
+    let descriptor = map.get("collective_source_damage").ok_or_else(invalid)?;
+    let amount = descriptor["amount"].as_u64().ok_or_else(invalid)?;
+    let audience = descriptor["audience"].as_str().ok_or_else(invalid)?;
+    let result = map.get("result").ok_or_else(invalid)?;
+    let expected = json!({
+        "op": "choose_option", "player": "$controller",
+        "prompt": "Allow this source to deal damage to you?",
+        "options": [{"id":"accept_damage","label":format!("Allow {amount} damage")},
+                    {"id":"decline_damage","label":"Decline damage"}],
+        "collective_source_damage":{"amount":amount,"audience":audience,"schema_version":1},
+        "result":result
+    });
+    if expected.as_object() != Some(map) { return Err(invalid()); }
+    let child = match (audience, amount, targets) {
+        ("opponents", 4 | 5, []) if result == &json!({
+            "destination":"graveyard","fixed_source_sacrifice_version":1,"op":"self_zone_move",
+            "origin":"battlefield","source_form":"permanent","tapped":false
+        }) => Operation::SacrificeSource,
+        ("players", 5, [TargetRequirement::Player]) if result == &json!({
+            "count":3,"op":"draw","player":"$target.0","private":true
+        }) => Operation::DrawFor { amount: 3, recipient: RecipientRef::AnnouncedTarget { slot: 0 } },
+        ("players", 6, [TargetRequirement::Player]) if result == &json!({
+            "count":6,"op":"mill","player":"$target.0"
+        }) => Operation::Library { instruction: LibraryInstruction::Mill {
+            count: 6, player: MillPlayer::Target { slot: 0 },
+        }},
+        ("players", 6, []) if result == &json!({
+            "op":"destroy_all","regeneration_prohibited":true,"source":"$source",
+            "set":{"controller_relation":"any","exclude_source":false,"target_controller":null,
+              "query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                "excluded_types":[],"include_phased_out":false,"keywords_all":[],
+                "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+                "tapped":null,"token":null,"types_all":["creature"],"types_any":[],
+                "zones":["battlefield"]}}
+        }) => Operation::DestructionBatch { batch: DestructionBatch {
+            recipients: RecipientRef::Battlefield { predicate: _np_rules_native::game::artifacts::ObjectPredicate {
+                zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature], ..Default::default()
+            }},
+            regeneration: RegenerationPolicy::Prohibited,
+        }},
+        _ => return Err(invalid()),
+    };
+    let op = Operation::CollectiveSourceDamage {
+        amount: amount as u32, opponents_only: audience == "opponents", result: vec![child],
+    };
+    op.validate().map_err(|_| invalid())?;
+    Ok(op)
+}
+
+/// These are choices made during resolution, never additional spell targets.
+fn lower_controlled_counter_choice(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::CounterKeyword;
+    if ctx.schema_version < 6 {
+        return Err(err("controlled creature counter choices require schema 6+"));
+    }
+    let version = map.get("controlled_creature_counter_choice").and_then(Value::as_u64);
+    let (counter, kind, amount, minimum, prompt) = match version {
+        Some(1) => ("+1/+1", CounterKind::PlusOnePlusOne, 1, 1,
+            "Choose a creature you control for a +1/+1 counter."),
+        Some(2) if matches!(targets, [TargetRequirement::OpponentPlayer]) =>
+            ("deathtouch", CounterKind::Keyword(CounterKeyword::Deathtouch), 1, 1,
+             "Choose a creature you control for a deathtouch counter."),
+        Some(4) => ("vigilance", CounterKind::Keyword(CounterKeyword::Vigilance), 1, 1,
+            "Choose a creature you control for a vigilance counter."),
+        Some(5) if targets.is_empty() && ctx.current_instruction_index == Some(1)
+            && ctx.instruction_child_depth == 0 && ctx.current_ability.is_some_and(|ab| {
+                crate::lowering::triggers::combat::player_attacked::grouped_opponent_life_trigger(ctx.schema_version, ab)
+                    && ab.effects[1].as_object() == Some(map)
+            }) => ("+1/+1", CounterKind::PlusOnePlusOne, 2, 1,
+                "Choose a creature you control for two +1/+1 counters."),
+        Some(6) => ("shield", CounterKind::Shield, 1, 1,
+            "Choose a creature you control for a shield counter."),
+        Some(7) => ("+1/+1", CounterKind::PlusOnePlusOne, 2, 0,
+            "Choose up to one creature you control for two +1/+1 counters."),
+        Some(8) => ("menace", CounterKind::Keyword(CounterKeyword::Menace), 1, 1,
+            "Choose a creature you control for a menace counter."),
+        _ => return Err(err("unsupported controlled creature counter choice or player binding")),
+    };
+    let mut expected = serde_json::json!({
+        "op": "choose_objects",
+        "controlled_creature_counter_choice": version,
+        "selector": {
+            "zones": ["battlefield"], "categories": ["permanent"],
+            "types_all": ["creature"], "controller_relation": "you"
+        },
+        "minimum": minimum, "maximum": 1, "prompt": prompt,
+        "then": [{"op": "add_counter_selected", "counter": counter, "amount": amount}]
+    });
+    let players = if version == Some(2) {
+        expected["player"] = Value::from("$target.0");
+        RecipientRef::AnnouncedTarget { slot: 0 }
+    } else {
+        RecipientRef::Controller
+    };
+    if expected.as_object() != Some(map) {
+        return Err(err("controlled creature counter choice differs from its closed descriptor"));
+    }
+    let selection = ApnapSelection {
+        players,
+        zone: ApnapZone::Battlefield,
+        predicate: _np_rules_native::game::artifacts::ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            ..Default::default()
+        },
+        count: 1,
+        count_expr: None,
+        alternative_discard: None,
+        minimum: Some(minimum),
+        hidden: false,
+        action: ApnapAction::PlaceCounters { kind, amount },
+    };
+    selection.validate().map_err(|_| err("invalid controlled creature selection"))?;
+    Ok(Operation::ChooseCardsApnap { selection })
+}
+
 /// Lower `choose_objects` with `controlled_return` schema v1/v2 into `Operation::ChooseCardsApnap`.
 ///
 /// Closed shape:
@@ -1763,6 +2210,453 @@ mod tests {
 
     fn as_map(value: &Value) -> &Map<String, Value> {
         value.as_object().expect("test fixture must be JSON object")
+    }
+
+    #[test]
+    fn landfall_ordinal_requires_control_and_preserves_all_three_results() {
+        let (record, mut program) = make_ctx_data("land.enter", "battlefield", vec![]);
+        let input = json!({"op":"choose_objects","landfall_resolution_ordinal":1});
+        program.abilities[0].effects = vec![input.clone()];
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(&program.abilities[0])
+                .unwrap()
+                .for_instruction(0);
+            modes::lower_choose_objects_w7(&ctx, as_map(&input), &[], &mut vec![])
+        };
+        assert!(lower(&program).is_err());
+        program.abilities[0].event_condition = Some(json!({
+            "field":"controller","op":"eq","value":"$source.controller"
+        }));
+        let Operation::Conditional {
+            then_body,
+            else_body,
+            ..
+        } = lower(&program).unwrap()
+        else {
+            panic!("expected landfall ordinal condition")
+        };
+        assert!(matches!(
+            then_body.as_slice(),
+            [Operation::GainLife { amount: 4 }]
+        ));
+        let [
+            Operation::Conditional {
+                then_body,
+                else_body,
+                ..
+            },
+        ] = else_body.as_slice()
+        else {
+            panic!("expected second ordinal")
+        };
+        assert_eq!(then_body.len(), 4);
+        let [
+            Operation::Conditional {
+                then_body,
+                else_body,
+                ..
+            },
+        ] = else_body.as_slice()
+        else {
+            panic!("expected third ordinal")
+        };
+        assert!(
+            matches!(then_body.as_slice(), [Operation::DamageBatch { batch }] if batch.recipients.len() == 2)
+        );
+        assert!(else_body.is_empty());
+        program.abilities[0]
+            .effects
+            .push(json!({"op":"draw","count":1}));
+        assert!(lower(&program).is_err());
+    }
+
+    #[test]
+    fn closed_resolution_choices_preserve_nested_sources_and_reject_adjacent_descriptors() {
+        let (record, mut program) = make_ctx_data("creature.attacks", "battlefield", vec![]);
+        program.abilities[0].effects = vec![json!({
+          "effects": [
+            {
+              "op": "choose_option",
+              "options": [
+                {
+                  "id": "+1/+1",
+                  "label": "+1/+1"
+                },
+                {
+                  "id": "first strike",
+                  "label": "First Strike"
+                },
+                {
+                  "id": "trample",
+                  "label": "Trample"
+                }
+              ],
+              "paid_attacker_counter_choice": 1,
+              "player": "$controller",
+              "prompt": "Choose a counter for the attacking artifact creature.",
+              "then_by_choice": {
+                "+1/+1": [
+                  {
+                    "amount": 1,
+                    "card": "$context.card",
+                    "counter": "+1/+1",
+                    "op": "place_counters",
+                    "source": "$stack"
+                  }
+                ],
+                "first strike": [
+                  {
+                    "amount": 1,
+                    "card": "$context.card",
+                    "counter": "first strike",
+                    "op": "place_counters",
+                    "source": "$stack"
+                  }
+                ],
+                "trample": [
+                  {
+                    "amount": 1,
+                    "card": "$context.card",
+                    "counter": "trample",
+                    "op": "place_counters",
+                    "source": "$stack"
+                  }
+                ]
+              }
+            }
+          ],
+          "op": "offer_optional_mana_payment",
+          "payment": {
+            "amount": 1,
+            "kind": "energy",
+            "predicate": null,
+            "requirements": null,
+            "schema_version": 2
+          },
+          "player": "$controller",
+          "schema_version": 2
+        })];
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let lower = |value: &Value, targets: &[TargetRequirement]| {
+            lower_choose_option(&ctx, as_map(value), targets, &mut vec![])
+        };
+        let graveyard = [TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Creature],
+                ..Default::default()
+            },
+            maximum_mana_value: Some(2),
+        }];
+        let mut attack = json!({
+          "attacking_card_entry": {
+            "attacking_entry": {
+              "schema_version": 1
+            },
+            "card": "$target.0",
+            "controller": "$controller",
+            "destination": "battlefield",
+            "from": "graveyard",
+            "op": "move",
+            "tapped": true
+          },
+          "op": "choose_option",
+          "player": "$controller"
+        });
+        assert!(matches!(
+            lower(&attack, &graveyard),
+            Ok(Operation::ReanimateAttacking)
+        ));
+        assert!(lower(&attack, &[]).is_err());
+        attack["attacking_card_entry"]["tapped"] = json!(false);
+        assert!(lower(&attack, &graveyard).is_err());
+        let mut half = json!({
+          "cast_trigger_life_payment": {
+            "price": {
+              "kind": "half_current_payer_life",
+              "quantity": {
+                "divisor": 2,
+                "kind": "half_quantity",
+                "rounding": "up",
+                "schema_version": 1
+              },
+              "schema_version": 1
+            },
+            "schema_version": 1
+          },
+          "op": "choose_option"
+        });
+        assert!(matches!(
+            lower(&half, &[]),
+            Ok(Operation::OfferLifeToCounterCast { half: true })
+        ));
+        half["cast_trigger_life_payment"]["price"]["quantity"]["rounding"] = json!("down");
+        assert!(lower(&half, &[]).is_err());
+        let mut five = json!({
+          "cast_trigger_life_payment": {
+            "price": 5,
+            "schema_version": 1
+          },
+          "op": "choose_option"
+        });
+        assert!(matches!(
+            lower(&five, &[]),
+            Ok(Operation::OfferLifeToCounterCast { half: false })
+        ));
+        five["cast_trigger_life_payment"]["price"] = json!(6);
+        assert!(lower(&five, &[]).is_err());
+        let mut attachment = json!({
+          "op": "choose_option",
+          "options": [
+            {
+              "id": "+1/-1",
+              "label": "+1/-1"
+            },
+            {
+              "id": "-1/+1",
+              "label": "-1/+1"
+            }
+          ],
+          "player": "$controller",
+          "prompt": "Choose a temporary stat change.",
+          "target": {
+            "kind": "source_attachment",
+            "relation": "enchanted_object",
+            "required_card_type": "permanent",
+            "schema_version": 2
+          },
+          "then_by_choice": {
+            "+1/-1": [
+              {
+                "card": {
+                  "kind": "source_attachment",
+                  "relation": "enchanted_object",
+                  "required_card_type": "permanent",
+                  "schema_version": 2
+                },
+                "op": "modify_stats_until_end_of_turn",
+                "power": 1,
+                "toughness": -1
+              }
+            ],
+            "-1/+1": [
+              {
+                "card": {
+                  "kind": "source_attachment",
+                  "relation": "enchanted_object",
+                  "required_card_type": "permanent",
+                  "schema_version": 2
+                },
+                "op": "modify_stats_until_end_of_turn",
+                "power": -1,
+                "toughness": 1
+              }
+            ]
+          }
+        });
+        let Operation::ChooseOption {
+            options,
+            target: None,
+            ..
+        } = lower(&attachment, &[]).unwrap()
+        else {
+            panic!("expected an untargeted attachment choice")
+        };
+        assert!(
+            matches!(&options[0][0], Operation::ModifySourceAttachment { modifier, .. }
+            if (modifier.power, modifier.toughness) == (1,-1))
+        );
+        attachment["then_by_choice"]["-1/+1"][0]["power"] = json!(1);
+        assert!(lower(&attachment, &[]).is_err());
+        let mut paid = program.abilities[0].effects[0]["effects"][0].clone();
+        assert!(lower(&paid, &[]).is_err());
+        let child = ctx.with_instruction_child(InstructionBranch::Then, 0);
+        assert!(
+            matches!(lower_choose_option(&child, as_map(&paid), &[], &mut vec![]),
+            Ok(Operation::ChooseOption { options, .. }) if options.len() == 3)
+        );
+        paid["then_by_choice"]["trample"][0]["amount"] = json!(2);
+        assert!(lower_choose_option(&child, as_map(&paid), &[], &mut vec![]).is_err());
+        for value in [
+            json!({
+              "maximum": 1,
+              "minimum": 0,
+              "op": "choose_objects",
+              "prompt": "Choose up to one creature to spare.",
+              "selector": {
+                "categories": [
+                  "permanent"
+                ],
+                "types_any": [
+                  "creature"
+                ],
+                "zones": [
+                  "battlefield"
+                ]
+              },
+              "spare_creature_or_planeswalker_before_destruction": 2
+            }),
+            json!({
+              "maximum": 1,
+              "minimum": 1,
+              "op": "choose_objects",
+              "prompt": "Choose a creature or planeswalker to spare.",
+              "selector": {
+                "categories": [
+                  "permanent"
+                ],
+                "types_any": [
+                  "creature",
+                  "planeswalker"
+                ],
+                "zones": [
+                  "battlefield"
+                ]
+              },
+              "spare_creature_or_planeswalker_before_destruction": 1
+            }),
+        ] {
+            let op =
+                modes::lower_choose_objects_w7(&ctx, as_map(&value), &[], &mut vec![]).unwrap();
+            assert!(
+                matches!(op, Operation::SpareBeforeDestruction { include_planeswalkers }
+                if include_planeswalkers == (value["minimum"] == 1))
+            );
+            let mut bad = value.clone();
+            bad["maximum"] = json!(2);
+            assert!(modes::lower_choose_objects_w7(&ctx, as_map(&bad), &[], &mut vec![]).is_err());
+        }
+        let mut surplus = json!({
+          "chosen_opponent_hand_surplus_version": 1,
+          "op": "choose_option",
+          "player": "$controller"
+        });
+        assert!(matches!(
+            lower(&surplus, &[]),
+            Ok(Operation::DrawOpponentHandSurplus)
+        ));
+        surplus["player"] = json!("$target.0");
+        assert!(lower(&surplus, &[]).is_err());
+        let mut after_mill = json!({
+          "each_graveyard_return_version": 2,
+          "op": "choose_option",
+          "player": "$controller"
+        });
+        assert!(matches!(
+            lower(&after_mill, &[]),
+            Ok(Operation::ReanimateAfterMill)
+        ));
+        after_mill["each_graveyard_return_version"] = json!(1);
+        assert!(lower(&after_mill, &[]).is_err());
+        let mut bounce = json!({
+          "bounce_power_counters": {
+            "controller": "$controller",
+            "counter_name": "+1/+1",
+            "exclude_source": true,
+            "optional": true
+          },
+          "bounce_power_counters_version": 1,
+          "op": "choose_objects"
+        });
+        assert!(matches!(
+            modes::lower_choose_objects_w7(&ctx, as_map(&bounce), &[], &mut vec![]),
+            Ok(Operation::BounceForPowerCounters)
+        ));
+        bounce["bounce_power_counters"]["exclude_source"] = json!(false);
+        assert!(modes::lower_choose_objects_w7(&ctx, as_map(&bounce), &[], &mut vec![]).is_err());
+    }
+
+    #[test]
+    fn collective_damage_requires_exact_audience_and_result() {
+        let mut input = json!({
+            "op":"choose_option","player":"$controller",
+            "prompt":"Allow this source to deal damage to you?",
+            "options":[{"id":"accept_damage","label":"Allow 5 damage"},
+                       {"id":"decline_damage","label":"Decline damage"}],
+            "collective_source_damage":{"amount":5,"audience":"players","schema_version":1},
+            "result":{"count":3,"op":"draw","player":"$target.0","private":true}
+        });
+        let lower = |v: &Value| lower_collective_damage(as_map(v), &[TargetRequirement::Player]);
+        assert!(matches!(lower(&input), Ok(Operation::CollectiveSourceDamage {
+            amount: 5, opponents_only: false, ..
+        })));
+        assert!(lower_collective_damage(as_map(&input), &[]).is_err());
+        input["result"]["count"] = json!(4);
+        assert!(lower(&input).is_err());
+        input["result"]["count"] = json!(3);
+        input["collective_source_damage"]["audience"] = json!("opponents");
+        assert!(lower(&input).is_err());
+        input["collective_source_damage"]["audience"] = json!("players");
+        input["options"][0]["id"] = json!("decline_damage");
+        assert!(lower(&input).is_err());
+    }
+
+    #[test]
+    fn grouped_attack_has_one_mandatory_counter_choice_after_draw() {
+        let (record, mut program) = make_ctx_data("combat.player_or_planeswalker_attacked", "battlefield", vec![]);
+        let ability = &mut program.abilities[0];
+        ability.event_condition = Some(json!({"field": "grouped_attacked_opponent_has_more_life", "op": "truthy", "value": true}));
+        ability.effects = serde_json::from_str(r#"[{"count": 1, "op": "draw", "player": "$context.player", "private": true}, {"controlled_creature_counter_choice": 5, "maximum": 1, "minimum": 1, "op": "choose_objects", "prompt": "Choose a creature you control for two +1/+1 counters.", "selector": {"categories": ["permanent"], "controller_relation": "you", "types_all": ["creature"], "zones": ["battlefield"]}, "then": [{"amount": 2, "counter": "+1/+1", "op": "add_counter_selected"}]}]"#).unwrap();
+        ability.coverage = serde_json::from_str(r#"["generated_oracle_ir", "triggered_ability", "current_ability_fragment_required", "intervening_condition", "grouped-attacked-opponent-life-intervening", "cr-603-handling-triggered-abilities", "fixed-typed-event-effect-trigger", "trigger-event-normalized-public-action", "fixed-effect-clause-sequence"]"#).unwrap();
+        ability.capability_dependencies = serde_json::from_str(r#"["counter.producer.fixed_effect", "resolution.effect_sequence.fixed_clauses", "trigger.condition.grouped_attacked_opponent_more_life", "trigger.effect.fixed_event", "trigger.event.normalized_public_action", "trigger.placement.apnap", "zone.draw.library_to_hand"]"#).unwrap();
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let map = as_map(&program.abilities[0].effects[1]);
+        let Operation::ChooseCardsApnap { selection } =
+            lower_controlled_counter_choice(&ctx.for_instruction(1), map, &[]).unwrap()
+        else { panic!() };
+        assert_eq!(selection.minimum, Some(1));
+        assert_eq!(selection.action, ApnapAction::PlaceCounters { kind: CounterKind::PlusOnePlusOne, amount: 2 });
+        assert!(lower_controlled_counter_choice(&ctx.for_instruction(0), map, &[]).is_err());
+    }
+
+    #[test]
+    fn controlled_counter_choice_checks_actor_bounds_and_body() {
+        let (record, program) = make_ctx_data("permanent.enter.self", "battlefield", vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap();
+        let mut input = json!({
+            "op": "choose_objects", "controlled_creature_counter_choice": 7,
+            "minimum": 0, "maximum": 1,
+            "prompt": "Choose up to one creature you control for two +1/+1 counters.",
+            "selector": {"zones": ["battlefield"], "categories": ["permanent"],
+                "types_all": ["creature"], "controller_relation": "you"},
+            "then": [{"op": "add_counter_selected", "amount": 2, "counter": "+1/+1"}]
+        });
+        let lower = |v: &Value, targets: &[TargetRequirement]| {
+            modes::lower_choose_objects_w7(&ctx, as_map(v), targets, &mut vec![])
+        };
+        let Operation::ChooseCardsApnap { selection } = lower(&input, &[]).unwrap()
+            else { panic!("expected a public creature selection") };
+        assert_eq!(selection.minimum, Some(0));
+        assert_eq!(selection.players, RecipientRef::Controller);
+        assert_eq!(selection.action, ApnapAction::PlaceCounters {
+            kind: CounterKind::PlusOnePlusOne, amount: 2,
+        });
+        for (key, value) in [("minimum", json!(1)), ("maximum", json!(2)),
+                             ("extra", json!(true)), ("controlled_creature_counter_choice", json!(5))] {
+            let mut bad = input.clone();
+            bad[key] = value;
+            assert!(lower(&bad, &[]).is_err());
+        }
+        input["controlled_creature_counter_choice"] = json!(2);
+        input["minimum"] = json!(1);
+        input["player"] = json!("$target.0");
+        input["prompt"] = json!("Choose a creature you control for a deathtouch counter.");
+        input["then"] = json!([{"op": "add_counter_selected", "amount": 1, "counter": "deathtouch"}]);
+        assert!(lower(&input, &[TargetRequirement::Player]).is_err());
+        let opponent = [TargetRequirement::OpponentPlayer];
+        let Operation::ChooseCardsApnap { selection } = lower(&input, &opponent).unwrap()
+            else { panic!("expected opponent selection") };
+        assert_eq!(selection.players, RecipientRef::AnnouncedTarget { slot: 0 });
+        input["then"][0]["amount"] = json!(2);
+        assert!(lower(&input, &opponent).is_err());
+        input["then"][0]["amount"] = json!(1);
+        input["selector"]["controller_relation"] = json!("opponent");
+        assert!(lower(&input, &opponent).is_err());
     }
 
     #[test]
@@ -2606,6 +3500,55 @@ mod tests {
 
         // Missing target fails closed.
         assert!(lower_choose_option(&ctx, as_map(&inspirit), &[], &mut derivatives).is_err());
+    }
+
+    #[test]
+    fn damage_v2_binds_controller_choice_and_creature_damage_separately() {
+        let (record, program) = make_ctx_data("activate", "battlefield", vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap();
+        let mut input = json!({
+    "op": "choose_option",
+    "optional_source_damage": 2,
+    "options": [
+        {
+            "id": "accept_damage",
+            "label": "Allow 1 damage"
+        },
+        {
+            "id": "decline_damage",
+            "label": "Decline the damage"
+        }
+    ],
+    "player": {
+        "index": 0,
+        "kind": "target_controller_information",
+        "schema_version": 1
+    },
+    "prompt": "Allow the source to deal damage to the targeted creature?",
+    "then_by_choice": {
+        "accept_damage": [
+            {
+                "amount": 1,
+                "op": "damage",
+                "source": "$source",
+                "target": "$target.0"
+            }
+        ],
+        "decline_damage": []
+    }
+});
+        let lower = |node: &Value| lower_choose_option(
+            &ctx, as_map(node), &[TargetRequirement::Creature], &mut vec![],
+        );
+        let op = lower(&input).unwrap();
+        assert_eq!(op, Operation::ChooseOption {
+            player: RecipientRef::TargetController { slot: 0 },
+            target: Some(0),
+            options: vec![vec![Operation::Damage { amount: 1, target: 0 }], vec![]],
+        });
+        input["then_by_choice"]["accept_damage"][0]["target"] = json!("$controller");
+        assert!(lower(&input).is_err());
     }
 
     #[test]

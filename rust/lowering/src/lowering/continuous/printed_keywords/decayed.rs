@@ -893,7 +893,7 @@ pub(crate) fn reconcile_verified_op_keywords(
                 || ability_contains_op(a, &|op| {
                     matches!(
                         op,
-                        Operation::Goad { .. }
+                        Operation::Goad { .. } | Operation::GoadCreatures { .. }
                             | Operation::ScheduleExtraCombat {
                                 plan: _np_rules_native::game::artifacts::instruction::ExtraCombatPlan {
                                     rider: _np_rules_native::game::artifacts::instruction::ExtraCombatRider::GoadAttackingCreatures,
@@ -908,12 +908,25 @@ pub(crate) fn reconcile_verified_op_keywords(
     }
     // Manifest dread needs a face-down arrival and the paid face-up
     // special action. A top-two selection alone proves neither.
+    // Attaching the source after the selection does not establish either proof.
     if expected_keywords.contains("manifest")
         && abilities
             .iter()
-            .any(|a| ability_contains_op(a, &|op| matches!(op, Operation::ManifestTop | Operation::ManifestTopAttachSourceAsAura)))
+            .any(|ability| ability_contains_op(ability, &|op| matches!(
+                op,
+                Operation::ManifestTop
+                    | Operation::ManifestTopWithCounters { .. }
+                    | Operation::ManifestTopTwo
+                    | Operation::ManifestHand
+                    | Operation::ManifestTopAttachSourceAsAura
+            )))
     {
         actual_keywords.insert("manifest".to_string());
+    }
+    if expected_keywords.contains("cloak") && abilities.iter().any(|ab| ability_contains_op(ab,
+        &|op| matches!(op,Operation::CloakTop | Operation::CloakTopFiveChooseTwo)))
+    {
+        actual_keywords.insert("cloak".into());
     }
     if expected_keywords.contains("suspect")
         && abilities.iter().any(|a| {
@@ -1012,6 +1025,13 @@ pub(crate) fn reconcile_verified_op_keywords(
     {
         actual_keywords.insert("connive".to_string());
     }
+    if expected_keywords.contains("mill") && abilities.iter().any(|ab| matches!(
+        &ab.kind, AbilityKind::Activated { activation }
+            if activation.requirements.source_payment == Some(
+                _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment::MillOne)
+    )) {
+        actual_keywords.insert("mill".into());
+    }
     if expected_keywords.contains("mill")
         && abilities.iter().any(|a| {
             ability_contains_op(a, &|op| {
@@ -1070,7 +1090,24 @@ pub(crate) fn reconcile_verified_op_keywords(
     // Venture still lacks room triggers and deferred completion. Discover
     // still grants a turn-long permission instead of casting on resolution.
     // Neither operation proves printed keyword closure.
-    if expected_keywords.contains("exert") && has_paired_exert_as_attacks(abilities) {
+    if expected_keywords.contains("waterbend")
+        && abilities.iter().any(|ability| matches!(
+            &ability.kind, AbilityKind::Activated { activation }
+                if activation.requirements.waterbend.is_some()
+        ))
+    {
+        actual_keywords.insert("waterbend".to_owned());
+    }
+    if expected_keywords.contains("exert")
+        && (has_paired_exert_as_attacks(abilities)
+            || abilities.iter().any(|ability| matches!(
+                &ability.kind,
+                AbilityKind::Activated { activation }
+                    if activation.requirements.source_payment == Some(
+                        _np_rules_native::game::artifacts::activation_requirements::ActivationSourcePayment::Exert
+                    )
+            )))
+    {
         actual_keywords.insert("exert".to_string());
     }
     if expected_keywords.contains("transmute") && abilities.iter().any(is_transmute_ability) {
@@ -2378,6 +2415,11 @@ mod tests {
         let mut act_both = BTreeSet::new();
         reconcile_verified_op_keywords(&exp_both, &[dread_ab.clone()], &mut act_both);
         assert!(act_both.is_empty());
+        let mut attached_dread = dread_ab.clone();
+        attached_dread.instructions = vec![Operation::ManifestDreadAttachSource];
+        let mut attached_keywords = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_both, &[attached_dread], &mut attached_keywords);
+        assert!(attached_keywords.is_empty());
 
         // Bare {"manifest"} without "manifest dread" MUST fail closed on ManifestDread.
         let exp_manifest_only: BTreeSet<String> = ["manifest".to_string()].into_iter().collect();

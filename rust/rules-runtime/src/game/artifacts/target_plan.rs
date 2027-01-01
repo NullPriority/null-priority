@@ -145,6 +145,7 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
         return Some(2);
     }
     instructions.iter().find_map(|operation| match operation {
+        Operation::AttachTargetEquipment { to_source: false } => Some(2),
         Operation::ReanimateTargets { targets: slots, .. }
         | Operation::ExileTargets { targets: slots }
         | Operation::ReturnToHandTargets { targets: slots }
@@ -253,6 +254,25 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
 pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Option<usize> {
     if version < 6 {
         return None;
+    }
+    if matches!(instructions, [
+        Operation::GainLifeAmount {
+            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            amount: super::quantity::AmountExpr::Fixed(1..),
+        },
+        Operation::Damage { target: 1, amount: 1.. },
+        Operation::Draw { amount: 1.. },
+    ]) {
+        return Some(2);
+    }
+    if matches!(instructions, [
+        Operation::DestructionBatch { batch: super::recipient::DestructionBatch {
+            recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+            regeneration: super::recipient::RegenerationPolicy::Allowed,
+        }},
+        Operation::PlaceCountersOnTargetPlayerSet { target: 1, .. },
+    ]) {
+        return Some(2);
     }
     // Two ordered, independently revalidated slots. Keep the exact roles
     // here so a multiplier on the recipient or a controller mill cannot

@@ -228,6 +228,11 @@ impl TriggerState {
             }
         }
         for delay in &self.delayed {
+            if delay.requires_live_source != source_bound_return(catalog, &delay.spec.ability)
+                || (delay.requires_live_source && (delay.spec.source.is_none() || delay.referred().len() != 1))
+            {
+                return Err(EventError::Invalid("delayed source requirement disagrees with program"));
+            }
             validate_program(catalog, &delay.spec.card, &delay.spec.ability)?;
         }
         Ok(())
@@ -455,6 +460,15 @@ pub fn schedule_registered_trigger(
     schedule_delay(state, catalog, clock, spec, cause, Some(registration))
 }
 
+fn source_bound_return(catalog: &Catalog, ability: &str) -> bool {
+    catalog.ability(ability).is_some_and(|ab| matches!(ab.instructions.as_slice(),
+        [Operation::OptionalControlled { optional }]
+            if matches!(optional.body.as_slice(), [Operation::ApplyDelayedReferredObject {
+                action: crate::game::artifacts::instruction::DelayedFixedObjectAction::ReturnWhileSourcePresent,
+            }])
+    ))
+}
+
 fn schedule_delay(
     state: &mut State,
     catalog: &Catalog,
@@ -472,12 +486,16 @@ fn schedule_delay(
             .checked_add(1)
             .ok_or(EventError::Invalid("delay ID exhausted"))?,
     );
-    let row = match registration {
+    let mut row = match registration {
         Some(registration) => DelayedTrigger::registered(
             state, id, clock, spec, cause, registration,
         )?,
         None => DelayedTrigger::legacy(id, clock, spec, cause),
     };
+    row.requires_live_source = source_bound_return(catalog, &row.spec.ability);
+    if row.requires_live_source && (row.spec.source.is_none() || row.referred().len() != 1) {
+        return Err(EventError::Invalid("source-bound return needs a source and one graveyard arrival"));
+    }
     row.validate_receipt(tail(state))?;
     state.events.triggers.last_delay = id.0;
     state.events.triggers.delayed.push(row);
@@ -507,6 +525,15 @@ pub fn advance_delays(state: &mut State, clock: DelayClock) -> Result<(), EventE
 
 pub(super) fn advance_delays_at(state: &mut State, boundary: EventId) -> Result<(), EventError> {
     apply_delayed_cut(state, DelayBoundary::actual(state, boundary)?)
+}
+
+pub(super) fn advance_attack_delays_at(state: &mut State, event: EventId) -> Result<(), EventError> {
+    if state.events.triggers.delayed.iter().any(DelayedTrigger::awaits_attack)
+    {
+        let boundary = DelayBoundary::attack(state, event)?;
+        apply_delayed_cut(state, boundary)?;
+    }
+    Ok(())
 }
 
 pub(super) fn advance_spell_cast_delays_at(

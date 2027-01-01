@@ -481,6 +481,28 @@ pub fn incubator_back_token_definition(
 }
 
 impl TokenDefinition {
+    fn valid_creature_stats(&self, version: u16) -> bool {
+        use super::quantity::EffectiveStat;
+        let mut power = self.power.is_some();
+        let mut toughness = self.toughness.is_some();
+        for ability in &self.abilities {
+            if let AbilityKind::StatDefinition { definition } = &ability.kind {
+                if version < 6 || definition.validate().is_err() {
+                    return false;
+                }
+                let present = match definition.characteristic {
+                    EffectiveStat::Power => &mut power,
+                    EffectiveStat::Toughness => &mut toughness,
+                };
+                if *present {
+                    return false;
+                }
+                *present = true;
+            }
+        }
+        power && toughness
+    }
+
     pub fn validate_shape(&self) -> bool {
         self.validate_for_pack(4)
     }
@@ -496,6 +518,20 @@ impl TokenDefinition {
             },
             |path| path.children().len() <= MAX_CHILD_DEPTH,
         );
+        if self.subtypes == ["aura"] || self.subtypes.is_empty() {
+            return version >= 6 && has_address && !self.parent_card.is_empty()
+                && !self.parent_ability.is_empty() && !self.name.trim().is_empty()
+                && self.keywords.is_empty() && !self.legendary && self.power.is_none() && self.toughness.is_none()
+                && ((self.subtypes == ["aura"] && self.card_types == [CardType::Enchantment]
+                    && self.colors == [ManaColor::White] && exact_armor(&self.id,&self.abilities))
+                    || (self.subtypes.is_empty() && self.card_types == [CardType::Artifact]
+                        && self.colors.is_empty() && exact_artifact_departure(&self.id,&self.abilities)));
+        }
+        if self.subtypes == ["aura", "role"] {
+            return has_address && !self.parent_card.is_empty() && !self.parent_ability.is_empty()
+                && exact_role(&self.id, &self.name, &self.card_types, &self.colors, &self.keywords,
+                    self.legendary, self.power, self.toughness, &self.abilities, version);
+        }
         has_address
             && !self.parent_card.is_empty()
             && !self.parent_ability.is_empty()
@@ -506,12 +542,13 @@ impl TokenDefinition {
             && !self.colors.contains(&ManaColor::Colorless)
             && unique(&self.colors)
             && unique(&self.keywords)
-            && ((self.card_types == [CardType::Creature]
+            && (exact_equipment_token(version, &self.id, &self.card_types, &self.subtypes,
+                &self.colors, &self.keywords, self.power, self.toughness, &self.abilities)
+                || (self.card_types == [CardType::Creature]
                 || version >= 5 && self.card_types == [CardType::Artifact, CardType::Creature]
                 || version >= 6 && is_valid_compound_creature_token_types(&self.card_types))
                 && (!self.legendary || version >= 6)
-                && self.power.is_some()
-                && self.toughness.is_some()
+                && self.valid_creature_stats(version)
                 && valid_creature_token_abilities(&self.id, &self.abilities, version)
                 || version >= 5
                     && !self.legendary
@@ -531,6 +568,86 @@ impl TokenDefinition {
                         Some(version),
                     ))
     }
+}
+
+pub(super) fn armor_enchant(id: &str) -> super::AuraEnchant {
+    super::AuraEnchant {
+        ability: format!("{id}:static:front:n1"), player: None,
+        predicate: Some(super::ObjectPredicate {
+            zones: vec![Zone::Battlefield], exclude_source:true, ..Default::default()
+        }),
+    }
+}
+
+fn exact_armor(id:&str, abilities:&[AbilityDefinition]) -> bool {
+    matches!(abilities,[ab] if ab.id == format!("{id}:armor")
+        && ab.kind == AbilityKind::UmbraArmor && ab.has_no_extras() && ab.target_groups.is_empty()
+        && !ab.has_mode_shape())
+}
+
+fn exact_artifact_departure(id:&str, abilities:&[AbilityDefinition]) -> bool {
+    use crate::game::events::{SourceRoster,Timing,ZoneTiming,SubjectRelation,Cardinality};
+    let [ab] = abilities else { return false };
+    let AbilityKind::Triggered { event:super::TriggerEvent::Subscription(sub) } = &ab.kind
+        else { return false };
+    ab.id == format!("{id}:departure") && ab.costs.is_none() && !ab.has_mode_shape()
+        && ab.target_groups.is_empty() && ab.targets==[TargetRequirement::AnyTarget]
+        && ab.instructions==[Operation::Damage { amount:2,target:0 }]
+        && sub.source==SourceRoster::Battlefield && sub.cardinality==Cardinality::EachMember
+        && sub.limit.is_none() && sub.intervening.is_none()
+        && matches!(&sub.timing, Timing::Zone {
+            transition:ZoneTiming::Leave, subject:SubjectRelation::Source,
+            predicate, token:None, mana_value_at_most:None, equipped:None,
+        } if predicate == &super::ObjectPredicate { zones:vec![Zone::Battlefield], ..Default::default() })
+}
+
+/// An Equipment token is a fixed attached modifier and a token-local Equip
+/// action. Never admit an arbitrary artifact by virtue of its subtype.
+#[allow(clippy::too_many_arguments)]
+fn exact_equipment_token(
+    version: u16,
+    id: &str,
+    types: &[CardType],
+    subtypes: &[String],
+    colors: &[ManaColor],
+    keywords: &[Keyword],
+    power: Option<i32>,
+    toughness: Option<i32>,
+    abilities: &[AbilityDefinition],
+) -> bool {
+    let [attached, equip] = abilities else { return false };
+    let AbilityKind::Continuous { modifier } = &attached.kind else { return false };
+    let AbilityKind::Activated { activation } = &equip.kind else { return false };
+    let super::continuous::RecipientBinding::AttachedObject { predicate } = &modifier.recipients
+    else { return false };
+    version >= 6
+        && types == [CardType::Artifact]
+        && subtypes == ["equipment"]
+        && colors.is_empty()
+        && keywords.is_empty()
+        && power.is_none()
+        && toughness.is_none()
+        && attached.id == format!("{id}:static:0")
+        && attached.has_no_extras()
+        && abilities.iter().all(|a| a.target_groups.is_empty()
+            && a.mode_count.is_none() && a.min_modes.is_none() && a.max_modes.is_none()
+            && !a.allow_repeat_modes)
+        && modifier.validate().is_ok()
+        && *predicate == (super::ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..Default::default()
+        })
+        && modifier.modifier.granted_abilities.is_empty()
+        && modifier.modifier.remove_keywords.is_empty()
+        && modifier.modifier.protection.is_empty()
+        && equip.id == format!("{id}:activated:1")
+        && equip.costs.is_none()
+        && equip.modes.is_empty()
+        && super::validation::ordinary_equip(equip)
+        && !activation.cost.requires_v6()
+        && activation.cost.mana.colored == [0; 6]
+        && matches!(activation.cost.mana.generic, 1 | 2)
 }
 
 fn is_valid_compound_creature_token_types(card_types: &[CardType]) -> bool {
@@ -573,6 +690,93 @@ fn valid_creature_token_abilities(
             && !ability.id.ends_with(':')
             && !matches!(ability.kind, AbilityKind::Spell)
     })
+}
+
+/// Roles share one implicit enchant-creature declaration; the derivative
+/// does not need a fake spell or an additional serialized enchant operand.
+pub(super) fn role_enchant(id: &str) -> super::AuraEnchant {
+    super::AuraEnchant {
+        ability: format!("{id}:static:front:n1"),
+        predicate: Some(super::attachment::creature_predicate(ControllerRelation::Any, true)),
+        player: None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn exact_role(
+    id: &str, name: &str, card_types: &[CardType], colors: &[ManaColor],
+    keywords: &[Keyword], legendary: bool, power: Option<i32>, toughness: Option<i32>,
+    abilities: &[AbilityDefinition], version: u16,
+) -> bool {
+    use super::continuous::{GrantedAbility, RecipientBinding};
+    let ability = match (name, abilities) {
+        ("Wicked", [modifier, trigger]) if exact_wicked_trigger(id, trigger) => modifier,
+        ("Monster" | "Royal", [modifier]) => modifier,
+        _ => return false,
+    };
+    if version < 6 || card_types != [CardType::Enchantment]
+        || !colors.is_empty() || !keywords.is_empty() || legendary
+        || power.is_some() || toughness.is_some()
+        || ability.id != format!("{id}:role:modifier")
+        || !ability.has_no_extras() || !ability.target_groups.is_empty()
+        || ability.mode_count.is_some() || ability.min_modes.is_some()
+        || ability.max_modes.is_some() || ability.allow_repeat_modes
+    {
+        return false;
+    }
+    let base = match (&ability.kind, name) {
+        (AbilityKind::Continuous { modifier }, "Wicked")
+            if modifier.validate().is_ok() && modifier.modifier.keywords.is_empty() => modifier,
+        (AbilityKind::Continuous { modifier }, "Monster")
+            if modifier.validate().is_ok() && modifier.modifier.keywords == [Keyword::Trample] => modifier,
+        (AbilityKind::QualifiedContinuous { modifier }, "Royal")
+            if modifier.validate(version).is_ok()
+                && modifier.granted_abilities == [GrantedAbility::WardGeneric { mana_cost: 1 }]
+                && modifier.base.modifier.keywords.is_empty() => {
+            let mut remainder = modifier.clone();
+            remainder.granted_abilities.clear();
+            if remainder.has_qualifier() || remainder.exclude_recipient_from_quantity {
+                return false;
+            }
+            &modifier.base
+        }
+        _ => return false,
+    };
+    base.modifier.power == 1 && base.modifier.toughness == 1
+        && base.modifier.granted_abilities.is_empty()
+        && base.modifier.remove_keywords.is_empty()
+        && base.modifier.protection.is_empty()
+        && matches!(&base.recipients, RecipientBinding::AttachedObject { predicate }
+            if *predicate == super::attachment::creature_predicate(ControllerRelation::Any, false))
+}
+
+fn exact_wicked_trigger(id: &str, trigger: &AbilityDefinition) -> bool {
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+    use super::{ObjectPredicate, TriggerEvent};
+    use super::recipient::{CompanionGain, LifeBatch, RecipientRef};
+    use super::quantity::AmountExpr;
+    let expected_event = TriggerEvent::Subscription(Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Zone {
+            transition: ZoneTiming::PutIntoGraveyard,
+            subject: SubjectRelation::Source,
+            predicate: ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() },
+            token: None, mana_value_at_most: None, equipped: None,
+        },
+        cardinality: Cardinality::EachMember, limit: None, intervening: None,
+    });
+    trigger.id == format!("{id}:role:departure")
+        && trigger.kind == (AbilityKind::Triggered { event: expected_event })
+        && trigger.instructions == [Operation::LifeBatch {
+            batch: LifeBatch {
+                amount: AmountExpr::Fixed(1), losers: RecipientRef::Opponents,
+                gain: CompanionGain::None,
+            },
+        }]
+        && trigger.targets.is_empty() && trigger.target_groups.is_empty()
+        && trigger.costs.is_none() && trigger.modes.is_empty()
+        && trigger.mode_count.is_none() && trigger.min_modes.is_none()
+        && trigger.max_modes.is_none() && !trigger.allow_repeat_modes
 }
 
 fn is_predefined_ability_header(
@@ -820,6 +1024,22 @@ pub(crate) fn is_valid_token_card_for_pack(card: &CardDefinition, version: u16) 
     if !card.token || card.basic || card.source.commander_legal || !card.color_identity.is_empty() {
         return false;
     }
+    if version >= 6 && !card.legendary && card.keywords.is_empty()
+        && card.power.is_none() && card.toughness.is_none()
+    {
+        if card.subtypes == ["aura"] {
+            return card.card_types == [CardType::Enchantment] && card.colors == [ManaColor::White]
+                && card.aura_enchant == Some(armor_enchant(&card.id)) && exact_armor(&card.id,&card.abilities);
+        }
+        if card.card_types == [CardType::Artifact] && card.subtypes.is_empty() {
+            return card.colors.is_empty() && exact_artifact_departure(&card.id,&card.abilities);
+        }
+    }
+    if card.subtypes == ["aura", "role"] {
+        return card.aura_enchant == Some(role_enchant(&card.id))
+            && exact_role(&card.id, &card.name, &card.card_types, &card.colors, &card.keywords,
+                card.legendary, card.power, card.toughness, &card.abilities, version);
+    }
     let valid_creature_types = card.card_types == [CardType::Creature]
         || version >= 5 && card.card_types == [CardType::Artifact, CardType::Creature]
         || version >= 6 && is_valid_compound_creature_token_types(&card.card_types);
@@ -829,7 +1049,9 @@ pub(crate) fn is_valid_token_card_for_pack(card: &CardDefinition, version: u16) 
     {
         return true;
     }
-    version >= 5 && is_exact_ability_token_for_pack(card, version)
+    exact_equipment_token(version, &card.id, &card.card_types, &card.subtypes,
+        &card.colors, &card.keywords, card.power, card.toughness, &card.abilities)
+        || version >= 5 && is_exact_ability_token_for_pack(card, version)
 }
 
 #[cfg(test)]

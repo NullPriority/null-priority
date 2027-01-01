@@ -26,6 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct PassBasis {
     apnap: Vec<SeatId>,
     defeated: Vec<SeatId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    protected_draws: Vec<SeatId>,
     graveyard: BTreeSet<ObjectRef>,
     destruction: BTreeSet<ObjectRef>,
     detach: Vec<(ObjectRef, AttachmentTarget)>,
@@ -38,6 +40,7 @@ pub(super) struct PassBasis {
 impl PassBasis {
     pub(super) fn is_stable(&self) -> bool {
         self.defeated.is_empty()
+            && self.protected_draws.is_empty()
             && self.graveyard.is_empty()
             && self.destruction.is_empty()
             && self.detach.is_empty()
@@ -134,6 +137,7 @@ pub(super) fn capture(
     let mut basis = PassBasis {
         apnap: apnap.to_vec(),
         defeated: Vec::new(),
+        protected_draws: Vec::new(),
         graveyard: BTreeSet::new(),
         destruction: BTreeSet::new(),
         detach: Vec::new(),
@@ -150,11 +154,17 @@ pub(super) fn capture(
             || poison_defeats(player.poison, config.poison_to_lose)
             || commander_damage_defeats(state, player, config.commander_damage_to_lose)?
         {
-            basis.defeated.push(seat);
+            if !crate::game::layers::match_outcome_prohibited(&characteristics, seat, false)? {
+                basis.defeated.push(seat);
+            } else if player.attempted_empty_draw {
+                // CR 704.5b considers only attempts since the previous check.
+                basis.protected_draws.push(seat);
+            }
         }
     }
 
     let mut protector_choices = BTreeMap::<SeatId, Vec<SbaChoice>>::new();
+    let mut roles = BTreeMap::<(SeatId, ObjectRef), (u64, ObjectRef)>::new();
     let mut legends = BTreeMap::<(SeatId, String), Vec<ObjectRef>>::new();
     let mut worlds = Vec::<(ObjectRef, u64, ())>::new();
     let mut commanders = BTreeMap::<SeatId, Vec<CommanderZoneDecision>>::new();
@@ -253,6 +263,21 @@ pub(super) fn capture(
                     basis.destruction.insert(object);
                 }
                 _ => {}
+            }
+        }
+        // CR 704.5: among Roles controlled by the same player on the
+        // same permanent, retain only the most recent attachment timestamp.
+        if has_subtype(&facts, "role") && has_subtype(&facts, "aura")
+            && let Some(AttachmentTarget::Object(host)) = card.attached_to
+        {
+            let stamp = card.attachment_timestamp
+                .ok_or_else(|| invalid_state("attached Role lacks an ordering timestamp"))?;
+            let current = roles.entry((facts.controller, host)).or_insert((stamp, object));
+            if current.1 != object {
+                let older = if current.0 < stamp {
+                    std::mem::replace(current, (stamp, object)).1
+                } else { object };
+                basis.graveyard.insert(older);
             }
         }
         match attachment_outcome(&characteristics, card, &facts)? {
@@ -677,7 +702,10 @@ pub(super) fn commit_compatible(
 
 fn apply(catalog: &Catalog, state: &mut State, plan: SbaPlan) -> Result<SbaCommit, Error> {
     let mut performed = !plan.basis.defeated.is_empty();
-    let mut state_changed = !plan.commander_declines.is_empty();
+    let mut state_changed = !plan.commander_declines.is_empty() || !plan.basis.protected_draws.is_empty();
+    for &seat in &plan.basis.protected_draws {
+        state.player_mut(seat)?.attempted_empty_draw = false;
+    }
     // This pass only moves cards to the graveyard, exile (finality), or command
     // zone. Commit canonical departures against pre-pass characteristics.
     let (arrivals, damage_cleared_protected, shield_protected) = match plan.transition {
@@ -851,6 +879,91 @@ mod tests {
             cards,
         };
         State::from_fixture(catalog, fixture).unwrap()
+    }
+
+    #[test]
+    fn outcome_prohibitions_check_live_controller_and_empty_draw_once() {
+        use crate::game::layers::match_outcome_prohibited;
+        let own = SeatId(0);
+        let opponent = SeatId(1);
+        for (kind, protects_own) in [
+            (AbilityKind::ControllerCannotLose, true),
+            (AbilityKind::ControllerCannotWin, false),
+        ] {
+            let id = "60000000-0000-4000-8000-000000000018";
+            let mut card = card_def(id, "Rule", vec![CardType::Enchantment]);
+            let mut rule = spell_ability(&format!("{id}:static:rule"));
+            rule.kind = kind;
+            card.abilities.push(rule);
+            let catalog = fixture_catalog_v6(vec![card]).unwrap();
+            let mut state = make_state(&catalog, 3, vec![FixtureCard {
+                definition: id.into(), owner: opponent, controller: own,
+                zone: Zone::Battlefield, tapped: false, commander: false,
+            }]);
+            let source = state.battlefield().next().unwrap().reference();
+            let read = CharacteristicRead::new(&state, &catalog);
+            assert_eq!(match_outcome_prohibited(&read, own, true).unwrap(), !protects_own);
+            assert_eq!(match_outcome_prohibited(&read, opponent, true).unwrap(), protects_own);
+            let protected = if protects_own { own } else { opponent };
+            let blocked_winner = if protects_own { opponent } else { own };
+            let draw = events::commit_win_empty_library(&mut state, &catalog, blocked_winner, None).unwrap();
+            assert!(matches!(draw, events::DrawReplacementOutcome::WinProhibited));
+            assert!(state.result().is_none());
+            assert!(!state.player(blocked_winner).unwrap().attempted_empty_draw);
+            state.mark_empty_draw_attempt(protected).unwrap();
+            let basis = capture(&catalog, &state, &apnap_order(&state)).unwrap();
+            assert_eq!(basis.protected_draws, [protected]);
+            assert!(basis.defeated.is_empty());
+            assert!(!basis.is_stable());
+            let SbaProgress::Ready(pass) = plan(&catalog, &state, basis, vec![]).unwrap() else {
+                panic!("protected empty draw must clear without a choice");
+            };
+            assert!(commit(&catalog, &mut state, pass).unwrap().state_changed);
+            assert!(!state.player(protected).unwrap().attempted_empty_draw);
+            state.object_mut(source).unwrap().phased_out = true;
+            assert!(capture(&catalog, &state, &apnap_order(&state)).unwrap().is_stable());
+            state.mark_empty_draw_attempt(protected).unwrap();
+            let basis = capture(&catalog, &state, &apnap_order(&state)).unwrap();
+            assert_eq!(basis.defeated, [protected]);
+            assert!(basis.protected_draws.is_empty());
+        }
+    }
+
+    #[test]
+    fn newest_role_is_scoped_to_one_controller_and_one_host() {
+        use crate::game::artifacts::{AuraEnchant, ObjectPredicate, TargetRequirement};
+        let mut creature = card_def("60000000-0000-4000-8000-000000000011", "Host", vec![CardType::Creature]);
+        creature.power = Some(2);
+        creature.toughness = Some(2);
+        let mut aura = card_def("60000000-0000-4000-8000-000000000012", "Role", vec![CardType::Enchantment]);
+        aura.subtypes = vec!["aura".into(), "role".into()];
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+            exclude_source: true, ..Default::default()
+        };
+        aura.aura_enchant = Some(AuraEnchant {
+            ability: format!("{}:static:front:n1", aura.id),
+            predicate: Some(predicate.clone()), player: None,
+        });
+        aura.abilities[0].targets = vec![TargetRequirement::Object { predicate }];
+        let catalog = fixture_catalog_v6(vec![creature.clone(), aura.clone()]).unwrap();
+        let first = SeatId(0);
+        let second = SeatId(1);
+        let fixture_row = |definition: &str, owner, zone, commander| FixtureCard {
+            definition: definition.into(), owner, controller: owner, zone, tapped: false, commander,
+        };
+        let mut state = make_state(&catalog, 2, vec![
+            fixture_row(&creature.id, first, Zone::Battlefield, false),
+            fixture_row(&aura.id, first, Zone::Battlefield, false),
+            fixture_row(&aura.id, first, Zone::Battlefield, false),
+            fixture_row(&aura.id, second, Zone::Battlefield, false),
+        ]);
+        let refs = state.battlefield().map(|card| card.reference()).collect::<Vec<_>>();
+        for &aura in &refs[1..] {
+            state.attach_to_object(aura, refs[0]).unwrap();
+        }
+        let pass = capture(&catalog, &state, &apnap_order(&state)).unwrap();
+        assert_eq!(pass.graveyard, BTreeSet::from([refs[1]]));
     }
 
     #[test]
@@ -1249,6 +1362,7 @@ mod tests {
             basis: PassBasis {
                 apnap: vec![SeatId(0), SeatId(1)],
                 defeated: vec![],
+                protected_draws: vec![],
                 graveyard: BTreeSet::new(),
                 destruction: BTreeSet::new(),
                 detach: vec![(equipped, AttachmentTarget::Object(first))],

@@ -72,32 +72,39 @@ pub(crate) fn hand_limit(
 ) -> Result<HandLimit, Error> {
     let baseline = state.player(seat)?.max_hand_size;
     let read = CharacteristicRead::new(state, catalog);
-    let mut deltas = Vec::new();
+    let mut rules = Vec::new();
     for card in state.battlefield() {
-        let Some(active) = active_source_abilities(&read, card.reference())? else {
-            continue;
-        };
+        let Some(active) = active_source_abilities(&read, card.reference())? else { continue };
         for ability in active.programs {
-            match &ability.kind {
-                AbilityKind::UnlimitedHandSize if card.controller == seat => {
-                    return Ok(HandLimit::Unlimited);
-                }
-                AbilityKind::HandSizeAdjustment {
-                    delta,
-                    player_scope,
-                } if player_scope.matches_seat(card.controller, seat) => {
-                    deltas.push(*delta);
-                }
-                _ => {}
+            let applies = match &ability.kind {
+                AbilityKind::UnlimitedHandSize | AbilityKind::FixedHandSize { .. } => card.controller == seat,
+                AbilityKind::HandSizeAdjustment { player_scope, .. } =>
+                    player_scope.matches_seat(card.controller, seat),
+                AbilityKind::LinkedOpponentHandSize { .. } => state.chosen_opponent(card.reference()) == Some(seat),
+                _ => false,
+            };
+            if applies && read.ability_available(card.reference(), &ability.id)? {
+                rules.push((card.timestamp, &ability.kind));
             }
         }
     }
-    Ok(apply_hand_limit_modifiers(
-        HandLimit::Limited(baseline),
-        None,
-        &deltas,
-        &[],
-    ))
+    // CR 613.11: a later setting supersedes an earlier unlimited rule or
+    // adjustment. A delta never turns an unlimited result into a finite one.
+    rules.sort_by_key(|(timestamp, _)| *timestamp);
+    let mut value = Some(i64::try_from(baseline).unwrap_or(i64::MAX));
+    for (_, rule) in rules {
+        match rule {
+            AbilityKind::UnlimitedHandSize => value = None,
+            AbilityKind::LinkedOpponentHandSize { amount } => value = Some(i64::from(*amount)),
+            AbilityKind::FixedHandSize { maximum } => value = Some(i64::from(*maximum)),
+            AbilityKind::HandSizeAdjustment { delta, .. } => {
+                value = value.map(|n| n.saturating_add(*delta));
+            }
+            _ => unreachable!(),
+        }
+    }
+    Ok(value.map_or(HandLimit::Unlimited, |v|
+        HandLimit::Limited(usize::try_from(v.max(0)).unwrap_or(usize::MAX))))
 }
 
 /// Evaluate cleanup hand limit applying optional fixed overrides, additive deltas,
@@ -487,6 +494,58 @@ mod tests {
                 .with_floor(10),
             HandLimit::Unlimited
         );
+    }
+
+    #[test]
+    fn live_hand_setting_resets_earlier_limits_then_allows_later_changes() {
+        let mut fixed = adjustment_creature(ADVISOR, "Setting", ManaColor::Blue, 2, "controller");
+        fixed.abilities.last_mut().unwrap().kind = AbilityKind::FixedHandSize { maximum: 2 };
+        let catalog = fixture_catalog_v6(vec![fixed, reliquary_tower(),
+            adjustment_creature(THOUGHT_EATER, "Adjustment", ManaColor::Blue, 2, "controller")]).unwrap();
+        let mut state = State::from_fixture(&catalog,
+            fixture_with(vec![(TOWER, A), (ADVISOR, A), (THOUGHT_EATER, A)])).unwrap();
+        let tower = permanent_ref(&state, TOWER);
+        let setting = permanent_ref(&state, ADVISOR);
+        let adjustment = permanent_ref(&state, THOUGHT_EATER);
+        state.object_mut(tower).unwrap().timestamp = 1;
+        state.object_mut(setting).unwrap().timestamp = 2;
+        state.object_mut(adjustment).unwrap().timestamp = 3;
+        assert_eq!(hand_limit(&state, &catalog, A).unwrap(), HandLimit::Limited(4));
+        state.object_mut(tower).unwrap().timestamp = 4;
+        assert_eq!(hand_limit(&state, &catalog, A).unwrap(), HandLimit::Unlimited);
+        state.object_mut(tower).unwrap().phased_out = true;
+        state.object_mut(setting).unwrap().timestamp = 5;
+        assert_eq!(hand_limit(&state, &catalog, A).unwrap(), HandLimit::Limited(2));
+        assert_eq!(hand_limit(&state, &catalog, B).unwrap(), HandLimit::Limited(7));
+    }
+
+    #[test]
+    fn linked_hand_size_uses_the_chosen_seat_until_source_departure() {
+        use crate::game::artifacts::{EntryRule, fixture_ability};
+        let mut source = base_card(ADVISOR, "Hand limit", CardType::Artifact, ManaColor::Colorless, 3, 0);
+        source.abilities.push(fixture_ability(
+            format!("{ADVISOR}:setting"), AbilityKind::LinkedOpponentHandSize { amount: 4 },
+            vec![], vec![],
+        ));
+        assert!(fixture_catalog_v6(vec![source.clone()]).is_err());
+        source.abilities.push(fixture_ability(format!("{ADVISOR}:entry"),
+            AbilityKind::Entry { rule: EntryRule::ChooseOpponent {
+                changes_entry_controller: false, counter_per_controlled_creature: None,
+            }}, vec![], vec![]));
+        let catalog = fixture_catalog_v6(vec![source]).unwrap();
+        let mut fixture = fixture_with(vec![(ADVISOR, A)]);
+        fixture.cards[0].zone = Zone::Hand;
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let hand = state.cards().next().unwrap().reference();
+        let source = state.move_object(hand, Zone::Battlefield, Some(A)).unwrap();
+        assert!(state.install_entry_opponent(source, A).is_err());
+        state.install_entry_opponent(source, B).unwrap();
+        assert_eq!(hand_limit(&state,&catalog,A).unwrap(), HandLimit::Limited(state.player(A).unwrap().max_hand_size));
+        assert_eq!(hand_limit(&state,&catalog,B).unwrap(), HandLimit::Limited(4));
+        state.change_control(source, B).unwrap();
+        assert_eq!(hand_limit(&state,&catalog,B).unwrap(), HandLimit::Limited(4));
+        state.move_object(source, Zone::Graveyard, None).unwrap();
+        assert_eq!(hand_limit(&state,&catalog,B).unwrap(), HandLimit::Limited(state.player(B).unwrap().max_hand_size));
     }
 
     #[test]

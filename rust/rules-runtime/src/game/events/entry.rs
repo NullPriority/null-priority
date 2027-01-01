@@ -24,6 +24,7 @@ pub(super) fn record_entry_counters(
             counter: counter_name(counter).into(),
             amount,
             actor,
+            was_creature: None,
         },
     )?;
     Ok(())
@@ -52,6 +53,7 @@ pub(super) fn record_entry_counters_with_catalog(
     let name = counter_name(counter);
     // CR 614.1c / 122.6: an entering permanent's controller puts its entry counters on it.
     let actor = state.object(arrived).ok().map(|card| card.controller);
+    let was_creature = super::counters::placement_creature_fact(state, catalog, arrived)?;
     let placed = emit_caused(
         state,
         event,
@@ -60,6 +62,7 @@ pub(super) fn record_entry_counters_with_catalog(
             counter: name.into(),
             amount,
             actor,
+            was_creature,
         },
     )?;
     super::occurrences::discover_counter_placed(state, catalog, placed, arrived, name, amount)?;

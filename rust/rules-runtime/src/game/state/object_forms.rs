@@ -1323,6 +1323,35 @@ impl State {
         Ok(occurrence)
     }
 
+    pub(crate) fn copy_departed_squad_source(
+        &mut self, catalog: &Catalog, controller: SeatId, source: ObjectRef, entry: EventId,
+    ) -> Result<ObjectRef, StateError> {
+        self.require_live_seat(controller, "squad copy controller left the game")?;
+        let Some(receipt) = events::departure(self, source) else {
+            return Err(StateError::InvalidMutation("squad source has no departure facts"));
+        };
+        if catalog.schema_version() < 6 || !receipt.facts.ordinary_squad_source
+            || receipt.event <= entry || receipt.before.origin != Zone::Battlefield
+            || !receipt.before.is_physical_card()
+            || !receipt.effective().is_some_and(|facts| facts.reference == source)
+            || !matches!(events::event_at(self, entry).map(|row| &row.kind),
+                Some(EventKind::ZoneChanged { origin:Zone::Stack, destination:Zone::Battlefield,
+                    to:Some(arrival), details:Some(details), .. })
+                    if *arrival == source && details.paid_entry_copy.as_ref().is_some_and(|paid| paid.count > 0))
+        {
+            return Err(StateError::InvalidMutation("squad copy lacks exact paid arrival and departure"));
+        }
+        let form = CopiedTokenForm {
+            definition: receipt.before.definition.clone(), source, additional_type:None, exception:None,
+        };
+        if !copiable_token_definition(catalog, &form) {
+            return Err(StateError::Unsupported("squad departure lacks a copiable permanent definition"));
+        }
+        let occurrence = self.insert_token(form.definition.clone(), controller, controller)?;
+        self.object_mut(occurrence)?.copied_token_form = Some(form);
+        Ok(occurrence)
+    }
+
     /// Create a token copy of a present face-up battlefield permanent (CR 707.2)
     /// for `Operation::CreateTokenCopy`. Supports any permanent type and tokens;
     /// fails closed on face-down sources and schema < 6.
@@ -1829,7 +1858,7 @@ impl State {
             return false;
         }
         matches!(fact.cause.and_then(|id| events::event_at(self, id)).map(|event| &event.kind),
-            Some(EventKind::ZoneChanged { origin: Zone::Library, to: Some(arrival), destination: Zone::Battlefield, .. })
+            Some(EventKind::ZoneChanged { origin: Zone::Library | Zone::Hand, to: Some(arrival), destination: Zone::Battlefield, .. })
                 if *arrival == object)
     }
 

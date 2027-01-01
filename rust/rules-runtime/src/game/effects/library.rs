@@ -73,6 +73,34 @@ fn is_mill_followup(instruction: &LibraryInstruction) -> bool {
     )
 }
 
+/// Resolve the live quantity at the look. A pending look is rechecked
+/// against the same public facts before its private partition can resume.
+fn materialize_surveil(
+    state: &State, catalog: &Catalog, entry: &StackEntry, instruction: &LibraryInstruction,
+) -> Result<Option<LibraryInstruction>, Error> {
+    let actor = entry.object.controller;
+    let count = match instruction {
+        LibraryInstruction::SurveilControlledArtifacts => {
+            let mut count = 0usize;
+            for card in state.battlefield().filter(|card| !card.phased_out) {
+                if layers::current_characteristics(state, catalog, card.reference())?
+                    .is_some_and(|facts| facts.controller == actor && facts.has_type(CardType::Artifact))
+                {
+                    count += 1;
+                }
+            }
+            count
+        }
+        LibraryInstruction::SurveilAttackedOpponents => state.combat().attacks()
+            .map(|attack| attack.defender)
+            .filter(|seat| *seat != actor && state.player(*seat).is_ok_and(|player| player.in_game))
+            .collect::<BTreeSet<_>>().len(),
+        _ => return Ok(None),
+    };
+    let count = u16::try_from(count).map_err(|_| invalid_state("surveil quantity exceeds the wire bound"))?;
+    Ok(Some(LibraryInstruction::Surveil { count }))
+}
+
 fn current_instruction(
     catalog: &Catalog,
     entry: &StackEntry,
@@ -86,6 +114,7 @@ fn current_instruction(
                 expected,
                 LibraryInstruction::MillAmount { .. }
                     | LibraryInstruction::MillTargetGroupEachGraveyard { .. }
+                    | LibraryInstruction::RevealThroughLand { .. }
                     | LibraryInstruction::RevealUntil { .. }
                     | LibraryInstruction::ExileTop { .. }
             ))
@@ -95,7 +124,10 @@ fn current_instruction(
             "library instruction has not reached its authenticated resolution stage",
         ));
     }
-    if !matches!(path::operation_at(catalog, entry, path)?, Operation::Library { instruction } if *instruction == expected)
+    let actual = path::operation_at(catalog, entry, path)?;
+    let source_explore = catalog.schema_version() >= 6 && matches!(actual, Operation::Explore)
+        && matches!(expected, LibraryInstruction::Explore { target: None });
+    if !source_explore && !matches!(actual, Operation::Library { instruction } if *instruction == expected)
     {
         return Err(invalid_state(
             "library request names another authored instruction",
@@ -262,6 +294,19 @@ fn move_graveyard_cards_to_battlefield(
     Ok(())
 }
 
+fn mill_source_counter(state: &mut State, catalog: &Catalog, entry: &StackEntry) -> Result<(), Error> {
+    if let Some(source) = bindings::live_battlefield_source(state, entry) {
+        super::place_counters(state, catalog, entry, source, CounterKind::PlusOnePlusOne, 1)?;
+    }
+    Ok(())
+}
+
+fn milled_type_predicate(card_type: CardType) -> ObjectPredicate {
+    ObjectPredicate {
+        zones: vec![Zone::Graveyard], types_any: vec![card_type], ..Default::default()
+    }
+}
+
 fn finish_or_pend_mill_followup(
     state: &mut State,
     catalog: &Catalog,
@@ -272,6 +317,18 @@ fn finish_or_pend_mill_followup(
     followup: &MillFollowup,
 ) -> Result<LibraryProgress, Error> {
     match followup {
+        MillFollowup::ReturnOneOrSourceCounter { card_type } => {
+            let predicate = milled_type_predicate(*card_type);
+            let candidates = filter_milled_candidates(state, catalog, entry, milled, &predicate)?;
+            if candidates.is_empty() {
+                mill_source_counter(state, catalog, entry)?;
+                return Ok(LibraryProgress::Complete);
+            }
+            Ok(LibraryProgress::Pending(LibraryRequest {
+                stack: entry.id, actor: entry.object.controller, path, instruction,
+                inspected: candidates, subject: None,
+            }))
+        }
         MillFollowup::PlayMilledThisTurn => {
             for &object in milled {
                 if state
@@ -682,10 +739,16 @@ pub(super) fn mill(
 
 fn explore_subject(
     state: &State,
+    catalog: &Catalog,
     entry: &StackEntry,
     target: Option<u8>,
 ) -> Result<Option<(ObjectRef, SeatId)>, Error> {
     let subject = match target {
+        None if catalog.schema_version() >= 6 => entry.object.source.filter(|&source| {
+            bindings::live_battlefield_source(state, entry) == Some(source)
+                || events::departure(state, source)
+                    .is_some_and(|receipt| receipt.before.origin == Zone::Battlefield)
+        }),
         None => bindings::live_battlefield_source(state, entry),
         Some(slot) => match bindings::current_bound_target(state, entry, usize::from(slot))? {
             Some(Target::Object { object }) => Some(object),
@@ -700,13 +763,11 @@ fn explore_subject(
     let Some(subject) = subject else {
         return Ok(None);
     };
-    let subject_card = state
-        .object(subject)
+    let (controller, _, departed) = events::explorer_facts(state, catalog, subject)
         .map_err(|error| effect_error(entry, error))?;
-    if subject_card.zone != Zone::Battlefield || subject_card.phased_out {
+    if target.is_some() && departed {
         return Ok(None);
     }
-    let controller = subject_card.controller;
     if !state
         .player(controller)
         .map_err(|error| effect_error(entry, error))?
@@ -719,9 +780,14 @@ fn explore_subject(
 
 fn place_explore_counter(
     state: &mut State,
+    catalog: &Catalog,
     entry: &StackEntry,
     subject: ObjectRef,
+    controller: SeatId,
 ) -> Result<(), Error> {
+    if !state.object(subject).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+        return Ok(());
+    }
     let prepared = events::prepare_resolved_counters_with_actor(
         state,
         vec![ResolvedCounterLeg {
@@ -731,11 +797,27 @@ fn place_explore_counter(
             amount: 1,
             cause: cause(entry),
         }],
-        Some(entry.object.controller),
+        Some(controller),
     )
     .map_err(|error| effect_error(entry, error))?;
-    events::commit_counters(state, prepared).map_err(|error| effect_error(entry, error))?;
+    events::commit_counters_with_catalog(state, catalog, prepared)
+        .map_err(|error| effect_error(entry, error))?;
     Ok(())
+}
+
+fn finish_explore(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, subject: ObjectRef,
+    actor: SeatId, revealed_land: bool, graveyard: bool,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let (_, creature, departed) = events::explorer_facts(state, catalog, subject)
+        .map_err(|error| effect_error(entry, error))?;
+    publish(state, catalog, entry, actor, actor, LibraryActionKind::Explore {
+        subject, creature, departed, revealed_land, graveyard,
+        counter_placed: !revealed_land && !departed,
+    })
 }
 
 /// Resolve Explore (CR 701.44): reveal the top card of the exploring permanent's
@@ -750,14 +832,15 @@ fn begin_explore(
     instruction: LibraryInstruction,
     target: Option<u8>,
 ) -> Result<LibraryProgress, Error> {
-    let Some((subject, controller)) = explore_subject(state, entry, target)? else {
+    let Some((subject, controller)) = explore_subject(state, catalog, entry, target)? else {
         return Ok(LibraryProgress::Complete);
     };
     let top = state
         .scry_candidates(controller, 1)
         .map_err(|error| effect_error(entry, error))?;
     let Some(&top_card) = top.first() else {
-        place_explore_counter(state, entry, subject)?;
+        place_explore_counter(state, catalog, entry, subject, controller)?;
+        finish_explore(state, catalog, entry, subject, controller, false, false)?;
         return Ok(LibraryProgress::Complete);
     };
     events::publish_selected_library_reveal(state, controller, &top, cause(entry))
@@ -770,9 +853,10 @@ fn begin_explore(
         .ok_or_else(|| invalid_state("explored card lacks its immutable definition"))?;
     if definition.has_type(CardType::Land) {
         move_library_cards(state, catalog, entry, &top, Zone::Hand)?;
+        finish_explore(state, catalog, entry, subject, controller, true, false)?;
         return Ok(LibraryProgress::Complete);
     }
-    place_explore_counter(state, entry, subject)?;
+    place_explore_counter(state, catalog, entry, subject, controller)?;
     state
         .begin_scry_knowledge(controller, 1, &top)
         .map_err(|error| effect_error(entry, error))?;
@@ -906,7 +990,20 @@ pub(super) fn begin(
     path: InstructionPath,
     instruction: LibraryInstruction,
 ) -> Result<LibraryProgress, Error> {
-    current_instruction(catalog, entry, &path, instruction.clone())?;
+    let instruction = if let Some(resolved) = materialize_surveil(state, catalog, entry, &instruction)? {
+        if !entry.targets_checked || catalog.schema_version() < 6
+            || !matches!(path::operation_at(catalog, entry, &path)?, Operation::Library { instruction: actual } if *actual == instruction)
+        {
+            return Err(invalid_state("dynamic surveil has no matching resolution frame"));
+        }
+        if matches!(resolved, LibraryInstruction::Surveil { count: 0 }) {
+            return Ok(LibraryProgress::Complete);
+        }
+        resolved
+    } else {
+        current_instruction(catalog, entry, &path, instruction.clone())?;
+        instruction
+    };
     match &instruction.clone() {
         LibraryInstruction::RevealUntil {
             predicate_groups,
@@ -976,7 +1073,16 @@ pub(super) fn begin(
             followup,
         } => {
             let owners = resolve_mill_owners(state, entry, *player)?;
-            let milled = mill_players(state, catalog, entry, &owners, usize::from(*count))?;
+            let milled = if matches!(followup, MillFollowup::ReturnOneOrSourceCounter { .. }) {
+                let trigger = cause(entry).ok_or_else(|| invalid_state("missing entry mill cause"))?;
+                let cards = state.scry_candidates(entry.object.controller, usize::from(*count))
+                    .map_err(|error| effect_error(entry, error))?;
+                move_library_cards_with_options(state, catalog, entry, &cards, Zone::Graveyard,
+                    Some(trigger), true)?.into_iter()
+                    .filter(|a| a.destination == Zone::Graveyard).map(|a| a.object).collect()
+            } else {
+                mill_players(state, catalog, entry, &owners, usize::from(*count))?
+            };
             return finish_or_pend_mill_followup(
                 state,
                 catalog,
@@ -1077,6 +1183,20 @@ pub(super) fn begin(
                 .begin_scry_knowledge(entry.object.controller, usize::from(*count), &inspected)
                 .map_err(|error| effect_error(entry, error))?;
             if inspected.is_empty() {
+                if catalog.schema_version() >= 6 {
+                    publish(
+                        state,
+                        catalog,
+                        entry,
+                        entry.object.controller,
+                        entry.object.controller,
+                        LibraryActionKind::Surveil {
+                            requested: u32::from(*count),
+                            looked: 0,
+                            graveyard: 0,
+                        },
+                    )?;
+                }
                 return Ok(LibraryProgress::Complete);
             }
         }
@@ -1145,7 +1265,15 @@ impl LibraryRequest {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<(), Error> {
-        current_instruction(catalog, entry, &self.path, self.instruction.clone())?;
+        if let Operation::Library { instruction } = path::operation_at(catalog, entry, &self.path)?
+            && let Some(resolved) = materialize_surveil(state, catalog, entry, instruction)?
+        {
+            if !entry.targets_checked || catalog.schema_version() < 6 || resolved != self.instruction {
+                return Err(invalid_state("held surveil has a different public quantity"));
+            }
+        } else {
+            current_instruction(catalog, entry, &self.path, self.instruction.clone())?;
+        }
         if entry.id != self.stack {
             return Err(invalid_state(
                 "library request no longer matches its stack entry",
@@ -1155,7 +1283,7 @@ impl LibraryRequest {
             if self
                 .subject
                 .is_none_or(|subject| {
-                    explore_subject(state, entry, target).ok().flatten()
+                    explore_subject(state, catalog, entry, target).ok().flatten()
                         != Some((subject, self.actor))
                 })
                 || self.inspected.len() != 1
@@ -1180,7 +1308,30 @@ impl LibraryRequest {
                 types_any: vec![CardType::Land],
                 ..ObjectPredicate::default()
             };
+            let scoped;
             let predicate = match followup {
+                MillFollowup::ReturnOneOrSourceCounter { card_type } => {
+                    // Reconstruct this trigger's entire public mill cohort. A substituted
+                    // same-type graveyard card must never become a legal held candidate.
+                    let origin = cause(entry).ok_or_else(|| invalid_state("missing mill trigger cause"))?;
+                    let committed = events::journal(state).iter().filter_map(|row| {
+                        if row.cause != Some(origin) { return None; }
+                        match &row.kind {
+                            events::EventKind::ZoneChanged {
+                                origin: Zone::Library, destination: Zone::Graveyard,
+                                to: Some(object), details: Some(details), ..
+                            } if details.milled => Some(*object),
+                            _ => None,
+                        }
+                    }).collect::<Vec<_>>();
+                    scoped = milled_type_predicate(*card_type);
+                    if committed.len() > 3
+                        || filter_milled_candidates(state,catalog,entry,&committed,&scoped)? != self.inspected
+                    {
+                        return Err(invalid_state("held return differs from committed mill cohort"));
+                    }
+                    &scoped
+                }
                 MillFollowup::FilteredMilledToHand { predicate, .. }
                 | MillFollowup::FilteredMilledToBattlefield { predicate, .. } => predicate,
                 MillFollowup::FilteredMilledToHandTownLife { .. } => &land,
@@ -1232,6 +1383,16 @@ impl LibraryRequest {
                 return Err(invalid_state(
                     "held mill followup no longer matches its actor or milled graveyard candidates",
                 ));
+            }
+            return Ok(());
+        }
+        if let LibraryInstruction::RevealThroughLand { damaged_player } = self.instruction {
+            if self.subject.is_some() || !matches!(
+                super::reveal_until::prefix_plan(state, catalog, entry, damaged_player)?,
+                super::reveal_until::PrefixPlan::Order(actor, ref cards)
+                    if actor == self.actor && cards == &self.inspected
+            ) {
+                return Err(invalid_state("public graveyard order lost its owner or boundary"));
             }
             return Ok(());
         }
@@ -1421,6 +1582,7 @@ impl LibraryRequest {
                     | MillFollowup::ReturnFromOwnGraveyard {
                         minimum, maximum, ..
                     } => (*minimum, *maximum),
+                    MillFollowup::ReturnOneOrSourceCounter { .. } => (0, 1),
                     MillFollowup::FilteredMilledToHandTownLife { .. } => (0, 1),
                     MillFollowup::PlayMilledThisTurn
                     | MillFollowup::AllAdventureMilledToHand
@@ -1448,12 +1610,12 @@ impl LibraryRequest {
                         .collect(),
                 }])
             }
-            LibraryInstruction::RevealUntil { .. } => {
+            LibraryInstruction::RevealThroughLand { .. } | LibraryInstruction::RevealUntil { .. } => {
                 let count = u16::try_from(self.inspected.len()).map_err(|_| {
                     invalid_state("reveal-until bottom order exceeds issued bound")
                 })?;
                 Ok(vec![ChoiceSlot {
-                    id: if matches!(self.instruction, LibraryInstruction::RevealUntil {
+                    id: if matches!(self.instruction, LibraryInstruction::RevealThroughLand { .. } | LibraryInstruction::RevealUntil {
                         remainder_destination: crate::game::artifacts::LibraryRestDestination::Graveyard, ..
                     }) {
                         super::reveal_until::REVEAL_UNTIL_GRAVEYARD.into()
@@ -1572,6 +1734,26 @@ impl LibraryRequest {
         )
     }
 
+    pub(super) fn prefix_kind(&self) -> Option<bool> {
+        if let LibraryInstruction::RevealThroughLand { damaged_player } = self.instruction {
+            Some(damaged_player)
+        } else { None }
+    }
+
+    pub(super) fn resume_prefix(
+        self, state: &mut State, catalog: &Catalog, entry: &StackEntry, selection: &Selection,
+        grant: crate::game::scheduler::NativeDecisionReceipt,
+    ) -> Result<super::EffectProgress, Error> {
+        self.validate(state, catalog, entry)?;
+        let damaged_player = self.prefix_kind().ok_or_else(|| invalid_state("not a land prefix"))?;
+        let order = super::reveal_until::decode_remainder_order(
+            super::reveal_until::REVEAL_UNTIL_GRAVEYARD, selection, &self.inspected,
+        )?;
+        if grant.actor() != self.actor { return Err(invalid_state("wrong graveyard-order actor")); }
+        grant.seal_effect_objects(state, entry, &self.path, &order)?;
+        super::reveal_until::resolve_prefix(state,catalog,entry,&self.path,damaged_player,false)
+    }
+
     pub(super) fn resume(
         self,
         state: &mut State,
@@ -1624,6 +1806,7 @@ impl LibraryRequest {
                         &[],
                     )
                     .map_err(|error| effect_error(entry, error))?;
+                let mut graveyard = 0;
                 if !to_graveyard.is_empty() {
                     let live_graveyard = to_graveyard
                         .iter()
@@ -1636,9 +1819,28 @@ impl LibraryRequest {
                                 .map(|card| card.reference())
                         })
                         .collect::<Result<Vec<_>, _>>()?;
-                    move_library_cards(state, catalog, entry, &live_graveyard, Zone::Graveyard)?;
+                    let arrivals = move_library_cards_with_cause(
+                        state, catalog, entry, &live_graveyard, Zone::Graveyard, None,
+                    )?;
+                    graveyard = arrivals.iter()
+                        .filter(|arrival| arrival.destination == Zone::Graveyard)
+                        .count() as u32;
                 }
-                Ok(())
+                if catalog.schema_version() < 6 {
+                    return Ok(());
+                }
+                publish(
+                    state,
+                    catalog,
+                    entry,
+                    self.actor,
+                    self.actor,
+                    LibraryActionKind::Surveil {
+                        requested: u32::from(count),
+                        looked: self.inspected.len() as u32,
+                        graveyard,
+                    },
+                )
             }
             LibraryInstruction::Explore { .. } => {
                 let (_keep_top, to_graveyard) = decode_library_partition(
@@ -1647,10 +1849,12 @@ impl LibraryRequest {
                     EXPLORE_TOP,
                     EXPLORE_GRAVEYARD,
                 )?;
-                if !to_graveyard.is_empty() {
-                    move_library_cards(state, catalog, entry, &to_graveyard, Zone::Graveyard)?;
-                }
-                Ok(())
+                let subject = self.subject.ok_or_else(|| invalid_state("explore lost its subject"))?;
+                let arrivals = move_library_cards_with_cause(
+                    state, catalog, entry, &to_graveyard, Zone::Graveyard, cause(entry),
+                )?;
+                let moved = arrivals.iter().any(|row| row.destination == Zone::Graveyard);
+                finish_explore(state, catalog, entry, subject, self.actor, false, moved)
             }
             LibraryInstruction::SearchBasicLand {
                 destination: BasicLandDestination::HandRevealed,
@@ -1703,6 +1907,7 @@ impl LibraryRequest {
             }
             LibraryInstruction::MillAndFollowup { followup, .. }
             | LibraryInstruction::MillAmountAndFollowup { followup, .. } => {
+                let counter_if_declined = matches!(followup, MillFollowup::ReturnOneOrSourceCounter { .. });
                 let (minimum, maximum, to_battlefield, tapped, town_life_gain) = match followup {
                     MillFollowup::FilteredMilledToHand {
                         minimum, maximum, ..
@@ -1719,6 +1924,7 @@ impl LibraryRequest {
                         tapped,
                         ..
                     } => (minimum, maximum, true, tapped, None),
+                    MillFollowup::ReturnOneOrSourceCounter { .. } => (0, 1, false, false, None),
                     MillFollowup::FilteredMilledToHandTownLife { life_gain } => {
                         (0, 1, false, false, Some(life_gain))
                     }
@@ -1782,6 +1988,9 @@ impl LibraryRequest {
                         ErrorCode::InvalidSelection,
                         "Selected milled card count is outside the permitted range",
                     ));
+                }
+                if chosen.is_empty() && counter_if_declined {
+                    mill_source_counter(state, catalog, entry)?;
                 }
                 if !chosen.is_empty() {
                     if to_battlefield {
@@ -2049,6 +2258,25 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_surveil_reads_only_current_control_and_binds_the_held_count() {
+        let op = LibraryInstruction::SurveilControlledArtifacts;
+        let (catalog, mut state, entry) = mill_fixture(2, op.clone(), vec![]);
+        let path = InstructionPath::flat(0).unwrap();
+        assert!(matches!(begin(&mut state, &catalog, &entry, path.clone(), op.clone()).unwrap(),
+            LibraryProgress::Complete));
+        for seat in [SeatId(0), SeatId(1)] {
+            let card = state.top_of_library(seat).unwrap();
+            state.move_object(card, Zone::Battlefield, Some(seat)).unwrap();
+        }
+        let LibraryProgress::Pending(mut request) = begin(&mut state, &catalog, &entry, path, op).unwrap()
+        else { panic!("expected one privately inspected card") };
+        assert_eq!(request.instruction, LibraryInstruction::Surveil { count: 1 });
+        request.validate(&state, &catalog, &entry).unwrap();
+        request.instruction = LibraryInstruction::Surveil { count: 2 };
+        assert!(request.validate(&state, &catalog, &entry).is_err());
+    }
+
+    #[test]
     fn mill_player_variants_route_to_matching_graveyards() {
         let cases = [
             (
@@ -2163,6 +2391,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn mill_return_or_counter_no_match_uses_only_the_live_incarnation() {
+        let instruction = LibraryInstruction::Mill { count: 3, player: MillPlayer::Controller };
+        let (catalog, mut state, mut entry) = mill_fixture(2, instruction, vec![]);
+        let actor = SeatId(0);
+        let card = state.card(state.objects_in(actor, Zone::Library)[0]).unwrap().reference();
+        let live = state.move_object(card, Zone::Battlefield, Some(actor)).unwrap();
+        entry.object.source = Some(live);
+        let followup = MillFollowup::ReturnOneOrSourceCounter { card_type: CardType::Land };
+        let make = || LibraryInstruction::MillAndFollowup {
+            count:3, player:MillPlayer::Controller, followup:followup.clone(),
+        };
+        assert!(make().validate().is_ok());
+        assert!(LibraryInstruction::MillAndFollowup {
+            count:2, player:MillPlayer::Controller, followup:followup.clone(),
+        }.validate().is_err());
+        finish_or_pend_mill_followup(&mut state, &catalog, &entry,
+            InstructionPath::flat(0).unwrap(), make(), &[], &followup).unwrap();
+        assert!(state.has_plus_one_counter(live));
+        let left = state.move_object(live, Zone::Graveyard, None).unwrap();
+        let returned = state.move_object(left, Zone::Battlefield, Some(actor)).unwrap();
+        mill_source_counter(&mut state, &catalog, &entry).unwrap();
+        assert!(!state.has_plus_one_counter(returned));
     }
 
     #[test]

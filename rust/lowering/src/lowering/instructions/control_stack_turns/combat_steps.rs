@@ -34,15 +34,36 @@ pub(crate) fn lower_untap_and_extra_combat(
     ))
 }
 
+pub(crate) fn lower_become_blocked(
+    ctx: &LoweringContext<'_>, map: &Map<String, Value>,
+    targets: &[TargetRequirement], _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || !crate::lowering::context::is_spell_source(ctx)
+        || !ctx.has_capability("combat.declaration.typed_components")
+        || !ctx.has_capability("target.revalidate_resolution")
+        || targets.len() != 1
+        || ctx.current_ability.and_then(|ab| ab.target_schema.as_ref()) != Some(&serde_json::json!({
+            "zones":["battlefield"], "categories":["permanent"], "types_any":["creature"],
+            "count":1, "combat_state":"unblocked_attacking"
+        }))
+        || serde_json::json!({"op":"resolve_fixed_object_action", "object":"$target.0",
+            "schema_version":4, "action":"become_blocked"}).as_object() != Some(map)
+    {
+        return Err(err("unrepresented fixed object action or unblocked attacker binding"));
+    }
+    Ok(Operation::BecomeBlocked { target: 0 })
+}
+
 /// Lower `remove_from_combat` (CR 506.4) into `Operation::RemoveFromCombat`.
 ///
 /// Supported shapes:
 /// - `{ "op": "remove_from_combat", "card": "$target.0" }` (Labyrinth of Skophos, Hollowhenge Spirit)
-/// - `{ "op": "remove_from_combat", "card": "$target.0", "untap": "before" }` (Spires of Orazca)
+/// - `{ "op": "remove_from_combat", "card": "$target.0", "untap": "before" }`
+/// - `{ "op": "remove_from_combat", "card": "$target.0", "untap": "after" }`
 /// - `{ "op": "remove_from_combat", "card": "$event.permanent_object", "untap": "before" }`
 ///   on `creature.becomes_blocked` triggers (Gustcloak cycle)
 ///
-/// `untap: "after"` (Reconnaissance) fails closed rather than silently reordering untap before removal.
+/// An activated post-removal untap stays bound to the original target occurrence.
 pub(crate) fn lower_remove_from_combat(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -89,24 +110,16 @@ pub(crate) fn lower_remove_from_combat(
             )));
         }
     };
-    let untap_before = match map.get("untap") {
-        None => false,
-        Some(Value::String(order)) if order == "before" => true,
-        Some(Value::String(order)) if order == "after" => {
-            return Err(err(
-                "remove_from_combat with `untap: \"after\"` is not representable by Operation::RemoveFromCombat { untap_before } (CR 506.4; refusing to reorder)",
-            ));
-        }
-        Some(_) => {
-            return Err(err(
-                "remove_from_combat `untap` rider must be `\"before\"`",
-            ));
-        }
+    let (untap_before, untap_after) = match map.get("untap") {
+        None => (false, false),
+        Some(Value::String(order)) if order == "before" => (true, false),
+        Some(Value::String(order)) if order == "after"
+            && targets.len() == 1 && matches!(subject, RemoveFromCombatSubject::Target { slot: 0 })
+            && ctx.current_ability.is_some_and(|ab| ab.event == "activate" && ab.active_zone == "battlefield")
+            => (false, true),
+        _ => return Err(err("unsupported remove_from_combat untap order or subject")),
     };
-    Ok(Operation::RemoveFromCombat {
-        subject,
-        untap_before,
-    })
+    Ok(Operation::RemoveFromCombat { subject, untap_before, untap_after })
 }
 
 #[cfg(test)]
@@ -333,6 +346,7 @@ mod tests {
             Operation::RemoveFromCombat {
                 subject: RemoveFromCombatSubject::Target { slot: 0 },
                 untap_before: false,
+                untap_after: false,
             }
         );
 
@@ -350,6 +364,7 @@ mod tests {
             Operation::RemoveFromCombat {
                 subject: RemoveFromCombatSubject::Target { slot: 0 },
                 untap_before: true,
+                untap_after: false,
             }
         );
 
@@ -371,21 +386,17 @@ mod tests {
             Operation::RemoveFromCombat {
                 subject: RemoveFromCombatSubject::EventBlockedAttacker,
                 untap_before: true,
+                untap_after: false,
             }
         );
 
-        // untap: "after" (Reconnaissance) must fail closed instead of reordering.
-        assert!(
-            run_handler(
-                lower_remove_from_combat,
-                6,
-                "activate",
-                "battlefield",
-                json!({ "op": "remove_from_combat", "card": "$target.0", "untap": "after" }),
-                &targets,
-            )
-            .is_err()
-        );
+        let after = run_handler(
+            lower_remove_from_combat,6,"activate","battlefield",
+            json!({"op":"remove_from_combat","card":"$target.0","untap":"after"}),&targets,
+        ).unwrap();
+        assert!(matches!(after, Operation::RemoveFromCombat { untap_after:true, untap_before:false, .. }));
+        assert!(run_handler(lower_remove_from_combat,6,"creature.becomes_blocked","battlefield",
+            json!({"op":"remove_from_combat","card":"$event.permanent_object","untap":"after"}),&[]).is_err());
         // Missing target fails closed.
         assert!(
             run_handler(

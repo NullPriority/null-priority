@@ -37,13 +37,17 @@ mod tap;
 mod triggers;
 mod turn_occurrences;
 mod zone;
+pub(crate) use zone::publish_distributed_token_entries;
 
+pub(crate) use counters::commit_counters_recording_types;
+pub(crate) use counters::prepare_player_counter_choices;
 pub use counters::{
     CounterAmountUpdate, CounterDirection, CounterPaymentCause, CounterReceipt, PaidCounterRemoval,
     PreparedCounters, ResolvedCounterLeg, commit_counters, commit_counters_with_catalog,
     counter_name, prepare_counter_payment, prepare_resolved_counters,
     prepare_resolved_counters_with_actor, validate_paid_counter_removal,
 };
+pub(crate) use damage::prohibit_prevention_this_turn;
 pub use damage::{
     CombatDamageSourceFacts, DamageContinuation, DamageDraft, DamageKeywords, DamageModifier, DamageModifierEffect,
     DamageOutcome, DamageProgress, DamageProposal, DamageScope, DamageSource, DamageTarget, DynamicShieldFilter, ModifierId,
@@ -89,9 +93,11 @@ pub use library_disclosure::{
     validate_held_public_library_reveal, validate_owner_library_shuffle,
 };
 pub(crate) use library_disclosure::{
-    publish_hand_disclosure, reveal_public_library_top_caused, shuffle_library_below_selection,
+    publish_hand_disclosure, publish_attacking_opponent_top, publish_opponent_top_for_turn,
+    reveal_public_library_top_caused, shuffle_library_below_selection,
     validate_held_public_library_reveal_caused,
 };
+pub(crate) use library_results::explorer_facts;
 pub use library_results::{
     CommittedLibraryAction, EntryRequirement, LibraryActionKind, move_zone_search_result,
     publish_library_result,
@@ -120,6 +126,7 @@ pub(crate) use modifiers::{
     build_chosen_source_shield_modifier,
     register_chosen_source_redirection, register_chosen_source_shield,
 };
+pub(crate) use mana_production::attack_target_limit;
 pub use mana_production::{
     ManaLotSpec, ManaProductionProposal, ManaProductionReceipt, PreparedManaProduction,
     commit_mana_production, commit_mana_production_with_undo, final_mana_sources,
@@ -144,12 +151,12 @@ pub use owner::{change_permanent_control, change_permanent_control_caused};
 pub use subscriptions::{
     AttachmentTargetKind, AttackSubject, BecameTargetSubject, BecomesBlockedSubject, BlockSubject,
     BoundMember, Cardinality, CasterScope, DamageRecipientKind, DrawFacts, DrawMode,
-    InterveningCondition, PlayerAttackedAttacker, PlayerAttackedDefender,
+    EntryComparison, InterveningCondition, LibraryTiming, PlayerAttackedAttacker, PlayerAttackedDefender,
     SelfCombatDamageRecipient, SourceRoster, StackKindFilter, StepPlayer, SubjectRelation,
     PaidEntryCopyReceipt, Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
 pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
-pub(crate) use tap::{pay_selected_tap, validate_selected_tap_payment};
+pub(crate) use tap::{attached_untap_prohibited, pay_selected_tap, validate_selected_tap_payment};
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
     advance_delays, enqueue_reflexive_trigger, has_waiting_trigger_from, next_triggers,
@@ -159,6 +166,23 @@ pub use triggers::{
 pub(crate) use triggers::{enqueue_state_trigger, waiting_triggers_for_source};
 pub use turn_occurrences::controller_created_token_this_turn;
 pub(crate) use turn_occurrences::opponent_dealt_damage_this_turn;
+
+/// Read committed mana events so a declined or countered trigger does not
+/// consume a result limit. Old incarnations and other players are independent.
+pub(crate) fn mana_added_by_ability_this_turn(
+    state: &State, actor: SeatId, source: ObjectRef, ability: &str,
+) -> Result<bool, EventError> {
+    if !has_event_time(state) {
+        return Err(EventError::Unsupported("mana result limit requires event time"));
+    }
+    Ok(journal(state).iter().rev().any(|event|
+        matches!(&event.kind, EventKind::ManaProduced {
+            seat, source: actual, ability: key, bundle, ..
+        } if *seat == actor && *actual == source && key == ability && bundle.iter().any(|&n| n > 0))
+            && event_time(state, event.id).is_some_and(|time| time.turn_sequence == state.turn_sequence())
+    ))
+}
+
 
 pub use zone::{
     ConditionalEntryCounter, LibraryPlacement, MadnessRedirect, ZoneArrival, ZoneChoice,
@@ -171,7 +195,8 @@ pub use zone::{
     publish_token_entry, publish_zone_change, resume_zone_change, validate_zone_continuation,
 };
 pub(crate) use zone::{
-    ResolvedZoneMoves, commit_permitted_zone_change, commit_stack_spell_zone,
+    commit_effect_sacrifices,
+    enter_face_down, ResolvedZoneMoves, commit_permitted_zone_change, commit_stack_spell_zone,
     validate_permitted_zone_arrival,
 };
 
@@ -324,6 +349,10 @@ pub enum EventKind {
         zone_event: EventId,
     },
     AbilityActivated {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payer_cost: Option<super::artifacts::activation_requirements::PayerCostReceipt>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        permanent_types: Vec<super::artifacts::CardType>,
         seat: SeatId,
         source: ObjectRef,
         ability: AbilityId,
@@ -331,6 +360,11 @@ pub enum EventKind {
         spent: [u32; 6],
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         spent_sources: Vec<super::state::SpentManaPortion>,
+        /// Fixed at announcement, even if a price modifier later leaves play.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waterbend: Option<super::artifacts::cost::WaterbendPayment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        loyalty_x: Option<u32>,
     },
     TargetsAnnounced {
         stack: super::state::StackId,
@@ -472,6 +506,12 @@ pub enum EventKind {
         phased_in: Vec<ObjectRef>,
         phased_out: Vec<ObjectRef>,
     },
+    AttackerBecameBlocked {
+        attacker: ObjectRef,
+        controller: SeatId,
+        attached: Vec<ObjectRef>,
+    },
+    CreatureKept { seat: SeatId, creature: ObjectRef },
     PermanentGoaded {
         permanent: ObjectRef,
         goader: SeatId,
@@ -516,6 +556,8 @@ pub enum EventKind {
         amount: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         actor: Option<SeatId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        was_creature: Option<bool>,
     },
     Damage {
         source: DamageSource,
@@ -748,19 +790,28 @@ impl EventState {
     }
 
     pub fn validate_timing(&self, committed_turn: u64) -> Result<(), EventError> {
+        if self.damage.prevention_prohibited_turn.is_some_and(|turn| turn != committed_turn) {
+            return Err(EventError::Invalid("damage prevention prohibition belongs to another turn"));
+        }
         self.trigger_usage.validate(committed_turn)?;
         self.draws.validate_turn(committed_turn)?;
         self.regeneration.validate_turn(committed_turn)
     }
 
     pub fn validate_catalog(&self, catalog: &Catalog) -> Result<(), EventError> {
-        if catalog.schema_version() < 6 && (self.event_time.is_some()
+        if catalog.schema_version() < 6 && (self.damage.prevention_prohibited_turn.is_some()
+            || self.event_time.is_some()
             || self.journal.iter().any(|event| matches!(event.kind,
                 EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
+                    | EventKind::CreatureKept { .. }
+                    | EventKind::AttackerBecameBlocked { .. }
                     | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. }
                     | EventKind::Exploited { .. }
                     | EventKind::BecameMonstrous { .. }
                     | EventKind::ClassLevelChanged { .. }
+                    | EventKind::AbilityActivated { payer_cost: Some(_), .. }
+                    | EventKind::AbilityActivated { waterbend: Some(_), .. }
+                    | EventKind::AbilityActivated { loyalty_x: Some(_), .. }
                     | EventKind::PermanentExerted { .. })))
         {
             return Err(EventError::Invalid("event time index requires the V6 carrier"));
@@ -844,6 +895,75 @@ pub(crate) fn validate_turn_occurrences(state: &State) -> Result<(), EventError>
         triggers::validate_delayed_firings(state)?;
         occurrences::validate_target_announcements(state)?;
         mana_production::validate_final_mana_history(state)?;
+    }
+    Ok(())
+}
+
+/// Validate against the private departure ledger without copying hand or
+/// library identities into the activation announcement.
+pub(crate) fn validate_payer_cost(
+    state: &State, activation: &Event, price: Option<super::artifacts::activation_requirements::ActivationSourcePayment>,
+) -> Result<(), EventError> {
+    use super::artifacts::activation_requirements::{ActivationSourcePayment as Price, PayerCostReceipt as Paid};
+    use super::artifacts::cost::CostSlotId;
+    let EventKind::AbilityActivated { seat, source, ability, payer_cost, .. } = &activation.kind else {
+        return Err(EventError::Invalid("activation cost lacks an announcement"));
+    };
+    let invalid = || EventError::Invalid("activation price differs from committed events");
+    let fresh = |id: EventId| {
+        id < activation.id && !journal(state).iter().rev().filter(|row|row.id < activation.id)
+            .take_while(|row| row.id > id)
+            .any(|row| matches!(&row.kind, EventKind::AbilityActivated { .. }))
+    };
+    match (price, *payer_cost) {
+        (Some(Price::DiscardHand), Some(Paid::DiscardHand { count:0, batch:None })) => {}
+        (Some(Price::DiscardHand), Some(Paid::DiscardHand { count, batch:Some(id) })) => {
+            let EventKind::EffectDiscarded { actor, owner, members } =
+                &event_at(state,id).ok_or_else(invalid)?.kind else { return Err(invalid()) };
+            if !fresh(id) || actor != seat || owner != seat || count == 0 || members.len() != usize::from(count) {
+                return Err(invalid());
+            }
+            let mut ordinals = std::collections::BTreeSet::new();
+            for &member in members {
+                let receipt = state.events.departures.discard_member(member).ok_or_else(invalid)?;
+                let DepartureCause::SelectedPaidCost { payer, ability: name, cost_slot, occurrence,
+                    operation: PaidDepartureKind::Discard } = &receipt.cause else { return Err(invalid()) };
+                if member >= id || !fresh(member) || payer != seat || name != ability || *cost_slot != CostSlotId::DISCARD_HAND
+                    || *occurrence >= count || !ordinals.insert(*occurrence)
+                    || receipt.before.origin != Zone::Hand || receipt.before.owner != *seat
+                {
+                    return Err(invalid());
+                }
+            }
+        }
+        (Some(Price::MillOne), Some(Paid::MillOne { action })) => {
+            let record = event_at(state,action).ok_or_else(invalid)?;
+            let EventKind::LibraryAction { actor,owner,action:LibraryActionKind::Mill { requested:1, milled } } =
+                &record.kind else { return Err(invalid()) };
+            let cause = record.cause.ok_or_else(invalid)?;
+            let EventKind::ZoneChanged { origin:Zone::Library,destination,details:Some(details),.. } =
+                &event_at(state,cause).ok_or_else(invalid)?.kind else { return Err(invalid()) };
+            if !fresh(action) || !fresh(cause) || cause >= action || actor != seat || owner != seat
+                || *milled != u32::from(*destination == Zone::Graveyard)
+                || details.milled != (*milled == 1)
+                || details.participants.as_ref().is_none_or(|p| p.owner != *seat)
+            {
+                return Err(invalid());
+            }
+        }
+        (Some(Price::HalfLifeUp), Some(Paid::HalfLifeUp { basis, paid })) => {
+            let due = Price::half_life_up(basis);
+            match paid {
+                None if due == 0 => {}
+                Some(id) if fresh(id) && due > 0 && matches!(event_at(state,id).map(|row| &row.kind),
+                    Some(EventKind::ActivationLifePaid { seat:actor,source:object,ability:name,amount })
+                        if actor == seat && object == source && name == ability && *amount == due) => {}
+                _ => return Err(invalid()),
+            }
+        }
+        // Source counter placement is bound to the announcement by the paid continuation.
+        (None | Some(Price::ReturnToOwnerHand | Price::Exert | Price::PlaceMinusOneMinusOne), None) => {}
+        _ => return Err(invalid()),
     }
     Ok(())
 }
@@ -1021,6 +1141,32 @@ mod transaction_tests {
         let decoded: EventKind =
             serde_json::from_str(&encoded).expect("deserialize became_monstrous event");
         assert_eq!(decoded, event);
+    }
+
+    #[test]
+    fn waterbend_announcement_is_optional_and_preserves_the_locked_price() {
+        let mut event = EventKind::AbilityActivated {
+            permanent_types: Vec::new(), payer_cost: None,
+            seat: SeatId(0),
+            source: ObjectRef { id: crate::game::state::ObjectId(7), incarnation: 1 },
+            ability: "card:activate:one".into(),
+            targets: vec![],
+            spent: [0; 6],
+            spent_sources: vec![],
+            waterbend: None, loyalty_x: None,
+        };
+        let legacy = serde_json::to_string(&event).unwrap();
+        assert!(!legacy.contains("waterbend"));
+        assert!(!legacy.contains("permanent_types"));
+        assert_eq!(serde_json::from_str::<EventKind>(&legacy).unwrap(), event);
+        let EventKind::AbilityActivated { waterbend, source, .. } = &mut event else { unreachable!() };
+        *waterbend = Some(crate::game::artifacts::cost::WaterbendPayment {
+            adjusted_generic: 1,
+            taps: vec![(*source, EventId(3))],
+        });
+        let encoded = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<EventKind>(&encoded).unwrap(), event);
+        assert_ne!(serde_json::from_str::<EventKind>(&legacy).unwrap(), event);
     }
 
     #[test]

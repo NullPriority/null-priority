@@ -42,6 +42,9 @@ impl CostSlotId {
     pub const RANDOM_DISCARD: Self = Self(u16::MAX - 5);
     /// Reserved for CR 702.47 Splice nonmana cost payments (tap / zone-change).
     pub const SPLICE_COST: Self = Self(u16::MAX - 6);
+    /// Distinct from the source tap and all selected spell prices.
+    pub const WATERBEND: Self = Self(u16::MAX - 7);
+    pub const DISCARD_HAND: Self = Self(u16::MAX - 8);
 }
 
 /// Additional object operands only. The owning spell/activation still supplies
@@ -53,6 +56,13 @@ pub struct CostSpec {
     pub objects: Vec<ObjectCost>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub x_units: u16,
+    /// The sole selected object price is repeated exactly announced X times.
+    /// Its unit descriptor retains the normal access and predicate rules.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub announced_x_objects: bool,
+    /// X is removed from the source rather than spent as generic mana.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub loyalty_x: bool,
     /// Minimum value required for an announced X activation cost (e.g. "X can't be 0").
     #[serde(default, skip_serializing_if = "is_zero")]
     pub x_min: u16,
@@ -448,6 +458,8 @@ impl ReplicateCostSpec {
 pub enum PaidEntryCopyKeyword {
     Offspring,
     Squad,
+    /// One generic mana and one distinct discarded hand card per payment.
+    SquadWithDiscard,
 }
 
 impl PaidEntryCopyKeyword {
@@ -456,13 +468,14 @@ impl PaidEntryCopyKeyword {
         match self {
             Self::Offspring => Some(1),
             Self::Squad => None,
+            Self::SquadWithDiscard => Some(u16::MAX as u32),
         }
     }
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Offspring => "offspring",
-            Self::Squad => "squad",
+            Self::Squad | Self::SquadWithDiscard => "squad",
         }
     }
 }
@@ -1267,6 +1280,11 @@ pub enum ObjectCost {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         predicate: Option<ObjectPredicate>,
     },
+    /// Place a -1/-1 counter as a spell cost, without a Blight event.
+    CounterPlacement {
+        amount: u32,
+        predicate: ObjectPredicate,
+    },
     /// Put `amount` -1/-1 counters on one controlled creature matching
     /// `predicate` (CR 701.67 Blight N activation cost).
     Blight {
@@ -1289,6 +1307,7 @@ impl ObjectCost {
             Self::Sacrifice { .. }
             | Self::Discard
             | Self::TapOther { .. }
+            | Self::CounterPlacement { .. }
             | Self::Blight { .. } => 1,
             Self::LifePayment { .. }
             | Self::AnnouncedXLife
@@ -1336,7 +1355,8 @@ impl ObjectCost {
                 | Self::TapOther { .. }
                 | Self::TapMultiple { .. }
                 | Self::RemoveCounter { .. }
-                | Self::Blight { .. }
+                | Self::CounterPlacement { .. }
+            | Self::Blight { .. }
         )
     }
 
@@ -1389,6 +1409,7 @@ impl ObjectCost {
             | Self::LifePayment { .. }
             | Self::AnnouncedXLife
             | Self::RemoveCounter { .. }
+            | Self::CounterPlacement { .. }
             | Self::Blight { .. }
             | Self::Alternative { .. } => None,
         }
@@ -1531,6 +1552,17 @@ impl ObjectCost {
                 }
                 Ok(())
             }
+            Self::CounterPlacement { amount, predicate } => {
+                if activation || *amount != 1 || predicate != &(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Creature],
+                    ..Default::default()
+                }) {
+                    return Err(Error::new(ErrorCode::InvalidArtifact,
+                        "spell counter placement requires one payer-controlled creature"));
+                }
+                Ok(())
+            }
             Self::Blight { amount, predicate } => {
                 if !activation {
                     return Err(Error::new(
@@ -1665,6 +1697,19 @@ pub(crate) fn validate_required_colored_mana(
 }
 
 impl CostSpec {
+    /// A single unfiltered, explicitly selected discard from the payer's hand.
+    pub fn is_single_hand_discard(&self) -> bool {
+        let [ObjectCost::Selected { term }] = self.objects.as_slice() else { return false; };
+        term.is_discard()
+            && term.count == 1
+            && term.source_relation == SourceRelation::Eligible
+            && term.predicate.as_ref() == Some(&ObjectPredicate {
+                zones: vec![Zone::Hand],
+                ..ObjectPredicate::default()
+            })
+            && self == &Self { objects: self.objects.clone(), ..Self::default() }
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         self.validate_shape(false)
     }
@@ -1741,6 +1786,12 @@ impl CostSpec {
         self.replicate.is_some()
     }
 
+    pub fn squad_discard_slot(&self) -> Option<CostSlotId> {
+        self.paid_entry_copy.as_ref()
+            .filter(|copy| copy.keyword == PaidEntryCopyKeyword::SquadWithDiscard)
+            .map(|copy| copy.slot)
+    }
+
     pub fn has_paid_entry_copy(&self) -> bool {
         self.paid_entry_copy.is_some()
     }
@@ -1797,6 +1848,12 @@ impl CostSpec {
     }
 
     fn validate_shape(&self, activation: bool) -> Result<(), Error> {
+        if self.loyalty_x {
+            if activation && self == &(Self { loyalty_x: true, ..Self::default() }) {
+                return Ok(());
+            }
+            return Err(Error::new(ErrorCode::InvalidArtifact, "loyalty X must be a standalone activation cost"));
+        }
         let has_extended_mana = self
             .extended_mana
             .as_ref()
@@ -1831,8 +1888,33 @@ impl CostSpec {
                 "Announced X minimum requires an activation with x_units > 0",
             ));
         }
+        if self.announced_x_objects {
+            let unit = match self.objects.as_slice() {
+                [ObjectCost::Selected { term }] if term.count == 1 => term,
+                _ => return Err(Error::new(ErrorCode::InvalidArtifact,
+                    "announced object cost requires one selected unit")),
+            };
+            let creature = ObjectPredicate {
+                zones: vec![unit.access.zone()],
+                types_all: vec![CardType::Creature],
+                ..Default::default()
+            };
+            let legal = match (unit.operation, unit.access, unit.source_relation) {
+                (SelectedOperation::Exile, PayerAccess::OwnGraveyard, SourceRelation::Another) =>
+                    unit.predicate.as_ref().is_none_or(|p| p == &creature),
+                (SelectedOperation::Sacrifice, PayerAccess::ControlledBattlefield, SourceRelation::Eligible) =>
+                    unit.predicate.as_ref() == Some(&creature),
+                _ => false,
+            };
+            if !legal || activation || self.x_units > 1 || self.kicker.is_some()
+                || self.x_limit.is_some() || !self.addons.is_empty() || self.random_discard != 0
+                || has_extended_mana || has_spell_only_modal_or_gift || !self.payment_modifiers.is_empty()
+            {
+                return Err(Error::new(ErrorCode::InvalidArtifact, "unsupported announced object price"));
+            }
+        }
         if self.random_discard > 0
-            && (!activation
+            && ((!activation && self.random_discard != 1)
                 || !self.objects.is_empty()
                 || self.x_units > 0
                 || self.kicker.is_some()
@@ -1843,8 +1925,16 @@ impl CostSpec {
         {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
-                "Random discard cost requires a standalone schema-v6 activation",
+                "Random discard requires a standalone V6 activation or a one-card spell payment",
             ));
+        }
+        if self.objects.iter().any(|term| matches!(term, ObjectCost::CounterPlacement { .. }))
+            && (self.objects.len() != 1 || self.x_units != 0 || self.kicker.is_some()
+                || !self.addons.is_empty() || !self.payment_modifiers.is_empty()
+                || has_spell_only_modal_or_gift || has_extended_mana)
+        {
+            return Err(Error::new(ErrorCode::UnsupportedCapability,
+                "counter placement must be the sole additional payment"));
         }
         let alternative_count = self
             .objects
@@ -1946,6 +2036,16 @@ impl CostSpec {
         }
         if let Some(paid_entry_copy) = &self.paid_entry_copy {
             paid_entry_copy.validate()?;
+            if self.squad_discard_slot().is_some()
+                && (!self.objects.is_empty() || self.random_discard != 0 || self.kicker.is_some()
+                    || self.x_units != 0 || self.replicate.is_some() || self.gift.is_some()
+                    || self.addons.as_slice() != [RepeatableAddon {
+                        slot: CostSlotId(0), mana: ManaCost { generic: 1, colored: [0; 6] },
+                    }])
+            {
+                return Err(Error::new(ErrorCode::InvalidArtifact,
+                    "discard squad requires one isolated generic mana addon and one discard per payment"));
+            }
             if !self
                 .addons
                 .iter()
@@ -1979,7 +2079,7 @@ impl CostSpec {
     }
 
     pub fn requires_v6(&self) -> bool {
-        !self.addons.is_empty()
+        self.loyalty_x || !self.addons.is_empty()
             || !self.payment_modifiers.is_empty()
             || self
                 .extended_mana
@@ -2022,6 +2122,7 @@ impl CostSpec {
             || self.casualty.iter().any(CasualtyCostSpec::requires_v6)
             || self.x_min > 0
             || self.random_discard > 0
+            || self.announced_x_objects
             || self.x_limit.is_some_and(AnnouncedXLimit::requires_v6)
             || self.objects.iter().any(ObjectCost::requires_v6)
     }
@@ -2158,6 +2259,18 @@ pub struct CostDeclaration {
     pub casualty_paid: Vec<CasualtyPayment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub splice_paid: Vec<SplicePayment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waterbend: Option<WaterbendPayment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payer_cost: Option<super::activation_requirements::PayerCostReceipt>,
+}
+
+/// Locked before payment, independent of subsequent changes to cost modifiers.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaterbendPayment {
+    pub adjusted_generic: u16,
+    pub taps: Vec<(ObjectRef, EventId)>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -2193,6 +2306,13 @@ impl CostDeclaration {
                 "Alternative cost requires alternative_option to be 0 or 1",
             ));
         }
+        let x_count = if cost.is_some_and(|spec| spec.announced_x_objects) {
+            Some(self.announced_x.and_then(|x| u16::try_from(x).ok()).ok_or_else(|| {
+                Error::new(ErrorCode::InvalidSelection, "selected X price needs a bounded announced X")
+            })?)
+        } else {
+            None
+        };
         let authored: Vec<(usize, u16)> = cost
             .into_iter()
             .flat_map(|spec| spec.objects.iter())
@@ -2202,7 +2322,7 @@ impl CostDeclaration {
                     (ObjectCost::Alternative { options }, Some(idx)) => options
                         .get(usize::from(idx))
                         .map_or(0, AlternativeCostOption::count),
-                    _ => term.count(),
+                    _ => x_count.unwrap_or_else(|| term.count()),
                 };
                 (0..count).map(move |occurrence| (slot, occurrence))
             })
@@ -2217,7 +2337,13 @@ impl CostDeclaration {
                 .iter()
                 .any(|term| matches!(term, ObjectCost::RemoveCounter { .. }))
         });
-        let objects_match = if has_remove_counter {
+        let objects_match = if let Some(slot) = cost.and_then(CostSpec::squad_discard_slot) {
+            authored.is_empty() && self.repetitions(slot).is_some_and(|count|
+                usize::try_from(count).ok() == Some(self.objects.len())
+                && count <= u16::MAX as u32
+                && self.objects.iter().enumerate().all(|(i, choice)|
+                    choice.slot == slot && usize::from(choice.occurrence) == i))
+        } else if has_remove_counter {
             let spec = cost.expect("checked above");
             let mut expected = Vec::new();
             let mut ok = true;
@@ -2280,12 +2406,12 @@ impl CostDeclaration {
         };
         let mut physical_sources = BTreeSet::new();
         if (self.cast_method == CastMethod::WithoutManaCost && self.play_permission.is_none())
-            || (matches!(self.cast_method, CastMethod::Flashback | CastMethod::Escape)
+            || (matches!(self.cast_method, CastMethod::Flashback | CastMethod::Escape | CastMethod::WebSlinging | CastMethod::GraveyardDiscard)
                 && self.play_permission.is_some())
             || (self.cast_method != CastMethod::Printed && self.announced_x.is_some_and(|x| x != 0))
             || self.announced_y.is_some() && self.announced_x.is_none()
             || self.announced_x.is_some()
-                != cost.is_some_and(|spec| spec.x_units > 0 || spec.has_announced_x_life())
+                != cost.is_some_and(|spec| spec.x_units > 0 || spec.loyalty_x || spec.has_announced_x_life() || spec.announced_x_objects)
             || cost.is_some_and(|spec| {
                 spec.x_min > 0 && self.announced_x.is_some_and(|x| x < u32::from(spec.x_min))
             })
@@ -2750,7 +2876,8 @@ impl PaidCostReceipt {
                                 || term.operation == SelectedOperation::Tap)
                                 && term.source_relation == SourceRelation::Another
                     ) || (spec_object.is_none()
-                        && self.declaration.cast_method == CastMethod::Escape);
+                        && (self.declaration.cast_method == CastMethod::Escape
+                            || cost.and_then(CostSpec::squad_discard_slot) == Some(selected.slot)));
                     paid.slot != selected.slot
                         || paid.occurrence != selected.occurrence
                         || paid.object != selected.object
@@ -4637,6 +4764,35 @@ mod tests {
     }
 
     #[test]
+    fn discard_squad_needs_ordered_distinct_payments_for_every_repetition() {
+        let slot = CostSlotId(0);
+        let mut spec = CostSpec {
+            addons: vec![RepeatableAddon { slot, mana: ManaCost { generic:1, colored:[0;6] } }],
+            paid_entry_copy: Some(PaidEntryCopyCostSpec {
+                instance_id:"squad-test".into(), keyword:PaidEntryCopyKeyword::SquadWithDiscard, slot,
+            }),
+            ..Default::default()
+        };
+        spec.validate().unwrap();
+        let mut decl = CostDeclaration {
+            addons: vec![DeclaredAddon { slot, repetitions:0 }], ..Default::default()
+        };
+        decl.validate_for(Some(&spec)).unwrap();
+        decl.addons[0].repetitions = 2;
+        assert!(decl.validate_for(Some(&spec)).is_err());
+        decl.objects = vec![ObjectCostChoice { slot, occurrence:0, object:obj(2) },
+            ObjectCostChoice { slot, occurrence:1, object:obj(3) }];
+        decl.validate_for(Some(&spec)).unwrap();
+        decl.objects[1].object = obj(2);
+        assert!(decl.validate_for(Some(&spec)).is_err());
+        decl.objects[1].object = obj(3);
+        decl.objects[1].occurrence = 0;
+        assert!(decl.validate_for(Some(&spec)).is_err());
+        spec.addons[0].mana.generic = 2;
+        assert!(spec.validate().is_err());
+    }
+
+    #[test]
     fn paid_entry_copy_spec_validates_offspring_and_squad_caps() {
         let make_spec = |keyword: PaidEntryCopyKeyword| CostSpec {
             addons: vec![RepeatableAddon {
@@ -4830,6 +4986,7 @@ mod tests {
         assert!(spec.requires_v6());
         assert!(spec.validate_for_activation().is_ok());
         assert!(spec.validate().is_err());
+        assert!(CostSpec { random_discard: 1, ..Default::default() }.validate().is_ok());
 
         let encoded = serde_json::to_string(&spec).unwrap();
         assert!(encoded.contains("\"random_discard\":2"));

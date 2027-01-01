@@ -116,6 +116,7 @@ impl<'a> LibraryForm<'a> {
                     MillFollowup::FilteredMilledToBattlefield { .. }
                     | MillFollowup::ReturnFromOwnGraveyard { .. } => true,
                     MillFollowup::FilteredMilledToHand { .. }
+                    | MillFollowup::ReturnOneOrSourceCounter { .. }
                     | MillFollowup::FilteredMilledToHandTownLife { .. } => false,
                     MillFollowup::PlayMilledThisTurn
                     | MillFollowup::AllAdventureMilledToHand
@@ -127,17 +128,27 @@ impl<'a> LibraryForm<'a> {
                     to_battlefield,
                 })
             }
+            LibraryInstruction::RevealThroughLand { .. } => Ok(Self::RevealUntilOrder {
+                bottom: slot("reveal_until_graveyard")?,
+            }),
             LibraryInstruction::RevealUntil { .. } => Ok(Self::RevealUntilOrder {
                 bottom: slot(if matches!(kind, LibraryInstruction::RevealUntil {
                     remainder_destination: crate::game::artifacts::LibraryRestDestination::Graveyard, ..
                 }) { "reveal_until_graveyard" } else { "reveal_until_bottom" })?,
             }),
-            LibraryInstruction::Selection { .. }
+            LibraryInstruction::SurveilControlledArtifacts
+            | LibraryInstruction::SurveilAttackedOpponents
+            | LibraryInstruction::Selection { .. }
             | LibraryInstruction::VariableSelection { .. }
             | LibraryInstruction::Shuffle
+            | LibraryInstruction::PlayAttackerTopWhileExiled
+            | LibraryInstruction::PlayOpponentTopThisTurn
+            | LibraryInstruction::ShuffleTargetPlayer
             | LibraryInstruction::SearchTargetControllerBasic { .. }
             | LibraryInstruction::RevealLandOrHand
+            | LibraryInstruction::RevealCreatureOrGraveyard
             | LibraryInstruction::ExileTopAndPermit { .. }
+            | LibraryInstruction::ExileAmountAndPermit { .. }
             | LibraryInstruction::ExileTop { .. }
             | LibraryInstruction::Mill { .. }
             | LibraryInstruction::MillAmount { .. }
@@ -365,6 +376,9 @@ impl<'a> LibraryChoice<'a> {
                     LibrarySelection,
                 };
                 let (zone, kind, title, count, rest_destination) = match operand {
+                    PrivateOperand::Hand(HandSelection::RecruitDiscard { .. }) => (
+                        "hand","discard","Discard a card to recruit",Some(1),None,
+                    ),
                     PrivateOperand::Hand(HandSelection::Discard { count }) => (
                         "hand",
                         "discard",
@@ -393,6 +407,32 @@ impl<'a> LibraryChoice<'a> {
                         None,
                         None,
                     ),
+                    PrivateOperand::Hand(HandSelection::PutCreatures { up_to_two }) => (
+                        "hand",
+                        "put_creatures",
+                        if *up_to_two { "Choose up to two creature cards" } else { "Choose any number of creature cards" },
+                        up_to_two.then_some(2),
+                        None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutUpToTwoLandsTapped) => (
+                        "hand",
+                        "put_lands_tapped",
+                        "Choose up to two land cards to enter tapped",
+                        Some(2),
+                        None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutCreatureAndLand) => (
+                        "hand",
+                        "put_creature_and_land",
+                        "Choose up to one creature card and up to one land card",
+                        Some(2),
+                        None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutCreatureOrSpacecraftWithLandCounters) => (
+                        "hand", "put_card",
+                        "Choose up to one creature or Spacecraft card to enter with counters",
+                        Some(1), None,
+                    ),
                     PrivateOperand::Hand(HandSelection::PutCard { tapped, .. }) => (
                         "hand",
                         if *tapped {
@@ -403,6 +443,14 @@ impl<'a> LibraryChoice<'a> {
                         "Choose a card from your hand",
                         None,
                         None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutCardBack { count, shuffle }) => (
+                        "hand",
+                        if *shuffle { "shuffle_hand_card" } else { "put_card_to_library_bottom" },
+                        if *shuffle { "Choose a card to shuffle into your library" }
+                        else if *ordered { "Order cards for the bottom of your library, bottom card first" }
+                        else { "Choose a card for the bottom of your library" },
+                        Some(*count), None,
                     ),
                     PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { count }) => (
                         "hand",
@@ -497,6 +545,12 @@ impl<'a> LibraryChoice<'a> {
                             LibraryRestDestination::Graveyard => "graveyard",
                         }),
                     ),
+                    PrivateOperand::Library(LibrarySelection::TopLand) => (
+                        "library", "top_land", "Put the land onto the battlefield?", Some(1), None,
+                    ),
+                    PrivateOperand::Library(LibrarySelection::TopLandTapped) => (
+                        "library", "top_land_tapped", "Put the land onto the battlefield tapped?", Some(1), None,
+                    ),
                     PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard { .. }) => (
                         "library",
                         "top_optional_graveyard",
@@ -573,6 +627,9 @@ impl<'a> LibraryChoice<'a> {
                 ) = operand
                 {
                     let destination = match destination {
+                        LibrarySearchDestination::FirstTappedRestHand => "first_tapped_rest_hand",
+                        LibrarySearchDestination::FirstTwoTappedRestHand => "first_two_tapped_rest_hand",
+                        LibrarySearchDestination::FirstHandRestGraveyard => "first_hand_rest_graveyard",
                         LibrarySearchDestination::Hand => "hand",
                         LibrarySearchDestination::Battlefield
                         | LibrarySearchDestination::BattlefieldTapped => "battlefield",
@@ -582,6 +639,14 @@ impl<'a> LibraryChoice<'a> {
                         | LibrarySearchDestination::LibraryThird => "library",
                     };
                     context["search_spec"] = json!({"destination": destination, "reveal": reveal});
+                    if let PrivateOperand::Library(LibrarySelection::SearchLibrary { filter, .. }) = operand
+                        && let Some(rule) = &filter.search_rule
+                    {
+                        context["search_spec"]["rule"] = json!(rule);
+                        if rule.distinct() {
+                            context["search_spec"]["different_names"] = json!(true);
+                        }
+                    }
                 }
                 (
                     json!({

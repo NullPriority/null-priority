@@ -646,7 +646,14 @@ pub(super) fn declare_ability_targets_with_entwine(
             ModeRule::for_ability_cast(frame, context.actor, ability, entwine_paid)?,
             selection,
         )?;
-        Ok((chosen.modes, chosen.targets, None))
+        // Group counts belong to the selected modes even when X is zero.
+        // Retain the same ordered groups for the paid receipt and restore.
+        let group = (!chosen.target_groups.is_empty()).then(|| GroupAnnouncement {
+            targets: chosen.targets.clone(),
+            groups: chosen.target_groups,
+            shares: chosen.damage_shares,
+        });
+        Ok((chosen.modes, chosen.targets, group))
     }
 }
 
@@ -820,6 +827,22 @@ fn branch_selection(branch: ModeId, selection: &Selection) -> Selection {
     }
 }
 
+/// A mode owns its targets, but cannot replace the spell's single X.
+fn branch_with_paid_x(branch: &ModeDefinition, selection: &Selection) -> Result<Selection, Error> {
+    use crate::game::artifacts::action_targets::TargetCount;
+    let mut local = branch_selection(branch.id, selection);
+    if local.choices.iter().any(|input| input.slot == super::declaration::X_SLOT) {
+        return Err(invalid("A mode cannot override the global X"));
+    }
+    if branch.targets.iter().any(TargetRequirement::uses_announced_mana_value)
+        || branch.target_groups.iter().any(|group| matches!(group.count, TargetCount::AnnouncedX { .. }))
+    {
+        local.choices.extend(selection.choices.iter()
+            .filter(|input| input.slot == super::declaration::X_SLOT).cloned());
+    }
+    Ok(local)
+}
+
 fn quote_modes(
     state: &State,
     catalog: &Catalog,
@@ -907,8 +930,18 @@ fn quote_modes_with_used(
             continue;
         }
         if branch.target_groups.is_empty() {
-            let slots = branch_slots(&frame, context, trigger, branch)?
-                .ok_or_else(|| illegal("Selected mode has no legal current target assignment"))?;
+            let mut slots = match super::targets::quoted_x_slots(&frame, context, &branch.targets, prefix)? {
+                Some(slots) => slots,
+                None => branch_slots(&frame, context, trigger, branch)?
+                    .ok_or_else(|| illegal("Selected mode has no legal current target assignment"))?,
+            };
+            if branch.targets.iter().any(TargetRequirement::requires_creature_partner)
+                && !super::targets::restrict_creature_pair(
+                    &frame, &mut slots, Some(&branch_selection(branch.id, prefix)),
+                )?
+            {
+                return Err(invalid("Selected mode lacks a creature pair"));
+            }
             for mut slot in slots {
                 slot.id = scoped_slot(branch.id, &slot.id);
                 result.updates.push(QuoteDomainUpdate::constrained(&slot));
@@ -918,7 +951,7 @@ fn quote_modes_with_used(
                 }
             }
         } else {
-            let selection = branch_selection(branch.id, prefix);
+            let selection = branch_with_paid_x(branch, prefix)?;
             let grouped = grouped_targets::quote_groups(
                 &frame,
                 context,
@@ -950,7 +983,11 @@ pub(super) fn modal_quote(
     ability: &AbilityDefinition,
     prefix: &Selection,
 ) -> Result<GroupQuote, Error> {
-    if exact_x_destroy_group(ability).is_some() {
+    if exact_x_destroy_group(ability).is_some()
+        || (!ability.target_groups.is_empty() && matches!(ability.instructions.as_slice(),
+            [Operation::MoveCounters { from:Some(0),to:Some(1),kind:None,count:Some(1),optional:false }]
+            | [Operation::DoubleCountersOnTargets { announced_target_count:true, .. }]))
+    {
         let frame = CharacteristicRead::new(state, catalog);
         return grouped_targets::quote_groups(
             &frame, context, None, &ability.target_groups, &[], prefix,
@@ -1067,7 +1104,7 @@ fn declare_in_with_used(
     };
     let frame = CharacteristicRead::new(state, catalog);
     for branch in branches {
-        let selection = branch_selection(branch.id, selection);
+        let selection = branch_with_paid_x(branch, selection)?;
         result.modes.push(branch.id);
         if branch.target_groups.is_empty() {
             result.targets.extend(announced_scoped_requirements(
@@ -1545,6 +1582,25 @@ pub(crate) fn stack_mode_ids(entry: &StackEntry) -> &[ModeId] {
     }
 }
 
+/// Announced X belongs to this exact paid stack frame, never the mana total.
+pub(super) fn bound_target_x(entry: &StackEntry) -> Option<u32> {
+    use crate::game::scheduler::StackKind;
+    let paid = entry.paid_cost.as_ref()?;
+    let source = entry.object.source?;
+    let exact = match entry.object.kind {
+        StackKind::Spell => source.id == paid.announced_source.id
+            && paid.announced_source.incarnation.checked_add(1) == Some(source.incarnation),
+        StackKind::ActivatedAbility => source == paid.announced_source,
+        _ => false,
+    };
+    if !exact || paid.payer != entry.object.controller
+        || entry.object.program.ability.as_deref() != Some(paid.ability.as_str())
+    {
+        return None;
+    }
+    paid.declaration.announced_x
+}
+
 /// Validate all announced operands and return the complete instruction span,
 /// including the ordered spell text contributed by splice payments.
 pub(crate) fn validate_stack_declaration(
@@ -1552,6 +1608,11 @@ pub(crate) fn validate_stack_declaration(
     entry: &StackEntry,
     ability: &AbilityDefinition,
 ) -> Result<usize, Error> {
+    if ability.all_targets().any(TargetRequirement::uses_announced_mana_value)
+        && bound_target_x(entry).is_none()
+    {
+        return Err(saved("Mana value target lost its paid X declaration"));
+    }
     if !entry.triggered_modes.is_empty()
         && entry
             .paid_cost
@@ -1600,6 +1661,14 @@ pub(crate) fn validate_stack_declaration(
         instructions = instructions.checked_add(body.instructions.len())
             .ok_or_else(|| saved("Saved instruction count overflow"))?;
         if body.target_groups.is_empty() {
+            if body.targets.iter().any(TargetRequirement::requires_creature_partner) {
+                let end = target_cursor.checked_add(2).ok_or_else(|| saved("Pair cursor overflow"))?;
+                if !matches!(entry.object.targets.get(target_cursor..end),
+                    Some([Target::Object { object: a }, Target::Object { object: b }]) if a != b)
+                {
+                    return Err(saved("Saved shared creature pair is missing or duplicated"));
+                }
+            }
             target_cursor = target_cursor
                 .checked_add(body.targets.len())
                 .ok_or_else(|| saved("Saved target cursor overflow"))?;
@@ -1709,6 +1778,26 @@ fn saved(detail: impl Into<String>) -> Error {
 mod tests {
     use super::*;
     use crate::game::artifacts::AbilityKind;
+
+    #[test]
+    fn modal_x_group_uses_only_the_spell_declaration() {
+        use crate::game::artifacts::action_targets::{TargetCount, TargetGroupId};
+        let mut spell = modal_ability(Some(1), &[0, 1]);
+        spell.modes[0].target_groups = vec![TargetGroup::new(
+            TargetGroupId(0), TargetRequirement::Creature,
+            TargetCount::AnnouncedX { minimum: 0, coefficient: 1, up_to: false },
+        )];
+        let slot = super::super::declaration::X_SLOT;
+        let mut announced = Selection { choices: vec![ChoiceInput {
+            slot: slot.into(), values: vec![ChoiceValue::Number { value: 2 }],
+        }] };
+        assert_eq!(branch_with_paid_x(&spell.modes[0], &announced).unwrap().choices, announced.choices);
+        assert!(branch_with_paid_x(&spell.modes[1], &announced).unwrap().choices.is_empty());
+        announced.choices.push(ChoiceInput {
+            slot: scoped_slot(ModeId(0), slot), values: vec![ChoiceValue::Number { value: 0 }],
+        });
+        assert!(branch_with_paid_x(&spell.modes[0], &announced).is_err());
+    }
 
     fn modal_ability(mode_count: Option<u16>, mode_ids: &[u16]) -> AbilityDefinition {
         AbilityDefinition {
@@ -2127,6 +2216,21 @@ mod tests {
             instruction: 0,
             targets_checked: false,
         };
+        let mut priced = mk_entry(false, vec![ModeId(0)]);
+        let source = ObjectRef { id: ObjectId(1), incarnation: 1 };
+        priced.object.source = Some(source);
+        priced.object.kind = StackKind::ActivatedAbility;
+        assert_eq!(bound_target_x(&priced), None);
+        priced.paid_cost.as_mut().unwrap().declaration.announced_x = Some(0);
+        assert_eq!(bound_target_x(&priced), Some(0));
+        priced.paid_cost.as_mut().unwrap().declaration.announced_x = Some(3);
+        assert_eq!(bound_target_x(&priced), Some(3));
+        priced.object.kind = StackKind::Spell;
+        assert_eq!(bound_target_x(&priced), None);
+        priced.object.source = Some(ObjectRef { incarnation: 2, ..source });
+        assert_eq!(bound_target_x(&priced), Some(3));
+        priced.paid_cost.as_mut().unwrap().payer = SeatId(1);
+        assert_eq!(bound_target_x(&priced), None);
         assert_eq!(
             bound_mode_parts_for_entry(
                 &entwined,

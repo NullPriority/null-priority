@@ -234,7 +234,14 @@ fn trace_activity(
                     ("land.entry_choice", "Your entry choice was accepted.")
                 }
                 EventKind::Scheduler(
-                    SchedulerEvent::EffectChoiceAccepted { .. }
+                    SchedulerEvent::EnergyChoicePaid { .. }
+                    | SchedulerEvent::CastLifeReply { .. }
+                    | SchedulerEvent::PublicCardChosen { .. }
+                    | SchedulerEvent::PermanentSpared { .. }
+                    | SchedulerEvent::EnteringAttackChosen { .. }
+                    | SchedulerEvent::HandSurplusChosen { .. }
+                    | SchedulerEvent::CollectiveDamageReply { .. }
+                    | SchedulerEvent::EffectChoiceAccepted { .. }
                     | SchedulerEvent::EffectObjectsAccepted { .. },
                 ) => ("decision.response", "Your choice was accepted."),
                 _ => return None,
@@ -303,12 +310,21 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             | SchedulerEvent::PriorityOpportunity { .. }
             | SchedulerEvent::PriorityYieldAccepted { .. }
             | SchedulerEvent::LandEntryAccepted { .. }
+
+            | SchedulerEvent::EnergyChoicePaid { .. }
+            | SchedulerEvent::CastLifeReply { .. }
+            | SchedulerEvent::PublicCardChosen { .. }
+            | SchedulerEvent::PermanentSpared { .. }
+            | SchedulerEvent::EnteringAttackChosen { .. }
+            | SchedulerEvent::HandSurplusChosen { .. }
+            | SchedulerEvent::CollectiveDamageReply { .. }
             | SchedulerEvent::EffectChoiceAccepted { .. }
             | SchedulerEvent::EffectObjectsAccepted { .. }
             | SchedulerEvent::StackConcluded { .. }
-            | SchedulerEvent::SpellPlaced { .. }
+            | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::SpellPlaced { .. }
             | SchedulerEvent::StackNoteAuthored { .. }
             | SchedulerEvent::TriggerDeclared { .. }
+            | SchedulerEvent::TriggerCopyDeclared { .. }
             | SchedulerEvent::TurnDepartureReconciled { .. }
             | SchedulerEvent::DepartedTurnVisited { .. }
             | SchedulerEvent::BeginningPhaseAdvanced { .. }
@@ -427,6 +443,9 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
                 None,
                 "A stack item could not resolve.".into(),
                 1,
+            ),
+            SchedulerEvent::StackRemovedByEffect { .. } => (
+                "stack.remove", None, "A spell left the stack.".into(), 1,
             ),
             SchedulerEvent::StackCountered { .. } => (
                 "stack.counter",
@@ -750,6 +769,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} lost {amount} life.", player(*seat)),
             1,
         ),
+        EventKind::AttackerBecameBlocked { .. } => (
+            "combat.became_blocked", None, "An attacking creature became blocked.".into(), 1,
+        ),
+        EventKind::CreatureKept { seat, .. } => (
+            "permanent.kept", actor(*seat), format!("{} chose a creature to keep.", player(*seat)), 1,
+        ),
         EventKind::PermanentGoaded { goader, .. } => (
             "permanent.goaded",
             actor(*goader),
@@ -902,6 +927,8 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         | EventKind::DelayedTriggerFired { .. } => return None,
     };
     let (source, target) = match &event.kind {
+        EventKind::AttackerBecameBlocked { attacker, .. } => (None, Some(*attacker)),
+        EventKind::CreatureKept { creature, .. } => (None, Some(*creature)),
         EventKind::PermanentGoaded { permanent, .. } => (None, Some(*permanent)),
         EventKind::Mutated { permanent, .. } => (None, Some(*permanent)),
         EventKind::Exploited { source, sacrificed, .. } => (Some(*source), Some(*sacrificed)),
@@ -1133,6 +1160,8 @@ mod tests {
                 owner,
                 action: events::LibraryActionKind::Explore {
                     subject: reference,
+                    creature: true,
+                    departed: false,
                     revealed_land: true,
                     graveyard: false,
                     counter_placed: false,

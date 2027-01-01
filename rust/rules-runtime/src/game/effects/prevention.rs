@@ -929,6 +929,25 @@ mod tests {
     }
 
     #[test]
+    fn turn_prohibition_applies_before_shields_and_expires_at_cleanup() {
+        let (catalog, mut state, entry) = setup(vec![], Operation::ProhibitPreventionUntilEndOfTurn, vec![]);
+        crate::game::effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+        apply(&mut state, &catalog, &entry, &DamagePreventionSubject::Any,
+            &DamagePreventionMode::All, DamagePreventionKind::Any, None, None, None).unwrap();
+        deal_damage(&mut state, &catalog, OPPONENT, 3, false);
+        deal_damage(&mut state, &catalog, CASTER, 2, true);
+        assert!(prevented_events(&state).is_empty());
+        assert_eq!(state.player(OPPONENT).unwrap().life, 37);
+        assert_eq!(state.player(CASTER).unwrap().life, 38);
+        let number = scheduler::turn(&state).number;
+        events::expire_damage_modifiers(&mut state, number);
+        apply(&mut state, &catalog, &entry, &DamagePreventionSubject::Any,
+            &DamagePreventionMode::All, DamagePreventionKind::Any, None, None, None).unwrap();
+        deal_damage(&mut state, &catalog, OPPONENT, 2, false);
+        assert_eq!(prevented_events(&state), vec![2]);
+    }
+
+    #[test]
     fn cleanup_turn_expiry_removes_shield_at_current_turn_end() {
         let (catalog, mut state, entry) = setup(
             vec![],

@@ -349,6 +349,12 @@ pub enum SchedulerEvent {
         count: u64,
         source: super::turn_agenda::TurnGrantSource,
     },
+    TriggerCopyDeclared {
+        stack: StackId,
+        original: StackId,
+        controller: SeatId,
+        targets: Vec<Target>,
+    },
     TriggerDeclared {
         stack: StackId,
         controller: SeatId,
@@ -366,6 +372,36 @@ pub enum SchedulerEvent {
         decision: DecisionId,
         revision: u64,
         land_plays: u32,
+    },
+    EnergyChoicePaid {
+        actor: SeatId,
+        stack: StackId,
+        path: crate::game::artifacts::InstructionPath,
+        before: u32,
+        amount: u16,
+    },
+    CastLifeReply {
+        actor: SeatId, stack: StackId, paid: bool, amount: u32, before: i32,
+        loss: Option<EventId>,
+    },
+    PublicCardChosen {
+        actor: SeatId, stack: StackId, object: ObjectRef, power: Option<i32>,
+    },
+    PermanentSpared {
+        actor: SeatId, stack: StackId, object: Option<ObjectRef>,
+    },
+    EnteringAttackChosen {
+        actor: SeatId, stack: StackId, object: ObjectRef, combat: EventId,
+        aim: crate::game::combat::AttackRecipient,
+    },
+    HandSurplusChosen {
+        actor: SeatId, stack: StackId, opponent: SeatId, amount: u32,
+    },
+    CollectiveDamageReply {
+        actor: SeatId,
+        stack: StackId,
+        path: crate::game::artifacts::InstructionPath,
+        accepted: bool,
     },
     EffectChoiceAccepted {
         actor: SeatId,
@@ -396,6 +432,18 @@ pub enum SchedulerEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         disclosure: Option<PublicStackAnnouncement>,
     },
+    RetargetPaymentDeclined {
+        payer: SeatId,
+        resolver: StackId,
+        stack: StackId,
+    },
+    SpellTargetChanged {
+        actor: SeatId,
+        resolver: StackId,
+        stack: StackId,
+        previous: Target,
+        replacement: Target,
+    },
     SpellPlaced {
         stack: StackId,
         actor: SeatId,
@@ -413,6 +461,10 @@ pub enum SchedulerEvent {
     },
     StackTriggerConditionFailed {
         stack: StackId,
+    },
+    StackRemovedByEffect {
+        stack: StackId,
+        by: StackId,
     },
     StackCountered {
         stack: StackId,

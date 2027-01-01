@@ -496,11 +496,13 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
         declaration: Some(AttackDeclaration {
             active: SeatId(0),
             members: vec![DeclaredAttack {
+                attached_attack_sources: Vec::new(),
                 facts: sample_attacker_facts(attacker_ref),
                 recipient: AttackRecipient::Player(SeatId(1)),
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                had_counter: false,
                 saddled: false,
             }],
         }),
@@ -531,11 +533,13 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
         declaration: Some(AttackDeclaration {
             active: SeatId(1),
             members: vec![DeclaredAttack {
+                attached_attack_sources: Vec::new(),
                 facts: sample_attacker_facts(attacker_ref),
                 recipient: AttackRecipient::Player(SeatId(1)),
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                had_counter: false,
                 saddled: false,
             }],
         }),
@@ -554,11 +558,13 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
         declaration: Some(AttackDeclaration {
             active: SeatId(0),
             members: vec![DeclaredAttack {
+                attached_attack_sources: Vec::new(),
                 facts: sample_attacker_facts(other_ref),
                 recipient: AttackRecipient::Player(SeatId(1)),
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                had_counter: false,
                 saddled: false,
             }],
         }),
@@ -596,6 +602,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
         declaration: Some(AttackDeclaration {
             active: SeatId(0),
             members: vec![DeclaredAttack {
+                attached_attack_sources: Vec::new(),
                 facts: sample_attacker_facts(attacker_ref),
                 recipient: AttackRecipient::Object(AttackedObject {
                     permanent: pw_perm,
@@ -604,6 +611,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                had_counter: false,
                 saddled: false,
             }],
         }),
@@ -622,6 +630,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
         declaration: Some(AttackDeclaration {
             active: SeatId(0),
             members: vec![DeclaredAttack {
+                attached_attack_sources: Vec::new(),
                 facts: sample_attacker_facts(attacker_ref),
                 recipient: AttackRecipient::Object(AttackedObject {
                     permanent: battle_perm,
@@ -630,6 +639,7 @@ fn inverse_receipt_accepts_match_and_rejects_stale_incarnation() {
                 commander: None,
                 token: None,
                 equipment: Vec::new(),
+                had_counter: false,
                 saddled: false,
             }],
         }),

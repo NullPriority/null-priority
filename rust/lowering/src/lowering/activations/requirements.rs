@@ -7,7 +7,7 @@ use crate::lowering::input::{AbilityIR, parse_type_line};
 use crate::lowering::predicates::lower_object_predicate_ext;
 use crate::lowering::quantities::{lower_counter_kind, lower_public_condition, lower_public_query};
 use _np_rules_native::game::artifacts::activation_requirements::{ActivationManaAdjustment, ActivationManaScaling, ActivationRequirements, ActivationUseLimit, ManaAdjustmentDirection, SourceCounterCost};
-use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+use _np_rules_native::game::artifacts::quantity::{ConditionSubject, EffectiveStat, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
 use _np_rules_native::game::artifacts::{CardType, ControllerRelation, CounterKind, ManaCost, ObjectPredicate};
 use _np_rules_native::game::state::Zone;
 
@@ -609,7 +609,7 @@ fn lower_stock_activation_condition(
                 Some(false),
                 ctx.schema_version,
                 true,
-                false,
+                ctx.has_capability("activation.condition.public_query") && zone == Zone::Battlefield,
                 false,
             )?;
             let quantity = QueryQuantity {
@@ -641,6 +641,15 @@ fn lower_stock_activation_condition(
                     ],
                 },
             };
+            if ctx.has_capability("activation.condition.public_query")
+                && ActivationRequirements::activation_flyer_query(&condition).is_some()
+            {
+                if requirements.condition.is_some() {
+                    return Err(LoweringError::native("duplicate public activation prerequisite"));
+                }
+                requirements.condition = Some(condition);
+                return Ok(true);
+            }
             set_condition(requirements, condition)?;
             Ok(true)
         }
@@ -840,6 +849,66 @@ pub(super) fn lower_activation_conditions(
                         "activation requires at most one PublicCondition in ActivationRequirements",
                     ));
                 }
+                // This is an announcement check, never a stable continuous condition.
+                if ctx.schema_version >= 6
+                    && inner.get("kind").and_then(Value::as_str) == Some("source_matches_query")
+                    && inner.get("predicate").and_then(|v| v.get("numeric_characteristic")).is_some()
+                {
+                    let obj = has_exact_keys(inner, &[
+                        "kind", "schema_version", "amount", "counter_name", "predicate", "quantity"
+                    ], "source power condition")?;
+                    let raw = &obj["predicate"];
+                    let predicate = lower_object_predicate_ext(
+                        raw, Some(&[Zone::Battlefield]), None, None, ctx.schema_version, false, false, false,
+                    )?;
+                    use _np_rules_native::game::artifacts::object_predicate::PowerBound;
+                    let Some(PowerBound::AtLeast(minimum @ (3 | 4))) = predicate.power else {
+                        return Err(LoweringError::native("unsupported activation power threshold"));
+                    };
+                    let expected = ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Creature],
+                        power: Some(PowerBound::AtLeast(minimum)),
+                        ..ObjectPredicate::default()
+                    };
+                    if cond_list.len() != 1 || !requirements.is_empty()
+                        || obj["schema_version"] != json!(2)
+                        || !obj["amount"].is_null() || !obj["counter_name"].is_null()
+                        || !obj["quantity"].is_null()
+                        || raw.get("zones") != Some(&json!(["battlefield"]))
+                        || predicate != expected
+                        || raw["numeric_characteristic"] != json!({
+                            "characteristic": "power", "comparison": "at_least", "value": minimum
+                        })
+                    {
+                        return Err(LoweringError::native("unsupported activation power predicate"));
+                    }
+                    requirements.minimum_source_power = Some(minimum);
+                    continue;
+                }
+                if ctx.schema_version >= 6
+                    && ctx.has_capability("activation.condition.fixed_public_state")
+                    && ctx.has_capability("quantity_expression.keyword_layer_count")
+                    && inner.as_object().is_some_and(|map| map.len() == 6)
+                    && inner.get("kind") == Some(&json!("query_count_at_least"))
+                    && inner.get("schema_version") == Some(&json!(2))
+                    && inner.get("amount") == Some(&json!(1))
+                    && inner.get("predicate").is_some_and(Value::is_null)
+                    && inner.get("counter_name").is_some_and(Value::is_null)
+                    && let Some(raw) = inner.get("quantity")
+                {
+                    let condition = PublicCondition::QuantityAtLeast {
+                        subject: ConditionSubject::Source,
+                        quantity: lower_public_query(raw, ctx.schema_version)?,
+                        minimum: 1,
+                    };
+                    if ActivationRequirements::activation_flyer_query(&condition)
+                        .is_some_and(|q| q.predicate.controller == ControllerRelation::Opponent)
+                    {
+                        requirements.condition = Some(condition);
+                        continue;
+                    }
+                }
                 let condition = lower_public_condition(inner, ctx.schema_version)?;
                 requirements.condition = Some(condition);
                 continue;
@@ -1012,6 +1081,51 @@ pub(super) fn lower_local_mana_adjustment(
                 scaling,
             }
         }
+        1 if map.contains_key("characteristic") => {
+            let obj = has_exact_keys(
+                raw_adj,
+                &["characteristic", "controller_relation", "query", "reduction", "schema_version"],
+                "ability_local_mana_reduction",
+            )?;
+            let mut predicate = lower_object_predicate_ext(
+                &obj["query"],
+                Some(&[Zone::Battlefield]),
+                Some(ControllerRelation::ContextController),
+                None,
+                ctx.schema_version,
+                false,
+                false,
+                false,
+            )?;
+            // Only the unfiltered singleton subtype query has a defined power
+            // collection here. In particular, never price from all creatures.
+            if obj["characteristic"] != "power"
+                || obj["reduction"] != "maximum"
+                || obj["controller_relation"] != "source_controller"
+                || predicate.subtypes_all.len() != 1
+                || predicate != (ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    subtypes_all: predicate.subtypes_all.clone(),
+                    ..ObjectPredicate::default()
+                })
+            {
+                return Err(LoweringError::native("unsupported activation power reduction"));
+            }
+            // A noncreature Kindred permanent with the subtype has no power.
+            predicate.types_all.push(CardType::Creature);
+            ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: ManaCost { generic: 1, colored: [0; 6] },
+                scaling: ActivationManaScaling::QueryQuantity {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::Battlefield,
+                        predicate,
+                        reduction: QueryReduction::Maximum(EffectiveStat::Power),
+                    },
+                },
+            }
+        }
         1 if map.contains_key("condition") => {
             let obj = has_exact_keys(
                 raw_adj,
@@ -1024,7 +1138,39 @@ pub(super) fn lower_local_mana_adjustment(
                     "ability_local_mana_reduction.generic must be positive",
                 ));
             }
-            let condition = lower_public_condition(&obj["condition"], ctx.schema_version)?;
+            let raw_condition = &obj["condition"];
+            let condition = if raw_condition.get("fact").and_then(Value::as_str)
+                == Some("controller_graveyard_distinct_mana_values")
+            {
+                let fact = has_exact_keys(
+                    raw_condition,
+                    &["amount", "counter_name", "fact", "fact_parameter", "kind", "predicate", "quantity", "schema_version"],
+                    "activation graveyard fact",
+                )?;
+                let minimum = exact_i32(&fact["amount"], "activation graveyard threshold")?;
+                if minimum <= 0
+                    || fact["kind"] != "public_fact_at_least"
+                    || exact_u32(&fact["schema_version"], "activation fact version")? != 4
+                    || ["counter_name", "fact_parameter", "predicate", "quantity"]
+                        .iter().any(|key| !fact[*key].is_null())
+                {
+                    return Err(LoweringError::native("unsupported activation graveyard fact"));
+                }
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::Graveyard { scope: ZoneScope::Controller },
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Graveyard],
+                            ..ObjectPredicate::default()
+                        },
+                        reduction: QueryReduction::DistinctManaValues,
+                    },
+                    minimum,
+                }
+            } else {
+                lower_public_condition(raw_condition, ctx.schema_version)?
+            };
             ActivationManaAdjustment {
                 direction: ManaAdjustmentDirection::Reduce,
                 mana: ManaCost {
@@ -1032,6 +1178,13 @@ pub(super) fn lower_local_mana_adjustment(
                     colored: [0; 6],
                 },
                 scaling: ActivationManaScaling::PublicCondition { condition },
+            }
+        }
+        5 if raw_adj == &json!({"schema_version":5, "per_player_counter":"rad"}) => {
+            ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: ManaCost { generic: 1, colored: [0; 6] },
+                scaling: ActivationManaScaling::ControllerRadCounters,
             }
         }
         1 if map.contains_key("scope") => {
@@ -1080,17 +1233,31 @@ pub(super) fn lower_local_mana_adjustment(
                         ));
                     }
                     let quantity = lower_public_query(raw_adj, ctx.schema_version)?;
-                    if quantity
-                        .predicate
-                        .state_predicate
-                        .as_ref()
-                        .is_some_and(|sp| sp.modified.is_some() || sp.monstrous.is_some())
+                    let modified = ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Creature],
+                        state_predicate: Some(_np_rules_native::game::artifacts::ObjectStatePredicate {
+                            modified: Some(true),
+                            ..Default::default()
+                        }),
+                        ..ObjectPredicate::default()
+                    };
+                    if quantity.domain == QueryDomain::Battlefield
+                        && quantity.reduction == QueryReduction::Count
+                        && quantity.predicate == modified
                     {
-                        return Err(LoweringError::native(
-                            "ability_local_mana_reduction quantity uses unprojected state_predicate",
-                        ));
+                        ActivationManaScaling::ControllerModifiedCreatures
+                    } else {
+                        if quantity.predicate.state_predicate.as_ref()
+                            .is_some_and(|sp| sp.modified.is_some() || sp.monstrous.is_some())
+                        {
+                            return Err(LoweringError::native(
+                                "ability_local_mana_reduction quantity uses unprojected state_predicate",
+                            ));
+                        }
+                        ActivationManaScaling::QueryQuantity { quantity }
                     }
-                    ActivationManaScaling::QueryQuantity { quantity }
                 }
                 other => {
                     return Err(LoweringError::native(format!(
@@ -1168,6 +1335,204 @@ mod tests {
         schema_version: u16,
     ) -> LoweringContext<'a> {
         LoweringContext::new(record, program, schema_version)
+    }
+
+    #[test]
+    fn local_reduction_maximum_power_preserves_controller_and_subtype() {
+        let record: CardRecord = serde_json::from_value(json!({})).unwrap();
+        let program: CardProgram = serde_json::from_value(json!({"faces": []})).unwrap();
+        let ctx = test_ctx(&record, &program, 6);
+        let raw = json!({
+            "characteristic":"power", "controller_relation":"source_controller",
+            "reduction":"maximum", "schema_version":1,
+            "query":{
+                "colors_all":[], "colors_any":[], "controller":null, "exclude_ref":null,
+                "excluded_types":[], "include_phased_out":false, "keywords_all":[],
+                "known_to_actor":null, "owner":null, "subtypes_all":["wurm"],
+                "supertypes_all":[], "tapped":null, "token":null, "types_all":[],
+                "types_any":[], "zones":["battlefield"]
+            }
+        });
+        let adj = lower_local_mana_adjustment(&ctx, &raw).unwrap();
+        assert_eq!(adj.direction, ManaAdjustmentDirection::Reduce);
+        assert_eq!(adj.mana, ManaCost { generic: 1, colored: [0; 6] });
+        assert_eq!(adj.scaling, ActivationManaScaling::QueryQuantity {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                reduction: QueryReduction::Maximum(EffectiveStat::Power),
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    subtypes_all: vec!["wurm".into()],
+                    ..ObjectPredicate::default()
+                },
+            },
+        });
+        for (key, value) in [("controller_relation", "opponent"), ("reduction", "sum"),
+                             ("characteristic", "toughness"), ("extra", "invalid")] {
+            let mut bad = raw.clone();
+            bad[key] = json!(value);
+            assert!(lower_local_mana_adjustment(&ctx, &bad).is_err());
+        }
+        for (key, value) in [("subtypes_all", json!([])), ("zones", json!(["graveyard"])),
+                             ("tapped", json!(true))] {
+            let mut bad = raw.clone();
+            bad["query"][key] = value;
+            assert!(lower_local_mana_adjustment(&ctx, &bad).is_err());
+        }
+        assert!(lower_local_mana_adjustment(&test_ctx(&record, &program, 5), &raw).is_err());
+    }
+
+    #[test]
+    fn local_reduction_counts_distinct_controller_graveyard_mana_values() {
+        let record: CardRecord = serde_json::from_value(json!({})).unwrap();
+        let program: CardProgram = serde_json::from_value(json!({"faces": []})).unwrap();
+        let ctx = test_ctx(&record, &program, 6);
+        let raw = json!({"generic":3, "schema_version":1, "condition":{
+            "amount":5, "counter_name":null, "fact":"controller_graveyard_distinct_mana_values",
+            "fact_parameter":null, "kind":"public_fact_at_least", "predicate":null,
+            "quantity":null, "schema_version":4
+        }});
+        let adj = lower_local_mana_adjustment(&ctx, &raw).unwrap();
+        assert_eq!(adj.direction, ManaAdjustmentDirection::Reduce);
+        assert_eq!(adj.mana, ManaCost { generic: 3, colored: [0; 6] });
+        assert_eq!(adj.scaling, ActivationManaScaling::PublicCondition {
+            condition: PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                minimum: 5,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Graveyard { scope: ZoneScope::Controller },
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::DistinctManaValues,
+                },
+            },
+        });
+        for (key, value) in [
+            ("amount", json!(0)), ("amount", json!(true)), ("kind", json!("public_fact_at_most")),
+            ("predicate", json!({})), ("schema_version", json!(3)), ("quantity", json!(1)),
+            ("fact_parameter", json!("power")), ("counter_name", json!("rad")), ("extra", Value::Null),
+        ] {
+            let mut bad = raw.clone();
+            bad["condition"][key] = value;
+            assert!(lower_local_mana_adjustment(&ctx, &bad).is_err());
+        }
+    }
+
+    #[test]
+    fn local_reduction_checks_rad_and_modified_creature_shape() {
+        let record: CardRecord = serde_json::from_value(json!({})).unwrap();
+        let program: CardProgram = serde_json::from_value(json!({"faces": []})).unwrap();
+        let ctx = test_ctx(&record, &program, 6);
+        let rad = json!({"schema_version":5,"per_player_counter":"rad"});
+        assert_eq!(lower_local_mana_adjustment(&ctx, &rad).unwrap().scaling,
+            ActivationManaScaling::ControllerRadCounters);
+        for bad in [
+            json!({"schema_version":5,"per_player_counter":"energy"}),
+            json!({"schema_version":5,"per_player_counter":"rad","extra":true}),
+            json!({"schema_version":4,"per_player_counter":"rad"}),
+        ] {
+            assert!(lower_local_mana_adjustment(&ctx, &bad).is_err());
+        }
+        let mut raw = json!({
+            "counter_name":null, "exclude_source":false, "exclude_attached_object":false,
+            "schema_version":1, "scope":"controller_zone", "query":{
+                "zones":["battlefield"],"types_all":["creature"],
+                "state_predicate":{"modified":true, "entered_this_turn":false}
+            }
+        });
+        assert_eq!(lower_local_mana_adjustment(&ctx, &raw).unwrap().scaling,
+            ActivationManaScaling::ControllerModifiedCreatures);
+        raw["exclude_source"] = json!(true);
+        assert!(lower_local_mana_adjustment(&ctx, &raw).is_err());
+        raw["exclude_source"] = json!(false);
+        raw["query"]["state_predicate"]["modified"] = json!(false);
+        assert!(lower_local_mana_adjustment(&ctx, &raw).is_err());
+    }
+
+    #[test]
+    fn activation_power_threshold_is_not_a_stable_public_condition() {
+        let rec = CardRecord::default();
+        let prog = CardProgram::default();
+        let mut raw = json!({
+            "kind": "fixed_public_state", "schema_version": 2,
+            "condition": {
+                "kind": "source_matches_query", "schema_version": 2,
+                "amount": null, "counter_name": null, "quantity": null,
+                "predicate": {"zones":["battlefield"], "types_all":["creature"],
+                    "numeric_characteristic":{"characteristic":"power","comparison":"at_least","value":4}}
+            }
+        });
+        let lower = |raw: &Value, version| {
+            let mut req = ActivationRequirements::default();
+            lower_activation_conditions(&test_ctx(&rec, &prog, version), std::slice::from_ref(raw), &mut req)?;
+            Ok::<_, LoweringError>(req)
+        };
+        assert!(lower(&raw, 5).is_err());
+        assert!(lower_public_condition(&raw["condition"], 6).is_err());
+        for minimum in [3, 4] {
+            raw["condition"]["predicate"]["numeric_characteristic"]["value"] = json!(minimum);
+            let req = lower(&raw, 6).unwrap();
+            assert_eq!(req.minimum_source_power, Some(minimum));
+            assert!(req.requires_v6() && req.condition.is_none());
+            let wire = serde_json::to_vec(&req).unwrap();
+            assert_eq!(serde_json::from_slice::<ActivationRequirements>(&wire).unwrap(), req);
+        }
+        raw["condition"]["predicate"]["tapped"] = json!(true);
+        assert!(lower(&raw, 6).is_err());
+        raw["condition"]["predicate"]["tapped"] = Value::Null;
+        raw["condition"]["predicate"]["numeric_characteristic"]["comparison"] = json!("at_most");
+        assert!(lower(&raw, 6).is_err());
+    }
+
+    #[test]
+    fn controlled_flyer_checks_only_at_announcement() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = AbilityIR {
+            capability_dependencies: vec!["activation.condition.public_query".into()],
+            ..Default::default()
+        };
+        let mut ctx = test_ctx(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let mut raw = json!({"card_type": null, "kind": "public_query_count", "maximum": null, "minimum": 1, "query": {"colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null, "excluded_types": [], "include_phased_out": false, "keywords_all": ["flying"], "known_to_actor": null, "owner": null, "subtypes_all": [], "supertypes_all": [], "tapped": null, "token": null, "types_all": ["creature"], "types_any": [], "zones": ["battlefield"]}});
+        let mut reqs = ActivationRequirements::default();
+        lower_activation_conditions(&ctx, &[raw.clone()], &mut reqs).unwrap();
+        reqs.validate().unwrap();
+        let condition = reqs.condition.as_ref().unwrap();
+        assert_eq!(ActivationRequirements::activation_flyer_query(condition).unwrap()
+            .predicate.controller, ControllerRelation::ContextController);
+        assert!(condition.validate_stable().is_err());
+        raw["minimum"] = json!(2);
+        assert!(lower_activation_conditions(&ctx, &[raw], &mut ActivationRequirements::default()).is_err());
+    }
+
+    #[test]
+    fn opposing_flyer_condition_is_activation_only() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ability = AbilityIR {
+            capability_dependencies: vec![
+                "activation.condition.fixed_public_state".into(),
+                "quantity_expression.keyword_layer_count".into(),
+            ],
+            ..AbilityIR::default()
+        };
+        let mut ctx = test_ctx(&record, &program, 6);
+        ctx.current_ability = Some(&ability);
+        let mut raw = json!({"condition": {"amount": 1, "counter_name": null, "kind": "query_count_at_least", "predicate": null, "quantity": {"counter_name": null, "exclude_attached_object": false, "exclude_source": false, "mana_colors": [], "multiplier": 1, "offset": 0, "query": {"colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null, "excluded_types": [], "include_phased_out": false, "keywords_all": ["flying"], "known_to_actor": null, "owner": null, "subtypes_all": [], "supertypes_all": [], "tapped": null, "token": null, "types_all": ["creature"], "types_any": [], "zones": ["battlefield"]}, "reduction": "object_count", "schema_version": 6, "scope": "opponent_zones"}, "schema_version": 2}, "kind": "fixed_public_state", "schema_version": 2});
+        let mut reqs = ActivationRequirements::default();
+        lower_activation_conditions(&ctx, &[raw.clone()], &mut reqs).unwrap();
+        reqs.validate().unwrap();
+        assert!(reqs.requires_v6());
+        assert!(reqs.condition.as_ref().unwrap().validate_stable().is_err());
+        let wire = serde_json::to_value(&reqs).unwrap();
+        assert_eq!(serde_json::from_value::<ActivationRequirements>(wire).unwrap(), reqs);
+        raw["condition"]["quantity"]["query"]["keywords_all"] = json!(["vigilance"]);
+        assert!(lower_activation_conditions(&ctx, &[raw], &mut ActivationRequirements::default()).is_err());
     }
 
     #[test]

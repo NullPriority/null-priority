@@ -18,6 +18,7 @@ pub struct DelayedTriggerRef(DelayedTriggerId);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "boundary", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DelayClock {
+    SameTurnAttack { turn: u64, attacker: SeatId },
     EndStep { turn: u64 },
     EndOfCombat { turn: u64 },
     Upkeep { turn: u64, active: SeatId },
@@ -47,12 +48,15 @@ impl DelayClock {
             | Self::EndOfCombat { turn }
             | Self::Upkeep { turn, .. }
             | Self::AnyUpkeep { turn }
+            | Self::SameTurnAttack { turn, .. }
             | Self::SameTurnSpellCast { turn, .. } => turn,
         }
     }
 
     fn is_due(self, boundary: Self) -> bool {
         match (self, boundary) {
+            (Self::SameTurnAttack { turn, attacker },
+                Self::SameTurnAttack { turn: actual, attacker: active }) => turn == actual && attacker == active,
             (Self::EndStep { turn }, Self::EndStep { turn: actual }) => actual >= turn,
             (Self::EndOfCombat { turn }, Self::EndOfCombat { turn: actual }) => actual >= turn,
             (
@@ -662,6 +666,8 @@ pub(crate) struct DelayedTrigger {
     pub(crate) clock: DelayClock,
     pub(crate) spec: TriggerSpec,
     pub(crate) cause: EventId,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) requires_live_source: bool,
     // Older native archives represent a one-shot row by its queue membership.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     registration: Option<Registration>,
@@ -679,6 +685,7 @@ impl DelayedTrigger {
             clock,
             spec,
             cause,
+            requires_live_source: false,
             registration: None,
         }
     }
@@ -738,6 +745,7 @@ impl DelayedTrigger {
             clock,
             spec,
             cause,
+            requires_live_source: false,
             registration: Some(Registration {
                 created_turn,
                 created_after,
@@ -754,6 +762,11 @@ impl DelayedTrigger {
 
     pub(crate) fn reference(&self) -> DelayedTriggerRef {
         DelayedTriggerRef(self.id)
+    }
+
+    pub(crate) fn awaits_attack(&self) -> bool {
+        matches!(self.clock, DelayClock::SameTurnAttack { .. })
+            && self.registration.as_ref().is_some_and(|r| r.status == DelayStatus::Waiting)
     }
 
     pub(crate) fn is_registered(&self) -> bool {
@@ -774,6 +787,14 @@ impl DelayedTrigger {
             || self.cause > last_event
         {
             return Err(EventError::Invalid("invalid delayed trigger receipt"));
+        }
+        if let DelayClock::SameTurnAttack { turn, attacker } = self.clock
+            && (self.spec.controller != attacker || self.spec.source.is_some()
+                || !self.registration.as_ref().is_some_and(|r|
+                    r.created_turn == turn && r.expiration == Some(turn)
+                    && r.repetition == DelayRepetition::Once && r.referred.is_empty()))
+        {
+            return Err(EventError::Invalid("invalid next-attack registration"));
         }
         let Some(registration) = &self.registration else {
             return Ok(());
@@ -849,6 +870,17 @@ impl DelayedTrigger {
         let Some(event) = events::event_at(state, boundary) else {
             return false;
         };
+        if let DelayClock::SameTurnAttack { turn, attacker } = clock {
+            let is_attack = |row: &events::Event| matches!(&row.kind,
+                EventKind::Combat(crate::game::combat::CombatEvent::AttackersDeclared {
+                    player, attackers, declaration: Some(declaration)
+                }) if *player == attacker && declaration.active == attacker && !attackers.is_empty()
+                    && declaration.members.len() == attackers.len());
+            return time.step == Step::DeclareAttackers && time.active_player == Some(attacker)
+                && time.turn_sequence == turn && is_attack(event)
+                && !events::journal(state).iter().any(|row| row.id > registration.created_after
+                    && row.id < boundary && is_attack(row));
+        }
         let EventKind::Scheduler(SchedulerEvent::StepBegan { active, step }) = &event.kind else {
             return false;
         };
@@ -936,6 +968,27 @@ impl DelayBoundary {
             clock: Some(clock),
             actual: None,
         }
+    }
+
+    pub(crate) fn attack(state: &State, event: EventId) -> Result<Self, EventError> {
+        let turn = scheduler::turn(state);
+        let Some(EventKind::Combat(crate::game::combat::CombatEvent::AttackersDeclared {
+            player, attackers, declaration: Some(declaration),
+        })) = events::event_at(state, event).map(|row| &row.kind) else {
+            return Err(EventError::Invalid("next attack requires a committed declaration"));
+        };
+        if attackers.is_empty() || attackers.len() != declaration.members.len()
+            || *player != turn.active || declaration.active != *player || turn.step != Step::DeclareAttackers
+            || !events::event_time(state, event).is_some_and(|time|
+                time.turn_sequence == turn.number && time.step == turn.step && time.active_player == Some(*player)
+                && time.step_occurrence == state.scheduler().step_occurrence)
+        {
+            return Err(EventError::Invalid("next attack differs from active declaration"));
+        }
+        Ok(Self {
+            clock: Some(DelayClock::SameTurnAttack { turn: turn.number, attacker: *player }),
+            actual: Some(ActualBoundary { event, turn: turn.number, cleanup: false }),
+        })
     }
 
     pub(crate) fn actual(state: &State, event: EventId) -> Result<Self, EventError> {
@@ -1027,7 +1080,10 @@ pub(crate) fn prepare_cut(
                 .last_fired
                 .is_none_or(|previous| previous < actual.event)
         {
-            if !controller_active || registration.is_expired(actual) {
+            let missing_source = due && delay.requires_live_source
+                && !delay.spec.source.is_some_and(|source| state.object(source)
+                    .is_ok_and(|card| card.zone == crate::game::state::Zone::Battlefield && !card.phased_out));
+            if missing_source || !controller_active || registration.is_expired(actual) {
                 registration.status = DelayStatus::Expired {
                     boundary: actual.event,
                 };
@@ -1116,6 +1172,7 @@ mod tests {
             clock,
             spec: sample_spec(),
             cause: EventId(1),
+            requires_live_source: false,
             registration: Some(registration),
         }
     }
@@ -1375,6 +1432,16 @@ mod tests {
             DelayClock::EndStep { turn: 1 },
         );
         assert!(expired_before_fire.validate_receipt(EventId(10)).is_err());
+    }
+
+    #[test]
+    fn next_attack_clock_rejects_other_players_steps_and_later_turns() {
+        let clock = DelayClock::SameTurnAttack { turn: 7, attacker: SeatId(1) };
+        assert!(clock.is_due(clock));
+        assert!(!clock.is_due(DelayClock::SameTurnAttack { turn: 7, attacker: SeatId(0) }));
+        assert!(!clock.is_due(DelayClock::SameTurnAttack { turn: 8, attacker: SeatId(1) }));
+        assert!(!clock.is_due(DelayClock::EndStep { turn: 7 }));
+        assert_eq!(serde_json::from_value::<DelayClock>(serde_json::to_value(clock).unwrap()).unwrap(), clock);
     }
 
     #[test]

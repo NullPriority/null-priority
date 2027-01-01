@@ -112,6 +112,65 @@ pub(crate) fn authorize_stack_counter_target(
     Ok(())
 }
 
+pub(super) fn counter_ability_and_destroy_source(
+    state: &mut State,
+    catalog: &Catalog,
+    resolving: &StackEntry,
+    target: StackId,
+) -> Result<EffectProgress, Error> {
+    authorize_stack_counter_target(state, resolving, target)?;
+    let Some(item) = stack(state).iter().find(|item| item.id == target) else {
+        return Ok(completed(false));
+    };
+    if !matches!(item.object.kind, StackKind::ActivatedAbility | StackKind::TriggeredAbility) {
+        return Err(invalid_state("countered-source destruction requires an ability"));
+    }
+    // Bind the original incarnation before removal. A copied ability does
+    // not carry this rider back to its original permanent.
+    let source = item.object.source.filter(|_| !item.is_copy);
+    let outcome = counter_target_with_destination(
+        catalog, state, resolving, target, CounterDestination::Graveyard,
+    )?;
+    let snapshot = match outcome {
+        CounterOutcome::Missing => return Ok(completed(false)),
+        CounterOutcome::Uncounterable { snapshot } => {
+            record_snapshot(state, resolving.id, snapshot)?;
+            return Ok(completed(false));
+        }
+        CounterOutcome::Countered { snapshot, .. } => snapshot,
+    };
+    record_snapshot(state, resolving.id, snapshot)?;
+    if let Some(subject) = source.filter(|object| super::is_live_battlefield_object(state, *object)) {
+        let proposal = events::DestructionProposal {
+            subject,
+            cause: events::DestructionCause::Effect { event: super::cause(resolving) },
+            regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+        };
+        super::batch::canonical::commit_destruction_batch(
+            state, catalog, resolving, vec![proposal], Vec::new(),
+        )?;
+    }
+    Ok(completed(true))
+}
+
+pub(super) fn target_spell_has_color(
+    state: &State,
+    catalog: &Catalog,
+    resolving: &StackEntry,
+    target: StackId,
+    color: crate::game::artifacts::ManaColor,
+) -> Result<bool, Error> {
+    authorize_stack_counter_target(state, resolving, target)?;
+    let Some(source) = stack(state).iter()
+        .find(|entry| entry.id == target && entry.object.kind == StackKind::Spell)
+        .and_then(|entry| entry.object.source)
+    else {
+        return Ok(false);
+    };
+    Ok(layers::current_characteristics(state, catalog, source)?
+        .is_some_and(|facts| facts.colors.contains(&color)))
+}
+
 /// Validate the resolving stack context and capture the target's controller and
 /// mana value *before* it is removed from the stack.
 pub(super) fn snapshot_stack_target(
@@ -195,7 +254,17 @@ fn snapshot_authorized_stack_target(
                             })
                     })
                     .transpose()?;
-                (mv, types, subtypes, legendary, paid)
+                // Current characteristics use printed X = 0. On the stack
+                // each X mana symbol contributes its announced value, regardless
+                // of cost reductions or the amount of mana actually spent.
+                let x_units = target_entry.object.program.ability.as_deref()
+                    .and_then(|id| catalog.ability(id)).and_then(|ab| ab.costs.as_ref())
+                    .map_or(0, |cost| u32::from(cost.x_units));
+                let x = target_entry.paid_cost.as_ref().and_then(|p| p.declaration.announced_x)
+                    .unwrap_or(0);
+                let mana_value = x_units.checked_mul(x).and_then(|v| v.checked_add(mv))
+                    .ok_or_else(|| invalid_state("counter target mana value overflow"))?;
+                (mana_value, types, subtypes, legendary, paid)
             }
             _ => (0, Vec::new(), Vec::new(), false, None),
         };
@@ -296,6 +365,7 @@ fn counter_authorized_target_with_destination(
 
     if (target_entry.object.kind == StackKind::Spell
         && actions::sealed_counter_prohibition(&target_entry))
+        || state.next_cast_is_uncounterable(&target_entry)
         || static_uncounterable(state, catalog, &target_entry)?
     {
         return Ok(CounterOutcome::Uncounterable { snapshot });
@@ -428,8 +498,23 @@ pub(super) fn execute(
         body,
         path,
         CounterDestination::Graveyard,
+        None,
         CounterFollowupPolicy::OnlyIfCountered,
     )
+}
+
+fn snapshot_matches(
+    snapshot: &CounterTargetSnapshot,
+    guard: crate::game::artifacts::instruction::CounterSpellGuard,
+) -> bool {
+    use crate::game::artifacts::{CardType, instruction::CounterSpellGuard};
+    match guard {
+        CounterSpellGuard::JacePlaneswalker => snapshot.types.contains(&CardType::Planeswalker)
+            && snapshot.subtypes.iter().any(|s| s.eq_ignore_ascii_case("jace")),
+        CounterSpellGuard::LegendaryCreature => snapshot.legendary
+            && snapshot.types.contains(&CardType::Creature),
+        CounterSpellGuard::ManaValueAtMostThree => snapshot.mana_value <= 3,
+    }
 }
 
 /// Execute `Operation::CounterStackFollowup` with an explicit destination
@@ -443,6 +528,7 @@ pub(super) fn execute_with_options(
     body: &[Operation],
     path: &InstructionPath,
     destination: CounterDestination,
+    guard: Option<crate::game::artifacts::instruction::CounterSpellGuard>,
     policy: CounterFollowupPolicy,
 ) -> Result<EffectProgress, Error> {
     let Some(target) = bindings::current_bound_target(state, entry, target_slot)? else {
@@ -463,8 +549,9 @@ pub(super) fn execute_with_options(
         CounterOutcome::Countered { snapshot, .. } => (snapshot, true),
     };
 
+    let matches_guard = guard.is_none_or(|guard| snapshot_matches(&snapshot, guard));
     record_snapshot(state, entry.id, snapshot)?;
-    if !run_followup {
+    if !run_followup || !matches_guard {
         return Ok(completed(false));
     }
 
@@ -481,7 +568,16 @@ pub(super) fn execute_with_options(
         let child_path = path
             .child(crate::game::artifacts::instruction_path::InstructionBranch::Then, slot)
             .ok_or_else(|| invalid_state("counter followup instruction exceeds authored depth"))?;
+        if policy == CounterFollowupPolicy::AlwaysIfTargeted && body.len() == 1
+            && (guard.is_some() || !matches!(operation, Operation::DrawFor { .. }))
+        {
+            // The path drives both normalization and pending-choice restore.
+            return super::execute_v4_path(state, catalog, &updated_entry, child_path);
+        }
         match super::execute_instruction(state, catalog, &updated_entry, operation, &child_path)? {
+            EffectProgress::Complete(InstructionOutcome::ControllerLoses) => {
+                return Err(invalid_state("upkeep loss cannot be a counter followup"));
+            }
             EffectProgress::Complete(InstructionOutcome::Applied) => {
                 applied = true;
             }
@@ -502,7 +598,7 @@ pub(super) fn execute_with_options(
 /// Evaluate static battlefield `cast.static.rule` uncounterable grants
 /// against `target_entry`. Returns immediately with zero heap allocations
 /// when no phased-in battlefield permanent carries an `Uncounterable` rule.
-fn static_uncounterable(
+pub(super) fn static_uncounterable(
     state: &State,
     catalog: &Catalog,
     target_entry: &StackEntry,
@@ -594,8 +690,10 @@ mod tests {
     use crate::game::artifacts::quantity::AmountExpr;
     use crate::game::artifacts::recipient::{CompanionGain, LifeBatch};
     use crate::game::artifacts::{
-        AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-        ManaCost, Operation, RecipientRef, TargetRequirement, fixture_catalog_v6_with_tokens,
+        AbilityDefinition, AbilityKind, ActivationCost, ActivationResult, ActivationSpec,
+        ActivationTiming, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost,
+        ObjectPredicate, Operation, RecipientRef, StackAbilityKind, TargetRequirement, TriggerEvent,
+        fixture_catalog_v6_with_tokens,
     };
     use crate::game::scheduler::{ProgramRef, StackObject};
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
@@ -662,20 +760,92 @@ mod tests {
         target_controller: SeatId,
         uncounterable: bool,
     ) -> (Catalog, State, StackEntry, StackId) {
-        let counter_def = spell_def(
+        setup_stack_with_type(followup_body, target_owner, target_controller, uncounterable, CardType::Instant)
+    }
+
+    fn setup_stack_with_type(
+        followup_body: Vec<Operation>,
+        target_owner: SeatId,
+        target_controller: SeatId,
+        uncounterable: bool,
+        target_type: CardType,
+    ) -> (Catalog, State, StackEntry, StackId) {
+        let mut counter_def = spell_def(
             COUNTER_CARD,
             vec![TargetRequirement::StackSpell {
                 exclude_self: true,
                 predicate: None,
             }],
             vec![Operation::CounterStackFollowup {
+                guard: None,
+                follow_if_uncounterable: matches!(followup_body.as_slice(), [
+                    Operation::DamageTo { recipient: crate::game::artifacts::RecipientRef::TargetController { slot: 0 }, .. }
+                ]),
                 target: 0,
                 body: followup_body,
                 destination:
                     crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
             }],
         );
-        let target_def = spell_def(TARGET_SPELL, vec![], vec![Operation::Draw { amount: 1 }]);
+        let mut target_def = spell_def(TARGET_SPELL, vec![], vec![Operation::Draw { amount: 1 }]);
+        let (initial_zone, target_kind, counter_kind) = if target_type == CardType::Artifact {
+            // Green Slime's entry trigger targets an artifact or enchantment ability.
+            counter_def.card_types = vec![CardType::Creature];
+            counter_def.power = Some(2);
+            counter_def.toughness = Some(2);
+            counter_def.abilities[0].targets.clear();
+            counter_def.abilities[0].instructions.clear();
+            let mut trigger = counter_def.abilities[0].clone();
+            trigger.id = format!("{COUNTER_CARD}:ab1");
+            trigger.kind = AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            };
+            trigger.targets = vec![TargetRequirement::StackAbility {
+                kind: StackAbilityKind::Any,
+                source_predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Stack],
+                    types_any: vec![CardType::Artifact, CardType::Enchantment],
+                    exclude_source: true,
+                    ..ObjectPredicate::default()
+                }),
+            }];
+            trigger.instructions = vec![Operation::CounterAbilityAndDestroySource];
+            counter_def.abilities.push(trigger);
+
+            target_def.card_types = vec![CardType::Artifact];
+            let mut activation = target_def.abilities[0].clone();
+            target_def.abilities[0].instructions.clear();
+            activation.id = format!("{TARGET_SPELL}:ab1");
+            activation.kind = AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: Default::default(),
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost { generic: 1, colored: [0; 6] },
+                        tap_source: true,
+                        untap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        discard_source: false,
+                        life_payment: 0,
+                        energy_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                        selected_cost: None,
+                        station: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: Default::default(),
+                },
+            };
+            target_def.abilities.push(activation);
+            (Zone::Battlefield, StackKind::ActivatedAbility, StackKind::TriggeredAbility)
+        } else {
+            (Zone::Hand, StackKind::Spell, StackKind::Spell)
+        };
+        let target_ability = target_def.abilities.last().unwrap().id.clone();
+        let counter_ability = counter_def.abilities.last().unwrap().id.clone();
         let catalog =
             fixture_catalog_v6_with_tokens(vec![counter_def, target_def], vec![]).unwrap();
         let fixture = Fixture {
@@ -698,7 +868,7 @@ mod tests {
                     definition: TARGET_SPELL.into(),
                     owner: target_owner,
                     controller: target_owner,
-                    zone: Zone::Hand,
+                    zone: initial_zone,
                     tapped: false,
                     commander: false,
                 },
@@ -706,34 +876,36 @@ mod tests {
                     definition: COUNTER_CARD.into(),
                     owner: CASTER,
                     controller: CASTER,
-                    zone: Zone::Hand,
+                    zone: initial_zone,
                     tapped: false,
                     commander: false,
                 },
             ],
         };
         let mut state = State::from_fixture(&catalog, fixture).unwrap();
-        let target_hand_id = state.objects_in(target_owner, Zone::Hand)[0];
-        let target_hand_ref = state.card(target_hand_id).unwrap().reference();
-        let target_source = state
-            .move_object(target_hand_ref, Zone::Stack, Some(target_owner))
-            .unwrap();
-        let counter_hand_id = state
-            .objects_in(CASTER, Zone::Hand)
+        let target_source_id = state.objects_in(target_owner, initial_zone)[0];
+        let counter_source_id = state
+            .objects_in(CASTER, initial_zone)
             .iter()
             .copied()
-            .find(|&id| id != target_hand_id)
+            .find(|&id| id != target_source_id)
             .unwrap();
-        let counter_hand_ref = state.card(counter_hand_id).unwrap().reference();
-        let counter_source = state
-            .move_object(counter_hand_ref, Zone::Stack, Some(CASTER))
-            .unwrap();
+        let target_source = state.card(target_source_id).unwrap().reference();
+        let counter_source = state.card(counter_source_id).unwrap().reference();
+        let (target_source, counter_source) = if initial_zone == Zone::Hand {
+            (
+                state.move_object(target_source, Zone::Stack, Some(target_owner)).unwrap(),
+                state.move_object(counter_source, Zone::Stack, Some(CASTER)).unwrap(),
+            )
+        } else {
+            (target_source, counter_source)
+        };
 
         let target_id = StackId(1);
         let paid_cost = uncounterable.then(|| PaidCostReceipt {
             payer: target_controller,
             announced_source: target_source,
-            ability: format!("{TARGET_SPELL}:spell"),
+            ability: target_ability.clone(),
             declaration: CostDeclaration::default(),
             mana_spent: [0; 6],
             spent_sources: Vec::new(),
@@ -765,11 +937,11 @@ mod tests {
             trigger_occurrence: None,
             object: StackObject {
                 controller: target_controller,
-                kind: StackKind::Spell,
+                kind: target_kind,
                 source: Some(target_source),
                 program: ProgramRef {
                     card: TARGET_SPELL.into(),
-                    ability: Some(format!("{TARGET_SPELL}:spell")),
+                    ability: Some(target_ability),
                 },
                 targets: Vec::new(),
             },
@@ -797,11 +969,11 @@ mod tests {
             trigger_occurrence: None,
             object: StackObject {
                 controller: CASTER,
-                kind: StackKind::Spell,
+                kind: counter_kind,
                 source: Some(counter_source),
                 program: ProgramRef {
                     card: COUNTER_CARD.into(),
-                    ability: Some(format!("{COUNTER_CARD}:spell")),
+                    ability: Some(counter_ability),
                 },
                 targets: vec![Target::Stack { stack: target_id }],
             },
@@ -823,6 +995,65 @@ mod tests {
                 gain: CompanionGain::None,
             },
         }]
+    }
+
+    #[test]
+    fn counter_ability_destroys_only_the_original_live_source() {
+        for (copied, returned) in [(false, false), (true, false), (false, true)] {
+            let (catalog, mut state, entry, target) = setup_stack_with_type(
+                vec![], OPPONENT, OPPONENT, false, CardType::Artifact,
+            );
+            let source = state.scheduler.stack[0].object.source.unwrap();
+            state.scheduler.stack[0].is_copy = copied;
+            if returned {
+                let exiled = state.move_object(source, Zone::Exile, None).unwrap();
+                state.move_object(exiled, Zone::Battlefield, Some(OPPONENT)).unwrap();
+            }
+            counter_ability_and_destroy_source(&mut state, &catalog, &entry, target).unwrap();
+            assert!(!state.scheduler.stack.iter().any(|item| item.id == target));
+            assert_eq!(state.card(source.id).unwrap().zone,
+                if copied || returned { Zone::Battlefield } else { Zone::Graveyard });
+        }
+    }
+
+    #[test]
+    fn spell_color_reads_live_stack_target_without_countering_a_mismatch() {
+        let (catalog, state, entry, target) =
+            setup_stack(lose_life_followup(1), OPPONENT, OPPONENT, false);
+        assert!(target_spell_has_color(&state, &catalog, &entry, target, ManaColor::Blue).unwrap());
+        assert!(!target_spell_has_color(&state, &catalog, &entry, target, ManaColor::Red).unwrap());
+        assert!(target_spell_has_color(&state, &catalog, &entry, entry.id, ManaColor::Blue).is_err());
+    }
+
+    #[test]
+    fn returning_an_uncounterable_spell_moves_to_owner_without_a_counter_event() {
+        let (catalog, mut state, entry, target) =
+            setup_stack(lose_life_followup(2), OPPONENT, OPPONENT, true);
+        use crate::game::artifacts::ObjectPredicate;
+        let mixed = TargetRequirement::Object { predicate: ObjectPredicate {
+            zones: vec![Zone::Stack, Zone::Battlefield],
+            exclude_source: true,
+            any_of: vec![
+                ObjectPredicate { zones: vec![Zone::Stack], ..Default::default() },
+                ObjectPredicate { zones: vec![Zone::Battlefield], types_any: vec![CardType::Creature],
+                    ..Default::default() },
+            ], ..Default::default()
+        }};
+        let choices = actions::legal_target_candidates(
+            &state, &catalog, bindings::target_context(&entry), &mixed,
+        ).unwrap();
+        assert_eq!(choices, vec![Target::Stack { stack: target }]);
+        assert!(scheduler::return_spell_to_hand(&catalog, &mut state, &entry, entry.id).is_err());
+        assert_eq!(state.scheduler.stack.len(), 2);
+        assert!(scheduler::return_spell_to_hand(&catalog, &mut state, &entry, target).unwrap());
+        assert_eq!(state.objects_in(OPPONENT, Zone::Hand).len(), 1);
+        assert_eq!(state.scheduler.stack.len(), 1);
+        assert!(events::journal(&state).iter().any(|row| matches!(row.kind,
+            EventKind::Scheduler(SchedulerEvent::StackRemovedByEffect { stack, by })
+                if stack == target && by == entry.id)));
+        assert!(!events::journal(&state).iter().any(|row| matches!(row.kind,
+            EventKind::Scheduler(SchedulerEvent::StackCountered { .. }))));
+        assert!(!scheduler::return_spell_to_hand(&catalog, &mut state, &entry, target).unwrap());
     }
 
     #[test]
@@ -856,6 +1087,37 @@ mod tests {
     }
 
     #[test]
+    fn next_spell_uncounterable_locks_first_matching_cast_and_expires() {
+        use crate::game::artifacts::instruction::NextUncounterableScope;
+        use crate::game::events::{emit, EventKind};
+        let body = lose_life_followup(3);
+        let (catalog, mut state, entry, target_id) = setup_stack(body.clone(), OPPONENT, OPPONENT, false);
+        state.scheduler.turn.number = 1;
+        let target = state.scheduler.stack.iter().find(|item| item.id == target_id).unwrap().clone();
+        let source = target.object.source.unwrap();
+        let mut copy = target.clone();
+        copy.is_copy = true;
+        let facts = crate::game::layers::current_characteristics(&state,&catalog,source).unwrap().unwrap();
+        state.grant_next_uncounterable(OPPONENT, NextUncounterableScope::Creature).unwrap();
+        state.grant_next_uncounterable(OPPONENT, NextUncounterableScope::InstantOrSorcery).unwrap();
+        assert!(!state.next_cast_is_uncounterable(&target));
+        emit(&mut state, EventKind::SpellCast {
+            seat: OPPONENT, source, origin: Zone::Hand, ability:format!("{TARGET_SPELL}:spell"),
+            targets:vec![], spent:[0;6], spent_sources:vec![], kicker_paid:false, warped:false,
+            announced_x:None, addons:vec![], default_destination:None, facts:Some(facts),
+        }).unwrap();
+        assert!(state.next_cast_is_uncounterable(&target));
+        assert!(!state.next_cast_is_uncounterable(&copy));
+        assert!(!state.next_cast_is_uncounterable(&entry));
+        let path = InstructionPath::flat(0).unwrap();
+        let progress = execute(&mut state,&catalog,&entry,0,&body,&path).unwrap();
+        assert!(matches!(progress, EffectProgress::Complete(InstructionOutcome::Skipped)));
+        assert!(state.scheduler.stack.iter().any(|item| item.id==target_id));
+        state.expire_play_permissions_at_cleanup(CASTER,1);
+        assert!(!state.next_cast_is_uncounterable(&target));
+    }
+
+    #[test]
     fn uncounterable_spell_skips_followup() {
         let body = lose_life_followup(3);
         let (catalog, mut state, entry, target_id) =
@@ -886,6 +1148,21 @@ mod tests {
     }
 
     #[test]
+    fn counter_damage_uses_target_controller_before_and_after_removal() {
+        for uncounterable in [false, true] {
+            let body = vec![Operation::DamageTo {
+                amount: 2, recipient: crate::game::artifacts::RecipientRef::TargetController { slot: 0 },
+            }];
+            let (catalog, mut state, entry, target) =
+                setup_stack(body, CASTER, OPPONENT, uncounterable);
+            crate::game::effects::resolve_next_instruction(&mut state, &catalog, &entry).unwrap();
+            assert_eq!(state.player(OPPONENT).unwrap().life, 38);
+            assert_eq!(state.player(CASTER).unwrap().life, 40);
+            assert_eq!(state.scheduler.stack.iter().any(|frame| frame.id == target), uncounterable);
+        }
+    }
+
+    #[test]
     fn uncounterable_spell_runs_followup_under_always_policy() {
         let body = lose_life_followup(2);
         let (catalog, mut state, entry, target_id) =
@@ -900,6 +1177,7 @@ mod tests {
             &body,
             &path,
             CounterDestination::Graveyard,
+            None,
             CounterFollowupPolicy::AlwaysIfTargeted,
         )
         .unwrap();
@@ -910,6 +1188,95 @@ mod tests {
         assert!(state.scheduler.stack.iter().any(|item| item.id == target_id));
         assert!(state.objects_in(OPPONENT, Zone::Graveyard).is_empty());
         assert_eq!(state.player(OPPONENT).unwrap().life, 38);
+    }
+
+    #[test]
+    fn conditional_counter_exile_respects_payment_prohibition_and_owner() {
+        use super::super::conditional_counter;
+        use crate::game::artifacts::instruction::CounterPaymentResult;
+        use crate::game::wire::{ChoiceInput, ChoiceValue, Selection};
+        let price = ManaCost { generic: 3, colored: [0; 6] };
+        for (answer, prohibited, moved) in [
+            ("decline", false, true), ("decline", true, false), ("pay", false, false),
+        ] {
+            let (catalog, mut state, entry, target) =
+                setup_stack(vec![Operation::Draw { amount: 1 }], OPPONENT, CASTER, prohibited);
+            state.set_mana(CASTER, [0, 0, 0, 0, 0, 3]).unwrap();
+            let request = super::super::optional::prepare_optional_mana(
+                &entry, CASTER, &price, Some(target),
+            ).unwrap();
+            conditional_counter::validate(&state, &entry, &request, 0, &price).unwrap();
+            let mut forged = request.clone();
+            forged.payer = OPPONENT;
+            assert!(conditional_counter::validate(&state, &entry, &forged, 0, &price).is_err());
+            forged = request.clone();
+            forged.price.generic = 2;
+            assert!(conditional_counter::validate(&state, &entry, &forged, 0, &price).is_err());
+            let selection = Selection { choices: vec![ChoiceInput {
+                slot: "resolution_payment".into(),
+                values: vec![ChoiceValue::Option { id: answer.into() }],
+            }] };
+            conditional_counter::resume_result(
+                &mut state, &catalog, &entry, request, &selection, &CounterPaymentResult::Exile,
+            ).unwrap();
+            assert_eq!(state.objects_in(OPPONENT, Zone::Exile).len(), usize::from(moved));
+            assert!(state.objects_in(CASTER, Zone::Exile).is_empty());
+            assert!(state.objects_in(OPPONENT, Zone::Graveyard).is_empty());
+            assert_eq!(stack(&state).iter().any(|item| item.id == target), !moved);
+            assert_eq!(state.player(CASTER).unwrap().mana[5], if answer == "pay" { 0 } else { 3 });
+            assert_eq!(conditional_counter::result_due(&state, &entry, 3, true), answer == "pay");
+        }
+    }
+
+    #[test]
+    fn zero_announced_counter_price_preserves_both_payment_answers() {
+        use super::super::conditional_counter;
+        use crate::game::artifacts::instruction::CounterPaymentResult;
+        use crate::game::wire::{ChoiceInput, ChoiceValue, Selection};
+        for answer in ["pay", "decline"] {
+            let (catalog, mut state, entry, target) =
+                setup_stack(vec![Operation::Draw { amount: 1 }], OPPONENT, OPPONENT, false);
+            let price = conditional_counter::generic_price(0).unwrap();
+            let request = super::super::optional::prepare_optional_mana(
+                &entry, OPPONENT, &price, Some(target),
+            ).unwrap();
+            let selection = Selection { choices: vec![ChoiceInput {
+                slot: "resolution_payment".into(),
+                values: vec![ChoiceValue::Option { id: answer.into() }],
+            }] };
+            conditional_counter::resume_result(
+                &mut state, &catalog, &entry, request, &selection, &CounterPaymentResult::Exile,
+            ).unwrap();
+            assert_eq!(state.objects_in(OPPONENT, Zone::Exile).len(), usize::from(answer == "decline"));
+            assert_eq!(stack(&state).iter().any(|item| item.id == target), answer == "pay");
+            assert_eq!(conditional_counter::result_due(&state, &entry, 0, true), answer == "pay");
+        }
+    }
+
+    #[test]
+    fn counter_payment_result_validates_policy_and_roundtrips_legacy_wire() {
+        use crate::game::artifacts::instruction::CounterPaymentResult;
+        let amount = AmountExpr::Fixed(2);
+        let old = Operation::CounterUnlessPaidAmount { target: 0, amount: amount.clone(), result: None };
+        let raw = serde_json::to_value(&old).unwrap();
+        assert!(raw.get("result").is_none());
+        assert_eq!(serde_json::from_value::<Operation>(raw).unwrap(), old);
+        let child = Box::new(Operation::Library {
+            instruction: crate::game::artifacts::LibraryInstruction::Surveil { count: 2 },
+        });
+        for (result, valid) in [
+            (CounterPaymentResult::Paid { effect: child.clone() }, true),
+            (CounterPaymentResult::Always { effect: child }, false),
+        ] {
+            let op = Operation::CounterUnlessPaidAmount {
+                target: 0, amount: amount.clone(), result: Some(result),
+            };
+            assert_eq!(op.validate().is_ok(), valid);
+            let candidate = spell_def(COUNTER_CARD, vec![TargetRequirement::StackSpell {
+                exclude_self: true, predicate: None,
+            }], vec![op]);
+            assert_eq!(fixture_catalog_v6_with_tokens(vec![candidate], vec![]).is_ok(), valid);
+        }
     }
 
     #[test]
@@ -1056,6 +1423,26 @@ mod tests {
     }
 
     #[test]
+    fn counter_guards_use_pre_counter_types_and_inclusive_mana_value() {
+        use crate::game::artifacts::instruction::CounterSpellGuard::*;
+        let mut snapshot = CounterTargetSnapshot {
+            stack: StackId(10), controller: CASTER, mana_value: 3, countered: false,
+            types: vec![CardType::Planeswalker], subtypes: vec!["Jace".into()],
+            legendary: true, paid_mana: Some(7),
+        };
+        assert!(snapshot_matches(&snapshot, JacePlaneswalker));
+        assert!(!snapshot_matches(&snapshot, LegendaryCreature));
+        assert!(snapshot_matches(&snapshot, ManaValueAtMostThree));
+        snapshot.mana_value = 4;
+        snapshot.types = vec![CardType::Creature];
+        assert!(!snapshot_matches(&snapshot, ManaValueAtMostThree));
+        assert!(!snapshot_matches(&snapshot, JacePlaneswalker));
+        assert!(snapshot_matches(&snapshot, LegendaryCreature));
+        snapshot.legendary = false;
+        assert!(!snapshot_matches(&snapshot, LegendaryCreature));
+    }
+
+    #[test]
     fn snapshot_captures_types_subtypes_legendary_and_paid_mana() {
         let counter_def = spell_def(
             COUNTER_CARD,
@@ -1064,6 +1451,8 @@ mod tests {
                 predicate: None,
             }],
             vec![Operation::CounterStackFollowup {
+                guard: None,
+                follow_if_uncounterable: false,
                 target: 0,
                 body: lose_life_followup(1),
                 destination:

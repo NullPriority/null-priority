@@ -223,6 +223,15 @@ impl State {
         }
     }
 
+    /// The controller saw which cards remained, but not the randomized order.
+    pub(crate) fn forget_random_bottom(&mut self, cards: &[ObjectRef]) {
+        if cards.len() > 1 {
+            for card in cards {
+                self.library_knowledge.remove(&card.id);
+            }
+        }
+    }
+
     pub(super) fn validate_library_knowledge(&self) -> Result<(), StateError> {
         for (&id, look) in &self.library_knowledge {
             let reference = ObjectRef {

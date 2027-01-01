@@ -171,6 +171,7 @@ pub struct PlayerView {
     pub energy: u32,
     pub turns_begun: u64,
     pub land_plays_remaining: u32,
+    pub hexproof_until_end_of_turn: bool,
     pub eliminated: bool,
     pub mana: [u32; 6],
     pub hand_count: usize,
@@ -476,6 +477,7 @@ pub fn observe(
             energy: player.energy,
             turns_begun: player.turns_begun,
             land_plays_remaining: player.land_plays_remaining,
+            hexproof_until_end_of_turn: player.hexproof_until_end_of_turn,
             eliminated: !player.in_game,
             mana: player.mana,
             hand_count: state.objects_in(seat, Zone::Hand).len(),
@@ -1080,6 +1082,8 @@ fn simple_equipment_advice(
         | RecipientBinding::SoulbondPair { .. }
         | RecipientBinding::SourceRingBearerObject { .. }
         | RecipientBinding::SourceControlledAuraRecipient { .. }
+        | RecipientBinding::EnchantedPlayerCreatures { .. }
+        | RecipientBinding::EquippedCombatCounterpart { .. }
         | RecipientBinding::SourceBlockCounterpartObject { .. }
         | RecipientBinding::SourceCounterPlacementRecipient { .. }
         | RecipientBinding::SourceAttackHistoryRecipient { .. }

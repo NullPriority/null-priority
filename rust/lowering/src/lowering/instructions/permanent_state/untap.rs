@@ -22,6 +22,80 @@ fn require_exact_keys(op: &str, map: &Map<String, Value>, expected: &[&str]) -> 
     }
 }
 
+/// Announced X is a single group, including at X=0. Never expand it into
+/// a sequence of independently resolving taps, or infer X from the survivors.
+fn exact_announced_untap(schema: &Value, effect: &Value) -> bool {
+    use serde_json::json;
+    (schema == &json!({
+        "categories":["permanent"], "zones":["battlefield"], "types_any":["land"],
+        "count_parameter":{"schema_version":1,"parameter":"x","selection":"exact"}
+    }) || schema == &json!({
+        "categories":["permanent"], "zones":["battlefield"],
+        "types_any":["artifact"], "types_none":["creature"],
+        "count_parameter":{"schema_version":1,"parameter":"x","selection":"exact"}
+    })) && effect == &json!({
+        "op":"untap_targets", "cards":"$targets", "announced_target_count":true,
+        "maximum_targets":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}
+    })
+}
+
+const ANNOUNCED_UNTAP_CAPABILITIES: &[&str] = &[
+    "activation.mana_cost.announced_x",
+    "permanent.untap.effect",
+    "quantity_expression.declared_effect_amount",
+    "resolution.effect.fixed_homogeneous_target_set",
+    "target.cardinality.mana_announced_x",
+    "target.permanent.characteristic_predicate",
+    "target.revalidate_resolution",
+];
+
+pub(crate) fn lower_announced_tap_state(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[_np_rules_native::game::artifacts::action_targets::TargetGroup],
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    let invalid = || err("announced tap state requires one exact X permanent group and activation");
+    let ability = ctx.current_ability.ok_or_else(invalid)?;
+    let schema = ability.target_schema.as_ref().ok_or_else(invalid)?;
+    let [group] = groups else { return Err(invalid()) };
+    if ctx.schema_version < 6
+        || ability.event != "activate"
+        || ability.active_zone != "battlefield"
+        || ability.effects.as_slice() != std::slice::from_ref(effect)
+        || ctx.current_instruction_index != Some(0)
+        || ctx.instruction_child_depth != 0
+        || !(exact_announced_untap(schema, effect)
+            && ANNOUNCED_UNTAP_CAPABILITIES.iter().all(|cap| {
+                ctx.has_capability(cap)
+                    || (*cap == "target.permanent.characteristic_predicate"
+                        && schema["types_any"] == serde_json::json!(["land"]))
+            })
+            || crate::lowering::activations::has_loyalty_x(ability)
+                && ANNOUNCED_UNTAP_CAPABILITIES[1..].iter().all(|cap|
+                    *cap == "target.permanent.characteristic_predicate" || ctx.has_capability(cap))
+                && schema == &serde_json::json!({
+                    "categories":["permanent"],"zones":["battlefield"],"types_any":["artifact"],
+                    "count_parameter":{"schema_version":1,"parameter":"x","selection":"exact"}
+                })
+                && effect == &serde_json::json!({
+                    "op":"untap_targets","cards":"$targets","announced_target_count":true,
+                    "maximum_targets":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}
+                }))
+        || crate::lowering::targets::lower_target_group(ctx, schema)? != *group
+        || !targets.is_empty()
+        || !group.requirement.is_battlefield_object()
+        || group != &TargetGroup::new(
+            TargetGroupId(0), group.requirement.clone(),
+            TargetCount::AnnouncedX { minimum: 0, coefficient: 1, up_to: false },
+        )
+    {
+        return Err(invalid());
+    }
+    Ok(Operation::SetAnnouncedTargetsTapped { tapped: false })
+}
+
 fn is_permanent_untap_target(target: &TargetRequirement) -> bool {
     target.is_battlefield_object()
 }
@@ -168,6 +242,71 @@ mod tests {
         let map = effect.as_object().unwrap();
         let mut derivatives = Vec::new();
         handler(&ctx, map, targets, &mut derivatives)
+    }
+
+    #[test]
+    fn untap_exact_x_lands_needs_its_own_declared_domain() {
+        let schema = json!({
+            "categories":["permanent"],"zones":["battlefield"],"types_any":["land"],
+            "count_parameter":{"schema_version":1,"parameter":"x","selection":"exact"}
+        });
+        let effect = json!({
+            "op":"untap_targets","cards":"$targets","announced_target_count":true,
+            "maximum_targets":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}
+        });
+        let (record, mut program) = make_ctx_data("activate", "battlefield", vec![effect.clone()]);
+        program.abilities[0].target_schema = Some(schema.clone());
+        program.abilities[0].capability_dependencies = ANNOUNCED_UNTAP_CAPABILITIES.iter()
+            .filter(|cap| **cap != "target.permanent.characteristic_predicate")
+            .map(|cap| cap.to_string()).collect();
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let mut groups = crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap();
+        assert_eq!(lower_announced_tap_state(&ctx, &effect, &[], &groups).unwrap(),
+            Operation::SetAnnouncedTargetsTapped { tapped: false });
+        groups[0].requirement = TargetRequirement::Creature;
+        assert!(lower_announced_tap_state(&ctx, &effect, &[], &groups).is_err());
+        let mut wrong = schema.clone();
+        wrong["types_any"] = json!(["creature"]);
+        assert!(!exact_announced_untap(&wrong, &effect));
+    }
+
+    #[test]
+    fn announced_tap_state_needs_exact_x_and_preserves_direction() {
+        let schema = json!({
+            "categories":["permanent"],"zones":["battlefield"],
+            "types_any":["artifact"], "types_none":["creature"],
+            "count_parameter":{"schema_version":1,"parameter":"x","selection":"exact"}
+        });
+        let mut effect = json!({
+            "op":"untap_targets","cards":"$targets","announced_target_count":true,
+            "maximum_targets":{"kind":"cast_x_effect_amount","schema_version":1,"coefficient":1}
+        });
+        let (record, mut program) = make_ctx_data("activate", "battlefield", vec![effect.clone()]);
+        program.abilities[0].target_schema = Some(schema.clone());
+        program.abilities[0].capability_dependencies = ANNOUNCED_UNTAP_CAPABILITIES
+            .iter().map(|s| s.to_string()).collect();
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let groups = crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap();
+        assert_eq!(lower_announced_tap_state(&ctx, &effect, &[], &groups).unwrap(),
+            Operation::SetAnnouncedTargetsTapped { tapped: false });
+        assert!(lower_announced_tap_state(&ctx, &effect, &[], &[]).is_err());
+        program.abilities[0].capability_dependencies.pop();
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_announced_tap_state(&ctx, &effect, &[], &groups).is_err());
+        let mut up_to = schema.clone();
+        up_to["count_parameter"]["selection"] = json!("up_to");
+        assert!(!exact_announced_untap(&up_to, &effect));
+        effect["op"] = json!("tap_targets");
+        assert!(!exact_announced_untap(&schema, &effect));
+        effect["op"] = json!("untap_targets");
+        effect["maximum_targets"]["coefficient"] = json!(2);
+        assert!(!exact_announced_untap(&schema, &effect));
+        effect["maximum_targets"]["coefficient"] = json!(1);
+        effect["prohibit_next_untap"] = json!(true);
+        assert!(!exact_announced_untap(&schema, &effect));
     }
 
     #[test]

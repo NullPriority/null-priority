@@ -67,11 +67,68 @@ impl DrawHold {
         let current = super::current_instruction(catalog, entry)?
             .ok_or_else(|| invalid_state("held draw has no exact active instruction"))?;
         let expected_plan: Vec<(SeatId, u32)> = match current.operation {
+            Operation::DrawOpponentHandSurplus =>
+                vec![(entry.object.controller, super::choose_option::hand_surplus_receipt(state, entry, self.committed.iter().filter(|attempt| attempt.drawn.is_some()).count())?)],
+            Operation::ChooseCardsApnap { selection }
+                if selection.action == crate::game::artifacts::ApnapAction::DiscardDrawCount =>
+            {
+                let actor = entry.object.controller;
+                let cause = super::cause(entry).ok_or_else(|| invalid_state("discard draw lost its resolving cause"))?;
+                let mut owners = BTreeSet::new();
+                let mut movements = BTreeSet::new();
+                for event in events::events_after(state, cause).iter().filter(|event| event.cause == Some(cause)) {
+                    if let EventKind::EffectDiscarded { actor: by, owner, members } = &event.kind {
+                        if *by != actor || *owner == actor || !owners.insert(*owner) || members.len() != 1
+                            || !movements.insert(members[0])
+                        {
+                            return Err(invalid_state("discard draw changed its original payment count"));
+                        }
+                    }
+                }
+                let total = u32::try_from(movements.len()).map_err(|_| invalid_state("discard draw count overflow"))?;
+                if total == 0 { return Err(invalid_state("discard draw lacks actual committed discards")); }
+                vec![(actor, total)]
+            }
+            Operation::CounterStackFollowup { follow_if_uncounterable: true, target: 0, body, .. }
+                if matches!(body.as_slice(), [Operation::DrawAmount {
+                    amount: crate::game::artifacts::quantity::AmountExpr::Captured(
+                        crate::game::artifacts::quantity::BoundAmountRef::CounterTargetManaValue
+                    )
+                }]) => {
+                let snapshot = entry.counter_target_snapshot.as_ref()
+                    .filter(|saved| matches!(entry.object.targets.as_slice(),
+                        [crate::game::wire::Target::Stack { stack }] if *stack == saved.stack))
+                    .ok_or_else(|| invalid_state("held counter draw lacks its stack snapshot"))?;
+                vec![(entry.object.controller, snapshot.mana_value)]
+            }
             Operation::DrawAmount {
                 amount: amount @ crate::game::artifacts::quantity::AmountExpr::Captured(
                     crate::game::artifacts::quantity::BoundAmountRef::PaidObject { .. }
+                    | crate::game::artifacts::quantity::BoundAmountRef::CastManaColorCount
+                    | crate::game::artifacts::quantity::BoundAmountRef::PaidAddonCount { .. }
+                    | crate::game::artifacts::quantity::BoundAmountRef::TargetPlayerHandCount { slot: 0 }
                 ),
             } => vec![(entry.object.controller, super::amounts::magnitude(state, catalog, entry, amount)?)],
+            Operation::DiscardHandsDrawGreatest => {
+                // The whole-hand discard is the only instruction on this
+                // frame. Recover counts from its committed public receipts.
+                let cause = super::cause(entry)
+                    .ok_or_else(|| invalid_state("held wheel lacks a resolving cause"))?;
+                let mut owners = BTreeSet::new();
+                let mut maximum = 0usize;
+                for row in events::events_after(state, cause) {
+                    if row.cause != Some(cause) { continue; }
+                    if let EventKind::EffectDiscarded { actor, owner, members } = &row.kind {
+                        if *actor != entry.object.controller || !owners.insert(*owner) || members.is_empty() {
+                            return Err(invalid_state("wheel discard receipts disagree"));
+                        }
+                        maximum = maximum.max(members.len());
+                    }
+                }
+                let count = u32::try_from(maximum).map_err(|_| invalid_state("held draw count overflow"))?;
+                if count == 0 { return Err(invalid_state("held wheel has no discard receipts")); }
+                scheduler::apnap_order(state).into_iter().map(|seat| (seat, count)).collect()
+            }
             Operation::DrawControllerAndOpponents {
                 controller_amount,
                 opponent_amount,
@@ -310,9 +367,12 @@ pub(super) fn apply_draw_replacement(
                 .map_err(|error| effect_error(entry, error))
         }
         DrawReplacementSpec::WinEmptyLibrary => {
-            events::commit_win_empty_library(state, seat, cause)
+            events::commit_win_empty_library(state, catalog, seat, cause)
                 .map_err(|error| effect_error(entry, error))
         }
+        DrawReplacementSpec::ExileTopTwoForTurnPlay => Err(invalid_state(
+            "draw exile requires the live battlefield provider and exact library prefix",
+        )),
         DrawReplacementSpec::MultiplyDraws { .. } => Err(invalid_state(
             "draw multiplication expands draw counts before individual attempts",
         )),
@@ -353,8 +413,13 @@ pub(super) fn start_with_replacements(
     let mut attempted = 0usize;
     while attempted < total as usize {
         if state.top_of_library(seat).is_none() && win_empty {
-            events::commit_win_empty_library(state, seat, cause)
+            let result = events::commit_win_empty_library(state, catalog, seat, cause)
                 .map_err(|error| effect_error(entry, error))?;
+            if matches!(result, DrawReplacementOutcome::WinProhibited) {
+                replaced_count += 1;
+                attempted += 1;
+                continue;
+            }
             return Ok(completed(true));
         }
         if let (Some(source), Some(mill_count)) = (dredge_source, dredge_mill) {
@@ -419,6 +484,11 @@ pub(super) fn start_with_replacements(
                     }
                     (arrival, Some(event))
                 }
+                DrawResult::ExiledForTurn => {
+                    replaced_count += 1;
+                    attempted += 1;
+                    continue;
+                }
                 DrawResult::Replaced { arrival } => (arrival, None),
             };
         committed.push(DrawAttempt {
@@ -453,7 +523,8 @@ fn run(
     } else {
         total
     };
-    while committed.len() < total as usize {
+    let mut exiled_attempts = 0usize;
+    while committed.len() + exiled_attempts < total as usize {
         let progress = match resumed.take() {
             Some(old) => old,
             None => events::prepare_draw_one(state, catalog, seat, cause)
@@ -463,6 +534,9 @@ fn run(
             DrawProgress::Empty => None,
             DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
             DrawProgress::Zone(ZoneProgress::Awaiting(movement)) => {
+                if exiled_attempts > 0 {
+                    return Err(invalid_state("draw hold cannot omit prior exile replacements"));
+                }
                 return Ok(pending_effect(
                     entry,
                     PendingInstruction::Draw {
@@ -512,11 +586,19 @@ fn run(
                 }
                 (arrival, Some(event))
             }
+            DrawWithReplacementResult::Draw(DrawResult::ExiledForTurn) => {
+                exiled_attempts += 1;
+                continue;
+            }
             DrawWithReplacementResult::Draw(DrawResult::Replaced { arrival }) => (arrival, None),
             DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WonEmptyLibrary {
                 ..
             }) => {
                 break;
+            }
+            DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WinProhibited) => {
+                exiled_attempts += 1;
+                continue;
             }
             DrawWithReplacementResult::Replaced(DrawReplacementOutcome::Dredged { .. }) => {
                 return Err(invalid_state(

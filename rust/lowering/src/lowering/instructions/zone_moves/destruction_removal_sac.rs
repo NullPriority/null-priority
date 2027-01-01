@@ -107,8 +107,50 @@ pub(crate) fn lower_destroy_targets(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if let Some(followup) = map.get("followup") {
+        use crate::lowering::tokens::{lower_fixed_token, register_token};
+        use serde_json::json;
+        let invalid = || err("unsupported destruction controller token result");
+        let ability = ctx.current_ability.ok_or_else(invalid)?;
+        let schema = ability.target_schema.as_ref().ok_or_else(invalid)?;
+        let token = followup.get("token").ok_or_else(invalid)?;
+        if ctx.schema_version < 6 || !targets.is_empty() || ctx.has_instruction_children()
+            || ctx.current_mode.is_some() || ability.effects.len() != 1
+            || !["permanent.destroy.effect","resolution.effect.fixed_homogeneous_target_set",
+                "target.revalidate_resolution","token.creation.fixed_definition","token.creation.fixed_distributed"]
+                .iter().all(|cap| ability.has_capability(cap))
+            || token["quantity"] != 1 || token.as_object().is_none_or(|obj| obj.len()!=5)
+        {
+            return Err(invalid());
+        }
+        let destroyed_only = match followup["schema_version"].as_u64() {
+            Some(1) if ability.event == "resolve" && ability.active_zone == "stack"
+                && ability.has_capability("permanent.destroy.announced_targets_controller_tokens")
+                && ability.has_capability("target.cardinality.any_number")
+                && schema == &json!({"categories":["permanent"],"zones":["battlefield"],
+                    "types_any":["creature"],"count_parameter":{
+                        "schema_version":2,"selection":"up_to","parameter":"any_number"}})
+                && Value::Object(map.clone()) == json!({
+                    "op":"destroy_targets","cards":"$targets","announced_target_count":true,
+                    "maximum_targets":{"kind":"selected_target_count","schema_version":1},
+                    "followup":{"schema_version":1,"token":token}
+                }) => true,
+            Some(3) if ability.event == "permanent.enter.self" && ability.active_zone == "battlefield"
+                && ability.has_capability("permanent.destroy.controller_token_result")
+                && schema == &json!({"categories":["permanent"],"zones":["battlefield"],
+                    "supertypes_any":["legendary"],"up_to":1})
+                && Value::Object(map.clone()) == json!({
+                    "op":"destroy_targets","cards":"$targets","maximum_targets":1,
+                    "followup":{"schema_version":3,"token":token}
+                }) => false,
+            _ => return Err(invalid()),
+        };
+        let definition = lower_fixed_token(ctx, token)?;
+        let token = register_token(derivatives, definition);
+        return Ok(Operation::DestroyForControllerTokens { token, destroyed_only });
+    }
     require_allowed_keys(
         map,
         &[
@@ -213,6 +255,28 @@ pub(crate) fn lower_destroy_targets(
             "destroy_targets `target_roles: true` requires fixed `maximum_targets` in 2..={MAX_DESTROY_TARGET_ROLE_SLOTS}, got {max_targets}"
         )));
     }
+    if targets.is_empty() && ctx.schema_version >= 6 && !has_target_roles {
+        use _np_rules_native::game::artifacts::action_targets::TargetCount;
+        let ability = ctx.current_ability.ok_or_else(|| err("missing destroy group owner"))?;
+        let schema = ability.target_schema.as_ref().ok_or_else(|| err("missing destroy group schema"))?;
+        if !crate::lowering::bounded_destruction_group(schema, &ability.effects)
+            || !["permanent.destroy.effect", "resolution.effect.fixed_homogeneous_target_set",
+                "target.revalidate_resolution"].iter().all(|cap| ability.has_capability(cap))
+        {
+            return Err(err("destroy_targets requires the exact grouped destruction clauses"));
+        }
+        let groups = crate::lowering::targets::lower_target_groups(ctx, schema)?;
+        if !matches!(groups.as_slice(), [group] if group.requirement.is_battlefield_object()
+            && group.division.is_none() && group.division_spec.is_none()
+            && matches!(group.count, TargetCount::Range { minimum: 0 | 1, maximum }
+                if maximum == u16::from(max_targets)))
+        {
+            return Err(err("destroy_targets maximum must equal its permanent group bound"));
+        }
+        return Ok(Operation::DestroyTargets {
+            targets: Vec::new(), regeneration, announced_target_count: true,
+        });
+    }
     if targets.len() != usize::from(max_targets) {
         return Err(err(format!(
             "destroy_targets `maximum_targets` ({max_targets}) does not match declared target slot count ({})",
@@ -271,8 +335,7 @@ pub(crate) fn lower_destroy_targets(
 /// optional `source_incarnation_exclusion_version: 1` (requiring `set.exclude_source: true`),
 /// and `selection_kind: "target_relative_power_destruction"` (sv >= 6 with declared targets).
 ///
-/// Explicitly rejects `selection_kind: "attached_permanent_destruction"` and `followup`,
-/// which lack native `Operation` variants.
+/// Attached destruction is limited to Curses on the trigger controller.
 pub(crate) fn lower_destroy_all_source_incarnation(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -331,6 +394,27 @@ pub(crate) fn lower_destroy_all_source_incarnation(
         .ok_or_else(|| err("`destroy_all` requires object field `set`"))?;
 
     if let Some(kind) = str_field(selector, "selection_kind") {
+        if kind == "attached_permanent_destruction" {
+            if ctx.schema_version < 6 || !targets.is_empty()
+                || !is_event_zone(ctx, "permanent.enter.self", "battlefield")
+                || !ctx.has_capability("permanent.destroy.attached_set")
+                || !ctx.has_capability("permanent.destroy.fixed_set")
+                || !ctx.has_capability("trigger.event.normalized_zone_change")
+                || map.len() != 3 || str_field(map, "op") != Some("destroy_all")
+                || str_field(map, "source") != Some("$source")
+                || selector.len() != 4 || selector.get("schema_version").and_then(as_u16) != Some(1)
+                || str_field(selector, "scope") != Some("curses_on_actor")
+                || !selector.get("target_ref").is_some_and(Value::is_null)
+            {
+                return Err(err("unsupported attached_permanent_destruction envelope"));
+            }
+            return Ok(Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::CursesAttachedToController,
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            });
+        }
         if kind == "target_relative_power_destruction" {
             if ctx.schema_version < 6 {
                 return Err(err(
@@ -689,6 +773,83 @@ mod tests {
     }
 
     #[test]
+    fn destruction_token_followup_preserves_controller_basis_and_token_identity() {
+        let mut effect = json!({
+            "op":"destroy_targets", "cards":"$targets","announced_target_count":true,
+            "maximum_targets":{"kind":"selected_target_count","schema_version":1},
+            "followup":{"schema_version":1,"token":{
+                "op":"create_token","controller":"$controller","name":"Dragon Token","quantity":1,
+                "characteristics":{"type_line":"Token Creature — Dragon","power":"4","toughness":"4",
+                    "colors":["R"],"keywords":["Flying"],"literal_token_name_version":1}
+            }}
+        });
+        let (record, mut program) = make_ctx_data("resolve","stack",vec![
+            "permanent.destroy.effect", "target.revalidate_resolution",
+            "resolution.effect.fixed_homogeneous_target_set",
+            "permanent.destroy.announced_targets_controller_tokens",
+            "target.cardinality.any_number","token.creation.fixed_definition",
+            "token.creation.fixed_distributed","combat.block.flying",
+        ],None,vec![effect.clone()]);
+        program.abilities[0].target_schema = Some(json!({
+            "categories":["permanent"],"zones":["battlefield"],"types_any":["creature"],
+            "count_parameter":{"schema_version":2,"parameter":"any_number","selection":"up_to"}
+        }));
+        let ctx = LoweringContext::new(&record,&program,6)
+            .for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let mut tokens = Vec::new();
+        let op = lower_destroy_targets(&ctx, as_map(&effect), &[], &mut tokens).unwrap();
+        assert!(matches!(op,Operation::DestroyForControllerTokens { token, destroyed_only:true }
+            if token == tokens[0].id));
+        assert_eq!(tokens[0].power, Some(4));
+        effect["followup"]["schema_version"] = json!(3);
+        assert!(lower_destroy_targets(&ctx, as_map(&effect), &[], &mut tokens).is_err());
+        assert_eq!(tokens.len(),1);
+    }
+
+    #[test]
+    fn bounded_destruction_preserves_range_and_optional_payment() {
+        use crate::lowering::instructions::lower_instruction_with_groups;
+        let destroy = json!({"op":"destroy_targets", "cards":"$targets", "maximum_targets":2});
+        let payment = json!({
+            "op":"offer_optional_mana_payment", "player":"$controller",
+            "cost":{"GENERIC":2,"W":0,"U":0,"B":0,"R":1,"G":0,"C":0},
+            "effects":[destroy.clone()]
+        });
+        for effect in [destroy.clone(), payment] {
+            let paid = effect["op"] == "offer_optional_mana_payment";
+            let (rec, mut prog) = make_ctx_data(
+                if paid { "damage.dealt.self" } else { "resolve" },
+                if paid { "battlefield" } else { "stack" },
+                vec!["permanent.destroy.effect", "target.revalidate_resolution",
+                    "resolution.effect.fixed_homogeneous_target_set",
+                    "effect.choice.optional_fixed_mana_payment"],
+                None, vec![effect.clone()],
+            );
+            let schema = json!({"categories":["permanent"],"types_any":["land"],
+                "up_to":2,"zones":["battlefield"]});
+            prog.abilities[0].target_schema = Some(schema.clone());
+            let ctx = LoweringContext::new(&rec,&prog,6)
+                .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let groups = crate::lowering::targets::lower_target_groups(&ctx, &schema).unwrap();
+            let op = lower_instruction_with_groups(&ctx,&effect,&[],&groups,&mut vec![]).unwrap();
+            let expected = Operation::DestroyTargets {
+                targets: vec![], announced_target_count: true, regeneration: RegenerationPolicy::Allowed,
+            };
+            if paid {
+                assert!(matches!(op, Operation::OfferOptionalManaPayment {
+                    payer: RecipientRef::Controller, then_body, else_body, price,
+                } if then_body == [expected] && else_body.is_empty() && price.generic == 2
+                    && price.colored == [0,0,0,1,0,0]));
+            } else {
+                assert_eq!(op, expected);
+            }
+            let mut wrong = destroy.clone();
+            wrong["maximum_targets"] = json!(1);
+            assert!(lower_destroy_targets(&ctx, as_map(&wrong), &[], &mut vec![]).is_err());
+        }
+    }
+
+    #[test]
     fn destroy_targets_accepts_single_and_multi_and_rejects_dynamic_x() {
         let (rec, prog) = make_ctx_data("resolve", "stack", vec![], None, vec![]);
         let base = LoweringContext::new(&rec, &prog, 6);
@@ -948,6 +1109,38 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn attached_destruction_requires_controller_curses_on_entry() {
+        let value = json!({
+            "op":"destroy_all", "source":"$source",
+            "set":{"schema_version":1, "scope":"curses_on_actor",
+                   "selection_kind":"attached_permanent_destruction", "target_ref":null}
+        });
+        let (rec, prog) = make_ctx_data(
+            "permanent.enter.self", "battlefield",
+            vec!["permanent.destroy.attached_set", "permanent.destroy.fixed_set",
+                 "trigger.event.normalized_zone_change"], None, vec![value.clone()],
+        );
+        let lower = |version, payload: &Value| {
+            let ctx = LoweringContext::new(&rec, &prog, version)
+                .for_ability(&prog.abilities[0]).unwrap();
+            lower_destroy_all_source_incarnation(&ctx, as_map(payload), &[], &mut Vec::new())
+        };
+        assert!(matches!(lower(6, &value).unwrap(), Operation::DestructionBatch {
+            batch: DestructionBatch { recipients: RecipientRef::CursesAttachedToController,
+                                      regeneration: RegenerationPolicy::Allowed }
+        }));
+        assert!(lower(5, &value).is_err());
+        for (key, changed) in [
+            ("scope", json!("auras_on_actor")), ("target_ref", json!("$target.0")),
+            ("schema_version", json!(2)), ("unknown", json!(true)),
+        ] {
+            let mut bad = value.clone();
+            bad["set"][key] = changed;
+            assert!(lower(6, &bad).is_err());
+        }
     }
 
     #[test]

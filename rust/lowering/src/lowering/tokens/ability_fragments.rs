@@ -338,6 +338,22 @@ pub(crate) fn lower_token_ability_fragment(
             .map(TokenFragmentOutcome::Ability),
         "toxic" => lower_token_toxic(schema_version, token_id, fragment_index, value)
             .map(TokenFragmentOutcome::Ability),
+        "declaration_requirement" => {
+            require_v6_token_ability(schema_version, kind)?;
+            if value != &serde_json::json!({
+                "declaration":"attack","kind":"attack_each_combat",
+                "template_id":"intrinsic-attack-each-combat-if-able-v1"
+            }) {
+                return Err(LoweringError::native("unsupported token declaration requirement"));
+            }
+            let mut modifier = empty_self_continuous();
+            modifier.declaration_rules.push(DeclarationRestriction::AttackEachCombatIfAble);
+            modifier.validate(schema_version).map_err(|e| LoweringError::native(e.to_string()))?;
+            Ok(TokenFragmentOutcome::Ability(wrap_ability(
+                token_id, &format!("declaration:{fragment_index}"),
+                AbilityKind::QualifiedContinuous { modifier },
+            )))
+        }
         "declaration_restriction" => {
             lower_token_declaration_restriction(schema_version, token_id, fragment_index, value)
                 .map(TokenFragmentOutcome::Ability)
@@ -568,7 +584,29 @@ pub(crate) fn lower_token_declaration_restriction(
         && obj.get("opposing").is_some_and(is_empty_predicate_map)
         && obj.get("subject").is_some_and(is_empty_predicate_map);
 
-    let restriction_tag = match (
+    if template_id == "intrinsic-block-only-keyword-v1"
+        && obj.len() == 12 && mode == "prohibit" && scope == "self"
+        && single_block && count == 0 && applies_when_condition && !includes_planeswalkers
+        && obj.get("condition").is_some_and(Value::is_null)
+        && obj.get("option_relation").is_some_and(Value::is_null)
+        && obj.get("matching").is_some_and(is_empty_predicate_map)
+        && obj.get("subject").is_some_and(is_empty_predicate_map)
+        && let Some(mut opposing) = obj.get("opposing").cloned()
+        && opposing.get("keywords_none") == Some(&serde_json::json!(["Flying"]))
+    {
+        opposing["keywords_none"] = serde_json::json!([]);
+        if !is_empty_predicate_map(&opposing) {
+            return Err(LoweringError::native("extra token blocker restriction filters"));
+        }
+        let mut allow = battlefield_creature_predicate();
+        allow.keywords_all.push(Keyword::Flying);
+        let mut modifier = empty_self_continuous();
+        modifier.declaration_rules.push(DeclarationRestriction::BlockOnly { allow });
+        modifier.validate(schema_version).map_err(|e| LoweringError::native(e.to_string()))?;
+        return Ok(wrap_ability(token_id, &format!("declaration:{fragment_index}"),
+            AbilityKind::QualifiedContinuous { modifier }));
+    }
+    let restriction = match (
         template_id,
         mode,
         scope,
@@ -579,10 +617,47 @@ pub(crate) fn lower_token_declaration_restriction(
         unconditional_empty,
     ) {
         ("intrinsic-block-prohibition-v1", "prohibit", "self", true, 0, true, false, true) => {
-            "cant_block"
+            lower_declaration_restriction(&Value::String("cant_block".into()), schema_version)?
         }
         ("intrinsic-unblockable-v1", "prohibit", "source_option", true, 0, true, false, true) => {
-            "unblockable"
+            lower_declaration_restriction(&Value::String("unblockable".into()), schema_version)?
+        }
+        ("intrinsic-block-filter-prohibition-v1", "prohibit", "self", true, 0, true, false, false)
+        | ("intrinsic-blocker-filter-evasion-v1", "prohibit", "source_option", true, 0, true, false, false) => {
+            has_exact_keys(value, &[
+                "template_id", "mode", "scope", "declarations", "count", "applies_when_condition",
+                "includes_planeswalkers", "condition", "option_relation", "matching", "opposing", "subject",
+            ], "token block filter")?;
+            let (filtered, other) = if scope == "self" {
+                ("opposing", "subject")
+            } else {
+                ("subject", "opposing")
+            };
+            let mut predicate_map = obj[filtered].clone();
+            let invalid = || LoweringError::native("token block filter requires one excluded subtype only");
+            let excluded = predicate_map.get_mut("subtypes_none").ok_or_else(invalid)?.take();
+            let [Value::String(subtype)] = excluded.as_array().ok_or_else(invalid)?.as_slice()
+            else { return Err(invalid()); };
+            predicate_map["subtypes_none"] = Value::Array(Vec::new());
+            if !obj["condition"].is_null() || !obj["option_relation"].is_null()
+                || !is_empty_predicate_map(&obj["matching"])
+                || !is_empty_predicate_map(&obj[other])
+                || !is_empty_predicate_map(&predicate_map)
+                || subtype.is_empty() || !subtype.bytes().all(|c| c.is_ascii_alphabetic())
+            {
+                return Err(invalid());
+            }
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                subtypes_none: vec![subtype.to_ascii_lowercase()],
+                ..ObjectPredicate::default()
+            };
+            if scope == "self" {
+                DeclarationRestriction::CantBlockMatching { predicate }
+            } else {
+                DeclarationRestriction::CantBeBlockedBy { predicate }
+            }
         }
         _ => {
             return Err(LoweringError::native(format!(
@@ -591,8 +666,6 @@ pub(crate) fn lower_token_declaration_restriction(
         }
     };
 
-    let restriction: DeclarationRestriction =
-        lower_declaration_restriction(&Value::String(restriction_tag.to_string()), schema_version)?;
     let mut modifier = empty_self_continuous();
     modifier.declaration_rules.push(restriction);
     modifier
@@ -1955,6 +2028,20 @@ mod tests {
     }
 
     #[test]
+    fn token_attack_requirement_preserves_every_combat_and_rejects_extra_filters() {
+        let mut frag = json!({"kind":"declaration_requirement","value":{
+            "declaration":"attack","kind":"attack_each_combat",
+            "template_id":"intrinsic-attack-each-combat-if-able-v1"
+        }});
+        let lower = |raw: &Value| lower_token_ability_fragment(6,"token:ab1:0",0,&[],raw);
+        assert!(matches!(lower(&frag), Ok(TokenFragmentOutcome::Ability(AbilityDefinition {
+            kind: AbilityKind::QualifiedContinuous { modifier }, ..
+        })) if modifier.declaration_rules == [DeclarationRestriction::AttackEachCombatIfAble]));
+        frag["value"]["condition"] = json!("this_turn");
+        assert!(lower(&frag).is_err());
+    }
+
+    #[test]
     fn declaration_restriction_lowers_cant_block_and_unblockable_and_rejects_filter() {
         let empty_pred = json!({
             "additional_stats": [],
@@ -1992,6 +2079,36 @@ mod tests {
                 "template_id": "intrinsic-block-prohibition-v1"
             }
         });
+        for (template, scope, filtered) in [
+            ("intrinsic-block-filter-prohibition-v1", "self", "opposing"),
+            ("intrinsic-blocker-filter-evasion-v1", "source_option", "subject"),
+        ] {
+            let mut fragment = cant_block.clone();
+            let value = &mut fragment["value"];
+            value["template_id"] = json!(template);
+            value["scope"] = json!(scope);
+            value[filtered]["subtypes_none"] = json!(["Spirit"]);
+            let ab = lower_token_declaration_restriction(6, "token:ab1:0", 0, value).unwrap();
+            let AbilityKind::QualifiedContinuous { modifier } = ab.kind else { panic!() };
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                subtypes_none: vec!["spirit".into()],
+                ..Default::default()
+            };
+            let expected = if scope == "self" {
+                DeclarationRestriction::CantBlockMatching { predicate }
+            } else {
+                DeclarationRestriction::CantBeBlockedBy { predicate }
+            };
+            assert_eq!(modifier.declaration_rules, vec![expected]);
+            assert!(lower_token_declaration_restriction(5, "token:ab1:0", 0, value).is_err());
+            value[filtered]["colors_any"] = json!(["G"]);
+            assert!(lower_token_declaration_restriction(6, "token:ab1:0", 0, value).is_err());
+            value[filtered]["colors_any"] = json!([]);
+            value["scope"] = json!(if scope == "self" { "source_option" } else { "self" });
+            assert!(lower_token_declaration_restriction(6, "token:ab1:0", 0, value).is_err());
+        }
         let outcome = lower_token_ability_fragment(6, "token:ab1:0", 0, &[], &cant_block).unwrap();
         match outcome {
             TokenFragmentOutcome::Ability(AbilityDefinition {
@@ -2024,6 +2141,15 @@ mod tests {
             }
         });
         assert!(lower_token_ability_fragment(6, "token:ab1:0", 0, &[], &bad).is_err());
+        let mut only = bad.clone();
+        only["value"]["opposing"]["keywords_none"] = json!(["Flying"]);
+        let ability = lower_token_declaration_restriction(6, "token:ab1:0", 0, &only["value"]).unwrap();
+        assert!(matches!(ability.kind, AbilityKind::QualifiedContinuous { modifier }
+            if matches!(modifier.declaration_rules.as_slice(), [DeclarationRestriction::BlockOnly { allow }]
+                if allow.keywords_all == [Keyword::Flying] && allow.types_all == [CardType::Creature])));
+        assert!(lower_token_declaration_restriction(5, "token:ab1:0", 0, &only["value"]).is_err());
+        only["value"]["opposing"]["types_any"] = json!(["artifact"]);
+        assert!(lower_token_declaration_restriction(6, "token:ab1:0", 0, &only["value"]).is_err());
     }
 
     #[test]

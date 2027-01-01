@@ -121,6 +121,7 @@ pub(super) fn project_decision(
                     ZoneChoiceKind::EntryOptionalCounters { .. } => {
                         "Choose how the permanent enters"
                     }
+                    ZoneChoiceKind::EntryKeywordCounter { .. } => "Choose a keyword counter",
                     ZoneChoiceKind::EntryRiot { .. } => "Choose how the permanent enters",
                     ZoneChoiceKind::EntryTribute { .. } => "Choose whether to pay tribute",
                     ZoneChoiceKind::EntryReadAhead { .. } => "Choose a starting chapter",
@@ -129,6 +130,7 @@ pub(super) fn project_decision(
                     ZoneChoiceKind::EntryCreatureType { .. } => "Choose a creature type",
                     ZoneChoiceKind::EntryPlayer { .. } => "Choose a player",
                     ZoneChoiceKind::EntryOpponent { .. } => "Choose an opponent",
+                    ZoneChoiceKind::EntryLandSacrifice { .. } => "Choose a land to sacrifice",
                     ZoneChoiceKind::RevealFromHand { .. } => "Reveal a card from your hand",
                     ZoneChoiceKind::CommanderDestination => "Choose a destination",
                 };

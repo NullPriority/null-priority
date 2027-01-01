@@ -91,6 +91,8 @@ pub(crate) struct FollowupDrawMove {
     actor: SeatId,
     total: u32,
     drawn_so_far: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    power_source: Option<ObjectRef>,
     then_put_hand_max: Option<u16>,
     continuation: ZoneContinuation,
 }
@@ -132,6 +134,7 @@ fn ordered_seats(state: &State, entry: &StackEntry, players: RecipientRef) -> Re
             }
         }
         RecipientRef::AllPlayers => Ok(apnap),
+        RecipientRef::Opponents => Ok(apnap.into_iter().filter(|seat| *seat != entry.object.controller).collect()),
         _ => Err(invalid_state(
             "committed sacrifice requires `$controller` or `all` players",
         )),
@@ -148,6 +151,9 @@ fn matches_sacrifice_domain(
     match domain {
         SacrificeDomain::Permanents => true,
         SacrificeDomain::OtherPermanents => entry.object.source != Some(reference),
+        SacrificeDomain::OtherCreatures => {
+            entry.object.source.is_some_and(|source| source != reference) && facts.has_type(CardType::Creature)
+        }
         SacrificeDomain::ArtifactCreatureLand => {
             facts.has_type(CardType::Artifact)
                 || facts.has_type(CardType::Creature)
@@ -195,10 +201,7 @@ fn eligible_for_sacrifice(
     seat: SeatId,
 ) -> Result<Vec<ObjectRef>, Error> {
     let mut eligible = Vec::new();
-    for &id in state.objects_in(seat, Zone::Battlefield) {
-        let card = state.card(id).ok_or_else(|| {
-            invalid_state("committed sacrifice battlefield index names an unknown object")
-        })?;
+    for card in state.battlefield() {
         if card.zone != Zone::Battlefield || card.phased_out {
             continue;
         }
@@ -206,15 +209,17 @@ fn eligible_for_sacrifice(
         let Some(facts) = layers::current_characteristics(state, catalog, reference)? else {
             continue;
         };
-        if matches_sacrifice_domain(domain, entry, reference, card.kind.is_token(), &facts) {
+        if facts.controller == seat && matches_sacrifice_domain(domain, entry, reference, card.kind.is_token(), &facts) {
             eligible.push(reference);
         }
     }
     Ok(eligible)
 }
 
-fn sacrifice_bounds(any_number: bool, eligible_len: usize) -> (usize, usize) {
-    if any_number {
+fn sacrifice_bounds(spec: &CommittedSacrificeSpec, eligible_len: usize) -> (usize, usize) {
+    if matches!(spec.followup, SacrificeFollowup::PowerLifeDraw { optional: true }) {
+        (0, eligible_len.min(1))
+    } else if spec.any_number {
         (0, eligible_len)
     } else {
         let mandatory = eligible_len.min(1);
@@ -410,6 +415,7 @@ fn run_draws(
     actor: SeatId,
     total: u32,
     mut drawn_so_far: u32,
+    power_source: Option<ObjectRef>,
     then_put_hand_max: Option<u16>,
     mut resumed: Option<DrawProgress>,
 ) -> Result<SacrificeStep, Error> {
@@ -430,6 +436,7 @@ fn run_draws(
                         actor,
                         total,
                         drawn_so_far,
+                        power_source,
                         then_put_hand_max,
                         continuation,
                     }),
@@ -440,7 +447,7 @@ fn run_draws(
             .map_err(|error| effect_error(entry, error))?
         {
             DrawResult::Empty => break,
-            DrawResult::Drawn { .. } | DrawResult::Replaced { .. } => {
+            DrawResult::Drawn { .. } | DrawResult::Replaced { .. } | DrawResult::ExiledForTurn => {
                 drawn_so_far += 1;
             }
         }
@@ -498,6 +505,23 @@ fn start_followup_choice(
     ))
 }
 
+fn sacrificed_power(state: &State, entry: &StackEntry, object: ObjectRef) -> Result<u32, Error> {
+    let receipt = events::departure(state, object)
+        .ok_or_else(|| invalid_state("power result lacks its committed departure"))?;
+    let facts = receipt.effective()
+        .ok_or_else(|| invalid_state("power result lacks prior characteristics"))?;
+    if receipt.before.origin != Zone::Battlefield || facts.controller != entry.object.controller
+        || !facts.has_type(CardType::Creature) || entry.object.source == Some(object)
+        || !matches!(events::event_at(state, receipt.event), Some(row)
+            if row.cause == super::cause(entry)
+                && matches!(&row.kind, EventKind::ZoneChanged { details: Some(details), .. } if details.sacrificed))
+    {
+        return Err(invalid_state("power result requires another creature sacrificed by this effect"));
+    }
+    let power = facts.power.ok_or_else(|| invalid_state("sacrificed creature lacks power"))?;
+    Ok(power.max(0) as u32)
+}
+
 fn dispatch_followup(
     state: &mut State,
     catalog: &Catalog,
@@ -510,6 +534,12 @@ fn dispatch_followup(
 ) -> Result<SacrificeStep, Error> {
     let controller = entry.object.controller;
     match spec.followup {
+        SacrificeFollowup::PowerLifeDraw { .. } | SacrificeFollowup::TokenPerSacrifice { .. } => {
+            if any_sacrificed {
+                return Err(invalid_state("sacrifice result lost its committed objects"));
+            }
+            Ok(SacrificeStep::Complete(false))
+        }
         SacrificeFollowup::Draw { per_sacrifice } => {
             let total = controller_sacrificed
                 .checked_mul(u32::from(per_sacrifice))
@@ -517,7 +547,7 @@ fn dispatch_followup(
             if total == 0 {
                 return Ok(SacrificeStep::Complete(any_sacrificed));
             }
-            run_draws(state, catalog, entry, path, controller, total, 0, None, None)
+            run_draws(state, catalog, entry, path, controller, total, 0, None, None, None)
         }
         SacrificeFollowup::GainLife { per_sacrifice } => {
             let amount = controller_sacrificed
@@ -672,6 +702,7 @@ fn dispatch_followup(
                 controller,
                 1,
                 0,
+                None,
                 Some(maximum),
                 None,
             )
@@ -768,7 +799,7 @@ impl SacrificeChoice {
             }
             let eligible =
                 eligible_for_sacrifice(state, catalog, entry, self.spec.domain, record.seat)?;
-            let (min, max) = sacrifice_bounds(self.spec.any_number, eligible.len());
+            let (min, max) = sacrifice_bounds(&self.spec, eligible.len());
             if !(min..=max).contains(&record.selected.len()) {
                 return Err(invalid_state(
                     "committed sacrifice recorded an out-of-bounds choice count",
@@ -826,7 +857,10 @@ impl SacrificeChoice {
                     .map_err(|error| effect_error(entry, error))?;
                 proposals.push(proposal);
                 owners.push(record.seat);
-                demands.insert(object, DepartureDemand::default());
+                demands.insert(object, DepartureDemand {
+                    effective: matches!(self.spec.followup, SacrificeFollowup::PowerLifeDraw { .. }),
+                    ..DepartureDemand::default()
+                });
             }
         }
         let options = ZoneOptions {
@@ -872,9 +906,31 @@ impl SacrificeChoice {
                 ));
             }
         };
-        let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+        let arrivals = events::commit_effect_sacrifices(state, catalog, draft, demands)
             .map_err(|error| effect_error(entry, error))?;
         let controller = entry.object.controller;
+        match &self.spec.followup {
+            SacrificeFollowup::PowerLifeDraw { .. } => {
+                let [arrival] = arrivals.as_slice() else {
+                    return Err(invalid_state("power result requires one committed sacrifice"));
+                };
+                let amount = sacrificed_power(state, entry, arrival.previous)?;
+                if amount == 0 {
+                    return Ok(SacrificeStep::Complete(true));
+                }
+                let source = super::bindings::source_facts(state, catalog, entry)?;
+                events::apply_life_gain(state, catalog, controller, amount, source)
+                    .map_err(|error| effect_error(entry, error))?;
+                return run_draws(state, catalog, entry, self.path, controller, amount, 0,
+                    Some(arrival.previous), None, None);
+            }
+            SacrificeFollowup::TokenPerSacrifice { token } => {
+                let count = u32::try_from(arrivals.len()).map_err(|_| invalid_state("sacrifice count exceeds u32"))?;
+                super::create_token_for(state, catalog, entry, token, count, None, false, false, None)?;
+                return Ok(SacrificeStep::Complete(count > 0));
+            }
+            _ => {}
+        }
         let mut controller_arrivals = Vec::new();
         for arrival in &arrivals {
             if let Some(pos) = proposal_owners
@@ -1000,7 +1056,7 @@ impl CommittedSacrificePending {
                 r.validate(state, catalog, entry)?;
                 let offered =
                     eligible_for_sacrifice(state, catalog, entry, r.spec.domain, r.active)?;
-                let (min, max) = sacrifice_bounds(r.spec.any_number, offered.len());
+                let (min, max) = sacrifice_bounds(&r.spec, offered.len());
                 slot_for_objects(offered, min, max)
             }
             Self::AwaitingSacrificeMove(r) => scheduler::zone_choice_slot(r.continuation.choice()),
@@ -1095,6 +1151,18 @@ impl CommittedSacrificePending {
                         "committed sacrifice draw move lost its stack entry",
                     ));
                 }
+                let Operation::CommittedSacrifice { spec } = path::operation_at(catalog, entry, &r.path)? else {
+                    return Err(invalid_state("sacrifice draw lost its authored instruction"));
+                };
+                if r.actor != entry.object.controller || r.drawn_so_far >= r.total {
+                    return Err(invalid_state("sacrifice draw actor or cursor changed"));
+                }
+                match (&spec.followup, r.power_source) {
+                    (SacrificeFollowup::PowerLifeDraw { .. }, Some(object))
+                        if r.then_put_hand_max.is_none() && r.total == sacrificed_power(state, entry, object)? => {}
+                    (SacrificeFollowup::Draw { .. } | SacrificeFollowup::DrawThenPutHandCards { .. }, None) => {}
+                    _ => return Err(invalid_state("sacrifice draw has a mismatched committed result")),
+                }
                 events::validate_draw_continuation(
                     state,
                     catalog,
@@ -1145,7 +1213,7 @@ impl CommittedSacrificePending {
                 r.validate(state, catalog, entry)?;
                 let offered =
                     eligible_for_sacrifice(state, catalog, entry, r.spec.domain, r.active)?;
-                let (min, max) = sacrifice_bounds(r.spec.any_number, offered.len());
+                let (min, max) = sacrifice_bounds(&r.spec, offered.len());
                 let selected = replies::decode_selection_cards(selection, &offered, min, max)?;
                 r.chosen.push(SacrificeSeatChoice {
                     seat: r.active,
@@ -1264,6 +1332,7 @@ impl CommittedSacrificePending {
                     r.actor,
                     r.total,
                     r.drawn_so_far,
+                    r.power_source,
                     r.then_put_hand_max,
                     Some(DrawProgress::Zone(progress)),
                 )
@@ -1638,6 +1707,69 @@ mod tests {
                 .unwrap();
         }
         state
+    }
+
+    #[test]
+    fn other_creature_result_reads_departure_power_and_honors_decline() {
+        let id = "81000000-0000-0000-0000-000000000091";
+        let ability_id = format!("{id}:etb");
+        let a = SeatId(0);
+        for optional in [false, true] {
+            let spec = CommittedSacrificeSpec {
+                players: RecipientRef::Controller, domain: SacrificeDomain::OtherCreatures, any_number: false,
+                followup: SacrificeFollowup::PowerLifeDraw { optional },
+            };
+            let ability = triggered_ability(&ability_id, TriggerEvent::SelfEnteredBattlefield, vec![], spec);
+            let catalog = fixture_catalog_v6(vec![
+                card_def(id, "Creature fixture", vec![CardType::Creature], vec![], false, 2, vec![ability])
+            ]).unwrap();
+            let card = |zone| FixtureCard {
+                definition: id.into(), owner: a, controller: a, zone, tapped: false, commander: false,
+            };
+            let mut state = base_state(&catalog, vec![
+                card(Zone::Battlefield), card(Zone::Battlefield), card(Zone::Library), card(Zone::Library),
+            ]);
+            let source = state.card(state.objects_in(a, Zone::Battlefield)[0]).unwrap().reference();
+            let other = state.card(state.objects_in(a, Zone::Battlefield)[1]).unwrap().reference();
+            let mut entry = make_entry(id, &ability_id, a, Some(source), vec![]);
+            entry.object.kind = StackKind::TriggeredAbility;
+            let SacrificeStep::Pending(request) =
+                begin(&mut state, &catalog, &entry, InstructionPath::flat(0).unwrap()).unwrap()
+            else { panic!("expected sacrifice offer") };
+            let slot = request.slot(&state, &catalog, &entry).unwrap();
+            assert_eq!((slot.min, slot.max, slot.options.len()), (if optional { 0 } else { 1 }, 1, 1));
+            assert!(reply(request.clone(), &mut state, &catalog, &entry, a, &[source]).is_err());
+            if optional {
+                let mut declined = state.clone();
+                assert!(matches!(reply(request.clone(), &mut declined, &catalog, &entry, a, &[]),
+                    Ok(SacrificeStep::Complete(false))));
+                assert_eq!(declined, state);
+            } else {
+                assert!(reply(request.clone(), &mut state, &catalog, &entry, a, &[]).is_err());
+            }
+            let before = state.player(a).unwrap().life;
+            assert!(matches!(reply(request, &mut state, &catalog, &entry, a, &[other]),
+                Ok(SacrificeStep::Complete(true))));
+            assert_eq!(state.player(a).unwrap().life, before + 2);
+            assert_eq!(state.objects_in(a, Zone::Hand).len(), 2);
+            assert!(state.object(source).is_ok());
+        }
+    }
+
+    #[test]
+    fn committed_token_requires_one_creature_from_each_opponent() {
+        let mut spec = CommittedSacrificeSpec {
+            players: RecipientRef::Opponents, domain: SacrificeDomain::Creatures, any_number: false,
+            followup: SacrificeFollowup::TokenPerSacrifice { token: "fixture-token".into() },
+        };
+        spec.validate().unwrap();
+        let op = Operation::CommittedSacrifice { spec: spec.clone() };
+        assert_eq!(op.token_definition().map(String::as_str), Some("fixture-token"));
+        spec.players = RecipientRef::AllPlayers;
+        assert!(spec.validate().is_err());
+        spec.players = RecipientRef::Opponents;
+        spec.domain = SacrificeDomain::Permanents;
+        assert!(spec.validate().is_err());
     }
 
     #[test]

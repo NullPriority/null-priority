@@ -311,7 +311,14 @@ fn validate_resolving(
             .iter()
             .find(|entry| {
                 entry.id == target
-                    && matches!(entry.object.kind, crate::game::scheduler::StackKind::Spell)
+                    && (matches!(entry.object.kind, crate::game::scheduler::StackKind::Spell)
+                        || (catalog.schema_version() >= 6
+                            && top.targets_checked && top.instruction == 0 && !request.hybrid_wb
+                            && top.object.kind == crate::game::scheduler::StackKind::ActivatedAbility
+                            && top.object.targets == [Target::Stack { stack: target }]
+                            && top.object.program.ability.as_deref()
+                                .and_then(|id| catalog.ability(id))
+                                .and_then(|ab| ab.hand_counter_price()) == Some(request.price)))
             })
             .map(|entry| entry.object.controller)
     } else if top.object.controller == request.payer {
@@ -399,6 +406,13 @@ fn operation_matches_optional_mana(
     request: &ResolutionManaRequest,
 ) -> Result<bool, Error> {
     match operation {
+        Operation::ChooseCardsApnap {selection} if selection.validate().is_ok() => {
+            Ok(matches!(selection.action,
+                crate::game::artifacts::private_selection::ApnapAction::SacrificeUnlessPay {generic}
+                    if generic == request.price.generic && request.price.colored == [0;6]
+                        && request.payer != top.object.controller && !request.hybrid_wb
+                        && request.target_spell.is_none()))
+        }
         Operation::OfferOptionalManaPayment {
             payer,
             price,

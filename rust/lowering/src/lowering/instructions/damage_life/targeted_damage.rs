@@ -46,7 +46,7 @@ pub(crate) fn require_announced_x(ctx: &LoweringContext<'_>) -> LoweringResult<(
     }
 }
 
-fn lower_context_player_damage_amount(
+pub(super) fn lower_context_player_damage_amount(
     ctx: &LoweringContext<'_>,
     amount_val: &Value,
 ) -> LoweringResult<AmountExpr> {
@@ -448,6 +448,24 @@ pub(crate) fn lower_damage_w9(
         });
     }
 
+    if target_ref == "$context.player"
+        && ctx.current_ability.is_some_and(|ability| ability.event == "ability.nonmana.activated")
+    {
+        let ability = require_ability(ctx)?;
+        if ctx.schema_version < 6 || !targets.is_empty() || ability.active_zone != "battlefield"
+            || !has_all_caps(ctx, &[
+                "trigger.event.opponent_public_permanent_nonmana_activation_damage",
+                "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+            ])
+        {
+            return Err(err("activation damage requires its battlefield observer"));
+        }
+        return Ok(Operation::DamageTo {
+            amount: as_positive_u32(amount_val).filter(|&n| n <= 2)
+                .ok_or_else(|| err("unsupported activation damage amount"))?,
+            recipient: RecipientRef::ContextPlayer,
+        });
+    }
     if target_ref == "$context.player" {
         if ctx.schema_version < 6 || !targets.is_empty() {
             return Err(err(
@@ -455,6 +473,25 @@ pub(crate) fn lower_damage_w9(
             ));
         }
         let ability = require_ability(ctx)?;
+        if ability.event == "land.tapped_for_mana" {
+            // TapChanged carries the pre-tap controller, even if the land leaves play.
+            if ability.active_zone != "battlefield"
+                || !ability.has_coverage("current_ability_fragment_required")
+                || ability.target_schema.as_ref().is_some_and(|v| !v.is_null())
+                || !has_all_caps(ctx, &[
+                    "damage.amount.positive",
+                    "damage.result.player_life",
+                    "damage.source.stack_current_or_lki",
+                    "resolution.event_player.fixed_damage",
+                    "resolution.event_player.fixed_result",
+                ])
+            {
+                return Err(err("land mana damage requires fixed event-player damage capabilities"));
+            }
+            let amount = as_positive_u32(amount_val)
+                .ok_or_else(|| err("land mana damage requires a positive fixed amount"))?;
+            return Ok(Operation::DamageTo { amount, recipient: RecipientRef::ContextPlayer });
+        }
         if !matches!(
             ability.event.as_str(),
             "step.begin" | "spell.cast" | "card.drawn"
@@ -503,6 +540,26 @@ pub(crate) fn lower_damage_w9(
         return Err(err(
             "targeted damage requires `$target.0` and one target slot",
         ));
+    }
+    // A paid hand discard leaves the activated source in a different zone.
+    // The channel catalog verifies the full cost and the stack preserves source LKI.
+    if ctx.schema_version >= 6
+        && matches!(targets, [TargetRequirement::Creature])
+        && !ctx.has_capability("state_query.permanent.public_state_predicate")
+        && has_all_caps(ctx, &[
+            "activation.source_zone_change.fixed",
+            "damage.source.stack_current_or_lki",
+            "target.revalidate_resolution",
+            "damage.amount.positive",
+        ])
+        && let Some(ab) = ctx.current_ability
+        && ab.event == "activate"
+        && ab.active_zone == "hand"
+        && ab.cost_schema.as_ref().and_then(|cost| cost.get("discard_source"))
+            .and_then(Value::as_bool) == Some(true)
+        && let Some(amount) = as_positive_u32(amount_val)
+    {
+        return Ok(Operation::Damage { amount, target: 0 });
     }
     if !is_admitted_targeted_damage_source_w9(ctx) {
         return Err(err(
@@ -633,6 +690,30 @@ mod tests {
     }
 
     #[test]
+    fn hand_discard_damage_requires_payment_and_lki() {
+        let mut ability = ability_with("activate", "hand", &[
+            "activation.source_zone_change.fixed", "damage.source.stack_current_or_lki",
+            "target.revalidate_resolution", "damage.amount.positive",
+        ], &[]);
+        ability.cost_schema = Some(json!({"discard_source": true}));
+        let lower = |ab: &AbilityIR, version, target| run(
+            version, ab, json!({
+                "op": "damage", "source": "$source", "target": "$target.0", "amount": 2
+            }), &[target], lower_damage_w9,
+        );
+        let op = lower(&ability, 6, TargetRequirement::Creature).unwrap();
+        assert_eq!(op, Operation::Damage { amount: 2, target: 0 });
+        assert_eq!(serde_json::from_value::<Operation>(serde_json::to_value(&op).unwrap()).unwrap(), op);
+        assert!(lower(&ability, 5, TargetRequirement::Creature).is_err());
+        assert!(lower(&ability, 6, TargetRequirement::Player).is_err());
+        ability.cost_schema = Some(json!({"discard_source": false}));
+        assert!(lower(&ability, 6, TargetRequirement::Creature).is_err());
+        ability.cost_schema = Some(json!({"discard_source": true}));
+        ability.capability_dependencies.retain(|cap| cap != "damage.source.stack_current_or_lki");
+        assert!(lower(&ability, 6, TargetRequirement::Creature).is_err());
+    }
+
+    #[test]
     fn admits_v6_battlefield_damage_events_and_rejects_missing_cap_or_unadmitted_event() {
         let ab_dmg_rx = ability_with(
             "damage.received",
@@ -698,6 +779,27 @@ mod tests {
         )
         .expect_err("V5 damage.received must fail closed");
         assert!(err_v5.message.contains("admitted source ability"));
+    }
+
+    #[test]
+    fn mana_land_damage_requires_fixed_amount_and_event_player_capabilities() {
+        let caps = [
+            "damage.amount.positive",
+            "damage.result.player_life",
+            "damage.source.stack_current_or_lki",
+            "resolution.event_player.fixed_damage",
+            "resolution.event_player.fixed_result",
+        ];
+        let make = |caps: &[&str]| ability_with(
+            "land.tapped_for_mana", "battlefield", caps, &["current_ability_fragment_required"]
+        );
+        let ability = make(&caps);
+        let mut damage = json!({"op":"damage","target":"$context.player","amount":1,"source":"$source"});
+        assert!(matches!(run(6, &ability, damage.clone(), &[], lower_damage_w9),
+            Ok(Operation::DamageTo { amount: 1, recipient: RecipientRef::ContextPlayer })));
+        assert!(run(6, &make(&caps[..4]), damage.clone(), &[], lower_damage_w9).is_err());
+        damage["amount"] = json!(true);
+        assert!(run(6, &ability, damage, &[], lower_damage_w9).is_err());
     }
 
     #[test]

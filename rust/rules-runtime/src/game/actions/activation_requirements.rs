@@ -173,9 +173,26 @@ pub(super) fn holds(
             return Ok(false);
         }
     }
+    if let Some(minimum) = requirements.minimum_source_power {
+        requirements.validate()?;
+        if source.zone != Zone::Battlefield || source.phased_out {
+            return Ok(false);
+        }
+        let facts = CharacteristicRead::new(state, catalog).current(source.reference())?;
+        return Ok(facts.is_some_and(|facts| {
+            facts.controller == actor && facts.has_type(CardType::Creature)
+                && facts.power.is_some_and(|power| power >= minimum)
+        }));
+    }
     let Some(condition) = &requirements.condition else {
         return Ok(true);
     };
+    if let Some(query) = ActivationRequirements::activation_flyer_query(condition) {
+        use crate::game::layers::{ReadStage, read_quantity_wide};
+        let context = MatchContext { controller: actor, source: Some(source.reference()) };
+        return Ok(read_quantity_wide(state, catalog, query, context, ReadStage::Complete)?
+            .is_some_and(|count| count > 0));
+    }
     public_condition_holds(
         state,
         catalog,
@@ -414,12 +431,33 @@ pub(super) fn attached_activation_rule_blocks(
         is_loyalty_ability,
         is_cycling_ability: false,
     };
+    let opponent_rule = ActivationBanRule {
+        scope: ActivationBanScope::All,
+        controller_relation: ActivationBanControllerRelation::SourceOpponents,
+        subject_relation: ActivationBanSubjectRelation::Query,
+        predicate_types_any: vec![CardType::Artifact, CardType::Creature, CardType::Enchantment],
+        player_restriction: Some(ActivationBanPlayerRestriction::SourceTurnOpponents),
+    };
     for permanent in state.battlefield() {
         let ban_source_ref = permanent.reference();
-        let Some(abilities) = active_source_abilities(&read, ban_source_ref)? else {
+        let active = active_source_abilities(&read, ban_source_ref)?;
+        if active.as_ref().is_some_and(|abilities| abilities.programs.iter().any(|a| matches!(
+            a.kind, AbilityKind::ProhibitOpponentActivationsDuringControllerTurn
+        ))) && activation_ban_blocks(state, catalog, permanent, None, &opponent_rule, &candidate)? {
+            return Ok(true);
+        }
+        let Some(abilities) = active else {
             continue;
         };
         for ability in abilities.programs {
+            if matches!(ability.kind, AbilityKind::ProhibitArtifactActivations) {
+                if source_card.zone == Zone::Battlefield
+                    && read.current(source)?.is_some_and(|facts| facts.has_type(CardType::Artifact))
+                {
+                    return Ok(true);
+                }
+                continue;
+            }
             let AbilityKind::AttachedActivationRule { scope } = &ability.kind else {
                 continue;
             };
@@ -887,10 +925,23 @@ mod tests {
         let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
             make_def(artifact_id, "Fixture Artifact", vec![CardType::Artifact]),
             make_def(creature_id, "Fixture Creature", vec![CardType::Creature]),
-            make_def(ban_id, "Fixture Ban", vec![CardType::Enchantment]),
+            {
+                let mut def = make_def(ban_id, "Fixture Ban", vec![CardType::Enchantment]);
+                def.abilities.push(crate::game::artifacts::fixture_ability(
+                    format!("{ban_id}:static:ban"), AbilityKind::ProhibitOpponentActivationsDuringControllerTurn,
+                    vec![], vec![],
+                ));
+                def
+            },
         ])
         .expect("fixture catalog");
 
+        assert!(attached_activation_rule_blocks(&state, &catalog, artifact, true, false).unwrap());
+        assert!(attached_activation_rule_blocks(&state, &catalog, creature, false, false).unwrap());
+        assert!(!attached_activation_rule_blocks(&state, &catalog, ban_source, false, false).unwrap());
+        state.scheduler.turn.active = SeatId(1);
+        assert!(!attached_activation_rule_blocks(&state, &catalog, artifact, true, false).unwrap());
+        state.scheduler.turn.active = SeatId(0);
         let ban_card = state.object(ban_source).expect("ban card");
         let rule = ActivationBanRule {
             scope: ActivationBanScope::All,
@@ -1064,7 +1115,13 @@ mod tests {
         let loyalty_aura_id = "00000000-0000-0000-0000-000000000105";
         let nonmana_nonloyalty_aura_id = "00000000-0000-0000-0000-000000000106";
 
+        let static_id = "00000000-0000-0000-0000-000000000107";
+        let mut ban = make_perm_def(static_id, "Fixture prohibition", vec![CardType::Artifact]);
+        ban.abilities.push(crate::game::artifacts::fixture_ability(
+            &format!("{static_id}:static:ban"), AbilityKind::ProhibitArtifactActivations, vec![], vec![],
+        ));
         let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            ban,
             make_perm_def(target_id, "Fixture Target", vec![CardType::Creature]),
             make_perm_def(other_id, "Fixture Other", vec![CardType::Creature]),
             make_aura_def(all_aura_id, "All Ban Aura", AttachedActivationScope::All),
@@ -1086,6 +1143,22 @@ mod tests {
         ])
         .expect("fixture catalog");
 
+        let mut state = State::empty(
+            "artifact-activation-rule".into(), 1, SeatId(0), GameConfig::default(),
+            [("p0".into(), 20), ("p1".into(), 20)],
+        ).unwrap();
+        let mut put = |id: &str| state.insert_card(FixtureCard {
+            definition: id.into(), owner: SeatId(0), controller: SeatId(0),
+            zone: Zone::Battlefield, tapped: false, commander: false,
+        }, ObjectKind::Card).unwrap();
+        let source = put(static_id);
+        let creature = put(target_id);
+        for mana in [true, false] {
+            assert!(attached_activation_rule_blocks(&state, &catalog, source, mana, false).unwrap());
+            assert!(!attached_activation_rule_blocks(&state, &catalog, creature, mana, false).unwrap());
+        }
+        state.object_mut(source).unwrap().phased_out = true;
+        assert!(!attached_activation_rule_blocks(&state, &catalog, source, true, false).unwrap());
         let cases = [
             (all_aura_id, true, true, true),
             (nonmana_aura_id, false, true, true),

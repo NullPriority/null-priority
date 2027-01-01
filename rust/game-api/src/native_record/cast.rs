@@ -46,6 +46,8 @@ pub(super) enum CastPath {
     Plot,
     Warp,
     AlternativeFixedMana,
+    WebSlinging,
+    GraveyardDiscard,
     WithoutManaCost,
 }
 
@@ -65,6 +67,8 @@ impl CastPath {
             CastMethod::Plot => Self::Plot,
             CastMethod::Warp => Self::Warp,
             CastMethod::AlternativeFixedMana => Self::AlternativeFixedMana,
+            CastMethod::WebSlinging => Self::WebSlinging,
+            CastMethod::GraveyardDiscard => Self::GraveyardDiscard,
             CastMethod::WithoutManaCost => Self::WithoutManaCost,
         }
     }
@@ -84,6 +88,8 @@ impl CastPath {
             "plot" => Some(Self::Plot),
             "warp" => Some(Self::Warp),
             "alternative_fixed_mana" => Some(Self::AlternativeFixedMana),
+            "web_slinging" => Some(Self::WebSlinging),
+            "graveyard_discard" => Some(Self::GraveyardDiscard),
             "without_mana_cost" => Some(Self::WithoutManaCost),
             _ => None,
         }
@@ -104,12 +110,16 @@ impl CastPath {
             Self::Plot => "plot",
             Self::Warp => "warp",
             Self::AlternativeFixedMana => "alternative_fixed_mana",
+            Self::WebSlinging => "web_slinging",
+            Self::GraveyardDiscard => "graveyard_discard",
             Self::WithoutManaCost => "without_mana_cost",
         }
     }
 
     pub(super) const fn expected_origin(self) -> Option<Zone> {
         match self {
+            Self::WebSlinging => Some(Zone::Hand),
+            Self::GraveyardDiscard => Some(Zone::Graveyard),
             Self::Flashback | Self::Escape => Some(Zone::Graveyard),
             Self::Madness | Self::Foretell | Self::Plot => Some(Zone::Exile),
             Self::Printed
@@ -181,6 +191,10 @@ pub(super) const fn classify_cast_permission(permission: &CastPermission) -> &'s
         CastPermission::CastFromExile { .. } => "cast_from_exile",
         CastPermission::AlternativeFixedMana { .. } => "alternative_fixed_mana",
         CastPermission::AlternateCostWithObjectCost { .. } => "alternate_cost_with_object_cost",
+        CastPermission::FlashIf { .. } => "conditional_flash",
+        CastPermission::GraveyardIf { .. } => "conditional_graveyard",
+        CastPermission::GraveyardAfterDifferentNameDeath => "graveyard_after_different_name_death",
+        CastPermission::GraveyardDiscard { .. } => "graveyard_discard",
         CastPermission::PrintedPublicZones { .. } => "printed_public_zones",
         CastPermission::RestrictedWindow { .. } => "restricted_window",
         CastPermission::Sneak { .. } => "sneak",
@@ -638,6 +652,8 @@ mod tests {
             (CastMethod::Plot, "plot", Some(Zone::Exile)),
             (CastMethod::Warp, "warp", None),
             (CastMethod::AlternativeFixedMana, "alternative_fixed_mana", None),
+            (CastMethod::WebSlinging, "web_slinging", Some(Zone::Hand)),
+            (CastMethod::GraveyardDiscard, "graveyard_discard", Some(Zone::Graveyard)),
             (CastMethod::WithoutManaCost, "without_mana_cost", None),
         ];
         for (method, wire, origin) in cases {

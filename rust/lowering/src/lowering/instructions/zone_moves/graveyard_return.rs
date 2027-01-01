@@ -984,7 +984,10 @@ mod tests {
         let err =
             lower_grant_owned_graveyard_turn_play(&gy_ctx, as_map(&grant_play), &[], &mut derivs)
                 .unwrap_err();
-        assert!(err.message.contains("GrantOwnedGraveyardTurnPlay"));
+        assert_eq!(
+            err.message,
+            "graveyard turn play needs an exact V6 permission, payment and replacement"
+        );
 
         let land_prefix = json!({
             "op": "opponent_land_prefix_to_graveyard",
@@ -1000,7 +1003,7 @@ mod tests {
             &mut derivs,
         )
         .unwrap_err();
-        assert!(err.message.contains("LibraryInstruction"));
+        assert_eq!(err.message, "unsupported land-prefix trigger or reveal boundary");
 
         let cmd_ret = json!({
             "op": "choose_objects",

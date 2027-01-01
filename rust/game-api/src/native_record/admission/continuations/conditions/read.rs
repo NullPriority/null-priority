@@ -334,12 +334,19 @@ fn is_valid_counter_name(value: &str) -> bool {
 /// and counter-name invariants enforced by `rules-runtime::game::events::subscriptions`.
 pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -> io::Result<()> {
     let (quantity, bound) = match condition {
-        InterveningCondition::OpponentHasMoreLands
+        InterveningCondition::EnteringOpponentHadOtherLand
+        | InterveningCondition::EnteringOpponentHasMoreLands
+        | InterveningCondition::OpponentHasMoreLands
         | InterveningCondition::SoulbondOwnEntry
         | InterveningCondition::SoulbondOtherEntry
         | InterveningCondition::EntrantNameAbsent
         | InterveningCondition::EvolveEntrantLarger
+        | InterveningCondition::EntryComparison { .. }
+        | InterveningCondition::ControllerOwnMainPhase
         | InterveningCondition::SourceNotRenowned
+        | InterveningCondition::ControllerHasMoreCardsThanEachOpponent
+        | InterveningCondition::AnyOpponentHasEmptyHand
+        | InterveningCondition::ControllerPutCounterOnCreatureThisTurn
         | InterveningCondition::SourceRenowned
         | InterveningCondition::SourceInZone { .. } => return Ok(()),
         InterveningCondition::SourceHasTypes { types_all, .. } => {
@@ -382,6 +389,8 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
             }
             return Ok(());
         }
+        InterveningCondition::RavenousEntry | InterveningCondition::TributeUnpaid
+        | InterveningCondition::SourceMadnessPaid | InterveningCondition::SourceGiftPromised => return Ok(()),
         InterveningCondition::SourceEntryDeclaredCastCost { instance_ids } => {
             if instance_ids.is_empty() || instance_ids.iter().any(|id| id.is_empty()) {
                 return Err(unsupported(
@@ -454,6 +463,37 @@ pub(crate) fn evaluate_restored_public_condition(
 ) -> io::Result<bool> {
     validate_public_condition(condition)?;
     match condition {
+        // These conditions require live history or per-seat facts absent from this record.
+        PublicCondition::ControllerCompletedDungeon => Err(unsupported(
+            "conditions.public.controller_completed_dungeon",
+        )),
+        PublicCondition::ControllerAttackedWithTwoDistinctCreatures => Err(unsupported(
+            "conditions.public.controller_attacked_with_two_distinct_creatures",
+        )),
+        PublicCondition::OpponentHasLargerHand => Err(unsupported(
+            "conditions.public.opponent_has_larger_hand",
+        )),
+        PublicCondition::AnyLibraryCountAtMost { .. } => Err(unsupported(
+            "conditions.public.any_library_count_at_most",
+        )),
+        PublicCondition::AnyGraveyardCountAtLeast { .. } => Err(unsupported(
+            "conditions.public.any_graveyard_count_at_least",
+        )),
+        PublicCondition::ControllerHasLargestHand => Err(unsupported(
+            "conditions.public.controller_has_largest_hand",
+        )),
+        PublicCondition::ControllerPutPlusOneOnSourceThisTurn => Err(unsupported(
+            "conditions.public.controller_put_plus_one_on_source_this_turn",
+        )),
+        PublicCondition::ControlledSubtypeEnteredThisTurn { .. } => Err(unsupported(
+            "conditions.public.controlled_subtype_entered_this_turn",
+        )),
+        PublicCondition::ControllerLostLifePreviousTurn => Err(unsupported(
+            "conditions.public.controller_lost_life_previous_turn",
+        )),
+        PublicCondition::ControllerPutPlusOneOnCreatureThisTurn => Err(unsupported(
+            "conditions.public.controller_put_plus_one_on_creature_this_turn",
+        )),
         PublicCondition::ControllerCreatedTokenThisTurn => controller_created_token_this_turn
             .ok_or_else(|| unsupported("conditions.public.controller_created_token_this_turn")),
         PublicCondition::SourceCounterAtLeast { counter, minimum } => {
@@ -530,6 +570,8 @@ pub(crate) fn evaluate_restored_public_condition(
                 })?;
             Ok(total >= *minimum)
         }
+        // The legacy continuation reader does not accept renowned state.
+        PublicCondition::SourceRenowned => Err(unsupported("conditions.public.source_renowned")),
         PublicCondition::SourceEnteredThisTurn => {
             let source = card_facts
                 .get(source_id)
@@ -705,11 +747,20 @@ pub(crate) fn evaluate_restored_public_condition(
         PublicCondition::ControllerLargestCreatureTypeGroup { .. } => Err(unsupported(
             "conditions.public.controller_largest_creature_type_group",
         )),
+        PublicCondition::NamedEquipmentOnControlledCreature { .. } => Err(unsupported(
+            "conditions.public.named_equipment_on_controlled_creature",
+        )),
         PublicCondition::ControllerHasOtherNamedCreature { .. } => Err(unsupported(
             "conditions.public.controller_has_other_named_creature",
         )),
+        PublicCondition::AttachedControllerHasOtherCreature { .. } => Err(unsupported(
+            "conditions.public.attached_controller_has_other_creature",
+        )),
         PublicCondition::AttachedCreatureHasGreatestPower => Err(unsupported(
             "conditions.public.attached_creature_has_greatest_power",
+        )),
+        PublicCondition::ControllerLacksRingBearer => Err(unsupported(
+            "conditions.public.controller_lacks_ring_bearer requires an intervening guard",
         )),
         PublicCondition::NoCurrentMonarch => Err(unsupported(
             "conditions.public.no_current_monarch",

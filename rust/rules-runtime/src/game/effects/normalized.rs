@@ -305,12 +305,14 @@ pub(crate) fn prepare_reanimate_targets(
         }
     }
     let zone_options = ZoneOptions {
+        distinct_land_entry: None,
         enters_tapped,
         entry_counters,
         cause: cause(entry),
         library_positions: Vec::new(),
         milled: false,
         enters_transformed: Vec::new(),
+        counterless_stun_return: None,
     };
     Ok((proposals, zone_options))
 }
@@ -369,7 +371,7 @@ pub(crate) fn execute_reanimate_targets(
                         Some(entry.object.controller),
                     )
                         .map_err(|error| effect_error(entry, error))?;
-                    events::commit_counters(state, prepared)
+                    events::commit_counters_recording_types(state, Some(catalog), prepared)
                         .map_err(|error| effect_error(entry, error))?;
                 }
             }

@@ -85,13 +85,48 @@ fn validate_manifest_dread_carrier(
 /// Admits schema v6+, `mode == "top"`, `player == "$controller"`, and no
 /// targets. Routes `mode == "dread"` through [`lower_manifest_dread`] into
 /// [`Operation::ManifestDread`]. Keeps `death_counter_count` and
-/// attachment/aura/counter riders failing closed.
+/// unverified rider combinations closed. Parsed riders still require runtime admission.
 pub(crate) fn lower_manifest(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if ctx.schema_version >= 6 && targets.is_empty()
+        && str_field(map, "op") == Some("manifest_card")
+        && str_field(map, "player") == Some("$controller")
+        && ctx.has_capability("keyword_action.manifest.card")
+    {
+        if exact_keys(map, &["op","mode","player","manifest_attachment_version"])
+            && str_field(map, "mode") == Some("dread")
+            && map["manifest_attachment_version"].as_u64() == Some(1)
+            && ctx.has_capability("keyword_action.manifest_dread")
+            && ctx.has_capability("keyword_action.manifest_dread.attach_equipment")
+            && ctx.current_ability.is_some_and(|ab| ab.event == "permanent.enter.self" && ab.active_zone == "battlefield")
+        {
+            return Ok(Operation::ManifestDreadAttachSource);
+        }
+        if exact_keys(map, &["op","mode","player","manifest_result_counters"])
+            && str_field(map, "mode") == Some("top")
+            && ctx.has_capability("keyword_action.manifest.result_counters")
+            && crate::lowering::context::is_spell_source(ctx)
+            && let Some(rider) = map["manifest_result_counters"].as_object()
+            && exact_keys(rider, &["count","schema_version"]) && rider["schema_version"].as_u64() == Some(1)
+        {
+            use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+            let amount = match rider["count"].as_i64() {
+                Some(n @ (1 | 2)) => AmountExpr::Fixed(n as i32),
+                None if rider["count"] == serde_json::json!({
+                    "kind":"cast_x_effect_amount","schema_version":1,"coefficient":1
+                }) && ctx.has_capability("quantity_expression.declared_effect_amount") => {
+                    super::super::helpers::require_announced_x(ctx)?;
+                    AmountExpr::Captured(BoundAmountRef::AnnouncedX)
+                }
+                _ => return Err(err("unsupported manifest_result_counters amount")),
+            };
+            return Ok(Operation::ManifestTopWithCounters { amount });
+        }
+    }
     if map.contains_key("manifest_aura_version") {
         if map.contains_key("manifest_attachment_version")
             || map.contains_key("manifest_result_counters")
@@ -149,6 +184,24 @@ pub(crate) fn lower_manifest(
                 "manifest_card mode=\"death_counter_count\" is outside the closed Operation::ManifestTop contract (CR 701.34)",
             ));
         }
+        Some(mode @ ("top_two" | "hand")) => {
+            require_exact_keys("manifest_card", map, &["op","mode","player"])?;
+            let ab = ctx.current_ability.ok_or_else(|| err("missing manifest source"))?;
+            if ctx.schema_version < 6 || str_field(map,"op") != Some("manifest_card")
+                || str_field(map,"player") != Some("$controller") || !targets.is_empty()
+                || !ab.has_capability("keyword_action.manifest.card") || ab.effects.len()!=1
+                || ab.effects[0].as_object()!=Some(map) || ab.target_schema.is_some()
+            {
+                return Err(err("invalid private manifest shape"));
+            }
+            return match mode {
+                "hand" if ab.event=="activate" && ab.active_zone=="battlefield"
+                    && ab.has_capability("keyword_action.manifest.current_controller_hand") => Ok(Operation::ManifestHand),
+                "top_two" if ab.event=="resolve" && ab.active_zone=="stack"
+                    && ab.has_capability("keyword_action.manifest.top_two") => Ok(Operation::ManifestTopTwo),
+                _ => Err(err("unverified manifest scope")),
+            };
+        }
         Some("top") => {}
         _ => {
             return Err(err(
@@ -186,17 +239,25 @@ pub(crate) fn lower_manifest_dread(
     Ok(Operation::ManifestDread)
 }
 
-/// `cloak` (CR 701.59) — fails closed until a native `Operation::Cloak`
-/// instruction variant exists.
+/// Cloak retains its ward-bearing face and exact private partition.
 pub(crate) fn lower_cloak(
-    _ctx: &LoweringContext<'_>,
-    _map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    ctx:&LoweringContext<'_>, map:&Map<String,Value>, targets:&[TargetRequirement], _derivatives:&mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    Err(err(
-        "cloak instruction has no native Operation variant (requires face-down 2/2 with ward {2}, CR 701.59)",
-    ))
+    if str_field(map,"op")!=Some("cloak_library_cards") {
+        return Err(err("unsupported cloak instruction (CR 701.59)"));
+    }
+    require_exact_keys("cloak_library_cards",map,&["op","schema_version","player","form"])?;
+    let ab = ctx.current_ability.ok_or_else(||err("missing cloak source"))?;
+    if ctx.schema_version < 6 || map["schema_version"].as_u64()!=Some(1)
+        || str_field(map,"player")!=Some("$controller") || !targets.is_empty()
+        || !ab.has_capability("keyword_action.cloak.library")
+    { return Err(err("invalid cloak envelope")); }
+    match str_field(map,"form") {
+        Some("top") if ab.event=="activate" && ab.active_zone=="battlefield" => Ok(Operation::CloakTop),
+        Some("top_five_choose_two") if ab.event=="resolve" && ab.active_zone=="stack"
+            && ab.has_capability("keyword_action.cloak.fixed_partition") => Ok(Operation::CloakTopFiveChooseTwo),
+        _ => Err(err("unsupported cloak form")),
+    }
 }
 
 #[cfg(test)]
@@ -292,6 +353,35 @@ mod tests {
     }
 
     #[test]
+    fn face_down_modes_require_exact_authority_and_private_scope() {
+        for (effect, event, zone, caps, expected) in [
+            (json!({"op":"manifest_card","mode":"top_two","player":"$controller"}),"resolve","stack",
+                vec!["keyword_action.manifest.card","keyword_action.manifest.top_two"],Operation::ManifestTopTwo),
+            (json!({"op":"manifest_card","mode":"hand","player":"$controller"}),"activate","battlefield",
+                vec!["keyword_action.manifest.card","keyword_action.manifest.current_controller_hand"],Operation::ManifestHand),
+            (json!({"op":"cloak_library_cards","player":"$controller","form":"top","schema_version":1}),
+                "activate","battlefield",vec!["keyword_action.cloak.library"],Operation::CloakTop),
+            (json!({"op":"cloak_library_cards","player":"$controller","form":"top_five_choose_two","schema_version":1}),
+                "resolve","stack",vec!["keyword_action.cloak.library","keyword_action.cloak.fixed_partition"],Operation::CloakTopFiveChooseTwo),
+        ] {
+            let (record,mut program)=make_ctx_data(event,zone,vec![effect.clone()]);
+            let mut ab=program.abilities.remove(0);
+            ab.capability_dependencies=caps.iter().map(|s| (*s).to_owned()).collect();
+            let run=|ab:&AbilityIR, version| {
+                let ctx=LoweringContext::new(&record,&program,version).for_ability(ab).unwrap().for_instruction(0);
+                crate::lowering::instructions::lower_instruction(&ctx,&ab.effects[0],&[])
+            };
+            assert_eq!(run(&ab,6).unwrap(),expected);
+            assert!(run(&ab,5).is_err());
+            let mut foreign=ab.clone();
+            foreign.effects[0]["player"]=json!("$opponent");
+            assert!(run(&foreign,6).is_err());
+            ab.capability_dependencies.clear();
+            assert!(run(&ab,6).is_err());
+        }
+    }
+
+    #[test]
     fn manifest_aura_entry_requires_face_down_precommit() {
         let payload = json!({
             "op": "manifest_card", "mode": "top", "player": "$controller",
@@ -306,6 +396,38 @@ mod tests {
             run_handler(lower_manifest, 6, "permanent.enter.self", "battlefield", plain, &[]).unwrap(),
             Operation::ManifestTop
         );
+    }
+
+    #[test]
+    fn manifest_riders_require_their_exact_source_and_bound_amount() {
+        let lower = |event, zone, raw:Value, version| {
+            let (record, mut program) = make_ctx_data(event,zone,vec![raw.clone()]);
+            program.abilities[0].capability_dependencies = vec![
+                "keyword_action.manifest.card".into(),"keyword_action.manifest.result_counters".into(),
+                "keyword_action.manifest_dread".into(),"keyword_action.manifest_dread.attach_equipment".into(),
+                "quantity_expression.declared_effect_amount".into(),
+            ];
+            let ctx = LoweringContext::new(&record,&program,version).for_ability(&program.abilities[0]).unwrap();
+            lower_manifest(&ctx,raw.as_object().unwrap(),&[],&mut vec![])
+        };
+        let mut dread = json!({"op":"manifest_card","player":"$controller",
+            "mode":"dread","manifest_attachment_version":1});
+        assert!(matches!(lower("permanent.enter.self","battlefield",dread.clone(),6).unwrap(),
+            Operation::ManifestDreadAttachSource));
+        assert!(lower("resolve","stack",dread.clone(),6).is_err());
+        dread["extra"] = json!(true);
+        assert!(lower("permanent.enter.self","battlefield",dread,6).is_err());
+        let mut counters = json!({"op":"manifest_card","player":"$controller",
+            "mode":"top","manifest_result_counters":{"schema_version":1,"count":2}});
+        let op = lower("resolve","stack",counters.clone(),6).unwrap();
+        assert_eq!(serde_json::from_slice::<Operation>(&serde_json::to_vec(&op).unwrap()).unwrap(),op);
+        assert!(lower("resolve","stack",counters.clone(),5).is_err());
+        counters["manifest_result_counters"]["count"] = json!(0);
+        assert!(lower("resolve","stack",counters.clone(),6).is_err());
+        counters["manifest_result_counters"]["count"] = json!({
+            "kind":"cast_x_effect_amount","schema_version":1,"coefficient":1
+        });
+        assert!(lower("resolve","stack",counters,6).is_err());
     }
 
     #[test]

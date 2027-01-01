@@ -223,12 +223,7 @@ pub(crate) fn validate_etb_hand_exile_until_ltb(
     })
 }
 
-/// Validate and lower `etb_hand_exile_until_ltb`.
-///
-/// Always fails closed today because `_np_rules_native::game::artifacts::instruction::Operation`
-/// does not yet have a variant that reveals a target opponent's hand, asks the
-/// controller to choose one card matching `HandExileQuality`, and exiles it as a
-/// linked object with the given `ExileLinkLifetime`.
+/// Bind the exact hand quality and return lifetime to the inspected choice.
 pub(crate) fn lower_etb_hand_exile_until_ltb(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -239,12 +234,51 @@ pub(crate) fn lower_etb_hand_exile_until_ltb(
         return Err(err("etb_hand_exile_until_ltb requires schema version 6+"));
     }
     let parsed = validate_etb_hand_exile_until_ltb(map, targets)?;
-    Err(err(format!(
-        "etb_hand_exile_until_ltb ({:?}, {:?}, target=${}) requires new artifact variant: \
-         Operation::HandInspectionExileUntilLtb {{ target: u8, lifetime: ExileLinkLifetime, quality: HandExileQuality }} \
-         (plus linked-exile runtime execution for hidden-zone opponent-hand choice -> exile)",
-        parsed.mode, parsed.quality, parsed.target_slot
-    )))
+    use _np_rules_native::game::artifacts::instruction::{
+        HandChooser, HandInspectionAction, HandInspectionTarget, HandVisibility,
+    };
+    use _np_rules_native::game::artifacts::{CardType, ObjectPredicate};
+    use _np_rules_native::game::state::Zone;
+    let ability = ctx.current_ability.ok_or_else(|| err("hand exile requires an entering source"))?;
+    if ability.event != "permanent.enter.self" || ability.active_zone != "battlefield"
+        || !ability.has_capability("choice.target_hand.fixed_inspection_move")
+        || !ability.has_capability("zone.exile.linked_ability_pair")
+        || !ability.has_capability("zone.exile_until_source_departure.fixed")
+        || !ability.has_capability("target.revalidate_resolution")
+    {
+        return Err(err("hand exile requires an authenticated ETB inspection"));
+    }
+    let returns: Vec<_> = ctx.program.abilities.iter().filter(|sibling| {
+        ctx.is_current_face(sibling) && sibling.effects.iter().any(|effect|
+            effect.get("op").and_then(Value::as_str) == Some(OP_ETB_HAND_EXILE_UNTIL_LTB_RETURN))
+    }).collect();
+    match (parsed.mode, returns.as_slice()) {
+        (HandExileMode::SingleDuration, []) => {}
+        (HandExileMode::LinkedTwoTrigger, [sibling])
+            if sibling.event == "permanent.leave.self" && sibling.active_zone == "battlefield"
+                && sibling.effects.len() == 1 && parsed.quality == HandExileQuality::Nonland =>
+        {
+            let ret = sibling.effects[0].as_object().ok_or_else(|| err("missing paired return"))?;
+            lower_etb_hand_exile_until_ltb_return(ctx, ret, &[], &mut Vec::new())?;
+        }
+        _ => return Err(err("hand exile lifetime differs from the paired return")),
+    }
+    let mut types_none = vec![CardType::Land];
+    if parsed.quality == HandExileQuality::NoncreatureNonland {
+        types_none.push(CardType::Creature);
+    }
+    let op = Operation::InspectHandAndAct {
+        target: HandInspectionTarget::TargetSlot { slot: parsed.target_slot },
+        visibility: HandVisibility::Reveal,
+        chooser: HandChooser::Controller,
+        action: HandInspectionAction::ExileLinked { lifetime: parsed.lifetime() },
+        predicate: Some(ObjectPredicate {
+            zones: vec![Zone::Hand], types_none, ..ObjectPredicate::default()
+        }),
+        optional_owner_play_tax: None,
+    };
+    op.validate().map_err(|e| err(e.to_string()))?;
+    Ok(op)
 }
 
 /// Lower `etb_hand_exile_until_ltb_return` directly into the existing closed
@@ -544,18 +578,26 @@ mod tests {
     }
 
     #[test]
-    fn etb_hand_exile_fails_closed_with_minimal_artifact_spec() {
-        let err = run_lower(
-            6,
-            "permanent.enter.self",
-            exile_node("single_duration", ABILITY_PAIR_SINGLE_DURATION, "nonland"),
-            &[TargetRequirement::OpponentPlayer],
-        )
-        .unwrap_err();
-        assert!(
-            err.message
-                .contains("Operation::HandInspectionExileUntilLtb")
-        );
+    fn hand_exile_requires_verified_lifetime_and_opponent() {
+        let raw = exile_node("single_duration", ABILITY_PAIR_SINGLE_DURATION, "nonland");
+        let (record, mut program) = make_ctx("permanent.enter.self", raw.clone());
+        let lower = |program: &CardProgram, targets: &[TargetRequirement]| {
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+            lower_etb_hand_exile_until_ltb(&ctx, raw.as_object().unwrap(), targets, &mut vec![])
+        };
+        assert!(lower(&program, &[TargetRequirement::OpponentPlayer]).is_err());
+        program.abilities[0].capability_dependencies = vec![
+            "choice.target_hand.fixed_inspection_move".into(), "zone.exile.linked_ability_pair".into(),
+            "zone.exile_until_source_departure.fixed".into(), "target.revalidate_resolution".into(),
+        ];
+        let operation = lower(&program, &[TargetRequirement::OpponentPlayer]).unwrap();
+        assert_eq!(serde_json::from_slice::<Operation>(&serde_json::to_vec(&operation).unwrap()).unwrap(), operation);
+        assert!(lower(&program, &[TargetRequirement::Player]).is_err());
+        let mut sibling = program.abilities[0].clone();
+        sibling.event = "permanent.leave.self".into();
+        sibling.effects = vec![return_node(ABILITY_PAIR_LINKED_TWO_TRIGGER, "$controller", 1)];
+        program.abilities.push(sibling);
+        assert!(lower(&program, &[TargetRequirement::OpponentPlayer]).is_err());
     }
 
     #[test]

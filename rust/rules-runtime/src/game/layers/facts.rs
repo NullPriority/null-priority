@@ -253,6 +253,21 @@ impl<'a> CharacteristicRead<'a> {
         )))
     }
 
+    pub(crate) fn protection_without_own_color_grant(
+        &self,
+        target: ObjectRef,
+        aura: ObjectRef,
+    ) -> Result<Option<Vec<ProtectionQuality>>, Error> {
+        let Some(sources) = self.static_sources()?.without_own_color_grant(aura) else {
+            return Ok(None);
+        };
+        let Some(card) = battlefield_card(self.state, target)? else {
+            return Ok(None);
+        };
+        let early = early_facts(self.state, self.catalog, card)?;
+        Ok(Some(modifiers::current_values(self.state, card, &early, &sources)?.protection))
+    }
+
     pub(crate) fn ability_available(
         &self,
         source: ObjectRef,
@@ -309,6 +324,25 @@ pub(crate) fn granted_equips<'a>(
     Ok(grants)
 }
 
+/// The recipient card's owner is independent of the player casting it.
+/// This grants timing, never permission to cast from an otherwise closed zone.
+pub(crate) fn owned_creature_flash(state: &State, catalog: &Catalog, card: &Card) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 || !card.kind.is_card()
+        || matches!(card.zone, Zone::Battlefield | Zone::Outside)
+    {
+        return Ok(false);
+    }
+    let read = CharacteristicRead::new(state, catalog);
+    for source in state.battlefield().filter(|source| source.controller == card.owner) {
+        if active_source_abilities(&read, source.reference())?.is_some_and(|active|
+            active.programs.iter().any(|ab| matches!(ab.kind, AbilityKind::OwnedCreatureFlash)))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) struct ActiveAbilities<'a> {
     pub registry_owner: &'a CardDefinition,
     pub programs: &'a [AbilityDefinition],
@@ -331,16 +365,34 @@ pub(crate) fn active_source_abilities<'a>(
         }))
 }
 
-/// Return executable triggered abilities granted to `source` via active
-/// continuous modifiers (`GrantedAbility::Triggered { body: Some(def), .. }`).
-///
-/// Honors Layer 6 ability-loss timestamp ordering (CR 613.1f / 613.7): grants
-/// applied at or after `early.ability_loss_at` remain active even when the
-/// permanent's printed abilities have been removed.
-pub(crate) fn active_granted_triggers<'a>(
-    read: &CharacteristicRead<'a>,
+/// CR 104.2c and 104.3. Only effects that win and state-based losses call
+/// this predicate. A concession or last-survivor victory remains unconditional.
+pub(crate) fn match_outcome_prohibited(
+    read: &CharacteristicRead<'_>,
+    seat: SeatId,
+    winning: bool,
+) -> Result<bool, Error> {
+    if read.catalog.schema_version() < 6 {
+        return Ok(false);
+    }
+    for source in read.state.battlefield() {
+        let Some(active) = active_source_abilities(read, source.reference())? else { continue };
+        let own = source.controller == seat;
+        for ability in active.programs {
+            match ability.kind {
+                AbilityKind::ControllerCannotLose if own != winning => return Ok(true),
+                AbilityKind::ControllerCannotWin if own == winning => return Ok(true),
+                _ => {}
+            }
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn active_granted_abilities(
+    read: &CharacteristicRead<'_>,
     source: ObjectRef,
-) -> Result<Vec<AbilityDefinition>, Error> {
+) -> Result<Vec<crate::game::artifacts::continuous::GrantedAbility>, Error> {
     if read.catalog.schema_version() < 6 {
         return Ok(Vec::new());
     }
@@ -354,7 +406,20 @@ pub(crate) fn active_granted_triggers<'a>(
     let sources = read.static_sources()?;
     let values = modifiers::current_values(read.state, card, &early, sources)?;
     Ok(values
-        .granted_abilities
+        .granted_abilities)
+}
+
+/// Return executable triggered abilities granted to `source` via active
+/// continuous modifiers (`GrantedAbility::Triggered { body: Some(def), .. }`).
+///
+/// Honors Layer 6 ability-loss timestamp ordering (CR 613.1f / 613.7): grants
+/// applied at or after `early.ability_loss_at` remain active even when the
+/// permanent's printed abilities have been removed.
+pub(crate) fn active_granted_triggers<'a>(
+    read: &CharacteristicRead<'a>,
+    source: ObjectRef,
+) -> Result<Vec<AbilityDefinition>, Error> {
+    Ok(active_granted_abilities(read, source)?
         .into_iter()
         .filter_map(|granted| match granted {
             crate::game::artifacts::continuous::GrantedAbility::Triggered {
@@ -444,10 +509,31 @@ pub(crate) fn has_active_activated_tap_ability(
     Ok(values.granted_abilities.iter().any(|granted| {
         matches!(
             granted,
-            crate::game::artifacts::continuous::GrantedAbility::ActivatedManaTap { .. }
+            crate::game::artifacts::continuous::GrantedAbility::TreasureManaTap
+                | crate::game::artifacts::continuous::GrantedAbility::ColorlessLandManaTap
+                | crate::game::artifacts::continuous::GrantedAbility::ActivatedManaTap { .. }
                 | crate::game::artifacts::continuous::GrantedAbility::TapActivated { .. }
         )
     }))
+}
+
+/// CR 510.1. Use the evaluated layer-six grants so that attachment,
+/// controller, keyword predicates and loss of abilities all remain live.
+pub(crate) fn granted_as_unblocked(
+    read: &CharacteristicRead<'_>,
+    source: ObjectRef,
+) -> Result<bool, Error> {
+    if read.catalog.schema_version() < 6 {
+        return Ok(false);
+    }
+    let Some(card) = battlefield_card(read.state, source)? else {
+        return Ok(false);
+    };
+    let early = early_facts(read.state, read.catalog, card)?;
+    let values = modifiers::current_values(read.state, card, &early, read.static_sources()?)?;
+    Ok(values.granted_abilities.contains(
+        &crate::game::artifacts::continuous::GrantedAbility::AssignCombatDamageAsUnblocked,
+    ))
 }
 
 pub(crate) fn activation_available(
@@ -517,7 +603,8 @@ pub fn casting_characteristics(
             "a land is not a prospective spell",
         ));
     }
-    let early = EarlyFacts::printed(printed);
+    let mut early = EarlyFacts::printed(printed);
+    super::forms::apply_nonbattlefield_types(state, catalog, card, Some(subject.actor), &mut early)?;
     let values = base_values(state, catalog, card, &early, subject.actor)?;
     Ok(assemble_characteristics(
         card,

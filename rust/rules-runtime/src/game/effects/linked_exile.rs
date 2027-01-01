@@ -298,11 +298,20 @@ pub(crate) fn reconcile_linked_exile_departures(
     let mut seen_subjects = BTreeSet::new();
     let mut proposals = Vec::new();
     for source in departed {
-        for proposal in zone_results::linked_exile_return_proposals(
-            state,
-            source,
-            ExileLinkLifetime::ReturnOnSourceDeparture,
-        )? {
+        // CR 610.3 returns the card to the zone it left. Read the
+        // committed origin from the link, never the printed card type.
+        for (link, owner) in state.return_linked_exiled_links(
+            source, ExileLinkLifetime::ReturnOnSourceDeparture,
+        ).map_err(Error::from)? {
+            let hand = matches!(
+                events::event_at(state, link.arrival_event).map(|event| &event.kind),
+                Some(events::EventKind::ZoneChanged { origin: Zone::Hand, .. })
+            );
+            let proposal = if hand {
+                ZoneProposal::for_object(state, link.subject, Zone::Hand, None)
+            } else {
+                ZoneProposal::for_object(state, link.subject, Zone::Battlefield, Some(owner))
+            }.map_err(Error::from)?;
             if seen_subjects.insert(proposal.object) {
                 proposals.push(proposal);
             }
@@ -326,6 +335,7 @@ pub(crate) fn reconcile_linked_exile_departures(
 /// `events::commit_counters` so counter replacement effects and observers run.
 pub(crate) fn place_return_entry_counters(
     state: &mut State,
+    catalog: &Catalog,
     arrivals: &[ZoneArrival],
     entry_counters: &[LinkedEntryCounter],
     cause: Option<EventId>,
@@ -351,8 +361,9 @@ pub(crate) fn place_return_entry_counters(
     if legs.is_empty() {
         return Ok(());
     }
-    let prepared = events::prepare_resolved_counters(state, legs).map_err(Error::from)?;
-    events::commit_counters(state, prepared).map_err(Error::from)?;
+    let mut prepared = events::prepare_resolved_counters(state, legs).map_err(Error::from)?;
+    prepared.bind_entry_actors(state)?;
+    events::commit_counters_recording_types(state, Some(catalog), prepared).map_err(Error::from)?;
     Ok(())
 }
 
@@ -494,7 +505,7 @@ pub(crate) fn finish_linked_return_batch(
                 for arrival in &arrivals {
                     if let Some(counters) = subject_counters.get(&arrival.previous) {
                         place_return_entry_counters(
-                            state,
+                            state, catalog,
                             std::slice::from_ref(arrival),
                             counters,
                             cause,
@@ -883,6 +894,25 @@ mod tests {
         assert_eq!(arrivals.len(), 1);
         assert_eq!(state.object(arrivals[0].object).unwrap().zone, Zone::Battlefield);
         assert!(state.all_exile_links().is_empty());
+    }
+
+    #[test]
+    fn linked_bonus_uses_only_face_up_cards_on_the_exact_source_occurrence() {
+        use crate::game::layers::{LinkedExileModifierScope, resolve_linked_exile_stats};
+        let (catalog, mut state, _) = build_v6_fixture(vec![
+            fixture_card(SOURCE_CARD, ALICE, Zone::Battlefield),
+            fixture_card(VICTIM_CARD, BOB, Zone::Battlefield),
+        ], false);
+        let source = find_ref(&state, ALICE, Zone::Battlefield, SOURCE_CARD);
+        let victim = find_ref(&state, BOB, Zone::Battlefield, VICTIM_CARD);
+        let entry = stack_entry(ALICE, source, StackKind::TriggeredAbility, vec![Target::Object { object: victim }]);
+        start_linked_exile_setup(&mut state,&catalog,&entry,ExileLinkLifetime::LinkedSourceEffect,
+            &LinkedExileSubject::Targets { slots: vec![0] }, &InstructionPath::flat(0).unwrap()).unwrap();
+        assert_eq!(resolve_linked_exile_stats(&state,&catalog,source,LinkedExileModifierScope::SelfCreatureStats).unwrap(),(2,2));
+        assert_eq!(resolve_linked_exile_stats(&state,&catalog,source,LinkedExileModifierScope::EquippedPower).unwrap(),(2,0));
+        let departed = state.move_object(source,Zone::Graveyard,None).unwrap();
+        let fresh = state.move_object(departed,Zone::Battlefield,Some(ALICE)).unwrap();
+        assert!(resolve_linked_exile_stats(&state,&catalog,fresh,LinkedExileModifierScope::SelfCreatureStats).is_err());
     }
 
     #[test]

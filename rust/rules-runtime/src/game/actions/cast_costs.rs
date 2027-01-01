@@ -24,7 +24,7 @@ use crate::game::state::{Card, FaceState, ObjectRef, PermittedPlayPrice, Player,
 use crate::game::wire::{Error, ErrorCode, Offer, Target};
 
 pub(super) struct CastQuote<'a> {
-    pub ability: &'a AbilityDefinition,
+    pub ability: std::borrow::Cow<'a, AbilityDefinition>,
     pub price: Price,
     pub before_reduction: Price,
     pub reduction: i64,
@@ -76,7 +76,7 @@ pub(super) fn cast_quotes_with_targets<'a>(
     }
     let legendary_sorcery_enforced = state.rules_profile().action_modes().legendary_sorcery()
         == super::LegendarySorceryRule::ControlledLegendaryEnabler;
-    let (increase, reduction, spend_scope, default_destination) =
+    let (increase, reduction, colors, spend_scope, default_destination) =
         generic_reduction(state, catalog, card, player, targets)?;
     let mut quotes = Vec::with_capacity(paths.len());
     for path in paths {
@@ -148,10 +148,19 @@ pub(super) fn cast_quotes_with_targets<'a>(
                 .map(|grant| grant.price)
                 .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Cast lost its quoted play permission"))
         }).transpose()?;
-        let (before_reduction, price) =
+        let (before_reduction, _) =
             quoted_prices(&path.base, prior, increase, reduction, permission);
+        let spend_scope = if card.zone == Zone::Exile
+            && permission == Some(PermittedPlayPrice::PrintedAnyColor)
+        {
+            SpendScope::ExiledSpellAnyColor(spend_scope.context())
+        } else {
+            spend_scope
+        };
+        let before_reduction = before_reduction.adjust_colors(colors);
+        let price = apply_generic_reduction(before_reduction, reduction);
         quotes.push(CastQuote {
-            ability,
+            ability: crate::game::artifacts::cast_permissions::priced_spell(printed, ability, path.method)?,
             price,
             before_reduction,
             reduction,
@@ -380,7 +389,7 @@ fn generic_reduction(
     card: &Card,
     player: &Player,
     targets: &[Target],
-) -> Result<(i64, i64, SpendScope, Zone), Error> {
+) -> Result<(i64, i64, [i64; 5], SpendScope, Zone), Error> {
     let casting = || {
         casting_characteristics(
             state,
@@ -412,6 +421,7 @@ fn generic_reduction(
         ),
         None => SpendScope::Other,
     };
+    let mut colors = [0i64; 5];
     let mut total_increase = 0i64;
     let mut total_reduction = 0i64;
     let ambient = state
@@ -458,6 +468,12 @@ fn generic_reduction(
                 }
             }
             if let Some(target_condition) = &modifier.target_condition {
+                if !own_spell
+                    && !CharacteristicRead::new(state, catalog)
+                        .ability_available(source.reference(), &ability.id)?
+                {
+                    continue;
+                }
                 let target_context = MatchContext {
                     controller: if own_spell {
                         player.id
@@ -487,6 +503,41 @@ fn generic_reduction(
                 source: Some(source.reference()),
             };
             if matches(facts, &modifier.predicate, context) {
+                use crate::game::artifacts::action_targets::CastPriceRule;
+                if !own_spell && modifier.rule.is_some()
+                    && !CharacteristicRead::new(state, catalog)
+                        .ability_available(source.reference(), &ability.id)?
+                {
+                    continue;
+                }
+                match &modifier.rule {
+                    Some(CastPriceRule::SecondSpell) => {
+                        if !has_event_time(state) {
+                            return Err(Error::new(ErrorCode::InvalidState, "spell ordinal requires timed casts"));
+                        }
+                        let prior = journal(state).iter().filter(|row| {
+                            matches!(row.kind, EventKind::SpellCast { seat, .. } if seat == player.id)
+                                && event_time(state, row.id).is_some_and(|stamp| stamp.turn_sequence == state.turn_sequence())
+                        }).take(2).count();
+                        if prior != 1 { continue; }
+                    }
+                    Some(CastPriceRule::FromGraveyard) if card.zone != Zone::Graveyard => continue,
+                    Some(CastPriceRule::OutsideHand) if card.zone == Zone::Hand => continue,
+                    Some(CastPriceRule::Colored { adjustment }) => {
+                        for (total, delta) in colors.iter_mut().zip(adjustment) {
+                            *total = total.saturating_add(i64::from(*delta));
+                        }
+                    }
+                    Some(CastPriceRule::IndependentThresholds { conditions }) => {
+                        for condition in conditions.iter() {
+                            if public_condition_holds(state, catalog, condition, context, None)? {
+                                total_reduction = total_reduction.saturating_add(1);
+                            }
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
                 let (increase, reduction) =
                     evaluate_modifier_delta(state, catalog, modifier, context)?;
                 total_increase = total_increase.saturating_add(increase);
@@ -544,7 +595,7 @@ fn generic_reduction(
         let granted = state.next_spell_cost_reduction(player.id, facts, card.face_down);
         total_reduction = total_reduction.saturating_add(granted);
     }
-    Ok((total_increase, total_reduction, spend_scope, default_destination))
+    Ok((total_increase, total_reduction, colors, spend_scope, default_destination))
 }
 
 fn controls_legendary_spell_enabler(
@@ -723,11 +774,12 @@ mod tests {
         for (permission, expected) in [
             (None, 3),
             (Some(PermittedPlayPrice::Printed), 3),
+            (Some(PermittedPlayPrice::PrintedAnyColor), 3),
             (Some(PermittedPlayPrice::PrintedPlusGenericTax { generic: 2 }), 5),
         ] {
             let (before_reduction, price) = quoted_prices(&base, 0, 2, 1, permission);
             let quote = CastQuote {
-                ability: &ability, price, before_reduction, reduction: 1,
+                ability: std::borrow::Cow::Borrowed(&ability), price, before_reduction, reduction: 1,
                 spend_scope: SpendScope::Other, default_destination: Zone::Graveyard,
                 path: CastPath {
                     method: CastMethod::Cleave, authority: OriginAuthority::Ordinary, base,
@@ -781,6 +833,18 @@ mod tests {
         // Negative floor is clamped to 0.
         let neg_floor = ordered_total_mana_price(&base, 0, 0, 100, Some(-4));
         assert_eq!(neg_floor.advice(), ([0, 2, 0, 0, 0, 0], 0));
+    }
+
+    #[test]
+    fn colored_cast_adjustment_preserves_generic_and_additional_pips() {
+        let base = ManaCost { generic: 2, colored: [0, 0, 1, 0, 0, 0] };
+        let adjusted = Price::new(&base, 0).adjust_colors([-1, 0, -1, 0, 0]);
+        assert_eq!(apply_generic_reduction(adjusted, 0).advice(), ([0; 6], 2));
+        let extra = ManaCost { generic: 0, colored: [2, 0, 0, 0, 0, 0] };
+        assert_eq!(apply_generic_reduction(adjusted.add_fixed(&extra), 1).advice(),
+            ([1, 0, 0, 0, 0, 0], 1));
+        assert_eq!(apply_generic_reduction(adjusted.adjust_colors([0, 0, 1, 0, 0]), 0).advice(),
+            ([0, 0, 1, 0, 0, 0], 2));
     }
 
     #[test]

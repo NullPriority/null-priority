@@ -50,6 +50,8 @@ pub(super) fn unsupported_resolution_event_reason(kind: &EventKind) -> Option<&'
         EventKind::CounterPlaced { counter, .. } if counter == "lore" => {
             Some("resolution placing Saga lore counters (chapter progression)")
         }
+        EventKind::AttackerBecameBlocked { .. } => Some("effect making a creature blocked"),
+        EventKind::CreatureKept { .. } => Some("APNAP keep by total creature power"),
         EventKind::PermanentGoaded { .. } => Some("resolution goading a permanent"),
         EventKind::Mutated { .. } => Some("resolution mutating a permanent"),
         EventKind::ClassLevelChanged { .. } => Some("resolution advancing a Class permanent's level"),
@@ -663,6 +665,7 @@ mod tests {
             counter: "lore".into(),
             amount: 1,
             actor: None,
+            was_creature: None,
         };
         assert!(unsupported_resolution_event_reason(&lore)
             .unwrap()

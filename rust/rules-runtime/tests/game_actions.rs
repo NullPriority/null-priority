@@ -1,5 +1,8 @@
 #![cfg(feature = "native-game")]
 
+#[path = "game_actions/x_destroy.rs"]
+mod x_destroy;
+
 use std::sync::Arc;
 
 use _np_rules_native::game::{
@@ -3913,6 +3916,45 @@ mod v6_actions_tests {
         let snap: Snapshot = serde_json::from_slice(&snapshot_bytes(game)).unwrap();
         let restored = Game::restore(catalog, snap).unwrap();
         assert_eq!(snapshot_bytes(&restored), snapshot_bytes(game));
+    }
+
+    #[test]
+    fn creature_set_goad_resolves_after_priority_and_replays() {
+        use _np_rules_native::game::artifacts::instruction::GoadCreatureScope;
+        let mut spell = base_card(uuid(410), "Challenge", vec![CardType::Sorcery]);
+        spell.abilities.push(spell_ab(
+            &format!("{}:spell:front", spell.id), vec![],
+            vec![Operation::GoadCreatures { scope: GoadCreatureScope::Opponents }],
+        ));
+        let ally = creature_def(411, "Ally", 2, 2);
+        let first = creature_def(412, "First", 2, 2);
+        let second = creature_def(413, "Second", 2, 2);
+        let catalog = build_v6_catalog(&[spell.clone(), ally.clone(), first.clone(), second.clone()]);
+        let mut game = start_game(catalog.clone(), "creature-set-goad", vec![
+            fc(&spell, A, Zone::Hand), fc(&ally, A, Zone::Battlefield),
+            fc(&first, B, Zone::Battlefield), fc(&second, B, Zone::Battlefield),
+        ]);
+        let initial = game.snapshot();
+        let own = source(&game, &ally.id);
+        let affected = [source(&game, &first.id), source(&game, &second.id)];
+        let spell_ref = source(&game, &spell.id);
+        let mut tape = Vec::new();
+        let cast = command(&game, A, |a| matches!(a, Action::Cast { source, .. } if *source == spell_ref), vec![]);
+        apply(&mut game, &mut tape, cast);
+        pass(&mut game, &mut tape, A);
+        assert!(!game.snapshot().state().is_goaded(affected[0]));
+        restore_eq(catalog.clone(), &game);
+        pass(&mut game, &mut tape, B);
+        let resolved = game.snapshot();
+        assert!(!resolved.state().is_goaded(own));
+        for object in affected {
+            assert!(resolved.state().is_goaded_by(object, A));
+            assert_eq!(resolved.state().goad_designation_count(object), 1);
+        }
+        restore_eq(catalog.clone(), &game);
+        let mut replay = Game::restore(catalog, initial).unwrap();
+        for cmd in tape { replay.submit(&cmd).unwrap(); }
+        assert_eq!(snapshot_bytes(&replay), snapshot_bytes(&game));
     }
 
     #[test]

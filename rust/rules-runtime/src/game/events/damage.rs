@@ -101,6 +101,8 @@ pub(super) fn validate_damage_outcomes(state: &State) -> Result<(), EventError> 
 #[serde(deny_unknown_fields)]
 pub struct CombatDamageSourceFacts {
     pub creature: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub goaded: bool,
     pub subtypes: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub all_creature_types: bool,
@@ -477,6 +479,8 @@ pub struct DamageModifier {
 pub(super) struct ModifierState {
     last_modifier: u64,
     last_committed: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) prevention_prohibited_turn: Option<u64>,
     active: Vec<DamageModifier>,
 }
 
@@ -517,7 +521,16 @@ pub fn register_damage_modifier(
     Ok(id)
 }
 
+/// CR 615.12. This changes every damage event until cleanup without consuming
+/// shields or modifying the source's permanently recorded damage keywords.
+pub(crate) fn prohibit_prevention_this_turn(state: &mut State) {
+    state.events.damage.prevention_prohibited_turn = Some(state.turn_sequence());
+}
+
 pub fn expire_damage_modifiers(state: &mut State, completed_turn: u64) {
+    if completed_turn >= crate::game::scheduler::turn(state).number {
+        state.events.damage.prevention_prohibited_turn = None;
+    }
     state.events.damage.active.retain(|modifier| {
         modifier
             .spec
@@ -584,6 +597,10 @@ pub enum DamageProgress {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ObjectFacts {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    snow: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    attacking: bool,
     object: ObjectRef,
     controller: SeatId,
     marked_damage: u32,
@@ -689,6 +706,9 @@ impl DamageBasis {
             .iter()
             .map(|seat| Ok((*seat, state.player(*seat)?.life)))
             .collect::<Result<Vec<_>, EventError>>()?;
+        if state.events.damage.prevention_prohibited_turn.is_some_and(|turn| turn != state.turn_sequence()) {
+            return Err(EventError::Invalid("stale turn damage prevention prohibition"));
+        }
         let modifiers = state.events.damage.clone();
         modifiers.validate()?;
         // Keep the caller's original sequence on the continuation. Only
@@ -782,6 +802,24 @@ impl DamageBasis {
                 objects.push(facts);
             }
         }
+        // Freeze current attacker incarnations for both initial and redirected
+        // recipients. Re-capture on resume detects removal from combat.
+        if catalog_modifiers.iter().any(|modifier| {
+            modifier.linked.is_some_and(|scope| scope.requires_attacking_recipient())
+        }) {
+            let attackers: BTreeSet<_> = crate::game::combat::current_attackers(state).collect();
+            for facts in &mut objects {
+                facts.attacking = attackers.contains(&facts.object);
+            }
+        }
+        // Preserve existing continuation payloads when snow is irrelevant.
+        if !catalog_modifiers.iter().any(|modifier| {
+            modifier.linked == Some(crate::game::artifacts::damage_rules::LinkedPrevention::BySelfToSnowCreature)
+        }) {
+            for facts in &mut objects {
+                facts.snow = false;
+            }
+        }
         let prevention_prohibitions = modifiers::gather_prevention_prohibitions(state, catalog)?;
         let scoped_prevention_prohibitions = modifiers::gather_scoped_prevention_prohibitions(
             state,
@@ -793,12 +831,23 @@ impl DamageBasis {
             let sources: BTreeSet<_> = proposals.iter().filter(|row| row.combat)
                 .filter_map(|row| row.source.object).collect();
             let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+            // Keep legacy event bytes unchanged for catalogs without this observer.
+            let observe_goad = !sources.is_empty() && catalog.schema_version() >= 6
+                && catalog.cards().any(|card| card.abilities.iter().any(|ability| {
+                    matches!(&ability.kind, crate::game::artifacts::AbilityKind::Triggered { event }
+                        if event.subscriptions().iter().any(|sub|
+                            matches!(sub.timing, super::Timing::GoadedCombatDamageToOpponent)))
+                }));
             sources.into_iter().map(|object| {
                 let facts = read.current(object).map_err(EventError::Dependency)
                     ?.ok_or(EventError::Invalid("combat damage has no current exact source"))?;
                 let creature = facts.has_type(CardType::Creature);
                 let all_creature_types = facts.all_creature_types;
-                Ok((object, CombatDamageSourceFacts { creature, subtypes: facts.subtypes, all_creature_types }))
+                let goaded = observe_goad && creature
+                    && state.is_goaded_including_attached(catalog, object).map_err(EventError::Dependency)?;
+                Ok((object, CombatDamageSourceFacts {
+                    creature, goaded, subtypes: facts.subtypes, all_creature_types,
+                }))
             }).collect::<Result<Vec<_>, EventError>>()?
         } else {
             Vec::new()
@@ -1000,6 +1049,7 @@ impl DamageBasis {
                         .collect()
                 })
         };
+        let snow = live_facts.as_ref().is_some_and(|facts| facts.snow);
         let protection = live_facts.map_or_else(Vec::new, |facts| facts.protection);
         let loyalty_counters = if is_planeswalker {
             card.counters
@@ -1026,6 +1076,8 @@ impl DamageBasis {
             0
         };
         Ok(Some(ObjectFacts {
+            attacking: false,
+            snow,
             object,
             controller: card.controller,
             marked_damage: card.marked_damage,
@@ -1328,9 +1380,9 @@ fn applicable(
         {
             return Ok(false);
         }
-        let (target_object, target_controller, target_is_player, target_types, target_subtypes) =
+        let (target_object, target_controller, target_is_player, target_types, target_is_snow, target_is_attacking, target_subtypes) =
             match row.current {
-                DamageTarget::Player(seat) => (None, seat, true, &[][..], &[][..]),
+                DamageTarget::Player(seat) => (None, seat, true, &[][..], false, false, &[][..]),
                 DamageTarget::Object(object) => {
                     let recipient = basis
                         .objects
@@ -1342,6 +1394,8 @@ fn applicable(
                         recipient.controller,
                         false,
                         recipient.card_types.as_slice(),
+                        recipient.snow,
+                        recipient.attacking,
                         recipient.subtypes.as_slice(),
                     )
                 }
@@ -1353,6 +1407,8 @@ fn applicable(
             target_controller,
             target_is_player,
             target_types,
+            target_is_snow,
+            target_is_attacking,
             target_subtypes,
         ) && effect_applicable(basis, row, modifier));
     }
@@ -1873,6 +1929,8 @@ mod protection_tests {
             apnap: vec![source, original, new_chooser],
             life: vec![],
             objects: vec![ObjectFacts {
+                attacking: false,
+                snow: false,
                 object: protected,
                 controller: new_chooser,
                 marked_damage: 0,
@@ -2042,6 +2100,8 @@ mod protection_tests {
             apnap: vec![alice, bob],
             life: vec![],
             objects: vec![ObjectFacts {
+                attacking: false,
+                snow: false,
                 object: permanent,
                 controller: bob,
                 marked_damage: 0,
@@ -2446,6 +2506,7 @@ mod protection_tests {
             recipient_subtype: None,
             recipient_exclude_self: false,
             include_controller: false,
+            linked: None,
             combat: Some(true),
             application_group: Some("fog-static".into()),
         };
@@ -2525,6 +2586,8 @@ mod protection_tests {
             apnap: vec![alice, bob],
             life: vec![],
             objects: vec![ObjectFacts {
+                attacking: false,
+                snow: false,
                 object: protected,
                 controller: bob,
                 marked_damage: 0,
@@ -3521,6 +3584,9 @@ fn seal_damage_row(
     basis: &DamageBasis,
 ) -> DamageRow {
     let original_prevention_prohibited = proposal.source.keywords.prevention_prohibited;
+    if basis.modifiers.prevention_prohibited_turn.is_some() {
+        proposal.source.keywords.prevention_prohibited = true;
+    }
     if !basis.prevention_prohibitions.is_empty()
         || !basis.scoped_prevention_prohibitions.is_empty()
     {
@@ -4213,6 +4279,8 @@ fn commit_damage_transaction(
                                     counter: change.counter.name().into(),
                                     amount: change.amount,
                                     actor: Some(row.proposal.source.controller),
+                                    was_creature: draft.basis.objects.iter()
+                                        .find(|facts| facts.object == subject).map(|facts| facts.is_creature),
                                 }
                             } else {
                                 EventKind::CounterRemoved {
@@ -4528,6 +4596,7 @@ fn execute_pending_aftermaths(
                             counter: counter.name().into(),
                             amount,
                             actor: None,
+                            was_creature: None,
                         },
                     )?;
                 }

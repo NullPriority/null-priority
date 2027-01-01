@@ -128,6 +128,30 @@ pub(crate) fn opponent_dealt_damage_this_turn(
     }))
 }
 
+/// Read the committed actor and the subject's type at placement. Current
+/// characteristics are irrelevant once the event has happened.
+pub(super) fn put_counter_on_creature_this_turn(
+    state: &State, controller: SeatId,
+) -> Result<bool, EventError> {
+    if !super::has_event_time(state) {
+        return Err(EventError::Unsupported("counter placement requires event time"));
+    }
+    for row in super::journal(state).iter().rev() {
+        let EventKind::CounterPlaced { actor: Some(actor), amount, was_creature, .. } = &row.kind
+            else { continue };
+        if *actor != controller || *amount == 0 { continue; }
+        let time = super::event_time(state, row.id)
+            .ok_or(EventError::Invalid("counter placement is missing its turn"))?;
+        if time.turn_sequence != state.turn_sequence() { continue; }
+        match was_creature {
+            Some(true) => return Ok(true),
+            Some(false) => {}
+            None => return Err(EventError::Unsupported("counter placement lacks captured object type")),
+        }
+    }
+    Ok(false)
+}
+
 fn upkeep_anchor_timestamp(state: &State, event: EventId, owner: SeatId) -> Option<u64> {
     let EventKind::UpkeepAnchored {
         active, timestamp, ..
@@ -498,12 +522,68 @@ mod tests {
     }
 
     #[test]
+    fn mana_result_limit_is_specific_to_actor_ability_turn_and_incarnation() {
+        use super::super::mana_added_by_ability_this_turn;
+        let mut state = test_state();
+        let source = ObjectRef { id: ObjectId(1), incarnation: 1 };
+        let seat = SeatId(0);
+        assert!(mana_added_by_ability_this_turn(&state, seat, source, "mana").is_err());
+        enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = seat;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        assert!(!mana_added_by_ability_this_turn(&state, seat, source, "mana").unwrap());
+        emit(&mut state, EventKind::ManaProduced {
+            seat, source, ability: "mana".into(), bundle: [0, 2, 0, 0, 0, 0],
+            input_spent: None, restriction: None, snow: false, treasure: false,
+        }).unwrap();
+        state.scheduler.turn.step = Step::PostcombatMain;
+        state.scheduler.step_occurrence += 1;
+        assert!(mana_added_by_ability_this_turn(&state, seat, source, "mana").unwrap());
+        assert!(!mana_added_by_ability_this_turn(&state, seat, source, "other").unwrap());
+        assert!(!mana_added_by_ability_this_turn(&state, SeatId(1), source, "mana").unwrap());
+        assert!(!mana_added_by_ability_this_turn(&state, seat, ObjectRef { incarnation: 2, ..source }, "mana").unwrap());
+        state.scheduler.turn.number += 1;
+        assert!(!mana_added_by_ability_this_turn(&state, seat, source, "mana").unwrap());
+    }
+
+    #[test]
     fn opponent_dealt_damage_this_turn_fails_closed_without_event_time() {
         let state = test_state();
         assert!(matches!(
             opponent_dealt_damage_this_turn(&state, SeatId(0)),
             Err(EventError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn creature_counter_history_is_actor_turn_and_event_scoped() {
+        let mut state = test_state();
+        let a = SeatId(0);
+        let b = SeatId(1);
+        assert!(put_counter_on_creature_this_turn(&state, a).is_err());
+        enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = b;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        let placed = |actor, was_creature, amount| EventKind::CounterPlaced {
+            subject: ObjectRef { id: ObjectId(1), incarnation: 2 },
+            counter: "charge".into(), amount, actor, was_creature,
+        };
+        for event in [placed(None, Some(true), 1), placed(Some(b), Some(true), 1),
+            placed(Some(a), Some(false), 1), placed(Some(a), Some(true), 0)] {
+            emit(&mut state, event).unwrap();
+            assert!(!put_counter_on_creature_this_turn(&state, a).unwrap());
+        }
+        emit(&mut state, placed(Some(a), Some(true), 2)).unwrap();
+        assert!(put_counter_on_creature_this_turn(&state, a).unwrap());
+        state.scheduler.turn.number += 1;
+        state.scheduler.step_occurrence += 1;
+        assert!(!put_counter_on_creature_this_turn(&state, a).unwrap());
+        emit(&mut state, placed(Some(a), None, 1)).unwrap();
+        assert!(put_counter_on_creature_this_turn(&state, a).is_err());
     }
 
     #[test]

@@ -91,7 +91,7 @@ use crate::lowering::quantities::counter_amount::{DynamicCounterAmount, parse_dy
 ///   - non-controller `player`
 ///   - inner ops other than `place_counters` (`place_counters_on_set`,
 ///     `place_counter_batch`, `place_player_counters`)
-///   - dynamic `amount` objects (e.g. `scalar_effect_amount`)
+///   - dynamic amounts other than event creature power or received damage
 ///   - unsupported `card` bindings (`$event.counter_object`, `$event.entry_object`)
 ///   - unrepresented `CounterKind` names (rejected by `lower_counter_kind`).
 ///
@@ -121,6 +121,56 @@ pub(crate) fn lower_offer_optional_counter_placement(
         .ok_or_else(|| err("offer_optional_counter_placement `effect` must be an object"))?;
 
     let inner_op = req_str(effect, "op")?;
+    if inner_op == "place_counters_on_set"
+        || matches!(str_field(effect, "card"), Some("$event.entry_object" | "$event.counter_object"))
+    {
+        use _np_rules_native::game::artifacts::instruction::EventCounterBinding;
+        use _np_rules_native::game::artifacts::CounterKind;
+        let ab = ctx.current_ability.ok_or_else(|| err("optional counter trigger missing"))?;
+        if !targets.is_empty() || ab.active_zone != "battlefield"
+            || !ctx.has_capability("counter.producer.optional_fixed_event_trigger")
+            || str_field(effect, "source") != Some("$source")
+            || str_field(effect, "counter") != Some("+1/+1")
+        {
+            return Err(err("expected untargeted controller counter trigger"));
+        }
+        let child = if inner_op == "place_counters_on_set" {
+            if !matches!(ab.event.as_str(), "land.enter" | "permanent.enter")
+                || !ctx.has_capability("counter.producer.fixed_permanent_set_effect")
+                || !ctx.has_capability("trigger.event.normalized_zone_change")
+            {
+                return Err(err("optional counter set lacks an entry trigger"));
+            }
+            super::lower_place_counters_on_set_base(ctx, effect, targets, _derivatives)?
+        } else {
+            require_exact_keys(effect, &["op","card","counter","amount","source"])?;
+            if inner_op != "place_counters" || !ctx.has_capability("counter.producer.fixed_event_object")
+                || !ctx.has_capability("counter.producer.fixed_effect")
+            {
+                return Err(err("optional event object lacks a fixed counter binding"));
+            }
+            let binding = match (ab.event.as_str(), str_field(effect, "card")) {
+                ("creature.enter", Some("$event.entry_object"))
+                    if ctx.has_capability("trigger.event.normalized_zone_change") =>
+                        EventCounterBinding::EntryObject,
+                ("permanent.tap", Some("$event.counter_object"))
+                    if ctx.has_capability("trigger.event.normalized_public_action")
+                        && ab.event_condition.as_ref() == Some(&serde_json::json!({
+                            "field":"card","op":"eq","value":"$source.ref"
+                        })) => EventCounterBinding::CounterObject,
+                _ => return Err(err("event counter object does not match the trigger")),
+            };
+            Operation::AddEventObjectCounters {
+                binding, kind: CounterKind::PlusOnePlusOne,
+                count: as_positive_u32(req_field(effect, "amount")?).ok_or_else(|| err("invalid event counter count"))?,
+            }
+        };
+        let optional = OptionalControlled { actor: RecipientRef::Controller, body: vec![child] };
+        if !optional.has_closed_body() {
+            return Err(err("optional event counter body is outside the closed contract"));
+        }
+        return Ok(Operation::OptionalControlled { optional });
+    }
     if inner_op != "place_counters" {
         return Err(err(format!(
             "offer_optional_counter_placement inner op `{inner_op}` is not supported on \
@@ -137,14 +187,60 @@ pub(crate) fn lower_offer_optional_counter_placement(
 
     let amount_val = req_field(effect, "amount")?;
     if amount_val.is_object() {
-        let kind = amount_val
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("<unknown>");
-        return Err(err(format!(
-            "offer_optional_counter_placement dynamic amount `{kind}` is unrepresented; \
-             `AddSourceCounters`/`AddCounters` require fixed positive `u32` count"
-        )));
+        use crate::lowering::quantities::{amount_binding_id, lower_amount_with_bindings};
+        use _np_rules_native::game::artifacts::quantity::{
+            AmountExpr, BoundAmountRef, ObjectRead, PaidObjectCharacteristic,
+        };
+        let ab = ctx.current_ability.ok_or_else(|| err("optional counters need a trigger"))?;
+        if ab.active_zone != "battlefield" || !targets.is_empty()
+            || str_field(effect, "card") != Some("$source.zone_object")
+            || !ctx.has_capability("counter.producer.optional_fixed_event_trigger")
+            || !ctx.has_capability("counter.producer.fixed_effect")
+            || !ctx.has_capability("quantity_expression.scalar_effect_amount")
+            || amount_val["kind"] != "scalar_effect_amount"
+            || amount_val["schema_version"].as_u64() != Some(1)
+        {
+            return Err(err("optional dynamic counters require an untargeted battlefield source"));
+        }
+        let expected = if ab.event == "damage.received" {
+            serde_json::json!({"all":[
+                {"field":"target_kind","op":"eq","value":"player"},
+                {"field":"target","op":"eq","value":"$source.controller"}
+            ]})
+        } else {
+            serde_json::json!({"field":"card","op":"ne","value":"$source.ref"})
+        };
+        if ab.event_condition.as_ref() != Some(&expected)
+            || !matches!(ab.effects.as_slice(), [single] if single.as_object() == Some(map))
+        {
+            return Err(err("optional event amount requires the exact event subject"));
+        }
+        let amount = lower_amount_with_bindings(amount_val, None, None, ctx.schema_version)?;
+        let binding = amount_binding_id(amount_val)?;
+        let counter = req_str(effect, "counter")?;
+        match (ab.event.as_str(), counter, &amount) {
+            ("creature.enter" | "creature.dies", "+1/+1",
+                AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                    characteristic: PaidObjectCharacteristic::Power,
+                    read: ObjectRead::CurrentOrDeparture,
+                })) if binding.is_some()
+                    && ctx.has_capability("quantity_expression.declared_effect_amount")
+                    && ctx.has_capability("trigger.event.normalized_zone_change") => {}
+            ("damage.received", "charge",
+                AmountExpr::Captured(BoundAmountRef::CommittedEventAmount))
+                if binding.is_none() && ctx.has_capability("trigger.event.normalized_received_damage") => {}
+            _ => return Err(err("optional counter type and amount must match their event")),
+        }
+        let optional = OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::AddSourceCountersAmount {
+                kind: lower_counter_kind(counter, ctx.schema_version)?, amount,
+            }],
+        };
+        if !optional.has_closed_body() {
+            return Err(err("unsupported optional dynamic counter operand"));
+        }
+        return Ok(Operation::OptionalControlled { optional });
     }
     let count = as_positive_u32(amount_val).ok_or_else(|| {
         err("offer_optional_counter_placement inner `amount` must be a positive integer")
@@ -218,6 +314,51 @@ pub(crate) fn lower_counter_all_subtype(
     let qcp = req_field(map, "query_counter_placement")
         .ok()
         .and_then(Value::as_u64);
+    if matches!(qcp, Some(2 | 3))
+        && ctx.current_ability.is_some_and(|a| a.event == "step.begin" && a.active_zone == "battlefield")
+        && ctx.has_capability("counter.producer.fixed_effect")
+        && ctx.has_capability("trigger.effect.fixed_event")
+    {
+        let per_creature = qcp == Some(2);
+        let step = if per_creature { "upkeep" } else { "end_step" };
+        let authority = serde_json::json!({"all":[
+            {"field":"player","op":"eq","value":"$source.controller"},
+            {"field":"step","op":"eq","value":step}
+        ]});
+        if !ctx.current_ability.is_some_and(|a| a.event_condition.as_ref() == Some(&authority))
+            || str_field(map,"source") != Some("$source")
+            || str_field(map,"counter") != Some("+1/+1")
+            || str_field(map,"op") != Some("counter_all_subtype")
+        {
+            return Err(err("counter set requires the controller's declared step"));
+        }
+        let predicate = lower_object_predicate_ext(req_field(map,"query")?, Some(&[Zone::Battlefield]),
+            None, None,ctx.schema_version,true,true,false)?;
+        let expected = _np_rules_native::game::artifacts::ObjectPredicate {
+            zones:vec![Zone::Battlefield], types_all:vec![_np_rules_native::game::artifacts::CardType::Creature],
+            ..Default::default()
+        };
+        if predicate != expected {
+            return Err(err("unsupported extra creature set restriction"));
+        }
+        if per_creature {
+            require_exact_keys(map,&["op","source","query","relation","counter","query_counter_placement",
+                "exclude_source","per_object_characteristic"])?;
+            if map["exclude_source"] != true || map["per_object_characteristic"] != "toughness"
+                || map["relation"] != "controller"
+            {
+                return Err(err("expected other controlled creatures and their toughness"));
+            }
+            return Ok(Operation::CounterOtherCreaturesByToughness);
+        }
+        require_exact_keys(map,&["op","source","query","relation","counter","query_counter_placement","amount"])?;
+        if map["relation"] != "any" || map["amount"].as_u64() != Some(1)
+            || !ctx.has_capability("trigger.end_step.counters_on_attackers_this_turn")
+        {
+            return Err(err("attacker counters need the exact attack-history clause"));
+        }
+        return Ok(Operation::CounterCreaturesThatAttacked);
+    }
     match qcp {
         Some(1) => {}
         Some(2) => {
@@ -513,7 +654,74 @@ pub(crate) fn lower_place_counters_w8(
         }
     }
 
+    if event_zone == ("card.cycled", "battlefield") {
+        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+        use _np_rules_native::game::events::{SourceRoster, Subscription, Timing};
+        if card != "$source.zone_object" || !targets.is_empty() || ab.target_schema.is_some()
+            || ab.effects.len() != 1 || ab.effects[0].as_object() != Some(map)
+            || !matches!(crate::lowering::triggers::lower_trigger(ctx, ab)?,
+                Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield, timing: Timing::CardCycled { .. }, ..
+                }) }))
+        {
+            return Err(err("cycling counters require the exact battlefield cycling observer"));
+        }
+        return Ok(Operation::AddSourceCounters { kind, count });
+    }
+
+    if card == "$source.zone_object" && count == 1 && targets.is_empty()
+        && matches!(str_field(map, "counter"), Some("loot" | "+1/+1"))
+        && ctx.has_capability("counter.producer.fixed_effect")
+        && ctx.has_capability("counter.producer.fixed_event_trigger")
+        && ctx.has_capability("counter.producer.fixed_public_source_event")
+        && crate::lowering::triggers::targeting::controller_crime_effect(ctx, "battlefield", false)
+    {
+        return Ok(Operation::AddSourceCounters { kind, count });
+    }
     if card == "$source.zone_object" || card == "$source" {
+        if matches!(event_zone, ("player.surveilled" | "creature.explores", "battlefield"))
+            && card == "$source.zone_object" && count == 1 && targets.is_empty()
+            && kind == _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne
+            && ab.effects.first().and_then(Value::as_object) == Some(map)
+            && ab.target_schema.is_none() && ab.handlers.is_empty() && ab.modes.is_empty()
+            && ab.cost_schema.is_none() && ab.trigger_limit.is_none()
+            && ["counter.producer.fixed_event_trigger","counter.producer.fixed_effect",
+                "trigger.event.normalized_public_action","trigger.placement.apnap"]
+                .iter().all(|cap| ab.has_capability(cap))
+        {
+            let explore = ab.event == "creature.explores";
+            let field = if explore { "controller" } else { "player" };
+            if ab.event_condition.as_ref() == Some(&serde_json::json!({
+                "field":field,"op":"eq","value":"$source.controller"
+            })) && (!explore || (ab.has_capability("trigger.event.creature_explores")
+                && ab.has_capability("counter.producer.fixed_public_source_event")))
+                && (ab.effects.len() == 1 || (explore && ab.effects.len() == 2
+                    && ab.has_capability("life.change.effect")
+                    && ab.has_capability("resolution.effect_sequence.fixed_counter_controller")
+                    && ab.effects[1] == serde_json::json!({"op":"life","player":"$controller","delta":3})))
+            {
+                return Ok(Operation::AddSourceCounters { kind, count });
+            }
+        }
+        if card == "$source.zone_object" && kind == _np_rules_native::game::artifacts::CounterKind::PlusOnePlusOne && count == 1
+            && targets.is_empty() && ab.target_schema.is_none() && ab.handlers.is_empty()
+            && ab.trigger_limit.is_none() && ab.cost_schema.is_none() && ab.modes.is_empty()
+            && ab.effects.len() == 1 && ab.effects[0].as_object() == Some(map)
+            && ["counter.producer.fixed_event_trigger", "counter.producer.fixed_public_source_event",
+                "counter.producer.fixed_effect", "trigger.placement.apnap"]
+                .iter().all(|cap| ab.has_capability(cap))
+        {
+            let graveyard = event_zone == ("card.enter_graveyard", "battlefield")
+                && ab.has_capability("trigger.event.normalized_anywhere_graveyard")
+                && ab.has_capability("trigger.event.normalized_zone_change")
+                && ab.event_condition.as_ref() == Some(&serde_json::json!({"all":[
+                    {"field":"token","op":"eq","value":false},
+                    {"field":"owner","op":"ne","value":"$source.controller"}
+                ]}));
+            if graveyard {
+                return Ok(Operation::AddSourceCounters { kind, count });
+            }
+        }
         if W8_EXTRA_SOURCE_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter {
             return Ok(Operation::AddSourceCounters { kind, count });
         }
@@ -729,6 +937,36 @@ mod tests {
     }
 
     #[test]
+    fn optional_event_counters_require_bound_recipient_and_closed_set() {
+        let check = |event: &str, node: &Value| {
+            let (record, mut prog) = make_ctx_data(event,"battlefield",vec![node.clone()]);
+            prog.abilities[0].capability_dependencies = [
+                "counter.producer.optional_fixed_event_trigger","counter.producer.fixed_permanent_set_effect",
+                "trigger.event.normalized_zone_change","trigger.event.normalized_public_action",
+                "counter.producer.fixed_event_object","counter.producer.fixed_effect",
+            ].into_iter().map(str::to_owned).collect();
+            if event == "permanent.tap" {
+                prog.abilities[0].event_condition = Some(json!({"field":"card","op":"eq","value":"$source.ref"}));
+            }
+            let ctx = LoweringContext::new(&record,&prog,6).for_ability(&prog.abilities[0]).unwrap();
+            lower_offer_optional_counter_placement(&ctx, as_map(node), &[], &mut Vec::new())
+        };
+        let mut node = json!({"op":"offer_optional_counter_placement","player":"$controller",
+            "effect":{"op":"place_counters","source":"$source","card":"$event.entry_object","counter":"+1/+1","amount":2}});
+        assert!(check("creature.enter",&node).is_ok());
+        assert!(check("permanent.tap",&node).is_err());
+        node["effect"]["card"] = json!("$event.counter_object");
+        node["effect"]["amount"] = json!(1);
+        assert!(check("permanent.tap",&node).is_ok());
+        node["effect"] = json!({"op":"place_counters_on_set","source":"$source","counter":"+1/+1","amount":1,
+            "set":{"exclude_source":false,"controller_relation":"actor","target_controller":null,
+            "query":{"zones":["battlefield"],"types_all":["creature"],"subtypes_all":["plant"]}}});
+        assert!(check("land.enter",&node).is_ok());
+        node["effect"]["set"]["controller_relation"] = json!("any");
+        assert!(check("land.enter",&node).is_err());
+    }
+
+    #[test]
     fn offer_optional_counter_placement_accepts_source_and_target() {
         let ir = json!({
             "op": "offer_optional_counter_placement",
@@ -792,6 +1030,55 @@ mod tests {
                 },
             }
         );
+    }
+
+    #[test]
+    fn optional_source_counters_match_power_or_damage_to_its_trigger() {
+        for event in ["creature.enter", "creature.dies", "damage.received"] {
+            let damage = event == "damage.received";
+            let mut ir = json!({
+                "op": "offer_optional_counter_placement", "player": "$controller",
+                "effect": {
+                    "op":"place_counters", "source":"$source", "card":"$source.zone_object",
+                    "counter": if damage { "charge" } else { "+1/+1" },
+                    "amount": {
+                        "kind":"scalar_effect_amount", "schema_version":1, "coefficient":1,
+                        "origin": if damage { "committed_event_amount" } else { "event_object_characteristic" },
+                        "characteristic": if damage { None } else { Some("power") },
+                        "binding_id": if damage { None } else { Some("front:trigger:x") },
+                        "history_fact":null
+                    }
+                }
+            });
+            let (record, mut program) = make_ctx_data(event, "battlefield", vec![ir.clone()]);
+            program.abilities[0].event_condition = Some(if damage {
+                json!({"all":[
+                    {"field":"target_kind","op":"eq","value":"player"},
+                    {"field":"target","op":"eq","value":"$source.controller"}
+                ]})
+            } else {
+                json!({"field":"card","op":"ne","value":"$source.ref"})
+            });
+            program.abilities[0].capability_dependencies = [
+                "counter.producer.optional_fixed_event_trigger", "counter.producer.fixed_effect",
+                "quantity_expression.scalar_effect_amount", "quantity_expression.declared_effect_amount",
+                "trigger.event.normalized_zone_change", "trigger.event.normalized_received_damage",
+            ].into_iter().map(str::to_owned).collect();
+            let lower = |node: &Value| {
+                let mut copy = program.clone();
+                copy.abilities[0].effects = vec![node.clone()];
+                let ctx = LoweringContext::new(&record, &copy, 6).for_ability(&copy.abilities[0]).unwrap();
+                lower_offer_optional_counter_placement(&ctx, as_map(node), &[], &mut Vec::new())
+            };
+            let Operation::OptionalControlled { optional } = lower(&ir).unwrap() else { panic!() };
+            assert!(optional.has_closed_body());
+            assert!(matches!(optional.body.as_slice(), [Operation::AddSourceCountersAmount { .. }]));
+            ir["effect"]["amount"]["coefficient"] = json!(2);
+            assert!(lower(&ir).is_err());
+            ir["effect"]["amount"]["coefficient"] = json!(1);
+            ir["effect"]["counter"] = json!(if damage { "+1/+1" } else { "charge" });
+            assert!(lower(&ir).is_err());
+        }
     }
 
     #[test]
@@ -927,6 +1214,40 @@ mod tests {
     }
 
     #[test]
+    fn step_counter_rules_require_exact_characteristic_or_attack_history() {
+        for (version, step) in [(2,"upkeep"),(3,"end_step")] {
+            let mut node = json!({
+                "op":"counter_all_subtype","counter":"+1/+1","query_counter_placement":version,
+                "query":{"zones":["battlefield"],"types_all":["creature"]},"source":"$source"
+            });
+            if version == 2 {
+                node["relation"] = json!("controller");
+                node["exclude_source"] = json!(true);
+                node["per_object_characteristic"] = json!("toughness");
+            } else {
+                node["relation"] = json!("any");
+                node["amount"] = json!(1);
+            }
+            let (record, mut program) = make_ctx_data("step.begin","battlefield",vec![node.clone()]);
+            program.abilities[0].event_condition = Some(json!({"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"step","op":"eq","value":step}
+            ]}));
+            program.abilities[0].capability_dependencies = [
+                "counter.producer.fixed_effect","trigger.effect.fixed_event",
+                "trigger.end_step.counters_on_attackers_this_turn",
+            ].into_iter().map(str::to_owned).collect();
+            let ctx = LoweringContext::new(&record,&program,6).for_ability(&program.abilities[0]).unwrap();
+            let lower = |value: &Value| lower_counter_all_subtype(&ctx,as_map(value),&[],&mut Vec::new());
+            assert_eq!(lower(&node).unwrap(),if version == 2 {
+                Operation::CounterOtherCreaturesByToughness
+            } else { Operation::CounterCreaturesThatAttacked });
+            node["query"]["tapped"] = json!(true);
+            assert!(lower(&node).is_err());
+        }
+    }
+
+    #[test]
     fn counter_all_subtype_accepts_qcp1_and_rejects_qcp2_qcp3() {
         let qcp1 = json!({
             "op": "counter_all_subtype",
@@ -1005,6 +1326,100 @@ mod tests {
                 .message
                 .contains("attacked-this-turn")
         );
+    }
+
+    #[test]
+    fn cycling_counters_bind_to_the_watcher_and_keep_the_cycle_predicate() {
+        for (name, kind) in [("+1/+1", CounterKind::PlusOnePlusOne), ("plague", CounterKind::Plague)] {
+            let node = json!({"op":"place_counters","source":"$source",
+                "card":"$source.zone_object","counter":name,"amount":1});
+            let (record, mut program) = make_ctx_data("card.cycled", "battlefield", vec![node.clone()]);
+            let lower = |program: &CardProgram, version, targets: &[TargetRequirement]| {
+                let ctx = LoweringContext::new(&record, program, version)
+                    .for_ability(&program.abilities[0]).unwrap();
+                lower_place_counters_w8(&ctx, as_map(&node), targets, &mut vec![])
+            };
+            assert_eq!(lower(&program, 6, &[]).unwrap(), Operation::AddSourceCounters { kind, count:1 });
+            assert!(lower(&program, 5, &[]).is_err());
+            assert!(lower(&program, 6, &[TargetRequirement::Creature]).is_err());
+            program.abilities[0].event_condition = Some(json!({"all":[
+                {"field":"player","op":"eq","value":"$source.controller"},
+                {"field":"card","op":"ne","value":"$source.ref"}
+            ]}));
+            assert!(lower(&program, 6, &[]).is_ok());
+            program.abilities[0].event_condition = Some(json!({"other":true}));
+            assert!(lower(&program, 6, &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn library_observer_counter_checks_player_and_creature_binding_separately() {
+        for (event, field) in [("player.surveilled","player"),("creature.explores","controller")] {
+            let op = json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
+                "counter":"+1/+1","amount":1});
+            let (record,mut program) = make_ctx_data(event,"battlefield",vec![op.clone()]);
+            let ab = &mut program.abilities[0];
+            ab.event_condition = Some(json!({"field":field,"op":"eq","value":"$source.controller"}));
+            ab.capability_dependencies = ["counter.producer.fixed_event_trigger","counter.producer.fixed_effect",
+                "trigger.event.normalized_public_action","trigger.placement.apnap",
+                "trigger.event.creature_explores","counter.producer.fixed_public_source_event"]
+                .into_iter().map(str::to_owned).collect();
+            let lower = |prog: &CardProgram| {
+                let ctx = LoweringContext::new(&record,prog,6).for_ability(&prog.abilities[0]).unwrap();
+                lower_place_counters_w8(&ctx,as_map(&op),&[],&mut vec![])
+            };
+            assert!(lower(&program).is_ok());
+            program.abilities[0].event_condition.as_mut().unwrap()["op"]=json!("ne");
+            assert!(lower(&program).is_err());
+        }
+    }
+
+    #[test]
+    fn opponent_graveyard_source_counter_retains_nontoken_scope() {
+        let op = json!({"op":"place_counters","source":"$source","card":"$source.zone_object",
+            "counter":"+1/+1","amount":1});
+        let (record, mut program) = make_ctx_data("card.enter_graveyard", "battlefield", vec![op.clone()]);
+        program.abilities[0].event_condition = Some(json!({"all":[
+            {"field":"token","op":"eq","value":false},
+            {"field":"owner","op":"ne","value":"$source.controller"}
+        ]}));
+        program.abilities[0].capability_dependencies = [
+            "counter.producer.fixed_event_trigger", "counter.producer.fixed_public_source_event",
+            "counter.producer.fixed_effect", "trigger.placement.apnap",
+            "trigger.event.normalized_anywhere_graveyard","trigger.event.normalized_zone_change"
+        ].into_iter().map(str::to_owned).collect();
+        let lower = |program: &CardProgram| {
+            let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0]).unwrap();
+            lower_place_counters_w8(&ctx, as_map(&op), &[], &mut vec![])
+        };
+        assert_eq!(lower(&program).unwrap(), Operation::AddSourceCounters {
+            kind: CounterKind::PlusOnePlusOne, count: 1,
+        });
+        program.abilities[0].event_condition.as_mut().unwrap()["all"][0]["value"] = json!(true);
+        assert!(lower(&program).is_err());
+    }
+
+    #[test]
+    fn crime_counter_requires_exact_source_and_usage_limit() {
+        for counter in ["loot", "+1/+1"] {
+            let node = json!({"op":"place_counters","amount":1,"counter":counter,
+                "source":"$source","card":"$source.zone_object"});
+            let (record, mut program) = make_ctx_data("player.committed_crime", "battlefield", vec![node.clone()]);
+            let ab = &mut program.abilities[0];
+            ab.trigger_limit = Some(json!({"kind":"once_per_turn","schema_version":1}));
+            ab.event_condition = Some(json!({"field":"player","op":"eq","value":"$source.controller"}));
+            ab.capability_dependencies = ["player.action.crime","trigger.event.normalized_public_action",
+                "trigger.usage.once_per_turn","counter.producer.fixed_effect","counter.producer.fixed_event_trigger",
+                "counter.producer.fixed_public_source_event"].into_iter().map(String::from).collect();
+            let lower = |program:&CardProgram| {
+                let ctx = LoweringContext::new(&record, program, 6).for_ability(&program.abilities[0])
+                    .unwrap().for_instruction(0);
+                lower_place_counters_w8(&ctx, as_map(&node), &[], &mut vec![])
+            };
+            assert!(matches!(lower(&program).unwrap(), Operation::AddSourceCounters { count: 1, .. }));
+            program.abilities[0].trigger_limit = None;
+            assert!(lower(&program).is_err());
+        }
     }
 
     #[test]

@@ -101,6 +101,8 @@ pub enum RecipientBinding {
     BattlefieldOfChosenColor { predicate: ObjectPredicate },
     BattlefieldOfChosenCreatureType { predicate: ObjectPredicate },
     AttachedObject { predicate: ObjectPredicate },
+    EnchantedPlayerCreatures { predicate: ObjectPredicate },
+    EquippedCombatCounterpart { predicate: ObjectPredicate, subtypes: Vec<String> },
     SourceObject { predicate: ObjectPredicate },
     /// Characteristic-defining ability applying to the source object in all zones (e.g. Changeling).
     SourceAllZones { predicate: ObjectPredicate },
@@ -113,10 +115,23 @@ pub enum RecipientBinding {
     SourceNamedLandRecipient { predicate: ObjectPredicate },
 }
 
+/// Layer 4 additions affecting controlled permanents and spells as well
+/// as owned cards outside the battlefield.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrossZoneTypeAddition {
+    ArtifactOnNonlandPermanents,
+    ArtifactOnCreatures,
+    AllCreatureTypes,
+    ChosenCreatureType,
+    ChosenTypeOnSliversOrNontokenCreatures,
+}
+
 /// An exact attachment's earlier type, color, ability, and base-stat edit.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AttachedFormChange {
+    CrossZoneType { addition: CrossZoneTypeAddition },
     CreatureForm {
         subtype: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,6 +151,7 @@ pub enum AttachedFormChange {
     AddCardType {
         card_type: CardType,
     },
+    SetTreasureArtifact,
     SetCardTypes {
         card_types: Vec<CardType>,
     },
@@ -143,6 +159,9 @@ pub enum AttachedFormChange {
     RemoveKeywords {
         keywords: Vec<Keyword>,
     },
+    SetName { name: String },
+    SetBaseToControllerLife,
+    RemoveAllCreatureSubtypes,
     SetBasePowerToughness {
         base_power: i32,
         base_toughness: i32,
@@ -201,6 +220,7 @@ impl AttachedFormChange {
                 | Self::SetColors { .. }
                 | Self::AddCardType { .. }
                 | Self::SetCardTypes { .. }
+                | Self::SetTreasureArtifact
                 | Self::RemoveAllAbilities
                 | Self::RemoveKeywords { .. }
                 | Self::AddBasicLandTypes { .. }
@@ -215,7 +235,8 @@ impl AttachedFormChange {
     pub fn is_global_form_change(&self) -> bool {
         matches!(
             self,
-            Self::AddCardType { .. }
+            Self::CrossZoneType { .. }
+                | Self::AddCardType { .. }
                 | Self::SetCardTypes { .. }
                 | Self::AddColor { .. }
                 | Self::SetColors { .. }
@@ -250,9 +271,18 @@ impl AttachedFormChange {
                 "duplicate attached color setting",
                 |color| validate_actual_color(*color, "invalid attached color setting"),
             ),
-            Self::AddCardType { .. }
+            Self::SetName { name } => {
+                if name.is_empty() || name.trim() != name || name.chars().any(char::is_control) {
+                    return Err(invalid("invalid attached name setting"));
+                }
+                Ok(())
+            }
+            Self::SetBaseToControllerLife | Self::RemoveAllCreatureSubtypes
+            | Self::CrossZoneType { .. }
+            | Self::AddCardType { .. }
             | Self::RemoveAllAbilities
             | Self::SetBasePowerToughness { .. }
+            | Self::SetTreasureArtifact
             | Self::AllCreatureTypes
             | Self::RemoveCreature => Ok(()),
             Self::SetCardTypes { card_types } => {
@@ -390,11 +420,14 @@ impl HexproofQuality {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GrantedAbility {
     Keyword(Keyword),
+    AssignCombatDamageAsUnblocked,
     Flash,
     Toxic { value: u32 },
     WardGeneric { mana_cost: u32 },
     WardLife { life: u32 },
     WardSacrificePermanent,
+    TreasureManaTap,
+    ColorlessLandManaTap,
     ActivatedManaTap { colors: Vec<ManaColor> },
     TapActivated { label: String },
     Triggered {
@@ -406,6 +439,7 @@ pub enum GrantedAbility {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<Box<super::AbilityDefinition>>,
     },
+    CrewWithToughness,
     /// "This creature crews Vehicles [and saddles Mounts] as though its power were N greater"
     /// (CR 702.122 / CR 702.171).
     CrewPowerBonus {
@@ -422,9 +456,10 @@ impl GrantedAbility {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::Keyword(_) | Self::Flash | Self::WardSacrificePermanent => Ok(()),
+            Self::Keyword(_) | Self::Flash | Self::WardSacrificePermanent | Self::AssignCombatDamageAsUnblocked | Self::TreasureManaTap | Self::ColorlessLandManaTap => Ok(()),
             Self::Toxic { value } if *value > 0 => Ok(()),
             Self::Toxic { .. } => Err(invalid("toxic grant value must be positive")),
+            Self::CrewWithToughness => Ok(()),
             Self::CrewPowerBonus { amount, .. } if *amount > 0 => Ok(()),
             Self::CrewPowerBonus { .. } => {
                 Err(invalid("crew power bonus grant amount must be positive"))
@@ -493,18 +528,21 @@ impl GrantedAbility {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RecipientQuantityKind {
+    AttachedAurasAndEquipment,
     Colors,
     CreatureTypes,
     Counters { counter: String },
     ManaSymbols { color: ManaColor },
     SharedCreatureTypes { controller: ControllerRelation },
+    LinkedExileStats { scope: crate::game::layers::LinkedExileModifierScope },
+    OtherFlyingCreatures { controller: ControllerRelation },
     OtherSameNameCreatures { controller: ControllerRelation },
 }
 
 impl RecipientQuantityKind {
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::Colors | Self::CreatureTypes => Ok(()),
+            Self::AttachedAurasAndEquipment | Self::Colors | Self::CreatureTypes => Ok(()),
             Self::Counters { counter } => {
                 validate_normalized_subtype(counter, "invalid recipient counter name")
             }
@@ -516,6 +554,14 @@ impl RecipientQuantityKind {
                     Ok(())
                 } else {
                     Err(invalid("shared creature-type count requires any or source controller"))
+                }
+            }
+            Self::LinkedExileStats { .. } => Ok(()),
+            Self::OtherFlyingCreatures { controller } => {
+                if matches!(controller, ControllerRelation::Any | ControllerRelation::ContextController) {
+                    Ok(())
+                } else {
+                    Err(invalid("flying creature count requires any or source controller"))
                 }
             }
             Self::OtherSameNameCreatures { controller } => {
@@ -552,6 +598,17 @@ impl RecipientQuantityModifier {
         }
         if self.maximum == Some(0) {
             return Err(invalid("recipient quantity maximum must be positive"));
+        }
+        if let RecipientQuantityKind::LinkedExileStats { scope } = self.kind {
+            let equipped = scope == crate::game::layers::LinkedExileModifierScope::EquippedPower;
+            if self.maximum.is_some() || self.power_per != 1 || self.toughness_per != i32::from(!equipped) {
+                return Err(invalid("linked exile stat axes do not match the scope"));
+            }
+        }
+        if matches!(self.kind, RecipientQuantityKind::OtherFlyingCreatures { .. })
+            && (self.maximum.is_some() || (self.power_per, self.toughness_per) != (1, 1))
+        {
+            return Err(invalid("other flying creatures require uncapped +1/+1 scaling"));
         }
         if matches!(self.kind, RecipientQuantityKind::OtherSameNameCreatures { .. })
             && self.maximum.is_some()
@@ -778,6 +835,8 @@ impl RecipientBinding {
             | Self::BattlefieldOfChosenColor { predicate }
             | Self::BattlefieldOfChosenCreatureType { predicate }
             | Self::AttachedObject { predicate }
+            | Self::EnchantedPlayerCreatures { predicate }
+            | Self::EquippedCombatCounterpart { predicate, .. }
             | Self::SourceObject { predicate }
             | Self::SourceAllZones { predicate }
             | Self::SoulbondPair { predicate }
@@ -794,6 +853,8 @@ impl RecipientBinding {
         matches!(
             self,
             Self::BattlefieldOfChosenCreatureType { .. }
+                | Self::EnchantedPlayerCreatures { .. }
+                | Self::EquippedCombatCounterpart { .. }
                 | Self::SoulbondPair { .. }
                 | Self::SourceAllZones { .. }
         ) || self.requires_relationship_index()
@@ -823,6 +884,19 @@ impl RecipientBinding {
             ));
         }
         match self {
+            Self::EnchantedPlayerCreatures { predicate } => {
+                let mut expected = exact_battlefield_creature_predicate();
+                expected.legendary = predicate.legendary;
+                if predicate != &expected || predicate.legendary == Some(true) {
+                    return Err(invalid("enchanted player requires an exact creature recipient"));
+                }
+            }
+            Self::EquippedCombatCounterpart { predicate, subtypes } => {
+                if predicate != &exact_battlefield_creature_predicate() || subtypes.is_empty() {
+                    return Err(invalid("combat counterpart requires equipment and creature subtypes"));
+                }
+                validate_canonical_sorted_strings(subtypes, "invalid combat counterpart types")?;
+            }
             Self::SourceRingBearerObject { predicate }
             | Self::SourceBlockCounterpartObject { predicate } => {
                 if !is_creature_predicate(predicate) {
@@ -973,7 +1047,9 @@ impl ContinuousModifier {
         allow_non_creature_receiver: bool,
     ) -> Result<(), Error> {
         self.recipients.validate_structure()?;
-        if self.recipients.requires_relationship_index() {
+        if self.recipients.requires_relationship_index()
+            && !(restricted && matches!(self.recipients, RecipientBinding::SourceControlledAuraRecipient { .. }))
+        {
             return Err(unsupported(
                 "relationship-scoped continuous recipient requires a live relationship index",
             ));
@@ -1046,6 +1122,13 @@ pub struct QualifiedContinuousModifier {
 }
 
 impl QualifiedContinuousModifier {
+    pub(crate) fn cross_zone_addition(&self) -> Option<CrossZoneTypeAddition> {
+        match self.form_changes.as_slice() {
+            [AttachedFormChange::CrossZoneType { addition }] => Some(*addition),
+            _ => None,
+        }
+    }
+
     pub fn has_qualifier(&self) -> bool {
         self.condition.is_some()
             || self.quantity.is_some()
@@ -1163,9 +1246,15 @@ impl QualifiedContinuousModifier {
     /// at least one sibling carries a qualifier or `schema_version >= 6` (for
     /// multi-member plain continuous groups such as Scion of Draco).
     pub fn validate_group(modifiers: &[Self], schema_version: u16) -> Result<(), Error> {
+        if modifiers.iter().any(|m| m.protection.contains(&ProtectionQuality::SourceEntryColor)) {
+            return Err(invalid("entry color requires an independent protection grant"));
+        }
         let allow_unqualified = modifiers.len() >= 2
             && (schema_version >= 6 || modifiers.iter().any(Self::has_qualifier));
         for modifier in modifiers {
+            if modifier.protection.contains(&ProtectionQuality::AttachedSourceChosenColor) {
+                return Err(invalid("chosen color protection must be a standalone Aura grant"));
+            }
             modifier.validate_in_group(schema_version, allow_unqualified)?;
         }
         Ok(())
@@ -1176,6 +1265,18 @@ impl QualifiedContinuousModifier {
         schema_version: u16,
         allow_unqualified: bool,
     ) -> Result<(), Error> {
+        if self.protection.as_slice() == [ProtectionQuality::SourceEntryColor] {
+            let mut remaining = self.clone();
+            remaining.protection.clear();
+            if schema_version < 6 || remaining.has_qualifier() || self.exclude_recipient_from_quantity
+                || !self.base.modifier.is_empty()
+                || !matches!(&self.base.recipients, RecipientBinding::SourceObject {predicate}
+                    if *predicate == (ObjectPredicate { zones:vec![Zone::Battlefield], ..Default::default() }))
+            {
+                return Err(invalid("entry color protection requires an unmodified source"));
+            }
+            return self.base.validate_inner(false, true, false, false, false);
+        }
         if matches!(self.base.recipients, RecipientBinding::SoulbondPair { .. }) {
             let has_disallowed_qualifier = self.condition.is_some()
                 || self.quantity.is_some()
@@ -1196,20 +1297,130 @@ impl QualifiedContinuousModifier {
                 ));
             }
         }
+        let enchanted = matches!(self.base.recipients, RecipientBinding::EnchantedPlayerCreatures { .. });
+        let attached = matches!(&self.base.recipients, RecipientBinding::AttachedObject { predicate }
+            if predicate == &exact_battlefield_creature_predicate());
+        for change in self.form.iter().chain(&self.form_changes) {
+            if matches!(change, AttachedFormChange::SetName { .. } | AttachedFormChange::SetBaseToControllerLife)
+                && (!attached || self.condition.is_some() || self.quantity.is_some() || self.recipient_quantity.is_some())
+            {
+                return Err(invalid("attachment setting requires an unconditional creature binding"));
+            }
+            if matches!(change, AttachedFormChange::RemoveAllCreatureSubtypes) && !enchanted {
+                return Err(invalid("creature type removal requires enchanted player binding"));
+            }
+        }
+        if enchanted && (!self.form_changes.is_empty() || self.form.is_some())
+            && (self.condition.is_some() || self.quantity.is_some() || self.recipient_quantity.is_some()
+                || self.form.is_some() || self.base.recipients.predicate().legendary != Some(false)
+                || !matches!(self.form_changes.as_slice(), [
+                    AttachedFormChange::RemoveAllCreatureSubtypes,
+                    AttachedFormChange::SetBasePowerToughness { .. }
+                ]))
+        {
+            return Err(invalid("unsupported enchanted player form"));
+        }
         if !allow_unqualified && !self.has_qualifier() {
             return Err(invalid("qualified modifier has no qualifier"));
+        }
+        if self.recipient_quantity.as_ref().is_some_and(|quantity| {
+            quantity.kind == RecipientQuantityKind::AttachedAurasAndEquipment
+                && (!matches!(&self.base.recipients, RecipientBinding::AttachedObject { .. })
+                    || quantity.maximum.is_some())
+        }) {
+            return Err(invalid("attachment count requires an uncapped attached recipient"));
         }
         if self.exclude_recipient_from_quantity && self.quantity.is_none() {
             return Err(invalid(
                 "exclude_recipient_from_quantity requires a quantity modifier",
             ));
         }
+        if self.granted_abilities.contains(&GrantedAbility::CrewWithToughness)
+            && (!matches!(&self.base.recipients, RecipientBinding::SourceObject { predicate }
+                    if *predicate == exact_battlefield_creature_predicate())
+                || self.condition.is_some() || !self.base.modifier.is_empty()
+                || self.granted_abilities.len() != 1)
+        {
+            return Err(invalid("crew toughness requires an unconditional self grant"));
+        }
+        if let RecipientBinding::SourceControlledAuraRecipient { predicate } = &self.base.recipients {
+            let mut expected = exact_battlefield_creature_predicate();
+            expected.controller = ControllerRelation::ContextController;
+            expected.exclude_source = true;
+            let mut rest = self.clone();
+            rest.form_changes.clear();
+            if predicate != &expected || rest.has_qualifier()
+                || self.base.modifier != (Modifier { keywords: vec![Keyword::Flying], ..Default::default() })
+                || self.form_changes != [AttachedFormChange::SetBasePowerToughness { base_power: 4, base_toughness: 4 }]
+            {
+                return Err(unsupported("controlled Aura setting requires an exact other-creature binding"));
+            }
+        }
+        if let Some(RecipientQuantityModifier { kind: RecipientQuantityKind::LinkedExileStats { scope }, .. }) =
+            &self.recipient_quantity
+        {
+            use crate::game::layers::LinkedExileModifierScope;
+            let mut rest = self.clone();
+            rest.recipient_quantity = None;
+            let valid = match scope {
+                LinkedExileModifierScope::SelfCreatureStats =>
+                    matches!(self.base.recipients, RecipientBinding::SourceObject { .. }) && self.base.modifier.is_empty(),
+                LinkedExileModifierScope::EquippedPower =>
+                    matches!(self.base.recipients, RecipientBinding::AttachedObject { .. })
+                        && self.base.modifier == (Modifier { keywords: vec![Keyword::Menace], ..Default::default() }),
+            };
+            if !valid || rest.has_qualifier() || self.base.recipients.predicate() != &exact_battlefield_creature_predicate() {
+                return Err(invalid("linked stat bonus requires the exact creature recipient"));
+            }
+        }
         if self.quantity.is_some() && self.recipient_quantity.is_some() {
             return Err(invalid(
                 "qualified modifier cannot combine global and recipient-local quantities",
             ));
         }
+        if self.form.iter().chain(self.form_changes.iter())
+            .any(|f| matches!(f, AttachedFormChange::CrossZoneType { .. }))
+        {
+            let mut rest = self.clone();
+            rest.form_changes.clear();
+            let expected = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                ..Default::default()
+            };
+            if self.cross_zone_addition().is_none() || rest.has_qualifier()
+                || !self.base.modifier.is_empty()
+                || !matches!(&self.base.recipients, RecipientBinding::Battlefield { predicate }
+                    if predicate == &expected)
+            {
+                return Err(invalid("cross-zone addition requires a single controller-scoped form"));
+            }
+        }
         let allow_all_zones = self.all_creature_types;
+        if self.granted_abilities.contains(&GrantedAbility::ColorlessLandManaTap)
+            && (!matches!(self.base.recipients, RecipientBinding::AttachedObject { .. })
+                || !self.base.modifier.is_empty() || self.condition.is_some() || self.form.is_some()
+                || self.form_changes != [
+                    AttachedFormChange::SetCardTypes { card_types: vec![CardType::Land] },
+                    AttachedFormChange::SetColors { colors: vec![] },
+                    AttachedFormChange::RemoveAllAbilities,
+                ]
+                || self.granted_abilities != [GrantedAbility::ColorlessLandManaTap])
+        {
+            return Err(invalid("colorless land grant requires its exact attached form"));
+        }
+        if self.form.iter().chain(self.form_changes.iter())
+            .any(|f| matches!(f, AttachedFormChange::SetTreasureArtifact))
+            || self.granted_abilities.contains(&GrantedAbility::TreasureManaTap)
+        {
+            if !matches!(self.base.recipients, RecipientBinding::AttachedObject { .. })
+                || !self.base.modifier.is_empty() || self.condition.is_some() || self.form.is_some()
+                || self.form_changes != [AttachedFormChange::SetTreasureArtifact, AttachedFormChange::RemoveAllAbilities]
+                || self.granted_abilities != [GrantedAbility::TreasureManaTap]
+            {
+                return Err(invalid("Treasure replacement requires its exact attached mana ability"));
+            }
+        }
         let has_basic_land_type_addition = self
             .form
             .as_ref()
@@ -1408,9 +1619,31 @@ impl QualifiedContinuousModifier {
             quantity.validate()?;
         }
         if let Some(recipient_quantity) = &self.recipient_quantity {
+            if matches!(recipient_quantity.kind, RecipientQuantityKind::OtherFlyingCreatures { .. }) {
+                let mut rest = self.clone();
+                rest.recipient_quantity = None;
+                if rest.has_qualifier()
+                    || !self.base.modifier.is_empty()
+                    || !matches!(&self.base.recipients, RecipientBinding::SourceObject { predicate }
+                        if *predicate == exact_battlefield_creature_predicate())
+                {
+                    return Err(invalid("other flying creature scaling must be a pure source bonus"));
+                }
+            }
             recipient_quantity.validate()?;
         }
-        validate_protection_grants(&self.protection)?;
+        if self.protection.as_slice() == [ProtectionQuality::AttachedSourceChosenColor] {
+            let mut other = self.clone();
+            other.protection.clear();
+            if schema_version < 6 || other.has_qualifier() || !self.base.modifier.is_empty()
+                || !matches!(&self.base.recipients, RecipientBinding::AttachedObject { predicate }
+                    if *predicate == exact_battlefield_creature_predicate())
+            {
+                return Err(invalid("chosen color protection requires only the enchanted creature"));
+            }
+        } else {
+            validate_protection_grants(&self.protection)?;
+        }
         validate_unique_valid(
             &self.declaration_rules,
             "duplicate continuous declaration restriction",

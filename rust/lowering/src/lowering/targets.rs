@@ -31,6 +31,7 @@ use _np_rules_native::game::state::Zone;
 pub struct ModeBranch {
     pub mode_id: u16,
     pub targets: Vec<TargetRequirement>,
+    pub target_groups: Vec<TargetGroup>,
     pub effects: Vec<Value>,
 }
 
@@ -463,6 +464,50 @@ fn match_stack_target(version: u16, map: &Map<String, Value>) -> Option<TargetRe
     if !exact_str_list(map, "zones", &["stack"]) {
         return None;
     }
+    if version >= 6 && serde_json::json!({
+        "categories":["spell","ability"],"count":1,"zones":["stack"],"source_exclusion":true,
+        "predicate":"stack_item_targets_only_one_permanent_or_player"
+    }).as_object() == Some(map) {
+        return Some(TargetRequirement::StackSpellOrAbility {
+            exclude_self: true,
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                target_predicate: Some(TargetPredicateFilter::SinglePermanentOrPlayerSubject),
+                ..ObjectPredicate::default()
+            }),
+        });
+    }
+    // A source-qualified ability and a spell-or-ability union use distinct
+    // predicate carriers. Only the former inspects the source's live or last facts.
+    if version >= 6 {
+        if serde_json::json!({
+            "categories":["ability"], "count":1, "predicate":"noncreature_ability_source",
+            "source_exclusion":true, "zones":["stack"]
+        }).as_object() == Some(map) {
+            return Some(TargetRequirement::StackAbility {
+                kind: StackAbilityKind::Any,
+                source_predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Stack],
+                    types_none: vec![CardType::Creature],
+                    exclude_source: true,
+                    ..ObjectPredicate::default()
+                }),
+            });
+        }
+        if serde_json::json!({
+            "categories":["spell","ability"], "count":1,
+            "predicate":"ability_or_noncreature_spell","source_exclusion":true, "zones":["stack"]
+        }).as_object() == Some(map) {
+            return Some(TargetRequirement::StackSpellOrAbility {
+                exclude_self: true,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Stack],
+                    types_none: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                }),
+            });
+        }
+    }
     let is_spell_only = exact_str_list(map, "categories", &["spell"]);
     let is_spell_or_ability = exact_str_list_any_order(map, "categories", &["spell", "ability"]);
     let is_ability_only = exact_str_list(map, "categories", &["ability"]);
@@ -819,6 +864,60 @@ fn match_stack_target(version: u16, map: &Map<String, Value>) -> Option<TargetRe
 }
 
 fn match_simple_target(version: u16, map: &Map<String, Value>) -> Option<TargetRequirement> {
+    if map.contains_key("color_count_equal") || map.contains_key("aura_attachment") {
+        return None;
+    }
+    if map.contains_key("graveyard_from_battlefield_this_turn") {
+        return None;
+    }
+    // In this legacy schema the graveyard belongs to the actor. The artifact
+    // has no battlefield controller while in that zone.
+    if version >= 6 && serde_json::json!({
+        "categories":["artifact"],"controller_relation":"you","count":1,
+        "owner_relation":"you","source_exclusion":false,"zones":["graveyard"]
+    }).as_object() == Some(map) {
+        return Some(TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_any: vec![CardType::Artifact],
+                target_predicate: Some(TargetPredicateFilter::PhysicalGraveyardArtifact),
+                ..ObjectPredicate::default()
+            },
+            maximum_mana_value: None,
+        });
+    }
+    if version >= 6 {
+        use serde_json::json;
+        if map.contains_key("player_history") {
+            let kind = map.get("player_history")?.get("kind")?.as_str()?;
+            if json!({"categories":["player"],"count":1,"player_history":{"kind":kind},
+                      "player_relation":"any","zones":["player"]}).as_object() != Some(map) {
+                return None;
+            }
+            return match kind {
+                "lost_life_this_turn" => Some(TargetRequirement::PlayerLostLifeThisTurn),
+                "damaged_by_source_this_turn" => Some(TargetRequirement::PlayerDamagedBySourceThisTurn),
+                _ => None,
+            };
+        }
+        if json!({"categories":["player"],"controller_relation":"active_player",
+                  "count":1,"player_relation":"opponent","zones":["player"]}).as_object() == Some(map) {
+            return Some(TargetRequirement::ActiveOpponent);
+        }
+        if json!({"attacking":true,"card_types":["creature"],"controller":"self",
+                  "exclude_source":true,"kind":"object","max_targets":1,"min_targets":1,
+                  "zone":"battlefield"}).as_object() == Some(map) {
+            return Some(TargetRequirement::Object { predicate: ObjectPredicate {
+                zones:vec![Zone::Battlefield], types_any:vec![CardType::Creature],
+                controller:ControllerRelation::ContextController,
+                combat_state:Some(CombatStateFilter::Attacking), exclude_source:true,
+                ..Default::default()
+            }});
+        }
+    }
+    if map.contains_key("announced_mana_value_limit") {
+        return None;
+    }
     if !is_count_one(map) {
         return None;
     }
@@ -1800,13 +1899,166 @@ struct ValidatedObjectDomain {
     same_owner: bool,
 }
 
+/// Decode the complete scope and comparator together. The ordinary domain parser
+/// still owns all zone, owner, type and color constraints.
+fn announced_mana_value_domain(
+    version: u16,
+    map: &Map<String, Value>,
+    allow_up_to: bool,
+    allow_distinct_controllers: bool,
+) -> LoweringResult<ValidatedObjectDomain> {
+    use serde_json::json;
+    let mut base = map.clone();
+    let limit = base.remove("announced_mana_value_limit").ok_or_else(|| {
+        LoweringError::native("missing announced mana value limit")
+    })?;
+    let mut expected = match (limit.get("schema_version").and_then(Value::as_u64),
+                              limit.get("scope").and_then(Value::as_str)) {
+        (Some(1), None) | (Some(7), Some("battlefield_creature")) =>
+            json!({"categories":["permanent"],"zones":["battlefield"],
+                                 "types_any":["creature"],"count":1}),
+        (Some(1), Some("public_graveyard_creature")) => json!({
+            "categories":["card"],"zones":["graveyard"],"owner_relation":"any",
+            "types_any":["creature"],"count":1
+        }),
+        (Some(2), Some("own_graveyard_creature")) => json!({
+            "categories":["card"],"zones":["graveyard"],"owner_relation":"you",
+            "types_any":["creature"],"count":1
+        }),
+        (Some(3), Some("noncreature_artifact")) => json!({
+            "categories":["permanent"],"zones":["battlefield"],"types_any":["artifact"],
+            "types_none":["creature"],"count":1
+        }),
+        (Some(5), Some("own_graveyard_saga")) => json!({
+            "categories":["card"],"zones":["graveyard"],"owner_relation":"you",
+            "types_any":["enchantment"],"subtypes_any":["saga"],"count":1
+        }),
+        (Some(9), Some("artifact_or_creature")) => json!({
+            "categories":["permanent"],"zones":["battlefield"],
+            "types_any":["artifact","creature"],"count":1
+        }),
+        (Some(10), Some("nonblack_creature")) => json!({
+            "categories":["permanent"],"zones":["battlefield"],
+            "types_any":["creature"],"colors_none":["B"],"count":1
+        }),
+        _ => return Err(LoweringError::native("unknown announced mana value scope")),
+    };
+    let at_most = limit.get("scope").is_none()
+        || limit.get("scope").and_then(Value::as_str) == Some("own_graveyard_creature");
+    let comparison = if at_most { "at_most" } else { "equal" };
+    let mut descriptor = json!({
+        "schema_version":limit["schema_version"], "parameter":"x", "comparison":comparison
+    });
+    if let Some(scope) = limit.get("scope").and_then(Value::as_str) {
+        descriptor["scope"] = json!(scope);
+    }
+    expected["announced_mana_value_limit"] = descriptor;
+    if version < 6 || expected.as_object() != Some(map) {
+        return Err(LoweringError::native("announced mana value scope differs from target domain"));
+    }
+    let mut domain = validate_object_domain(version, &base, allow_up_to, allow_distinct_controllers)?;
+    let predicate = match &mut domain.requirement {
+        TargetRequirement::Object { predicate } | TargetRequirement::OwnGraveyard { predicate, .. }
+        | TargetRequirement::AnyGraveyard { predicate, .. } => predicate,
+        _ => return Err(LoweringError::native("announced mana value needs an object target")),
+    };
+    predicate.target_predicate = Some(if at_most {
+        TargetPredicateFilter::ManaValueAtMostAnnouncedX
+    } else {
+        TargetPredicateFilter::ManaValueEqualsAnnouncedX
+    });
+    predicate.validate().map_err(|error| LoweringError::native(error.to_string()))?;
+    Ok(domain)
+}
+
+fn current_characteristic_domain(
+    version: u16,
+    map: &Map<String, Value>,
+) -> LoweringResult<ValidatedObjectDomain> {
+    use serde_json::json;
+    let mut base = map.clone();
+    let filter = if let Some(attached) = base.remove("aura_attachment") {
+        if json!({"categories":["permanent"],"count":1,"zones":["battlefield"],
+                  "types_any":["enchantment"],"subtypes_any":["aura"]}).as_object() != Some(&base)
+        {
+            return Err(LoweringError::native("attachment target requires one battlefield Aura"));
+        }
+        let exact = |kind: &str, relation: &str| json!({
+            "attached_controller":relation,"attached_type":kind,"schema_version":1
+        });
+        if attached == exact("creature", "any") {
+            TargetPredicateFilter::AuraOnCreature
+        } else if attached == exact("land", "any") {
+            TargetPredicateFilter::AuraOnLand
+        } else if attached == exact("creature", "you") {
+            TargetPredicateFilter::AuraOnControlledCreature
+        } else {
+            return Err(LoweringError::native("unsupported Aura host restriction"));
+        }
+    } else {
+        let supported = [
+            json!({"categories":["permanent"],"count":1,"zones":["battlefield"]}),
+            json!({"categories":["permanent"],"count":1,"zones":["battlefield"],"types_any":["creature"]}),
+            json!({"categories":["card"],"count":1,"zones":["graveyard"],"owner_relation":"you",
+                   "types_any":["instant","sorcery"]}),
+        ];
+        if base.remove("color_count_equal") != Some(json!(1))
+            || !supported.iter().any(|schema| schema.as_object() == Some(&base))
+        {
+            return Err(LoweringError::native("unsupported exact color target scope"));
+        }
+        TargetPredicateFilter::Monocolored
+    };
+    let mut domain = validate_object_domain(version, &base, false, false)?;
+    let predicate = match &mut domain.requirement {
+        TargetRequirement::Object { predicate }
+        | TargetRequirement::OwnGraveyard { predicate, .. } => predicate,
+        _ => return Err(LoweringError::native("expected object predicate")),
+    };
+    predicate.target_predicate = Some(filter);
+    predicate.validate().map_err(|error| LoweringError::native(error.to_string()))?;
+    Ok(domain)
+}
+
 fn validate_object_domain(
     version: u16,
     map: &Map<String, Value>,
     allow_up_to: bool,
     allow_distinct_controllers: bool,
 ) -> LoweringResult<ValidatedObjectDomain> {
+    if version >= 6 && (map.contains_key("aura_attachment") || map.contains_key("color_count_equal")) {
+        return current_characteristic_domain(version, map);
+    }
     let count = validate_cardinality(map, version, allow_up_to)?;
+    if map.contains_key("graveyard_from_battlefield_this_turn") {
+        use serde_json::json;
+        let permanents = json!(["artifact","battle","creature","enchantment","land","planeswalker"]);
+        let mut base = map.clone();
+        // This dedicated arrival predicate also enforces physical-card identity.
+        if version < 6
+            || base.remove("graveyard_from_battlefield_this_turn") != Some(json!(true))
+            || base.remove("token") != Some(json!(false))
+            || base.len() != 5
+            || !exact_str_list(&base, "categories", &["card"])
+            || !exact_str_list(&base, "zones", &["graveyard"])
+            || base.get("owner_relation") != Some(&json!("you"))
+            || !(base.get("types_any") == Some(&permanents)
+                    && matches!(count, TargetCount::Fixed(1) | TargetCount::Range { minimum:0, maximum:1 | 2 })
+                || base.get("types_any") == Some(&json!(["creature"])) && count == TargetCount::up_to(4))
+        {
+            return Err(LoweringError::native("unsupported battlefield-to-graveyard history target"));
+        }
+        let mut domain = validate_object_domain(version, &base, allow_up_to, allow_distinct_controllers)?;
+        let TargetRequirement::OwnGraveyard { predicate, .. } = &mut domain.requirement else {
+            return Err(LoweringError::native("recent graveyard target must belong to the actor"));
+        };
+        predicate.target_predicate = Some(TargetPredicateFilter::CurrentTurnBattlefieldArrival);
+        predicate.validate().map_err(|e| LoweringError::native(e.to_string()))?;
+        return Ok(domain);
+    }
+    if map.contains_key("announced_mana_value_limit") {
+        return announced_mana_value_domain(version, map, allow_up_to, allow_distinct_controllers);
+    }
     let singular_zone = if !map.contains_key("zones") && version >= 6 {
         map.get("zone")
             .map(|value| exact_str(value, "target.zone"))
@@ -2217,6 +2469,9 @@ fn validate_object_domain(
 
     let mut power = None;
     let mut toughness = None;
+    let mut combined_stats_equal = false;
+    let mut combined_stats_any = Vec::new();
+    let mut target_predicate: Option<TargetPredicateFilter> = None;
     match map.get("numeric_characteristic") {
         None | Some(Value::Null) => {}
         Some(value) => {
@@ -2226,7 +2481,46 @@ fn validate_object_domain(
                     "unsupported target schema field `numeric_characteristic`",
                 ));
             }
-            if value.get("characteristic").and_then(Value::as_str) == Some("toughness") {
+            let stat = value.get("characteristic").and_then(Value::as_str);
+            if matches!(stat, Some("power_and_toughness" | "total_power_and_toughness" | "power_or_toughness")) {
+                if !has_keys(map, &["categories", "count", "numeric_characteristic", "types_any", "zones"])
+                    || !is_count_one(map)
+                    || !exact_str_list(map, "categories", &["permanent"])
+                    || !exact_str_list(map, "types_any", &["creature"])
+                    || !exact_str_list(map, "zones", &["battlefield"])
+                    || !value.as_object().is_some_and(|obj| has_keys(obj, &["characteristic", "comparison", "value"]))
+                {
+                    return Err(LoweringError::native("unsupported combined stat target"));
+                }
+                let bound = super::context::exact_i32(&value["value"], "target.numeric_characteristic.value")?;
+                match (stat, value["comparison"].as_str()) {
+                    (Some("power_and_toughness"), Some("equal")) => {
+                        let (p, t) = super::predicates::equal_stat_bounds(value)?;
+                        power = Some(p);
+                        toughness = Some(t);
+                        combined_stats_equal = true;
+                    }
+                    (Some("power_or_toughness"), Some("at_least")) => {
+                        use _np_rules_native::game::artifacts::object_predicate::{PowerBound, ToughnessBound};
+                        combined_stats_any = vec![
+                            ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                power: Some(PowerBound::AtLeast(bound)),
+                                ..ObjectPredicate::default()
+                            },
+                            ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                toughness: Some(ToughnessBound::AtLeast(bound)),
+                                ..ObjectPredicate::default()
+                            },
+                        ];
+                    }
+                    (Some("total_power_and_toughness"), Some("at_most")) => {
+                        target_predicate = Some(TargetPredicateFilter::TotalPowerAndToughnessAtMost(bound));
+                    }
+                    _ => return Err(LoweringError::native("unsupported combined stat comparison")),
+                }
+            } else if stat == Some("toughness") {
                 toughness = Some(lower_toughness_bound(value)?);
             } else {
                 power = Some(lower_power_bound(value)?);
@@ -2248,7 +2542,7 @@ fn validate_object_domain(
         }
         toughness = Some(lower_toughness_bound(value)?);
     }
-    let equal_power_toughness = match map.get("equal_power_toughness") {
+    let equal_power_toughness = combined_stats_equal || match map.get("equal_power_toughness") {
         None | Some(Value::Null) => false,
         Some(value) => {
             if version < 6 || is_multi_zone || !matches!(zone, Zone::Battlefield | Zone::Graveyard)
@@ -2477,7 +2771,6 @@ fn validate_object_domain(
     }
 
     let mut exclude_attached_object = false;
-    let mut target_predicate: Option<TargetPredicateFilter> = None;
     let mut preset_alternatives: Option<Vec<ObjectPredicate>> = None;
     if let Some(value) = map.get("predicate") {
         let pred_name = exact_str(value, "target.predicate")?;
@@ -2755,6 +3048,7 @@ fn validate_object_domain(
         power,
         toughness,
         equal_power_toughness,
+        any_of: combined_stats_any,
         mana_value: mana_value_filter,
         counter_absence: None,
         state_predicate,
@@ -3040,8 +3334,74 @@ fn lower_target_group_internal(
     Ok((group, raw_label))
 }
 
+/// Keep the same-owner contract on the group. Slots index the announced prefix.
+pub(super) fn same_owner_graveyard_exile_slots(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[TargetGroup],
+) -> LoweringResult<Vec<u8>> {
+    let maximum = match effect.get("maximum_targets").and_then(Value::as_u64) {
+        Some(2) => 2u8,
+        Some(3) => 3u8,
+        _ => return Err(LoweringError::native("unsupported grouped graveyard exile maximum")),
+    };
+    let source_ok = ctx.current_ability.is_some_and(|ab| {
+        matches!(
+            (ab.event.as_str(), ab.active_zone.as_str(), maximum),
+            ("resolve", "stack", 3) | ("activate", "battlefield", 2 | 3)
+                | ("permanent.enter.self", "battlefield", 2)
+        )
+    });
+    if ctx.schema_version < 6
+        || !source_ok
+        || !targets.is_empty()
+        || groups != [TargetGroup::same_owner_graveyard_cards(u16::from(maximum))]
+        || effect != &serde_json::json!({
+            "op": "exile_public_graveyard_targets", "cards": "$targets", "maximum_targets": maximum
+        })
+    {
+        return Err(LoweringError::native(
+            "grouped graveyard exile requires one same-owner group with matching bounds",
+        ));
+    }
+    Ok((0..maximum).collect())
+}
+
 /// Validate and lower one grouped target role into `TargetGroup`.
 pub fn lower_target_group(ctx: &LoweringContext<'_>, raw: &Value) -> LoweringResult<TargetGroup> {
+    if raw.get("has_cycling_ability").is_some() {
+        if ctx.schema_version < 6 || *raw != serde_json::json!({
+            "categories":["card"], "zones":["graveyard"], "owner_relation":"you",
+            "max_count":null,"min_count":0,"has_cycling_ability":true,
+            "types_any":["artifact","battle","creature","enchantment","land","planeswalker"]
+        }) {
+            return Err(LoweringError::native("invalid cycling permanent graveyard group"));
+        }
+        let mut types = vec![CardType::Artifact,CardType::Battle,CardType::Creature,
+            CardType::Enchantment,CardType::Land,CardType::Planeswalker];
+        types.sort();
+        return Ok(TargetGroup::new(TargetGroupId(0),TargetRequirement::OwnGraveyard {
+            predicate:ObjectPredicate {
+                zones:vec![Zone::Graveyard],types_any:types,
+                target_predicate:Some(TargetPredicateFilter::CyclingPermanentCard),
+                ..Default::default()
+            },maximum_mana_value:None,
+        },TargetCount::AnyNumber { minimum:0 }));
+    }
+    if raw.get("attack_limit").is_some() {
+        let mut expected = serde_json::json!({
+            "attack_limit":{"kind":"opponents_attacked_this_turn","schema_version":1},
+            "categories":["permanent"],"types_any":["creature"],"zones":["battlefield"],
+            "count_parameter":{"parameter":"any_number","schema_version":2,"selection":"up_to"}
+        });
+        let controlled = raw.get("controller_relation").is_some();
+        if controlled { expected["controller_relation"] = serde_json::json!("you"); }
+        if ctx.schema_version < 6 || *raw != expected {
+            return Err(LoweringError::native("invalid opponents-attacked target bound"));
+        }
+        return Ok(TargetGroup::attack_history_creatures(controlled));
+    }
     let (group, _) = lower_target_group_internal(ctx, raw, 0, &[], false, None)?;
     Ok(group)
 }
@@ -3353,14 +3713,54 @@ pub(crate) fn lower_multikicker_target_group(
 }
 
 /// Lower a target schema (simple, object domain, or grouped roles) into `Vec<TargetRequirement>`.
+pub(super) fn exact_stack_x_target(schema: &Value) -> bool {
+    schema == &serde_json::json!({
+        "announced_mana_value_limit":{"comparison":"equal","parameter":"x","schema_version":8,
+            "scope":"stack_spell"},
+        "categories":["spell"],"count":1,"source_exclusion":true,"zones":["stack"]
+    })
+}
+
 pub fn lower_targets(
     ctx: &LoweringContext<'_>,
     schema: &Value,
 ) -> LoweringResult<Vec<TargetRequirement>> {
+    if schema.get("graveyard_from_battlefield_this_turn").is_some() && schema.get("up_to").is_some() {
+        return Err(LoweringError::native("optional graveyard arrivals require a declared group"));
+    }
+    if schema.get("attack_limit").is_some() {
+        return Err(LoweringError::native("attack history needs one retained target group"));
+    }
+    if schema.get("shared_creature_type").is_some() {
+        if ctx.schema_version < 6 || schema != &serde_json::json!({
+            "categories":["card"],"count":2,"owner_relation":"you","shared_creature_type":true,
+            "types_any":["creature"],"zones":["graveyard"]
+        }) {
+            return Err(LoweringError::native("shared creature type requires two own graveyard creature cards"));
+        }
+        return Ok(vec![TargetRequirement::shared_creature_return(); 2]);
+    }
+    if let Some(map) = schema.as_object()
+        && map.get("kind").and_then(Value::as_str) == Some("object")
+        && map.contains_key("max_targets")
+    {
+        return match_simple_target(ctx.schema_version, map).map(|target| vec![target])
+            .ok_or_else(|| LoweringError::native("unsupported attacking object target"));
+    }
     let map = schema.as_object().ok_or_else(|| {
         LoweringError::native("targeted action requires one exact declared occurrence")
     })?;
     let version = ctx.schema_version;
+    if version >= 6 && exact_stack_x_target(schema) {
+        return Ok(vec![TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                target_predicate: Some(TargetPredicateFilter::ManaValueEqualsAnnouncedX),
+                ..ObjectPredicate::default()
+            }),
+        }]);
+    }
 
     if map.contains_key("groups") && version >= 4 {
         if let Some(roles) = match_grouped_creature_damage_roles(version, map) {
@@ -3489,15 +3889,50 @@ fn lower_mode_entry(
             .get("groups")
             .and_then(Value::as_array)
             .is_some_and(Vec::is_empty);
-    let targets = if target_map.is_empty() || target_is_empty_groups {
-        Vec::new()
+    // A ranged clause must remain a declaration domain, not one mandatory slot.
+    let raw = Value::Object(target_map);
+    let (targets, target_groups) = if raw.as_object().is_some_and(Map::is_empty) || target_is_empty_groups {
+        (vec![], vec![])
+    } else if ctx.schema_version >= 6
+        && super::exact_x_destruction_clause(&raw, effects)
+    {
+        let groups = lower_target_groups(ctx, &raw)?;
+        if !matches!(groups.as_slice(), [g] if g.requirement.is_battlefield_object()
+            && matches!(g.count, TargetCount::AnnouncedX { minimum: 0, coefficient: 1, up_to: false })
+            && g.division.is_none() && g.division_spec.is_none())
+        {
+            return Err(LoweringError::native("modal destruction requires exactly X permanents"));
+        }
+        (Vec::new(), groups)
+    } else if ctx.schema_version >= 6 && matches!(effects.as_slice(), [node]
+        if node.get("op").and_then(Value::as_str) == Some("place_counters_on_targets")
+            && node.get("cards").and_then(Value::as_str) == Some("$targets")
+            && node.get("maximum_targets").and_then(Value::as_u64) == Some(2)
+            && node.get("counter").and_then(Value::as_str) == Some("+1/+1"))
+    {
+        let groups = lower_target_groups(ctx, &raw)?;
+        match groups.as_slice() {
+            [group] if matches!(group.count, TargetCount::UpTo(2) | TargetCount::Range {
+                    minimum: 0, maximum: 2,
+                })
+                && effects[0].get("amount").and_then(Value::as_u64) == Some(1) => (vec![], groups),
+            [group] if group.count == (TargetCount::Range { minimum: 1, maximum: 2 })
+                && effects[0].get("amount") == Some(&serde_json::json!({
+                    "kind": "split_two_counter_target_amount", "schema_version": 1
+                })) => (vec![], groups),
+            [group] if matches!(group.count, TargetCount::Fixed(_)) => {
+                (lower_targets(ctx, &raw)?, vec![])
+            }
+            _ => return Err(LoweringError::native("unsupported modal counter distribution")),
+        }
     } else {
-        lower_targets(ctx, &Value::Object(target_map))?
+        (lower_targets(ctx, &raw)?, vec![])
     };
 
     Ok(ModeBranch {
         mode_id: (ordinal - 1) as u16,
         targets,
+        target_groups,
         effects: effects.clone(),
     })
 }
@@ -3696,6 +4131,11 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
         branches.push(lower_mode_entry(ctx, ordinal, &modes[&key])?);
     }
 
+    if branches.iter().any(|branch| !branch.target_groups.is_empty())
+        && (min_modes != 1 || max_modes != 1 || allow_repeat_modes)
+    {
+        return Err(LoweringError::native("ranged counter modes require exactly one selected mode"));
+    }
     Ok(ModeSchema {
         mode_count: count as u16,
         min_modes: min_modes as u16,
@@ -3992,6 +4432,97 @@ mod tests {
     }
 
     #[test]
+    fn modal_counters_preserve_the_announced_creature_range() {
+        with_ctx(6, |ctx| {
+            // Counter branches captured from Unbounded Potential and Abzan Charm.
+            let mut schema = json!({
+                "mode_count": 1,
+                "modes": {
+                    "mode_1": {
+                        "effects": [
+                            {
+                                "amount": 1,
+                                "cards": "$targets",
+                                "counter": "+1/+1",
+                                "maximum_targets": 2,
+                                "op": "place_counters_on_targets",
+                                "source": "$source"
+                            }
+                        ],
+                        "groups": [
+                            {
+                                "categories": [
+                                    "permanent"
+                                ],
+                                "id": "mode_1_target_1",
+                                "types_any": [
+                                    "creature"
+                                ],
+                                "up_to": 2,
+                                "zones": [
+                                    "battlefield"
+                                ]
+                            }
+                        ],
+                        "mechanics": [
+                            "cr-122-counters",
+                            "cr-115-targets"
+                        ]
+                    },
+                    "mode_2": {
+                        "categories": [
+                            "permanent"
+                        ],
+                        "effects": [
+                            {
+                                "amount": {
+                                    "kind": "split_two_counter_target_amount",
+                                    "schema_version": 1
+                                },
+                                "cards": "$targets",
+                                "counter": "+1/+1",
+                                "maximum_targets": 2,
+                                "op": "place_counters_on_targets",
+                                "schema_version": 2,
+                                "source": "$source"
+                            }
+                        ],
+                        "max": 2,
+                        "mechanics": [
+                            "cr-122-counters",
+                            "cr-115-targets",
+                            "quantified-counter-target-set"
+                        ],
+                        "min": 1,
+                        "types_any": [
+                            "creature"
+                        ],
+                        "zones": [
+                            "battlefield"
+                        ]
+                    }
+                }
+            });
+            let modes = lower_mode_schema(ctx, &schema).unwrap();
+            assert!(modes.branches.iter().all(|branch| branch.targets.is_empty()));
+            assert_eq!(
+                modes.branches[0].target_groups,
+                vec![TargetGroup::new(TargetGroupId(0), TargetRequirement::Creature, TargetCount::up_to(2))]
+            );
+            assert_eq!(
+                modes.branches[1].target_groups,
+                vec![TargetGroup::new(TargetGroupId(0), TargetRequirement::Creature,
+                    TargetCount::Range { minimum: 1, maximum: 2 })]
+            );
+            let mut wrong_fixed_amount = schema.clone();
+            wrong_fixed_amount["modes"]["mode_1"]["effects"][0]["amount"] = json!(2);
+            assert!(lower_mode_schema(ctx, &wrong_fixed_amount).is_err());
+            schema["modes"]["mode_2"]["min"] = json!(0);
+            assert!(lower_mode_schema(ctx, &schema).is_err());
+        });
+    }
+
+    #[test]
     fn lowers_repeat_modes_and_rejects_exceeding_total_without_flag() {
         with_ctx(6, |ctx| {
             let mode_body = json!({
@@ -4065,6 +4596,63 @@ mod tests {
                 }
             });
             assert!(lower_mode_schema(ctx, &var_schema).is_err());
+        });
+    }
+
+    #[test]
+    fn historical_player_targets_and_active_opponents_keep_their_qualifiers() {
+        let mut raw = json!({"categories":["player"],"count":1,"player_relation":"any",
+            "zones":["player"],"player_history":{"kind":"lost_life_this_turn"}});
+        with_ctx(5, |ctx| assert!(lower_targets(ctx, &raw).is_err()));
+        with_ctx(6, |ctx| {
+            assert_eq!(lower_targets(ctx,&raw).unwrap(), vec![TargetRequirement::PlayerLostLifeThisTurn]);
+            raw["player_history"]["kind"] = json!("damaged_by_source_this_turn");
+            assert_eq!(lower_targets(ctx,&raw).unwrap(), vec![TargetRequirement::PlayerDamagedBySourceThisTurn]);
+            raw["player_history"]["extra"] = json!(false);
+            assert!(lower_targets(ctx, &raw).is_err());
+            let opponent = json!({"categories":["player"],"count":1,"player_relation":"opponent",
+                "controller_relation":"active_player","zones":["player"]});
+            assert_eq!(lower_targets(ctx, &opponent).unwrap(), vec![TargetRequirement::ActiveOpponent]);
+            let mut attacking = json!({"attacking":true,"card_types":["creature"],"controller":"self",
+                "exclude_source":true,"kind":"object","max_targets":1,"min_targets":1,"zone":"battlefield"});
+            assert!(matches!(lower_targets(ctx,&attacking).unwrap().as_slice(),
+                [TargetRequirement::Object {predicate}] if predicate.exclude_source
+                    && predicate.combat_state == Some(CombatStateFilter::Attacking)));
+            attacking["max_targets"] = json!(2);
+            assert!(lower_targets(ctx,&attacking).is_err());
+        });
+    }
+
+    #[test]
+    fn noncreature_stack_predicates_preserve_the_subject_of_the_filter() {
+        let mut domain = json!({
+            "categories":["ability"], "count":1, "predicate":"noncreature_ability_source",
+            "source_exclusion":true, "zones":["stack"]
+        });
+        with_ctx(5, |ctx| assert!(lower_targets(ctx, &domain).is_err()));
+        with_ctx(6, |ctx| {
+            assert!(matches!(lower_targets(ctx, &domain).unwrap().as_slice(),
+                [TargetRequirement::StackAbility { source_predicate:Some(p), .. }]
+                    if p.exclude_source && p.types_none == [CardType::Creature]));
+            domain["categories"] = json!(["spell","ability"]);
+            assert!(lower_targets(ctx, &domain).is_err());
+            domain["predicate"] = json!("ability_or_noncreature_spell");
+            assert!(matches!(lower_targets(ctx, &domain).unwrap().as_slice(),
+                [TargetRequirement::StackSpellOrAbility { exclude_self:true, predicate:Some(p) }]
+                    if p.types_none == [CardType::Creature] && !p.exclude_source));
+            domain["predicate"] = json!("stack_item_targets_only_one_permanent_or_player");
+            assert!(matches!(lower_targets(ctx, &domain).unwrap().as_slice(),
+                [TargetRequirement::StackSpellOrAbility { predicate:Some(p), .. }]
+                    if p.target_predicate == Some(TargetPredicateFilter::SinglePermanentOrPlayerSubject)));
+            domain["other"] = json!(true);
+            assert!(lower_targets(ctx, &domain).is_err());
+            let mut artifact = json!({"categories":["artifact"],"controller_relation":"you","count":1,
+                "owner_relation":"you","source_exclusion":false,"zones":["graveyard"]});
+            assert!(matches!(lower_targets(ctx, &artifact).unwrap().as_slice(),
+                [TargetRequirement::OwnGraveyard { predicate, .. }]
+                    if predicate.target_predicate == Some(TargetPredicateFilter::PhysicalGraveyardArtifact)));
+            artifact["owner_relation"] = json!("opponent");
+            assert!(lower_targets(ctx, &artifact).is_err());
         });
     }
 
@@ -4150,6 +4738,23 @@ mod tests {
             });
             let groups = lower_target_groups(ctx, &mixed_case_groups).expect("mixed-case ids");
             assert_eq!(groups[1].different_from_groups, vec![TargetGroupId(0)]);
+        });
+    }
+
+    #[test]
+    fn exact_stack_x_requires_excluded_source_and_stack_spell() {
+        let mut schema = json!({
+            "announced_mana_value_limit":{"comparison":"equal","parameter":"x","schema_version":8,
+                "scope":"stack_spell"},
+            "categories":["spell"],"count":1,"source_exclusion":true,"zones":["stack"]
+        });
+        with_ctx(6, |ctx| {
+            let domain = lower_targets(ctx, &schema).unwrap();
+            assert!(matches!(domain.as_slice(), [TargetRequirement::StackSpell {
+                exclude_self: true, predicate: Some(p)
+            }] if p.target_predicate == Some(TargetPredicateFilter::ManaValueEqualsAnnouncedX)));
+            schema["source_exclusion"] = json!(false);
+            assert!(lower_targets(ctx, &schema).is_err());
         });
     }
 
@@ -5037,6 +5642,36 @@ mod tests {
                 "count": 1
             });
             assert!(lower_targets(ctx, &v5).is_err());
+        });
+    }
+
+    #[test]
+    fn exact_color_and_aura_targets_reject_changed_scope_and_extra_keys() {
+        let mut aura = json!({"categories":["permanent"],"count":1,"zones":["battlefield"],
+            "types_any":["enchantment"],"subtypes_any":["aura"],
+            "aura_attachment":{"attached_type":"creature","attached_controller":"you","schema_version":1}});
+        let mut mono = json!({"categories":["permanent"],"count":1,"zones":["battlefield"],
+                              "types_any":["creature"],"color_count_equal":1});
+        with_ctx(5, |ctx| {
+            assert!(lower_targets(ctx, &mono).is_err());
+            assert!(lower_targets(ctx, &aura).is_err());
+        });
+        with_ctx(6, |ctx| {
+            assert!(matches!(lower_targets(ctx, &aura).unwrap().as_slice(),
+                [TargetRequirement::Object {predicate}]
+                if predicate.target_predicate == Some(TargetPredicateFilter::AuraOnControlledCreature)));
+            aura["aura_attachment"]["other"] = json!(false);
+            assert!(lower_targets(ctx, &aura).is_err());
+            assert!(matches!(lower_targets(ctx, &mono).unwrap().as_slice(),
+                [TargetRequirement::Object {predicate}]
+                if predicate.target_predicate == Some(TargetPredicateFilter::Monocolored)));
+            mono["color_count_equal"] = json!(2);
+            assert!(lower_targets(ctx, &mono).is_err());
+            let gy = json!({"categories":["card"],"count":1,"zones":["graveyard"],"owner_relation":"you",
+                "types_any":["instant","sorcery"],"color_count_equal":1});
+            assert!(matches!(lower_targets(ctx, &gy).unwrap().as_slice(),
+                [TargetRequirement::OwnGraveyard {predicate, ..}]
+                if predicate.target_predicate == Some(TargetPredicateFilter::Monocolored)));
         });
     }
 
@@ -6127,6 +6762,24 @@ mod tests {
             assert_eq!(rat_group.count, TargetCount::Fixed(2));
             assert!(lower_targets(ctx, &run_away_together).is_err());
 
+            // Ultimate Price's monocolored creature target has an exact native domain.
+            let mut monocolored_creature = json!({
+                "categories": ["permanent"], "color_count_equal": 1, "count": 1,
+                "types_any": ["creature"], "zones": ["battlefield"]
+            });
+            assert_eq!(
+                lower_targets(ctx, &monocolored_creature).unwrap(),
+                vec![TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_any: vec![CardType::Creature],
+                        target_predicate: Some(TargetPredicateFilter::Monocolored),
+                        ..ObjectPredicate::default()
+                    },
+                }]
+            );
+            monocolored_creature["color_count_equal"] = json!(2);
+
             // Fail-closed rejections across all 4 Wave 7O items.
             let rejected = [
                 // face_down in exile (Pull from Eternity / Riftsweeper / Runic Repetition)
@@ -6201,7 +6854,7 @@ mod tests {
                 json!({ "categories": ["card"], "owner_relation": "any", "same_owner": true, "up_to": 2, "zones": ["graveyard"] }),
                 json!({ "categories": ["permanent"], "controller_relation": "you", "count": 1, "types_any": ["enchantment"], "unique_controlled_rules_name": true, "zones": ["battlefield"] }),
                 json!({ "categories": ["permanent"], "count": 1, "types_any": ["artifact", "enchantment"], "up_to": 1, "x_mana_value_max": true, "zones": ["battlefield"] }),
-                json!({ "categories": ["permanent"], "color_count_equal": 1, "count": 1, "types_any": ["creature"], "zones": ["battlefield"] }),
+                monocolored_creature,
                 // Item 4 outside admitted domains
                 json!({ "categories": ["player", "permanent"], "count": 1, "predicate": "player_or_creature_or_planeswalker", "zones": ["player", "battlefield"] }),
             ];
@@ -6691,17 +7344,20 @@ mod tests {
                         ]
             ));
 
+            // Divert targets a spell with one announced target.
+            let mut single_announced_spell = json!({
+                "zones": ["stack"], "categories": ["spell"],
+                "predicate": "single_announced_stack_target", "count": 1,
+            });
+            assert_eq!(
+                lower_targets(ctx, &single_announced_spell).unwrap(),
+                vec![TargetRequirement::SingleTargetSpell]
+            );
+            single_announced_spell["categories"] = json!(["spell", "ability"]);
+
             // Fail closed with exact missing-variant diagnostics for unrepresented domains.
             for (schema, needle) in [
-                (
-                    json!({
-                        "zones": ["stack"],
-                        "categories": ["spell"],
-                        "predicate": "single_announced_stack_target",
-                        "count": 1
-                    }),
-                    "SingleAnnouncedStackTarget",
-                ),
+                (single_announced_spell, "SingleAnnouncedStackTarget"),
                 (
                     json!({
                         "zones": ["stack"],
@@ -6856,6 +7512,38 @@ mod tests {
     }
 
     #[test]
+    fn combined_stat_creature_targets_keep_and_or_and_sum_distinct() {
+        use _np_rules_native::game::artifacts::object_predicate::{PowerBound, ToughnessBound};
+        let make = |stat: &str, comparison: &str, value: i32| serde_json::json!({
+            "zones":["battlefield"], "categories":["permanent"], "count":1, "types_any":["creature"],
+            "numeric_characteristic":{"characteristic":stat,"comparison":comparison,"value":value}
+        });
+        let mut both = make("power_and_toughness", "equal", 1);
+        let mut either = make("power_or_toughness", "at_least", 4);
+        let mut sum = make("total_power_and_toughness", "at_most", 5);
+        with_ctx(5, |ctx| assert!(lower_targets(ctx, &both).is_err()));
+        with_ctx(6, |ctx| {
+            assert!(matches!(lower_targets(ctx, &both).unwrap().as_slice(),
+                [TargetRequirement::Object { predicate }] if predicate.equal_power_toughness
+                    && predicate.power == Some(PowerBound::AtLeast(1))
+                    && predicate.toughness == Some(ToughnessBound::AtMost(1))));
+            assert!(matches!(lower_targets(ctx, &either).unwrap().as_slice(),
+                [TargetRequirement::Object { predicate }] if predicate.any_of.len() == 2
+                    && predicate.any_of[0].power == Some(PowerBound::AtLeast(4))
+                    && predicate.any_of[1].toughness == Some(ToughnessBound::AtLeast(4))));
+            assert!(matches!(lower_targets(ctx, &sum).unwrap().as_slice(),
+                [TargetRequirement::Object { predicate }] if predicate.target_predicate ==
+                    Some(TargetPredicateFilter::TotalPowerAndToughnessAtMost(5))));
+            both["numeric_characteristic"]["value"] = json!(true);
+            either["numeric_characteristic"]["comparison"] = json!("equal");
+            sum["numeric_characteristic"]["extra"] = json!(0);
+            for invalid in [both, either, sum] {
+                assert!(lower_targets(ctx, &invalid).is_err());
+            }
+        });
+    }
+
+    #[test]
     fn lowers_suspended_toughness_and_equal_power_toughness_targets() {
         use _np_rules_native::game::artifacts::object_predicate::ToughnessBound;
 
@@ -6913,6 +7601,99 @@ mod tests {
                 [TargetRequirement::Object { predicate }]
                     if predicate.state_predicate.as_ref().and_then(|s| s.suspended) == Some(true)
             ));
+        });
+    }
+
+    #[test]
+    fn attack_and_cycling_groups_preserve_nonconstant_counts() {
+        let mut attack = json!({"categories":["permanent"],"zones":["battlefield"],
+            "types_any":["creature"],"attack_limit":{"kind":"opponents_attacked_this_turn","schema_version":1},
+            "count_parameter":{"schema_version":2,"parameter":"any_number","selection":"up_to"}});
+        let mut cycling = json!({"categories":["card"], "zones":["graveyard"], "owner_relation":"you",
+            "max_count":null,"min_count":0,"has_cycling_ability":true,
+            "types_any":["artifact","battle","creature","enchantment","land","planeswalker"]});
+        with_ctx(5, |ctx| assert!(lower_target_group(ctx,&attack).is_err()));
+        with_ctx(6, |ctx| {
+            assert_eq!(lower_target_group(ctx,&attack).unwrap(), TargetGroup::attack_history_creatures(false));
+            assert!(lower_targets(ctx,&attack).is_err());
+            attack["controller_relation"] = json!("you");
+            assert_eq!(lower_target_group(ctx,&attack).unwrap(), TargetGroup::attack_history_creatures(true));
+            attack["attack_limit"]["schema_version"] = json!(2);
+            assert!(lower_target_group(ctx,&attack).is_err());
+            assert_eq!(lower_target_group(ctx,&cycling).unwrap().count, TargetCount::AnyNumber {minimum:0});
+            cycling["owner_relation"] = json!("any");
+            assert!(lower_target_group(ctx,&cycling).is_err());
+        });
+    }
+
+    #[test]
+    fn shared_creature_type_is_an_exact_own_graveyard_pair() {
+        let mut raw = json!({"categories":["card"],"count":2,"owner_relation":"you",
+            "shared_creature_type":true,"types_any":["creature"],"zones":["graveyard"]});
+        with_ctx(5, |ctx| assert!(lower_targets(ctx,&raw).is_err()));
+        with_ctx(6, |ctx| {
+            assert_eq!(lower_targets(ctx,&raw).unwrap(),vec![TargetRequirement::shared_creature_return();2]);
+            raw["owner_relation"] = json!("opponent");
+            assert!(lower_targets(ctx,&raw).is_err());
+        });
+    }
+
+    #[test]
+    fn graveyard_exile_group_preserves_owner_and_count() {
+        with_ctx(6, |ctx| {
+            let schema = json!({
+                "zones":["graveyard"], "categories":["card"], "owner_relation":"any",
+                "same_owner":true, "up_to":3
+            });
+            let group = lower_target_group(ctx, &schema).unwrap();
+            assert_eq!(group, TargetGroup::same_owner_graveyard_cards(3));
+            assert!(lower_targets(ctx, &schema).is_err());
+        });
+    }
+
+    #[test]
+    fn mana_value_limits_never_drop_the_announced_x_binding() {
+        with_ctx(6, |ctx| {
+            for (mut schema, limit) in [
+                (
+                    json!({"categories":["permanent"],"zones":["battlefield"],
+                           "count":1,"types_any":["artifact"],"types_none":["creature"]}),
+                    json!({"parameter":"x","comparison":"equal","schema_version":3,
+                           "scope":"noncreature_artifact"}),
+                ),
+                (
+                    json!({"categories":["card"],"zones":["graveyard"],
+                           "count":1,"owner_relation":"any","types_any":["creature"]}),
+                    json!({"parameter":"x","comparison":"equal","schema_version":1,
+                           "scope":"public_graveyard_creature"}),
+                ),
+                (
+                    json!({"categories":["permanent"],"zones":["battlefield"],
+                           "count":1,"types_any":["creature"]}),
+                    json!({"parameter":"x","comparison":"at_most","schema_version":1}),
+                ),
+            ] {
+                schema["announced_mana_value_limit"] = limit;
+                schema["announced_mana_value_limit"]["unrecognized"] = json!(true);
+                assert!(lower_target_group(ctx, &schema).is_err());
+                assert!(lower_targets(ctx, &schema).is_err());
+            }
+        });
+    }
+
+    #[test]
+    fn recent_graveyard_creatures_preserve_range_and_reject_false_history() {
+        let mut raw = json!({"categories":["card"], "zones":["graveyard"], "owner_relation":"you",
+            "token":false, "types_any":["creature"], "up_to":4, "graveyard_from_battlefield_this_turn":true});
+        with_ctx(5, |ctx| assert!(lower_target_group(ctx, &raw).is_err()));
+        with_ctx(6, |ctx| {
+            assert_eq!(lower_target_group(ctx, &raw).unwrap(), TargetGroup::own_recent_graveyard_creatures());
+            assert!(lower_targets(ctx, &raw).is_err());
+            raw["token"] = json!(true);
+            assert!(lower_target_group(ctx, &raw).is_err());
+            raw["token"] = json!(false);
+            raw["graveyard_from_battlefield_this_turn"] = json!(false);
+            assert!(lower_target_group(ctx, &raw).is_err());
         });
     }
 
@@ -7135,6 +7916,45 @@ mod tests {
                 validate_object_domain(version, bad.as_object().unwrap(), true, true).is_err(),
                 "expected v{version} refusal for {bad}"
             );
+        }
+    }
+
+    #[test]
+    fn announced_x_limits_check_exact_scope_and_comparison() {
+        let schemas = [
+            (json!({"categories":["permanent"],"count":1,"types_any":["artifact"],
+                    "types_none":["creature"],"zones":["battlefield"],
+                    "announced_mana_value_limit":{"comparison":"equal","parameter":"x",
+                    "schema_version":3,"scope":"noncreature_artifact"}}),
+                TargetPredicateFilter::ManaValueEqualsAnnouncedX),
+            (json!({"categories":["card"],"count":1,"types_any":["creature"],
+                    "owner_relation":"you","zones":["graveyard"],
+                    "announced_mana_value_limit":{"comparison":"at_most","parameter":"x",
+                    "schema_version":2,"scope":"own_graveyard_creature"}}),
+                TargetPredicateFilter::ManaValueAtMostAnnouncedX),
+        ];
+        for (schema, expected) in schemas {
+            with_ctx(5, |ctx| assert!(lower_targets(ctx, &schema).is_err()));
+            with_ctx(6, |ctx| {
+                let targets = lower_targets(ctx, &schema).unwrap();
+                assert!(matches!(targets.as_slice(),
+                    [TargetRequirement::Object { predicate }]
+                    | [TargetRequirement::OwnGraveyard { predicate, .. }]
+                        if predicate.target_predicate == Some(expected)));
+                for (key, value) in [
+                    ("parameter", json!("y")),
+                    ("comparison", json!("less_than")),
+                    ("scope", json!("artifact_or_creature")),
+                    ("extra", json!(true)),
+                ] {
+                    let mut bad = schema.clone();
+                    bad["announced_mana_value_limit"][key] = value;
+                    assert!(lower_targets(ctx, &bad).is_err());
+                }
+                let mut conflict = schema.clone();
+                conflict["mana_value_max"] = json!(1);
+                assert!(lower_targets(ctx, &conflict).is_err());
+            });
         }
     }
 

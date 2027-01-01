@@ -51,6 +51,25 @@ impl DiscardHandsMove {
         self.continuation.choice()
     }
 
+    fn validate_random_recipient(
+        &self, state: &State, catalog: &Catalog, entry: &StackEntry,
+        players: &RecipientRef, count: u32,
+    ) -> Result<(), Error> {
+        let order = resolve_random_players(state, catalog, entry, players)?;
+        let [owner] = order.as_slice() else {
+            return Err(invalid_state("random discard lost its sole live recipient"));
+        };
+        let hand = state.hand_objects(*owner).map_err(|error| effect_error(entry, error))?;
+        if order != self.order || self.owners.iter().any(|seat| seat != owner)
+            || self.objects.len() != usize::try_from(count).unwrap_or(usize::MAX).min(hand.len())
+            || self.objects.iter().any(|object| !hand.contains(object))
+            || self.objects.iter().collect::<BTreeSet<_>>().len() != self.objects.len()
+        {
+            return Err(invalid_state("held random discard differs from its count or hand"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(
         &self,
         state: &State,
@@ -64,6 +83,41 @@ impl DiscardHandsMove {
             ));
         }
         match path::operation_at(catalog, entry, &self.path)? {
+            Operation::ShuffleHandThenDraw { all_players } if self.draw_offset.is_none() => {
+                let (order, owners, objects) = shuffle_snapshot(state, catalog, entry, *all_players)?;
+                if objects.is_empty() || order != self.order || owners != self.owners || objects != self.objects {
+                    return Err(invalid_state("held hand shuffle no longer matches live hands"));
+                }
+                let (proposals, options) = shuffle_batch(state, entry, &objects)?;
+                if proposals != self.continuation.proposals() || &options != self.continuation.options() {
+                    return Err(invalid_state("held hand shuffle changed proposals or options"));
+                }
+                return events::validate_zone_continuation(state, catalog, &self.continuation)
+                    .map_err(|err| effect_error(entry, err));
+            }
+            Operation::DiscardRandomAmount { amount } if self.draw_offset.is_none() => {
+                let count = super::amounts::magnitude(state, catalog, entry, amount)?;
+                self.validate_random_recipient(state, catalog, entry,
+                    &RecipientRef::AnnouncedTarget { slot: 0 }, count)?;
+            }
+            Operation::DiscardHands { players: RecipientRef::ContextPlayer, random_count: Some(1) }
+                if self.draw_offset.is_none() => {
+                self.validate_random_recipient(state, catalog, entry, &RecipientRef::ContextPlayer, 1)?;
+            }
+            Operation::DiscardHandsDrawGreatest if self.draw_offset == Some(0) => {
+                let order = resolve_live_players_apnap(state, catalog, entry, &RecipientRef::AllPlayers)?;
+                let mut owners = Vec::new();
+                let mut objects = Vec::new();
+                for &seat in &order {
+                    for card in state.hand_objects(seat).map_err(|error| effect_error(entry, error))? {
+                        owners.push(seat);
+                        objects.push(card);
+                    }
+                }
+                if order != self.order || owners != self.owners || objects != self.objects {
+                    return Err(invalid_state("held wheel does not match the live hands"));
+                }
+            }
             Operation::DiscardHands { .. } if self.draw_offset.is_none() => {}
             Operation::DiscardHandsThenDraw { draw_offset, .. }
                 if self.draw_offset == Some(*draw_offset) => {}
@@ -95,8 +149,19 @@ impl DiscardHandsMove {
         entry: &StackEntry,
         selected: ZoneSelection,
     ) -> Result<EffectProgress, Error> {
+        let shuffle = matches!(path::operation_at(catalog, entry, &self.path)?,
+            Operation::ShuffleHandThenDraw { .. });
+        let greatest = matches!(path::operation_at(catalog, entry, &self.path)?,
+            Operation::DiscardHandsDrawGreatest);
+        if shuffle || greatest {
+            self.validate(state, catalog, entry)?;
+        }
         let progress = events::resume_zone_change(state, catalog, self.continuation, selected)
             .map_err(|error| effect_error(entry, error))?;
+        if shuffle {
+            return finish_shuffle(state, catalog, entry, self.path, self.order, self.owners,
+                self.objects, progress);
+        }
         finish_commit(
             state,
             catalog,
@@ -107,6 +172,7 @@ impl DiscardHandsMove {
             self.owners,
             self.objects,
             self.draw_offset,
+            greatest,
             progress,
         )
     }
@@ -118,7 +184,7 @@ pub(super) fn execute(
     entry: &StackEntry,
     path: &InstructionPath,
     players: &RecipientRef,
-    random_count: Option<u8>,
+    random_count: Option<u32>,
 ) -> Result<EffectProgress, Error> {
     if !entry.targets_checked {
         return Err(invalid_state(
@@ -129,7 +195,11 @@ pub(super) fn execute(
         return Err(invalid_state("random discard count must be positive"));
     }
     let actor = entry.object.controller;
-    let order = resolve_live_players_apnap(state, catalog, entry, players)?;
+    let order = if random_count.is_some() {
+        resolve_random_players(state, catalog, entry, players)?
+    } else {
+        resolve_live_players_apnap(state, catalog, entry, players)?
+    };
     let (owners, objects) = collect_discard_objects(state, entry, &order, random_count)?;
     if objects.is_empty() {
         return Ok(completed(false));
@@ -147,6 +217,7 @@ pub(super) fn execute(
         owners,
         objects,
         None,
+        false,
         progress,
     )
 }
@@ -166,6 +237,21 @@ pub(super) fn execute_then_draw(
     players: &RecipientRef,
     draw_offset: i32,
 ) -> Result<EffectProgress, Error> {
+    execute_wheel(state, catalog, entry, path, players, draw_offset, false)
+}
+
+pub(super) fn execute_wheel(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    players: &RecipientRef,
+    draw_offset: i32,
+    greatest: bool,
+) -> Result<EffectProgress, Error> {
+    if greatest && (draw_offset != 0 || !matches!(players, RecipientRef::AllPlayers)) {
+        return Err(invalid_state("greatest discard count needs all players and no offset"));
+    }
     if !entry.targets_checked {
         return Err(invalid_state(
             "discard hands then draw has not passed resolution preflight",
@@ -193,8 +279,124 @@ pub(super) fn execute_then_draw(
         owners,
         objects,
         Some(draw_offset),
+        greatest,
         progress,
     )
+}
+
+fn shuffle_snapshot(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    all_players: bool,
+) -> Result<(Vec<SeatId>, Vec<SeatId>, Vec<ObjectRef>), Error> {
+    let players = if all_players { RecipientRef::AllPlayers } else { RecipientRef::Controller };
+    let order = resolve_live_players_apnap(state, catalog, entry, &players)?;
+    let mut owners = Vec::new();
+    let mut objects = Vec::new();
+    for &seat in &order {
+        for object in state.hand_objects(seat).map_err(|err| effect_error(entry, err))? {
+            owners.push(seat);
+            objects.push(object);
+        }
+    }
+    Ok((order, owners, objects))
+}
+
+fn shuffle_batch(
+    state: &State,
+    entry: &StackEntry,
+    objects: &[ObjectRef],
+) -> Result<(Vec<ZoneProposal>, ZoneOptions), Error> {
+    use crate::game::events::LibraryPlacement;
+    use crate::game::state::LibraryPosition;
+    let mut proposals = Vec::with_capacity(objects.len());
+    let mut options = ZoneOptions { cause: super::cause(entry), ..Default::default() };
+    for &object in objects {
+        proposals.push(ZoneProposal::for_object(state, object, Zone::Library, None)
+            .map_err(|err| effect_error(entry, err))?);
+        options.library_positions.push(LibraryPlacement {
+            object, position: LibraryPosition::Shuffle,
+        });
+    }
+    Ok((proposals, options))
+}
+
+pub(super) fn execute_shuffle(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    all_players: bool,
+) -> Result<EffectProgress, Error> {
+    if !entry.targets_checked || catalog.schema_version() < 6 {
+        return Err(invalid_state("hand shuffle requires v6 and checked targets"));
+    }
+    let (order, owners, objects) = shuffle_snapshot(state, catalog, entry, all_players)?;
+    if objects.is_empty() {
+        return complete_shuffle(state, catalog, entry, &order, &BTreeMap::new());
+    }
+    let (proposals, options) = shuffle_batch(state, entry, &objects)?;
+    let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
+        .map_err(|err| effect_error(entry, err))?;
+    finish_shuffle(state, catalog, entry, path.clone(), order, owners, objects, progress)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_shuffle(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: InstructionPath,
+    order: Vec<SeatId>,
+    owners: Vec<SeatId>,
+    objects: Vec<ObjectRef>,
+    progress: ZoneProgress,
+) -> Result<EffectProgress, Error> {
+    let draft = match progress {
+        ZoneProgress::Complete(draft) => draft,
+        ZoneProgress::Awaiting(continuation) => {
+            return Ok(pending_effect(entry, super::PendingInstruction::DiscardHandsMove {
+                request: DiscardHandsMove {
+                    stack: entry.id, path, actor: entry.object.controller, order,
+                    owners, objects, draw_offset: None, continuation,
+                },
+            }));
+        }
+    };
+    let by_object: BTreeMap<_, _> = objects.into_iter().zip(owners).collect();
+    let demands = by_object.keys().map(|&object| (object, DepartureDemand::default())).collect();
+    let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+        .map_err(|err| effect_error(entry, err))?;
+    let mut counts = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    for arrival in arrivals {
+        let owner = *by_object.get(&arrival.previous)
+            .ok_or_else(|| invalid_state("unexpected hand shuffle arrival"))?;
+        if !seen.insert(arrival.previous) {
+            return Err(invalid_state("duplicate hand shuffle arrival"));
+        }
+        if arrival.destination == Zone::Library {
+            *counts.entry(owner).or_insert(0usize) += 1;
+        }
+    }
+    complete_shuffle(state, catalog, entry, &order, &counts)
+}
+
+fn complete_shuffle(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    order: &[SeatId],
+    counts: &BTreeMap<SeatId, usize>,
+) -> Result<EffectProgress, Error> {
+    // Even an empty hand instructs its owner to shuffle (CR 701.20).
+    for &seat in order {
+        events::shuffle_library_for_effect(state, seat, super::cause(entry))
+            .map_err(|err| effect_error(entry, err))?;
+    }
+    draw_wheel_cards(state, catalog, entry, order, counts, 0)?;
+    Ok(completed(!order.is_empty()))
 }
 
 fn draw_wheel_cards(
@@ -263,12 +465,13 @@ fn draw_wheel_cards(
                         ));
                     }
                 }
-                DrawWithReplacementResult::Draw(DrawResult::Replaced { .. }) => {}
+                DrawWithReplacementResult::Draw(DrawResult::Replaced { .. } | DrawResult::ExiledForTurn) => {}
                 DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WonEmptyLibrary {
                     ..
                 }) => {
                     break;
                 }
+                DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WinProhibited) => {}
                 DrawWithReplacementResult::Replaced(DrawReplacementOutcome::Dredged { .. }) => {
                     return Err(invalid_state(
                         "unexpected dredge replacement without a selected dredge source",
@@ -278,6 +481,24 @@ fn draw_wheel_cards(
         }
     }
     Ok(drew_any)
+}
+
+fn resolve_random_players(
+    state: &State, catalog: &Catalog, entry: &StackEntry, players: &RecipientRef,
+) -> Result<Vec<SeatId>, Error> {
+    if matches!(players, RecipientRef::ContextPlayer) {
+        let events::TriggerContext::Damage { event } = entry.trigger_context else {
+            return Err(invalid_state("damage discard lacks the damage event"));
+        };
+        if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+            || !matches!(events::event_at(state, event).map(|row| &row.kind),
+                Some(EventKind::Damage { source, target: events::DamageTarget::Player(_), dealt, .. })
+                    if source.object.is_some() && source.object == entry.object.source && *dealt > 0)
+        {
+            return Err(invalid_state("damage discard needs the original positive player damage"));
+        }
+    }
+    resolve_live_players_apnap(state, catalog, entry, players)
 }
 
 fn resolve_live_players_apnap(
@@ -300,7 +521,7 @@ fn collect_discard_objects(
     state: &mut State,
     entry: &StackEntry,
     order: &[SeatId],
-    random_count: Option<u8>,
+    random_count: Option<u32>,
 ) -> Result<(Vec<SeatId>, Vec<ObjectRef>), Error> {
     let mut owners = Vec::new();
     let mut objects = Vec::new();
@@ -313,7 +534,7 @@ fn collect_discard_objects(
         }
         if let Some(count) = random_count {
             hand.sort_unstable();
-            let take = usize::from(count).min(hand.len());
+            let take = usize::try_from(count).unwrap_or(usize::MAX).min(hand.len());
             if take < hand.len() {
                 for index in 0..take {
                     let remaining = (hand.len() - index) as u64;
@@ -368,6 +589,7 @@ fn finish_commit(
     owners: Vec<SeatId>,
     objects: Vec<ObjectRef>,
     draw_offset: Option<i32>,
+    greatest: bool,
     progress: ZoneProgress,
 ) -> Result<EffectProgress, Error> {
     let draft = match progress {
@@ -421,6 +643,13 @@ fn finish_commit(
             )
             .map_err(|error| effect_error(entry, error))?;
         }
+    }
+    if greatest {
+        let amount = u32::try_from(discarded_counts.values().copied().max().unwrap_or(0))
+            .map_err(|_| invalid_state("discard count exceeds the draw limit"))?;
+        return super::draws::start_many(
+            state, catalog, entry, order.into_iter().map(|seat| (seat, amount)).collect(),
+        );
     }
     if let Some(offset) = draw_offset {
         draw_wheel_cards(state, catalog, entry, &order, &discarded_counts, offset)?;
@@ -579,6 +808,109 @@ mod tests {
     }
 
     #[test]
+    fn discard_batch_once_per_owner_and_opponent_effect_only_replays() {
+        use crate::game::artifacts::cost::CostSlotId;
+        use crate::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
+        use crate::game::events::{
+            Cardinality, DepartureCause, PaidDepartureKind, SourceRoster, Subscription, Timing,
+        };
+
+        let id = "20000000-0000-0000-0000-000000000051";
+        let mut card = test_card_def(id, "Discard observer");
+        let mut sub = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Discard { player: PlayerRelation::Controller },
+            cardinality: Cardinality::OneOrMore,
+            limit: None,
+            intervening: None,
+        };
+        sub.validate().unwrap();
+        sub.timing = Timing::Discard { player: PlayerRelation::Opponent };
+        assert!(sub.validate().is_err());
+        sub.timing = Timing::Discard { player: PlayerRelation::Controller };
+        for (label, event) in [
+            ("batch", TriggerEvent::Subscription(sub)),
+            ("self", TriggerEvent::SelfDiscardedByOpponentEffect),
+        ] {
+            let mut ability = card.abilities[0].clone();
+            ability.id = format!("{id}:{label}");
+            ability.kind = AbilityKind::Triggered { event };
+            ability.instructions = vec![Operation::GainLife { amount: 1 }];
+            card.abilities.push(ability);
+        }
+        let catalog = fixture_catalog_v6_with_tokens(vec![card], vec![]).unwrap();
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "discard-action".into(),
+            seed: 51,
+            first_player: owner,
+            config: GameConfig::default(),
+            players: (0..2).map(|i| FixturePlayer { label: format!("P{i}"), life: 40 }).collect(),
+            cards: [Zone::Battlefield, Zone::Hand, Zone::Hand, Zone::Hand, Zone::Hand]
+                .into_iter().map(|zone| FixtureCard {
+                    definition: id.into(), owner, controller: owner, zone, tapped: false, commander: false,
+                }).collect(),
+        }).unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        let hand = state.objects_in(owner, Zone::Hand).iter()
+            .map(|&object| state.card(object).unwrap().reference()).collect::<Vec<_>>();
+        let proposals = hand[..2].iter().map(|&object| {
+            ZoneProposal::for_object(&state, object, Zone::Graveyard, None)
+                .unwrap().with_discard_actor(opponent).unwrap()
+        }).collect();
+        let arrivals = events::move_zones(&mut state, &catalog, proposals).unwrap();
+        let count = |state: &State, suffix: &str| events::journal(state).iter()
+            .filter(|row| matches!(&row.kind, EventKind::TriggerDiscovered { occurrence }
+                if occurrence.ability.ends_with(suffix))).count();
+        assert_eq!(count(&state, ":batch"), 0);
+        assert_eq!(count(&state, ":self"), 0);
+        assert!(events::publish_effect_discard(
+            &mut state, &catalog, owner, owner, &arrivals, None
+        ).is_err());
+        let event = events::publish_effect_discard(
+            &mut state, &catalog, opponent, owner, &arrivals, None
+        ).unwrap().unwrap();
+        assert_eq!(count(&state, ":batch"), 1);
+        assert_eq!(count(&state, ":self"), 2);
+        let saved = serde_json::to_vec(&state.snapshot(catalog.fingerprint())).unwrap();
+        let mut reopened = serde_json::from_slice::<Snapshot>(&saved).unwrap().restore(&catalog).unwrap();
+        events::validate_waiting_trigger_receipts(&reopened, &catalog).unwrap();
+        assert!(events::publish_effect_discard(
+            &mut reopened, &catalog, opponent, owner, &arrivals, None
+        ).is_err());
+        assert_eq!(saved, serde_json::to_vec(&reopened.snapshot(catalog.fingerprint())).unwrap());
+        let mut forged = events::journal(&reopened).iter().find_map(|row| match &row.kind {
+            EventKind::TriggerDiscovered { occurrence } if occurrence.cause == event =>
+                Some(occurrence.clone()),
+            _ => None,
+        }).unwrap();
+        forged.cause = arrivals[0].event;
+        assert!(events::validate_trigger_receipt(&reopened, &catalog, &forged).is_err());
+
+        let proposal = ZoneProposal::for_object(&reopened, hand[2], Zone::Graveyard, None).unwrap();
+        let price = DepartureCause::PaidCost {
+            payer: owner, ability: format!("{id}:spell"), cost_slot: CostSlotId(0),
+            operation: PaidDepartureKind::Discard,
+        };
+        let paid = events::move_zones_for_cost(
+            &mut reopened, &catalog, vec![(proposal, price, DepartureDemand::default())]
+        ).unwrap();
+        assert!(events::publish_effect_discard(
+            &mut reopened, &catalog, opponent, owner, &paid, None
+        ).is_err());
+        events::publish_effect_discard(&mut reopened, &catalog, owner, owner, &paid, None).unwrap();
+        assert_eq!(count(&reopened, ":batch"), 2);
+        assert_eq!(count(&reopened, ":self"), 2);
+        let moved = ZoneProposal::for_object(&reopened, hand[3], Zone::Graveyard, None).unwrap();
+        let unmarked = events::move_zones(&mut reopened, &catalog, vec![moved]).unwrap();
+        assert!(events::publish_effect_discard(
+            &mut reopened, &catalog, owner, owner, &unmarked, None
+        ).is_err());
+        events::validate_waiting_trigger_receipts(&reopened, &catalog).unwrap();
+    }
+
+    #[test]
     fn whole_hand_wheel_discards_all_nonempty_hands_and_emits_per_seat() {
         let (catalog, mut state, card_id) = build_state(
             7,
@@ -611,6 +943,47 @@ mod tests {
             effect_discard_events(&state),
             vec![(SeatId(0), SeatId(0), 2), (SeatId(0), SeatId(2), 3)]
         );
+    }
+
+    #[test]
+    fn random_discard_never_truncates_x_or_samples_past_the_live_hand() {
+        let (_, mut state, card_id) = build_state(18, 2, &[(SeatId(0), 6), (SeatId(1), 2)]);
+        let entry = test_entry(&card_id, SeatId(1));
+        let before = state.rng_position(Some(RANDOM_DISCARD_STREAM));
+        let (owners, objects) = collect_discard_objects(&mut state, &entry, &[SeatId(0)], Some(256)).unwrap();
+        assert_eq!(owners, vec![SeatId(0); 6]);
+        assert_eq!(objects.len(), 6);
+        assert_eq!(state.rng_position(Some(RANDOM_DISCARD_STREAM)), before);
+        let (_, random) = collect_discard_objects(&mut state, &entry, &[SeatId(0)], Some(5)).unwrap();
+        assert_eq!(random.iter().collect::<BTreeSet<_>>().len(), 5);
+        assert!(random.iter().all(|obj| objects.contains(obj)));
+    }
+
+    #[test]
+    fn damage_discard_binds_only_the_authenticated_damaged_player() {
+        let (catalog, mut state, card) = build_state(53, 3, &[(SeatId(1), 3), (SeatId(2), 3)]);
+        let mut entry = test_entry(&card, SeatId(0));
+        let source = ObjectRef { id: crate::game::state::ObjectId(77), incarnation: 1 };
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.source = Some(source);
+        let event = events::emit(&mut state, EventKind::Damage {
+            source: events::DamageSource { object: Some(source), controller: SeatId(0),
+                keywords: events::DamageKeywords::default(), colors: events::SourceColors::default(),
+                protection_creature: None },
+            target: events::DamageTarget::Player(SeatId(2)), attempted: 2, dealt: 2,
+            combat: false, assigned_target: None, combat_source: None, affected: Some(SeatId(2)),
+            equipment: Vec::new(),
+        }).unwrap();
+        entry.trigger_context = events::TriggerContext::Damage { event };
+        let check = |entry: &StackEntry| resolve_random_players(&state, &catalog, entry,
+            &RecipientRef::ContextPlayer);
+        assert!(check(&entry).is_err());
+        entry.trigger_occurrence = Some(events::TriggerReceiptId {
+            id: events::TriggerId(1), cause: event, discovery: None,
+        });
+        assert_eq!(check(&entry).unwrap(), vec![SeatId(2)]);
+        entry.object.source = Some(ObjectRef { incarnation: 2, ..source });
+        assert!(check(&entry).is_err());
     }
 
     #[test]
@@ -842,6 +1215,61 @@ mod tests {
             }
         }
         counts
+    }
+
+    #[test]
+    fn hand_shuffle_redraw_counts_each_hand_and_never_discards() {
+        for all_players in [false, true] {
+            let (catalog, mut state, id) = build_wheel_state(11, 3,
+                &[(SeatId(0), 2), (SeatId(2), 3)],
+                &[(SeatId(0), 5), (SeatId(1), 5), (SeatId(2), 5)]);
+            let mut entry = test_entry(&id, SeatId(0));
+            let path = InstructionPath::flat(0).unwrap();
+            entry.targets_checked = false;
+            assert!(execute_shuffle(&mut state, &catalog, &entry, &path, all_players).is_err());
+            entry.targets_checked = true;
+            let result = execute_shuffle(&mut state, &catalog, &entry, &path, all_players).unwrap();
+            assert!(matches!(result, EffectProgress::Complete(InstructionOutcome::Applied)));
+            let drawn = card_drawn_counts(&state);
+            assert_eq!(drawn.get(&SeatId(0)).copied(), Some(2));
+            assert_eq!(drawn.get(&SeatId(1)), None);
+            assert_eq!(drawn.get(&SeatId(2)).copied(), all_players.then_some(3));
+            assert!(effect_discard_events(&state).is_empty());
+            let shuffled: Vec<_> = events::journal(&state).iter().filter_map(|e| match &e.kind {
+                EventKind::LibraryShuffled { owner } => Some(*owner),
+                _ => None,
+            }).collect();
+            assert_eq!(shuffled, if all_players { vec![SeatId(0), SeatId(1), SeatId(2)] }
+                else { vec![SeatId(0)] });
+            for seat in [SeatId(0), SeatId(1), SeatId(2)] {
+                assert_eq!(state.objects_in(seat, Zone::Library).len(), 5);
+                assert!(state.objects_in(seat, Zone::Graveyard).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn greatest_wheel_counts_committed_discards_once_and_replays() {
+        let (catalog, mut state, id) = build_wheel_state(
+            21, 3, &[(SeatId(0), 2), (SeatId(2), 3)],
+            &[(SeatId(0), 5), (SeatId(1), 5), (SeatId(2), 5)],
+        );
+        let entry = test_entry(&id, SeatId(0));
+        let path = InstructionPath::flat(0).unwrap();
+        let mut replay = state.clone();
+        for run in [&mut state, &mut replay] {
+            execute_wheel(run, &catalog, &entry, &path, &RecipientRef::AllPlayers, 0, true).unwrap();
+            assert_eq!(effect_discard_events(run), vec![
+                (SeatId(0), SeatId(0), 2), (SeatId(0), SeatId(2), 3),
+            ]);
+            for seat in [SeatId(0), SeatId(1), SeatId(2)] {
+                assert_eq!(run.objects_in(seat, Zone::Hand).len(), 3);
+                assert_eq!(card_drawn_counts(run).get(&seat), Some(&3));
+            }
+        }
+        assert_eq!(state, replay);
+        assert!(execute_wheel(&mut state, &catalog, &entry, &path,
+            &RecipientRef::Opponents, 0, true).is_err());
     }
 
     #[test]

@@ -4,7 +4,8 @@ use super::{
     EventError, EventKind, ModifierId, NewDamageModifier, PreventionAftermath, PreventionAmount,
 };
 use crate::game::artifacts::damage_rules::{
-    DamagePreventionAftermath, DamageRecipientPredicate, PreventionProhibition,
+    DamagePreventionAftermath, DamageRecipientPredicate, DamageRuleContext, LinkedDamageFacts,
+    LinkedPrevention, PreventionProhibition,
     PreventionProhibitionScope,
 };
 use crate::game::artifacts::{
@@ -52,6 +53,8 @@ pub(super) struct CatalogModifier {
     pub recipient_exclude_self: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_controller: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<LinkedPrevention>,
 }
 
 impl CatalogModifier {
@@ -71,6 +74,8 @@ impl CatalogModifier {
             target_controller,
             target_is_player,
             target_types,
+            false,
+            false,
             &[],
         )
     }
@@ -84,10 +89,33 @@ impl CatalogModifier {
         target_controller: SeatId,
         target_is_player: bool,
         target_types: &[CardType],
+        target_is_snow: bool,
+        target_is_attacking: bool,
         target_subtypes: &[String],
     ) -> bool {
         if self.combat.is_some_and(|required| required != combat) {
             return false;
+        }
+        if let Some(scope) = self.linked {
+            return scope.matches(DamageRuleContext {
+                rule_controller: self.controller,
+                target_controller,
+                target_is_player,
+                target_types,
+                is_combat: combat,
+                source_is_self: source.object == Some(self.provider),
+                source_matches_predicate: false,
+                source_untapped: false,
+                is_rule_controller_turn: false,
+                linked: LinkedDamageFacts {
+                    source_is_attached: self.attached_object.is_some() && self.attached_object == source.object,
+                    source_is_controlled_creature: self.qualified_sources.contains(&source),
+                    target_is_attached: self.attached_object.is_some() && self.attached_object == target_object,
+                    target_is_self: target_object == Some(self.provider),
+                    target_is_snow,
+                    target_is_attacking,
+                },
+            });
         }
         if self.recipient_exclude_self
             && !target_is_player
@@ -397,6 +425,8 @@ pub(super) fn gather_with_counter_removals(
             let mut include_controller = false;
             let mut source_must_be_self = false;
             let default_predicate = ObjectPredicate::default();
+            let mut linked = None;
+            let controlled_creature;
             let (
                 predicate,
                 recipient,
@@ -485,6 +515,42 @@ pub(super) fn gather_with_counter_removals(
                             aftermath: None,
                         },
                         format!("{} prevents {amount} of this damage", definition.name),
+                        None,
+                    )
+                }
+                DamageRule::PreventLinked { scope } => {
+                    if matches!(scope, LinkedPrevention::ByAttached { .. } | LinkedPrevention::ToOrByAttached { .. })
+                        && crate::game::attachments::current_object_attachment(state, provider)
+                            .map_err(EventError::Dependency)?.is_none()
+                    {
+                        return Ok(());
+                    }
+                    linked = Some(*scope);
+                    let filter = if *scope == LinkedPrevention::CombatToOrByControlledCreature {
+                        controlled_creature = ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: crate::game::artifacts::ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        };
+                        &controlled_creature
+                    } else {
+                        &default_predicate
+                    };
+                    (
+                        filter,
+                        DamageRecipientPredicate::Any,
+                        None,
+                        false,
+                        false,
+                        false,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::Prevent {
+                            amount: PreventionAmount::All,
+                            aftermath: None,
+                        },
+                        format!("{} prevents all of this damage", definition.name),
                         None,
                     )
                 }
@@ -923,6 +989,7 @@ pub(super) fn gather_with_counter_removals(
                 recipient_subtype,
                 recipient_exclude_self,
                 include_controller,
+                linked,
             });
             Ok(())
         },
@@ -1421,6 +1488,7 @@ mod tests {
             recipient_subtype: None,
             recipient_exclude_self: false,
             include_controller: false,
+            linked: None,
             combat: Some(true),
             application_group: None,
         };
@@ -1429,6 +1497,27 @@ mod tests {
         assert!(!entry.matches(qualified, true, None, bob, true, &[]));
         assert!(!entry.matches(qualified, true, None, alice, false, &[CardType::Creature]));
         assert!(!entry.matches(other, true, None, bob, false, &[CardType::Creature]));
+
+        let mut linked = entry.clone();
+        linked.attached_object = qualified.object;
+        linked.linked = Some(LinkedPrevention::ToOrByAttached { combat_only: true });
+        assert!(linked.matches(qualified, true, None, bob, true, &[]));
+        assert!(linked.matches(other, true, qualified.object, alice, false, &[CardType::Creature]));
+        assert!(!linked.matches(other, true, other.object, alice, false, &[CardType::Creature]));
+        assert!(!linked.matches(qualified, false, None, bob, true, &[]));
+        linked.linked = Some(LinkedPrevention::ByAttached { combat_only: false });
+        assert!(!linked.matches(other, true, qualified.object, alice, false, &[CardType::Creature]));
+        linked.attached_object = None;
+        assert!(!linked.matches(DamageSource { object: None, ..qualified }, true, None, bob, true, &[]));
+        linked.combat = None;
+        linked.linked = Some(LinkedPrevention::NoncombatToControllerOrOtherPermanents);
+        assert!(linked.matches(other, false, None, alice, true, &[]));
+        assert!(!linked.matches(other, false, Some(provider), alice, false, &[CardType::Planeswalker]));
+        assert!(!linked.matches(other, false, None, bob, true, &[]));
+        linked.linked = Some(LinkedPrevention::BySelfToSnowCreature);
+        let own = DamageSource { object: Some(provider), ..qualified };
+        assert!(linked.matches_with_subtypes(own, false, other.object, bob, false, &[CardType::Creature], true, false, &[]));
+        assert!(!linked.matches(own, false, other.object, bob, false, &[CardType::Creature]));
     }
 
     #[test]
@@ -1646,6 +1735,118 @@ mod tests {
             "damage": null,
         }))
         .unwrap();
+    }
+
+    #[test]
+    fn attacking_prevention_tracks_current_combat_and_revalidates_damage() {
+        use crate::game::combat::AttackAssignment;
+        use crate::game::events::{
+            DamageProgress, commit_damage_with_catalog, prepare_damage_with_catalog,
+        };
+
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let ward = "00000000-0000-0000-0000-000000000111";
+        let attacker = "00000000-0000-0000-0000-000000000112";
+        let enemy = "00000000-0000-0000-0000-000000000113";
+        let make_card = |id: &str, seat| crate::game::state::FixtureCard {
+            definition: id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        for (scope, artifact, combat, protected) in [
+            (LinkedPrevention::ToControlledAttacker { combat_only: false }, false, false, true),
+            (LinkedPrevention::ToControlledAttacker { combat_only: true }, false, false, false),
+            (LinkedPrevention::ToControlledAttacker { combat_only: true }, false, true, true),
+            (LinkedPrevention::CombatToControlledArtifactAttacker, false, true, false),
+            (LinkedPrevention::CombatToControlledArtifactAttacker, true, false, false),
+            (LinkedPrevention::CombatToControlledArtifactAttacker, true, true, true),
+        ] {
+            let mut creature = test_creature_def(attacker, "Attacker", vec![]);
+            if artifact {
+                creature.card_types.insert(0, CardType::Artifact);
+            }
+            let ability = crate::game::artifacts::fixture_ability(
+                format!("{ward}:static"),
+                AbilityKind::DamageRule { rule: DamageRule::PreventLinked { scope } },
+                vec![],
+                vec![],
+            );
+            let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+                test_creature_def(ward, "Ward", vec![ability]),
+                creature,
+                test_creature_def(enemy, "Opponent", vec![]),
+            ]).unwrap();
+            let mut state = test_state_with_cards(&catalog, vec![
+                make_card(ward, alice), make_card(attacker, alice), make_card(enemy, bob),
+            ]);
+            let target = find_battlefield_ref(&state, attacker);
+            let source = object_source(find_battlefield_ref(&state, enemy), bob);
+            let proposal = DamageProposal { source, target: DamageTarget::Object(target), amount: 1, combat };
+            let prepare = |state: &State, proposal| {
+                let DamageProgress::Complete(draft) =
+                    prepare_damage_with_catalog(state, &catalog, vec![proposal]).unwrap()
+                else {
+                    panic!("a single prevention effect needs no ordering decision")
+                };
+                draft
+            };
+            let idle = prepare(&state, proposal);
+            let mut idle_branch = state.clone();
+            commit_damage_with_catalog(&mut idle_branch, &catalog, idle.clone()).unwrap();
+            assert_eq!(idle_branch.object(target).unwrap().marked_damage, 1);
+
+            let attack = AttackAssignment { attacker: target, defender: bob, permanent: None };
+            set_combat_state(&mut state, alice, None, vec![], vec![(attack, false)], vec![]);
+            assert!(commit_damage_with_catalog(&mut state, &catalog, idle).is_err());
+            assert_eq!(state.object(target).unwrap().marked_damage, 0);
+
+            let live = prepare(&state, proposal);
+            let mut branch = state.clone();
+            commit_damage_with_catalog(&mut branch, &catalog, live.clone()).unwrap();
+            assert_eq!(branch.object(target).unwrap().marked_damage, if protected { 0 } else { 1 });
+
+            if protected {
+                use crate::game::events::{
+                    DamageContinuation, register_damage_modifier, validate_damage_continuation_with_catalog,
+                };
+                let mut pending = state.clone();
+                register_damage_modifier(&mut pending, NewDamageModifier {
+                    scope: DamageScope::Target(proposal.target),
+                    effect: DamageModifierEffect::Add { amount: 1 },
+                    label: "Increase damage".into(),
+                    expires_after_turn: None,
+                    combat: None,
+                    application_group: None,
+                    source: None,
+                    scope_filter: None,
+                    aftermath_token: None,
+                }).unwrap();
+                let DamageProgress::Awaiting(choice) =
+                    prepare_damage_with_catalog(&pending, &catalog, vec![proposal]).unwrap()
+                else {
+                    panic!("the recipient orders the increase and prevention")
+                };
+                let encoded = serde_json::to_vec(&choice).unwrap();
+                let restored: DamageContinuation = serde_json::from_slice(&encoded).unwrap();
+                validate_damage_continuation_with_catalog(&pending, &catalog, &restored).unwrap();
+                set_combat_state(&mut pending, alice, None, vec![], vec![], vec![]);
+                assert!(validate_damage_continuation_with_catalog(&pending, &catalog, &restored).is_err());
+            }
+
+            let mut prohibited = proposal;
+            prohibited.source.keywords.prevention_prohibited = true;
+            let draft = prepare(&state, prohibited);
+            let mut branch = state.clone();
+            commit_damage_with_catalog(&mut branch, &catalog, draft).unwrap();
+            assert_eq!(branch.object(target).unwrap().marked_damage, 1);
+
+            set_combat_state(&mut state, alice, None, vec![], vec![], vec![]);
+            assert!(commit_damage_with_catalog(&mut state, &catalog, live).is_err());
+            assert_eq!(state.object(target).unwrap().marked_damage, 0);
+        }
     }
 
     #[test]

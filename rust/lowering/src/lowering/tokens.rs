@@ -433,6 +433,18 @@ fn finalize_token(
     Ok(token)
 }
 
+/// Recruit has its own fixed token authority. It cannot supply arbitrary characteristics.
+pub(super) fn recruit_soldier(ctx: &LoweringContext<'_>) -> LoweringResult<TokenDefinition> {
+    if ctx.schema_version < 6 || !ctx.has_capability("hand.recruit.fixed_controller")
+        || !ctx.has_instruction_children()
+    {
+        return Err(LoweringError::native("recruit token requires a nested v6 discard"));
+    }
+    let (id, parent, path) = token_id_for_context(ctx)?;
+    finalize_token(ctx,id,parent,path,"Human Soldier Token",vec![CardType::Creature],false,
+        vec!["human".into(),"soldier".into()],vec![ManaColor::White],Some(1),Some(1),vec![],vec![])
+}
+
 fn any_color_mana_result() -> ActivationResult {
     ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
         ManaColor::White,
@@ -461,6 +473,21 @@ fn zero_or_generic_cost(generic: u16, tap_source: bool) -> ActivationCost {
         selected_cost: None,
         station: None,
     }
+}
+
+pub(super) fn lower_upkeep_soldier(
+    ctx: &LoweringContext<'_>,
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<CardId> {
+    if ctx.schema_version < 6 || !ctx.has_capability("trigger.upkeep.if_lost_life_last_turn_soldier_token")
+        || ctx.current_instruction_index != Some(0) || ctx.has_instruction_children()
+    {
+        return Err(LoweringError::native("missing fixed upkeep token authority"));
+    }
+    let (id, parent, path) = token_id_for_context(ctx)?;
+    let token = finalize_token(ctx, id, parent, path, "Soldier", vec![CardType::Creature],
+        false, vec!["soldier".into()], vec![ManaColor::White], Some(1), Some(1), vec![], vec![])?;
+    Ok(register_token(derivatives, token))
 }
 
 /// Emit the canonical predefined Treasure ability token for `ctx` and return its id.
@@ -564,6 +591,20 @@ fn lower_predefined_ability_token(
     let has_restricted_powerstone = spec.profile == "tap_add_colorless_nonartifact_restriction_v1"
         && ctx.has_capability("token.creation.fixed_definition")
         && ctx.has_capability("mana.activated.restricted_fixed_output");
+    let counter_treasure = spec.profile == "tap_sac_any_color_mana_v1"
+        && ctx.schema_version >= 6
+        && ctx.has_capability("token.creation.fixed_definition")
+        && ctx.has_capability("stack.counter.mana_value_followup")
+        && ctx.has_capability("stack.counter.effect")
+        && ctx.has_capability("stack.counter.controller_followup")
+        && ctx.instruction_path().is_some_and(|path| {
+            matches!(path.children(), [child] if child.slot == 0
+                && child.branch == _np_rules_native::game::artifacts::instruction_path::InstructionBranch::Then)
+                && ctx.current_ability.is_some_and(|ab| ab.event == "resolve" && ab.active_zone == "stack"
+                    && ab.effects.get(path.root()) == Some(&serde_json::json!({
+                        "op":"resolve_stack_counter_followup","stack":"$target.0","schema_version":3,"result":"treasure"
+                    })))
+        });
     let has_saga_treasure = spec.profile == "tap_sac_any_color_mana_v1"
         && ctx.has_capability("token.creation.fixed_definition")
         && ctx.has_capability("saga.result.treasure_threshold_sacrifice_dragon");
@@ -577,6 +618,7 @@ fn lower_predefined_ability_token(
         || !(has_investigate_clue
             || has_restricted_powerstone
             || has_saga_treasure
+            || counter_treasure
             || has_heartwood_caps
             || (!is_heartwood
                 && ctx.has_capability("token.creation.fixed_definition")
@@ -961,6 +1003,156 @@ fn lower_token_granted_mana_ability(
     })
 }
 
+/// A star is legal only when both axes are defined by the same live query.
+/// Never substitute an integer at token creation, since the controller or
+/// counted objects can change after the token enters.
+fn token_stat_definitions(
+    ctx: &LoweringContext<'_>,
+    token_id: &str,
+    fragment: &Value,
+) -> LoweringResult<Vec<AbilityDefinition>> {
+    use _np_rules_native::game::artifacts::quantity::{
+        DefinedStat, EffectiveStat, QueryDomain, QueryQuantity, QueryReduction,
+    };
+    use serde_json::json;
+
+    let value = &fragment["value"];
+    let raw = &value["quantity"];
+    let adjusted = value["schema_version"] == 2;
+    let mut expected = json!({
+        "schema_version": if adjusted { 2 } else { 1 },
+        "define_power": true, "define_toughness": true, "quantity": raw
+    });
+    if adjusted {
+        expected["power_adjustment"] = json!(0);
+        expected["toughness_adjustment"] = json!(1);
+    }
+    if ctx.schema_version < 6
+        || fragment != &json!({"kind":"query_power_toughness_definition", "value":expected})
+    {
+        return Err(LoweringError::native("invalid token characteristic definition"));
+    }
+    let quantity = if !adjusted && raw == &json!({
+        "schema_version":15, "scope":"defining_experience_count", "query":null,
+        "counter_name":null, "exclude_source":false, "exclude_attached_object":false
+    }) {
+        QueryQuantity {
+            domain: QueryDomain::ControllerExperienceCounters,
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        }
+    } else {
+        let mut expected_quantity = json!({
+            "schema_version": if adjusted { 2 } else { 1 },
+            "scope":"controller_zone", "query":raw["query"], "counter_name":null,
+            "exclude_source":false, "exclude_attached_object":false
+        });
+        if adjusted {
+            expected_quantity["mana_colors"] = json!([]);
+            expected_quantity["multiplier"] = json!(1);
+            expected_quantity["offset"] = json!(0);
+            expected_quantity["reduction"] = json!("distinct_card_types");
+        }
+        let zones = if adjusted { json!(["graveyard"]) } else { json!(["battlefield"]) };
+        if raw != &expected_quantity || raw["query"]["zones"] != zones {
+            return Err(LoweringError::native("unsupported token stat query"));
+        }
+        super::quantities::lower_public_query(raw, ctx.schema_version)?
+    };
+    let mut abilities = Vec::with_capacity(2);
+    for (axis, characteristic, offset) in [
+        ("power", EffectiveStat::Power, 0),
+        ("toughness", EffectiveStat::Toughness, i32::from(adjusted)),
+    ] {
+        let definition = DefinedStat { characteristic, quantity: quantity.clone(), offset };
+        definition.validate().map_err(|err| LoweringError::native(err.to_string()))?;
+        abilities.push(AbilityDefinition {
+            id: format!("{token_id}:definition:{axis}"),
+            kind: AbilityKind::StatDefinition { definition },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+    }
+    Ok(abilities)
+}
+
+/// Resolve a typed sibling by its full identity, never by the displayed label.
+/// The main ability loop independently lowers the sibling and registers any
+/// token it creates. Only closed single-result companions can be embedded.
+fn token_trigger_companion(
+    ctx: &LoweringContext<'_>,
+    token_id: &str,
+    fragment: &Value,
+) -> LoweringResult<Option<AbilityDefinition>> {
+    if ctx.schema_version < 6 || !ctx.has_capability("token.creation.typed_ability_definition") {
+        return Ok(None);
+    }
+    let value = fragment.get("value").ok_or_else(|| LoweringError::native("missing token trigger"))?;
+    super::bestow_granted::lower_granted_triggered_fragment(value)?;
+    let id = exact_str(&value["ability_id"], "token trigger id")?;
+    let mut matches = ctx.program.abilities.iter().filter(|child| {
+        ctx.is_current_face(child) && child.ability_id == id
+    });
+    let Some(child) = matches.next() else { return Ok(None) };
+    let [effect] = child.effects.as_slice() else { return Ok(None) };
+    let op = effect.get("op").and_then(Value::as_str);
+    if !matches!((child.event.as_str(), op),
+        ("creature.dies.self", Some("create_token" | "modify_stats_until_end_of_turn"))
+        | ("creature.attacks", Some("offer_optional_effect" | "surveil"))
+        | ("damage.dealt.self", Some("place_player_counters" | "gain_control")))
+    {
+        return Ok(None);
+    }
+    if matches.next().is_some() || fragment.as_object().is_none_or(|m| m.len() != 2)
+        || !is_version_one(&value["schema_version"])
+        || child.key != format!("{}:{id}", ctx.program.oracle_id)
+        || value["semantic_key"].as_str() != Some(child.key.as_str())
+        || value["event"].as_str() != Some(child.event.as_str())
+        || child.trust_level != "trusted" || child.requires_arbiter
+        || child.provenance.get("granted_only").and_then(Value::as_bool) != Some(true)
+        || !child.has_coverage("granted_triggered_ability")
+        || child.active_zone != "battlefield" || child.cost_schema.is_some()
+        || !child.handlers.is_empty() || child.trigger_limit.is_some()
+        || child.destination.is_some() || !child.modes.is_empty()
+        || child.target_schema.as_ref().is_some_and(|s| s.get("count").and_then(Value::as_u64) != Some(1))
+        || effect.pointer("/characteristics/ability_fragments").is_some()
+        || (op == Some("offer_optional_effect") && effect.get("effects") != Some(&serde_json::json!([
+            {"op": "mill", "player": "$controller", "count": 1}
+        ])))
+    {
+        return Err(LoweringError::native("invalid token trigger companion or unsupported recursive grant"));
+    }
+    let child_ctx = ctx.for_ability(child)?;
+    let kind = super::triggers::lower_trigger(&child_ctx, child)?
+        .filter(|kind| matches!(kind, AbilityKind::Triggered { .. }))
+        .ok_or_else(|| LoweringError::native("unsupported token trigger timing"))?;
+    let targets = if let Some(schema) = &child.target_schema {
+        super::targets::lower_targets(&child_ctx, schema)?
+    } else { Vec::new() };
+    let mut created = Vec::new();
+    let instruction = super::instructions::lower_instruction_with_derivatives(
+        &child_ctx.for_instruction(0), effect, &targets, &mut created,
+    )?;
+    if !created.is_empty() && (created.len() != 1 || op != Some("create_token")
+        || created[0].parent_ability != child.key
+        || instruction.token_definition() != Some(&created[0].id))
+    {
+        return Err(LoweringError::native("unbound child token derivative"));
+    }
+    Ok(Some(AbilityDefinition {
+        id: format!("{token_id}:granted:{}", child.key), kind, targets,
+        instructions: vec![instruction], costs: None, modes: Vec::new(), mode_count: None,
+        min_modes: None, max_modes: None, allow_repeat_modes: false, target_groups: Vec::new(),
+    }))
+}
+
 fn lower_fixed_creature_token(
     ctx: &LoweringContext<'_>,
     chars: &Map<String, Value>,
@@ -1112,8 +1304,15 @@ fn lower_fixed_creature_token(
         ));
     }
 
-    let power = parse_printed_i32(&chars["power"], "power")?;
-    let toughness = parse_printed_i32(&chars["toughness"], "toughness")?;
+    let defined = chars["power"] == "*" && chars["toughness"] == "*";
+    let (power, toughness) = if defined {
+        (None, None)
+    } else {
+        (
+            Some(parse_printed_i32(&chars["power"], "power")?),
+            Some(parse_printed_i32(&chars["toughness"], "toughness")?),
+        )
+    };
     let colors = parse_unique_colors(&chars["colors"])?;
 
     let keywords = match chars.get("keywords") {
@@ -1168,7 +1367,12 @@ fn lower_fixed_creature_token(
 
     let (token_id, parent_ability, instruction_path) = token_id_for_context(ctx)?;
     let mut abilities = Vec::new();
-    if let Some(value) = chars.get("ability_fragments") {
+    if defined {
+        let Some([fragment]) = chars.get("ability_fragments").and_then(Value::as_array).map(Vec::as_slice) else {
+            return Err(LoweringError::native("star token requires one characteristic definition"));
+        };
+        abilities = token_stat_definitions(ctx, &token_id, fragment)?;
+    } else if let Some(value) = chars.get("ability_fragments") {
         let items = value
             .as_array()
             .ok_or_else(|| LoweringError::native("token ability_fragments must be an array"))?;
@@ -1179,6 +1383,12 @@ fn lower_fixed_creature_token(
             let kind = frag.get("kind").and_then(Value::as_str).ok_or_else(|| {
                 LoweringError::native("token ability_fragment entry requires a string `kind`")
             })?;
+            if kind == "granted_triggered"
+                && let Some(trigger) = token_trigger_companion(ctx, &token_id, item)?
+            {
+                abilities.push(trigger);
+                continue;
+            }
             match kind {
                 "all_creature_types_characteristic_definition" => {
                     // Lossless only when `Keyword::Changeling` is present: `layers::forms`
@@ -1351,8 +1561,8 @@ fn lower_fixed_creature_token(
         legendary,
         subtypes,
         colors,
-        Some(power),
-        Some(toughness),
+        power,
+        toughness,
         keywords,
         abilities,
     )
@@ -1486,6 +1696,193 @@ pub(super) fn extract_token_creation_options(
     Ok((tapped, attacking, cleanup))
 }
 
+/// Only paired, face-local synthetic siblings may move to the derivative.
+/// The parent is checked again when the emitted token is finalized.
+pub(super) fn equipment_child_parent<'a>(
+    program: &'a super::input::CardProgram,
+    child: &super::input::AbilityIR,
+) -> Option<&'a super::input::AbilityIR> {
+    let stem = child.ability_id.strip_prefix("static:")
+        .and_then(|s| s.strip_suffix(":token:1"))
+        .or_else(|| child.ability_id.strip_prefix("ability:granted:")
+            .and_then(|s| s.strip_suffix(":token:2")))?;
+    if child.provenance.get("granted_only")?.as_bool() != Some(true)
+        || child.active_zone != "battlefield"
+        || child.event_condition.is_some()
+        || child.destination.is_some()
+        || child.trigger_limit.is_some()
+        || !child.modes.is_empty()
+        || child.key != format!("{}:{}", program.oracle_id, child.ability_id)
+    {
+        return None;
+    }
+    let mut parents = program.abilities.iter().filter(|p| {
+        p.resolved_face_id() == child.resolved_face_id()
+            && p.ability_id == format!("trigger:{stem}")
+            && p.effects.len() == 1
+            && p.effects[0]["op"] == "create_token"
+            && matches!(p.effects[0]["characteristics"]["type_line"].as_str(),
+                Some("Token Artifact — Equipment" | "Token Legendary Artifact — Equipment"))
+    });
+    let parent = parents.next()?;
+    parents.next().is_none().then_some(parent)
+}
+
+fn lower_equipment_token(
+    ctx: &LoweringContext<'_>,
+    raw: &Value,
+    name: &str,
+    legendary: bool,
+) -> LoweringResult<TokenDefinition> {
+    use serde_json::json;
+    use ability_fragments::{TokenFragmentOutcome, lower_token_ability_fragment};
+    let invalid = || LoweringError::native("unsupported Equipment derivative or child binding");
+    let parent = ctx.current_ability.ok_or_else(invalid)?;
+    let stem = parent.ability_id.strip_prefix("trigger:").ok_or_else(invalid)?;
+    if ctx.schema_version < 6
+        || ctx.current_instruction_index != Some(0)
+        || ctx.current_mode.is_some()
+        || ctx.has_instruction_children()
+        || parent.effects.as_slice() != std::slice::from_ref(raw)
+        || raw["quantity"] != 1
+        || !["attachment.equip.fixed_mana", "token.creation.fixed_definition",
+             "token.creation.typed_ability_definition"].iter().all(|cap| parent.has_capability(cap))
+    {
+        return Err(invalid());
+    }
+    let chars = &raw["characteristics"];
+    allow_keys(chars, &["type_line", "colors", "literal_token_name_version", "ability_fragments"],
+        "Equipment token characteristics")?;
+    if chars["colors"] != json!([]) || chars["literal_token_name_version"] != 1 {
+        return Err(invalid());
+    }
+    let [component, fragment] = chars["ability_fragments"].as_array().ok_or_else(invalid)?.as_slice()
+    else {
+        return Err(invalid());
+    };
+    let lookup = |id: String| {
+        let mut children = ctx.program.abilities.iter().filter(|a| a.ability_id == id);
+        let child = children.next().ok_or_else(invalid)?;
+        if children.next().is_some() || child.requires_arbiter || child.trust_level != "trusted"
+            || !ctx.is_current_face(child)
+            || equipment_child_parent(ctx.program, child).map(|p| &p.key) != Some(&parent.key)
+        {
+            return Err(invalid());
+        }
+        Ok(child)
+    };
+    let attached = lookup(format!("static:{stem}:token:1"))?;
+    let equip = lookup(format!("ability:granted:{stem}:token:2"))?;
+    if component != &json!({"kind":"static_component","value":{
+        "schema_version":1,"semantic_key":attached.key
+    }})
+        || attached.template_id() != Some("continuous-attached-fixed-characteristics-v1")
+        || attached.event != "characteristics.evaluate"
+        || attached.handlers.len() != 1
+        || attached.handlers[0]["handler_id"] != "continuous.attached.fixed-characteristics.v1"
+    {
+        return Err(invalid());
+    }
+    super::activations::validate_token_equip_child(ctx, equip, fragment)?;
+    let token_face = super::input::FaceIR {
+        type_line: "Artifact — Equipment".into(),
+        ..ctx.face.ok_or_else(invalid)?.clone()
+    };
+    let child_ctx = ctx.for_ability(attached)?;
+    let modifier = super::continuous::lower_continuous(&child_ctx.with_face(&token_face), attached)?
+        .ok_or_else(invalid)?;
+    let (id, parent_key, path) = token_id_for_context(ctx)?;
+    let static_body = super::make_ability(
+        format!("{id}:static:0"), modifier, vec![], vec![], None, vec![], None,
+    );
+    let TokenFragmentOutcome::Ability(activation) =
+        lower_token_ability_fragment(ctx.schema_version, &id, 1, &[], fragment)?
+    else {
+        return Err(invalid());
+    };
+    finalize_token(ctx, id, parent_key, path, name, vec![CardType::Artifact], legendary,
+        vec!["equipment".into()], vec![], None, None, vec![], vec![static_body, activation])
+}
+
+pub(super) fn lower_attached_armor(
+    ctx: &LoweringContext<'_>, raw: &Value, targets: &[TargetRequirement],
+) -> LoweringResult<TokenDefinition> {
+    use serde_json::json;
+    let invalid = || LoweringError::native("attached armor token requires the exact enchant-permanent grant");
+    let parent = ctx.current_ability.ok_or_else(invalid)?;
+    let name = raw.get("name").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).ok_or_else(invalid)?;
+    if ctx.schema_version < 6 || parent.event != "activate" || parent.active_zone != "battlefield"
+        || !matches!(targets,[TargetRequirement::Object { predicate }] if predicate == &ObjectPredicate {
+            zones:vec![Zone::Battlefield],exclude_source:true,..Default::default()
+        })
+        || !["ability.umbra_armor.fragment","attachment.aura.simple_object","permanent.destroy.umbra_armor",
+            "target.revalidate_resolution","token.creation.attached_mask_aura","token.creation.fixed_definition"]
+            .iter().all(|cap| parent.has_capability(cap))
+        || raw != &json!({"op":"create_token","quantity":1,"name":name,"controller":"$controller",
+            "aura_target_ref":"$target.0","characteristics":{
+                "type_line":"Token Enchantment \u{2014} Aura","literal_token_name_version":1,"colors":["W"],
+                "ability_fragments":[{"kind":"enchant","value":{"controller_relation":"any",
+                    "object_kind":"permanent","schema_version":1}},
+                    {"kind":"umbra_armor","value":{"schema_version":1}}]
+            }})
+    {
+        return Err(invalid());
+    }
+    let (id,key,path) = token_id_for_context(ctx)?;
+    let armor = super::make_ability(format!("{id}:armor"),AbilityKind::UmbraArmor,
+        vec![],vec![],None,vec![],None);
+    finalize_token(ctx,id,key,path,name,vec![CardType::Enchantment],false,vec!["aura".into()],
+        vec![ManaColor::White],None,None,vec![],vec![armor])
+}
+
+fn lower_departure_artifact(
+    ctx: &LoweringContext<'_>, raw: &Value, name: &str,
+) -> LoweringResult<TokenDefinition> {
+    use serde_json::json;
+    let invalid = || LoweringError::native("artifact token lacks its exact source departure trigger");
+    let parent = ctx.current_ability.ok_or_else(invalid)?;
+    let chars = &raw["characteristics"];
+    let [fragment] = chars["ability_fragments"].as_array().ok_or_else(invalid)?.as_slice()
+        else { return Err(invalid()) };
+    if ctx.schema_version < 6 || ctx.current_instruction_index != Some(0)
+        || ctx.current_mode.is_some() || ctx.has_instruction_children()
+        || parent.effects.as_slice() != std::slice::from_ref(raw) || raw["quantity"] != 1
+        || parent.event != "permanent.enter" || parent.active_zone != "battlefield"
+        || !parent.has_capability("token.creation.fixed_definition")
+        || !parent.has_capability("token.creation.typed_ability_definition")
+        || chars != &json!({"type_line":"Token Artifact","colors":[],"keywords":[],
+            "literal_token_name_version":1,"ability_fragments":[fragment]})
+    {
+        return Err(invalid());
+    }
+    let value = &fragment["value"];
+    let semantic_key = value["semantic_key"].as_str().ok_or_else(invalid)?;
+    let label = value["label"].as_str().filter(|s| !s.is_empty()).ok_or_else(invalid)?;
+    let mut candidates = ctx.program.abilities.iter().filter(|ab| ab.key == semantic_key);
+    let child = candidates.next().ok_or_else(invalid)?;
+    if candidates.next().is_some() || child.requires_arbiter || child.trust_level != "trusted"
+        || !ctx.is_current_face(child) || child.event != "permanent.leave.self"
+        || child.active_zone != "battlefield" || child.event_condition.is_some() || child.trigger_limit.is_some()
+        || child.provenance.get("granted_only").and_then(Value::as_bool) != Some(true)
+        || child.ability_id != format!("{}:granted:token:1",parent.ability_id)
+        || child.key != format!("{}:{}",ctx.program.oracle_id,child.ability_id)
+        || child.effects != [json!({"op":"damage","amount":2,"source":"$source","target":"$target.0"})]
+        || fragment != &json!({"kind":"granted_triggered","value":{"event":"permanent.leave.self",
+            "schema_version":1,"ability_id":child.ability_id,"semantic_key":semantic_key,"label":label}})
+    {
+        return Err(invalid());
+    }
+    let child_ctx = ctx.for_ability(child)?;
+    let targets = super::targets::lower_targets(&child_ctx,child.target_schema.as_ref().ok_or_else(invalid)?)?;
+    if targets != [TargetRequirement::AnyTarget] { return Err(invalid()); }
+    let event = super::triggers::lower_trigger(&child_ctx,child)?.ok_or_else(invalid)?;
+    let damage = super::instructions::lower_instruction(&child_ctx.for_instruction(0),&child.effects[0],&targets)?;
+    let (id,key,path) = token_id_for_context(ctx)?;
+    let triggered = super::make_ability(format!("{id}:departure"),event,targets,vec![damage],None,vec![],None);
+    finalize_token(ctx,id,key,path,name,vec![CardType::Artifact],false,vec![],vec![],
+        None,None,vec![],vec![triggered])
+}
+
 /// Lower any closed fixed token definition (creature, artifact creature such as Germ,
 /// or predefined ability token: Treasure, Gold, Food, Clue, Map, Shard, Powerstone,
 /// Blood, Mutagen, Lander, Junk, Heartwood).
@@ -1495,6 +1892,14 @@ pub fn lower_fixed_token(
 ) -> LoweringResult<TokenDefinition> {
     let (chars, name) = check_closed_fixed_effect(raw)?;
     let raw_chars = &raw["characteristics"];
+    if raw_chars["type_line"] == "Token Artifact" && raw_chars.get("ability_fragments").is_some() {
+        return lower_departure_artifact(ctx,raw,name);
+    }
+    if let Some(line @ ("Token Artifact — Equipment" | "Token Legendary Artifact — Equipment")) =
+        raw_chars["type_line"].as_str()
+    {
+        return lower_equipment_token(ctx, raw, name, line == "Token Legendary Artifact — Equipment");
+    }
     if ctx.schema_version >= 5 && chars.contains_key("activated_ability_profile") {
         lower_predefined_ability_token(ctx, chars, name, raw_chars)
     } else {
@@ -1792,7 +2197,7 @@ pub(super) struct CreateRoleTokenSpec {
 ///
 /// Requires `schema_version >= 6`, exact keys, `controller == "$controller"`,
 /// `quantity == 1`, non-empty `aura_target_ref`, a known CR 303.7 Role name,
-/// `type_line == "Token Enchantment — Aura Role"`, `colors == []`, and exact
+/// `type_line == "Token Enchantment â€” Aura Role"`, `colors == []`, and exact
 /// `ability_fragments` (`enchant` + `static_component`, plus the exact
 /// graveyard-to-life-loss `granted_triggered` fragment for `Wicked`).
 pub(super) fn parse_create_role_token_spec(
@@ -2049,6 +2454,300 @@ mod tests {
     }
 
     #[test]
+    fn token_trigger_requires_matching_typed_sibling() {
+        let (rec, mut prog) = test_record_program(vec!["token.creation.typed_ability_definition"]);
+        let fragment = json!({"kind":"granted_triggered", "value":{
+            "schema_version":1, "event":"creature.attacks", "ability_id":"trigger:front:n1:granted:token:1",
+            "semantic_key":"card-1:trigger:front:n1:granted:token:1", "label":"Whenever this token attacks, surveil 1."
+        }});
+        prog.abilities.push(AbilityIR {
+            key: "card-1:trigger:front:n1:granted:token:1".into(),
+            ability_id: "trigger:front:n1:granted:token:1".into(),
+            event: "creature.attacks".into(), active_zone: "battlefield".into(),
+            face_id: Some("front".into()), trust_level: "trusted".into(),
+            provenance: json!({"granted_only":true, "template_id":"fixed-typed-effect-source-attacks-trigger-v1"}),
+            coverage: vec!["generated_oracle_ir".into(), "granted_triggered_ability".into(),
+                "fixed-typed-event-effect-trigger".into(), "trigger-event-normalized-self-attack".into(), "surveil".into()],
+            capability_dependencies: vec!["trigger.effect.fixed_event".into(), "trigger.event.normalized_self_attack".into(),
+                "trigger.placement.apnap".into(), "library.surveil.fixed_controller".into()],
+            event_condition: Some(json!({"field":"card","op":"eq","value":"$source.ref"})),
+            effects: vec![json!({"op":"surveil","player":"$controller","count":1})],
+            ..Default::default()
+        });
+        let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        let child = token_trigger_companion(&ctx, "token:parent:0", &fragment).unwrap().unwrap();
+        assert_eq!(child.instructions.len(), 1);
+        assert_eq!(serde_json::from_value::<AbilityDefinition>(serde_json::to_value(&child).unwrap()).unwrap(), child);
+        let mut bad = fragment;
+        bad["value"]["semantic_key"] = json!("different-card:trigger:front:n1:granted:token:1");
+        assert!(token_trigger_companion(&ctx, "token:parent:0", &bad).is_err());
+    }
+
+    #[test]
+    fn equipment_derivative_binds_grants_and_rejects_cross_wiring() {
+        let (record, mut program) = test_record_program(vec![]);
+        program.abilities = serde_json::from_value(json!([
+          {
+            "key": "card-1:ability:granted:front:n2:token:2",
+            "ability_id": "ability:granted:front:n2:token:2",
+            "face_id": "front",
+            "active_zone": "battlefield",
+            "event": "activate",
+            "trust_level": "trusted",
+            "capability_dependencies": [
+              "attachment.action.fixed_source",
+              "attachment.equip.fixed_mana",
+              "target.revalidate_resolution"
+            ],
+            "effects": [
+              {
+                "attachment_kind": "equipment",
+                "op": "attach",
+                "source": "$source.zone_object",
+                "target": "$target.0"
+              }
+            ],
+            "handlers": [
+              {
+                "ability": {
+                  "ability_id": "ab1",
+                  "activation_conditions": [],
+                  "activation_limit": null,
+                  "builtin_semantic_key": "builtin:equip",
+                  "choices": [],
+                  "color_set_mana_output": null,
+                  "complex_symbols": [],
+                  "cost_text": "{2}",
+                  "crew_threshold": null,
+                  "discard_source": false,
+                  "dynamic_mana_output": null,
+                  "effect_text": "Attach this Equipment to target creature you control. Activate only as a sorcery.",
+                  "energy_payment": 0,
+                  "exile_source": false,
+                  "fixed_mana_outputs": [],
+                  "generic_reduction_per_legendary_creature": 0,
+                  "library_search_types": [],
+                  "life_payment": 0,
+                  "line_index": 0,
+                  "loyalty_delta": null,
+                  "mana": {
+                    "B": 0,
+                    "C": 0,
+                    "G": 0,
+                    "GENERIC": 2,
+                    "R": 0,
+                    "U": 0,
+                    "W": 0
+                  },
+                  "mana_ability": false,
+                  "mana_spend_restriction": null,
+                  "oracle_line": "Equip {2}",
+                  "sacrifice_source": false,
+                  "schema_version": 1,
+                  "sorcery_speed": true,
+                  "tap_source": false,
+                  "target_schema": {
+                    "categories": [
+                      "permanent"
+                    ],
+                    "controller": "you",
+                    "count": 1,
+                    "creature": true,
+                    "zones": [
+                      "battlefield"
+                    ]
+                  },
+                  "uncompiled_costs": [],
+                  "untap_source": false,
+                  "zones": [
+                    "battlefield"
+                  ]
+                },
+                "event": "activate",
+                "handler_id": "activation.catalog.pinned.v1",
+                "requires_complete_card_program": true,
+                "schema_version": 1
+              }
+            ],
+            "target_schema": {
+              "categories": [
+                "permanent"
+              ],
+              "controller": "you",
+              "count": 1,
+              "creature": true,
+              "zones": [
+                "battlefield"
+              ]
+            },
+            "cost_schema": {
+              "choices": [],
+              "complex_symbols": [],
+              "discard_source": false,
+              "energy_payment": 0,
+              "exile_source": false,
+              "life_payment": 0,
+              "loyalty_delta": null,
+              "mana": {
+                "B": 0,
+                "C": 0,
+                "G": 0,
+                "GENERIC": 2,
+                "R": 0,
+                "U": 0,
+                "W": 0
+              },
+              "sacrifice_source": false,
+              "source_counter_removal_cost": null,
+              "tap_source": false,
+              "text": "{2}",
+              "uncompiled_costs": [],
+              "untap_source": false
+            },
+            "provenance": {
+              "granted_only": true,
+              "template_id": "fixed-source-equipment-attach-trigger-v1"
+            }
+          },
+          {
+            "key": "card-1:static:front:n2:token:1",
+            "ability_id": "static:front:n2:token:1",
+            "face_id": "front",
+            "active_zone": "battlefield",
+            "event": "characteristics.evaluate",
+            "trust_level": "trusted",
+            "capability_dependencies": [
+              "continuous.attached.fixed_characteristics"
+            ],
+            "effects": [],
+            "handlers": [
+              {
+                "condition": {
+                  "relation": "source_attached_object",
+                  "types_all": [
+                    "creature"
+                  ]
+                },
+                "event": "characteristics.evaluate",
+                "handler_id": "continuous.attached.fixed-characteristics.v1",
+                "modifier": {
+                  "add_abilities": [],
+                  "add_ability_fragments": [],
+                  "add_rules_text": [],
+                  "base_power": null,
+                  "base_toughness": null,
+                  "color_operations": [],
+                  "power": 1,
+                  "quantity": null,
+                  "quantity_power": 0,
+                  "quantity_toughness": 0,
+                  "remove_abilities": [],
+                  "remove_all_abilities": false,
+                  "toughness": 0,
+                  "type_operations": []
+                },
+                "schema_version": 1
+              }
+            ],
+            "target_schema": null,
+            "cost_schema": null,
+            "provenance": {
+              "granted_only": true,
+              "template_id": "continuous-attached-fixed-characteristics-v1"
+            }
+          },
+          {
+            "key": "card-1:trigger:front:n2",
+            "ability_id": "trigger:front:n2",
+            "face_id": "front",
+            "active_zone": "battlefield",
+            "event": "zone.change",
+            "trust_level": "trusted",
+            "capability_dependencies": [
+              "attachment.equip.fixed_mana",
+              "token.creation.fixed_definition",
+              "token.creation.typed_ability_definition",
+              "trigger.event.normalized_zone_change",
+              "trigger.placement.apnap"
+            ],
+            "effects": [
+              {
+                "characteristics": {
+                  "ability_fragments": [
+                    {
+                      "kind": "static_component",
+                      "value": {
+                        "schema_version": 1,
+                        "semantic_key": "card-1:static:front:n2:token:1"
+                      }
+                    },
+                    {
+                      "kind": "granted_activated",
+                      "value": {
+                        "ability_id": "ability:granted:front:n2:token:2",
+                        "cost_text": "{2}",
+                        "effect_text": "Attach this Equipment to target creature you control. Activate only as a sorcery.",
+                        "fixed_mana_outputs": [],
+                        "mana": {
+                          "GENERIC": 2
+                        },
+                        "mana_ability": false,
+                        "schema_version": 1,
+                        "semantic_key": "card-1:ability:granted:front:n2:token:2",
+                        "sorcery_speed": true,
+                        "tap_source": false
+                      }
+                    }
+                  ],
+                  "colors": [],
+                  "literal_token_name_version": 1,
+                  "type_line": "Token Artifact — Equipment"
+                },
+                "controller": "$controller",
+                "name": "Test Equipment",
+                "op": "create_token",
+                "quantity": 1
+              }
+            ],
+            "handlers": [],
+            "target_schema": null,
+            "cost_schema": null,
+            "provenance": {
+              "template_id": "create-fixed-named-equipment-token-v1"
+            }
+          }
+        ])).unwrap();
+        let lower = |program: &CardProgram| {
+            let parent = &program.abilities[2];
+            let ctx = LoweringContext::new(&record, program, 6)
+                .for_ability(parent).unwrap().for_instruction(0);
+            lower_fixed_token(&ctx, &parent.effects[0])
+        };
+        let token = lower(&program).unwrap();
+        assert!(token.validate_for_pack(6));
+        assert!(!token.validate_for_pack(5));
+        assert_eq!(token.abilities.len(), 2);
+        assert!(matches!(token.abilities[0].kind, AbilityKind::Continuous { .. }));
+        assert_eq!(token.abilities[1].instructions, [Operation::AttachSource { target: 0 }]);
+        let mut forged = token.clone();
+        forged.abilities[1].targets.clear();
+        assert!(!forged.validate_for_pack(6));
+        let mut bad = program.clone();
+        bad.abilities[1].requires_arbiter = true;
+        assert!(lower(&bad).is_err());
+        let mut bad = program.clone();
+        bad.abilities[0].handlers[0]["ability"]["tap_source"] = json!(true);
+        assert!(lower(&bad).is_err());
+        let mut bad = program.clone();
+        bad.abilities[2].effects[0]["characteristics"]["ability_fragments"][0]["value"]
+            ["semantic_key"] = json!("other:static:front:n2:token:1");
+        assert!(lower(&bad).is_err());
+        let mut bad = program.clone();
+        bad.abilities[2].effects[0]["characteristics"]["extra"] = json!(true);
+        assert!(lower(&bad).is_err());
+    }
+
+    #[test]
     fn predefined_ability_tokens_lower_from_shared_table() {
         let (record, program) = test_record_program(vec![
             "token.creation.fixed_definition",
@@ -2254,6 +2953,81 @@ mod tests {
             "exile_at_end_of_turn": true,
         });
         assert!(extract_token_creation_options(conflict.as_object_mut().unwrap(), 6).is_err());
+    }
+
+    #[test]
+    fn star_tokens_preserve_live_stat_queries_and_reject_incomplete_axes() {
+        let (record, program) = test_record_program(vec!["token.creation.fixed_definition"]);
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+        let mut raw = json!({
+            "op":"create_token", "controller":"$controller", "quantity":1, "name":"Spirit",
+            "characteristics":{
+                "type_line":"Token Creature Enchantment \u{2014} Spirit",
+                "colors":["W","B"], "power":"*", "toughness":"*", "keywords":[],
+                "literal_token_name_version":1,
+                "ability_fragments":[{"kind":"query_power_toughness_definition","value":{
+                    "define_power":true, "define_toughness":true, "schema_version":1,
+                    "quantity":{"schema_version":15,"scope":"defining_experience_count",
+                        "query":null,"counter_name":null,"exclude_source":false,
+                        "exclude_attached_object":false}
+                }}]
+            }
+        });
+        let token = lower_fixed_token(&ctx, &raw).unwrap();
+        assert_eq!((token.power, token.toughness), (None, None));
+        assert_eq!(token.abilities.len(), 2);
+        assert!(token.validate_for_pack(6));
+        assert!(!token.validate_for_pack(5));
+        let mut doubled = token.clone();
+        doubled.power = Some(0);
+        assert!(!doubled.validate_for_pack(6));
+        doubled.power = None;
+        doubled.abilities.pop();
+        assert!(!doubled.validate_for_pack(6));
+
+        let mut zone = raw.clone();
+        let query = json!({
+            "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+            "excluded_types":[],"include_phased_out":false,"keywords_all":[],
+            "known_to_actor":null,"owner":null,"subtypes_all":["spirit"],
+            "supertypes_all":[],"tapped":null,"token":null,"types_all":[],
+            "types_any":[],"zones":["battlefield"]
+        });
+        let value = &mut zone["characteristics"]["ability_fragments"][0]["value"];
+        value["quantity"] = json!({
+            "scope":"controller_zone","schema_version":1,"query":query,
+            "counter_name":null,"exclude_attached_object":false,"exclude_source":false
+        });
+        let creature = lower_fixed_token(&ctx, &zone).unwrap();
+        assert!(creature.validate_for_pack(6));
+        let value = &mut zone["characteristics"]["ability_fragments"][0]["value"];
+        value["schema_version"] = json!(2);
+        value["power_adjustment"] = json!(0);
+        value["toughness_adjustment"] = json!(1);
+        let quantity = &mut value["quantity"];
+        quantity["schema_version"] = json!(2);
+        quantity["reduction"] = json!("distinct_card_types");
+        quantity["mana_colors"] = json!([]);
+        quantity["offset"] = json!(0);
+        quantity["multiplier"] = json!(1);
+        quantity["query"]["zones"] = json!(["graveyard"]);
+        quantity["query"]["subtypes_all"] = json!([]);
+        quantity["query"]["token"] = json!(false);
+        let adjusted = lower_fixed_token(&ctx, &zone).unwrap();
+        let AbilityKind::StatDefinition { definition } = &adjusted.abilities[1].kind else {
+            panic!("expected a live toughness definition");
+        };
+        assert_eq!(definition.offset, 1);
+        zone["characteristics"]["ability_fragments"][0]["value"]["power_adjustment"] = json!(1);
+        assert!(lower_fixed_token(&ctx, &zone).is_err());
+        raw["characteristics"]["toughness"] = json!("1");
+        assert!(lower_fixed_token(&ctx, &raw).is_err());
+        raw["characteristics"]["toughness"] = json!("*");
+        raw["characteristics"]["ability_fragments"][0]["value"]["define_power"] = json!(false);
+        assert!(lower_fixed_token(&ctx, &raw).is_err());
+        raw["characteristics"]["ability_fragments"] = json!([]);
+        assert!(lower_fixed_token(&ctx, &raw).is_err());
     }
 
     #[test]

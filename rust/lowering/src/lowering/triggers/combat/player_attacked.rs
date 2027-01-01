@@ -265,6 +265,98 @@ fn parse_conjunct_condition(
     })
 }
 
+pub(crate) fn grouped_opponent_life_trigger(version: u16, ability: &AbilityIR) -> bool {
+    use serde_json::json;
+    version >= 6 && ability.event == "combat.player_or_planeswalker_attacked"
+        && super::super::common::eligible_shell(ability, &["battlefield"], true, false, false, false, true, true)
+        && ability.modes.is_empty()
+        && ["intervening_condition", "grouped-attacked-opponent-life-intervening",
+            "trigger-event-normalized-public-action"].iter().all(|tag| ability.has_coverage(tag))
+        && ["trigger.condition.grouped_attacked_opponent_more_life", "resolution.effect_sequence.fixed_clauses",
+            "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            "zone.draw.library_to_hand", "counter.producer.fixed_effect"].iter().all(|cap| ability.has_capability(cap))
+        && condition_opt(ability) == Some(&json!({
+            "field":"grouped_attacked_opponent_has_more_life","op":"truthy","value":true
+        }))
+        && matches!(ability.effects.as_slice(), [draw, counters]
+            if draw == &json!({"op":"draw","count":1,"private":true,"player":"$context.player"})
+                && counters["op"] == "choose_objects" && counters["controlled_creature_counter_choice"] == 5)
+}
+
+pub(crate) fn attacking_opponent_exile(version: u16, ability: &AbilityIR) -> bool {
+    use serde_json::json;
+    version >= 6 && ability.event == "combat.player_or_planeswalker_attacked"
+        && super::super::common::eligible_shell(ability, &["battlefield"], true, false, false, false, false, true)
+        && ability.modes.is_empty()
+        && ability.has_coverage("trigger-event-normalized-public-action")
+        && ability.has_coverage("fixed-each-opponent-library-top-exile")
+        && ["library.exile.attacking_opponent_top_play","library.exile.each_opponent_top",
+            "mana.spending.as_though","permission.exile.opponent_library_incarnation",
+            "trigger.effect.fixed_event","trigger.event.normalized_public_action",
+            "trigger.placement.apnap","zone.change.destination_replacement"]
+            .iter().all(|cap| ability.has_capability(cap))
+        && condition_opt(ability) == Some(&json!({"field":"defender","op":"eq","value":"$source.controller"}))
+        && ability.effects == [json!({"op":"exile_each_opponent_library_top",
+            "controller":"$controller","library_owner":"$context.player","schema_version":4})]
+}
+
+/// Group opponents' attacks on a player and their planeswalkers. Battles
+/// are not part of this group even when protected by the same player.
+pub(crate) fn lower_defended_attack_draw(
+    version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    use serde_json::json;
+    let invalid = || LoweringError::native("unsupported defended attack trigger");
+    if attacking_opponent_exile(version, ability) {
+        return PlayerAttackedSpec {
+            attacker: PlayerAttackedAttacker::Opponent,
+            defender: PlayerAttackedDefender::ControllerOrPlaneswalker,
+            min_attackers: 1,
+            per_player: false,
+        }.into_ability_kind();
+    }
+    if grouped_opponent_life_trigger(version, ability) {
+        return PlayerAttackedSpec {
+            attacker: PlayerAttackedAttacker::Any,
+            defender: PlayerAttackedDefender::OpponentWithMoreLife,
+            min_attackers: 1,
+            per_player: true,
+        }.into_ability_kind();
+    }
+    if version < 6 || ability.event != "combat.player_or_planeswalker_attacked"
+        || !super::super::common::eligible_shell(ability, &["battlefield"], true, false, false, false, true, true)
+        || !ability.modes.is_empty()
+        || !ability.has_coverage("trigger-event-normalized-public-action")
+        || !["trigger.effect.fixed_event","trigger.event.normalized_public_action",
+            "trigger.placement.apnap","zone.draw.library_to_hand"].iter().all(|cap| ability.has_capability(cap))
+        || ability.effects != [json!({"op":"draw","player":"$controller","count":1,"private":true})]
+    {
+        return Err(invalid());
+    }
+    let condition = condition_opt(ability).ok_or_else(invalid)?;
+    let defender = json!({"field":"defender","op":"eq","value":"$source.controller"});
+    let recheck = ability.has_coverage("intervening_condition");
+    let min_attackers = if !recheck && condition == &defender {
+        1
+    } else if recheck && ability.has_coverage("defended-attack-draw-intervening")
+        && ability.has_capability("trigger.condition.defended_attack_recipient_continuity")
+        && condition == &json!({"all":[defender,
+            {"field":"defended_declared_attack_count","op":"gte","value":2}
+        ]})
+    {
+        2
+    } else {
+        return Err(invalid());
+    };
+    PlayerAttackedSpec {
+        attacker: PlayerAttackedAttacker::Opponent,
+        defender: PlayerAttackedDefender::ControllerOrPlaneswalker,
+        min_attackers,
+        per_player: false,
+    }.into_ability_kind()
+}
+
 /// Lower a `combat.player_attacked` trigger ability envelope into a native
 /// `AbilityKind::Triggered` subscription.
 ///
@@ -434,6 +526,50 @@ mod tests {
             coverage: coverage.iter().map(|s| (*s).to_owned()).collect(),
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn attacker_library_requires_exact_permission_and_owner() {
+        let mut ab = make_ability(Some(json!({"field":"defender","op":"eq","value":"$source.controller"})),
+            &["current_ability_fragment_required","trigger-event-normalized-public-action",
+                "fixed-each-opponent-library-top-exile"]);
+        ab.event = "combat.player_or_planeswalker_attacked".into();
+        ab.effects = vec![json!({"op":"exile_each_opponent_library_top",
+            "controller":"$controller","library_owner":"$context.player","schema_version":4})];
+        ab.capability_dependencies = ["library.exile.attacking_opponent_top_play",
+            "library.exile.each_opponent_top","mana.spending.as_though",
+            "permission.exile.opponent_library_incarnation","trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action","trigger.placement.apnap",
+            "zone.change.destination_replacement"].into_iter().map(str::to_owned).collect();
+        assert!(lower_defended_attack_draw(6, &ab).is_ok());
+        assert!(lower_defended_attack_draw(5, &ab).is_err());
+        ab.effects[0]["library_owner"] = json!("$controller");
+        assert!(lower_defended_attack_draw(6, &ab).is_err());
+        ab.effects[0]["library_owner"] = json!("$context.player");
+        ab.capability_dependencies.retain(|cap| cap != "mana.spending.as_though");
+        assert!(lower_defended_attack_draw(6, &ab).is_err());
+    }
+
+    #[test]
+    fn defended_attack_draw_distinguishes_group_and_recheck() {
+        let defender = json!({"field":"defender","op":"eq","value":"$source.controller"});
+        let mut ab = make_ability(Some(defender.clone()), &[
+            "trigger-event-normalized-public-action", "current_ability_fragment_required"
+        ]);
+        ab.event = "combat.player_or_planeswalker_attacked".into();
+        ab.effects = vec![json!({"op":"draw","player":"$controller","count":1,"private":true})];
+        ab.capability_dependencies = ["trigger.effect.fixed_event","trigger.event.normalized_public_action",
+            "trigger.placement.apnap","zone.draw.library_to_hand"].into_iter().map(str::to_owned).collect();
+        assert!(lower_defended_attack_draw(6, &ab).is_ok());
+        assert!(lower_defended_attack_draw(5, &ab).is_err());
+        ab.event_condition = Some(json!({"all":[defender,
+            {"field":"defended_declared_attack_count","op":"gte","value":2}]}));
+        assert!(lower_defended_attack_draw(6, &ab).is_err());
+        ab.coverage.extend(["intervening_condition".into(),"defended-attack-draw-intervening".into()]);
+        ab.capability_dependencies.push("trigger.condition.defended_attack_recipient_continuity".into());
+        assert!(lower_defended_attack_draw(6, &ab).is_ok());
+        ab.event_condition.as_mut().unwrap()["all"][1]["value"] = json!(3);
+        assert!(lower_defended_attack_draw(6, &ab).is_err());
     }
 
     #[test]

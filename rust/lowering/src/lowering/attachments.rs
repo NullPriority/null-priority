@@ -1346,6 +1346,52 @@ pub fn lower_attachment_trigger_with_derivatives(
             .map(Some);
     }
 
+    if first_op == Some("attach")
+        && ability.effects[0].get("targeted_equipment_version").is_some()
+        && matches!(ability.event.as_str(), "step.begin" | "permanent.enter.self")
+    {
+        let self_entry = ability.event == "permanent.enter.self";
+        let to_source = ability.effects[0].get("target").and_then(Value::as_str) == Some("$source.zone_object");
+        let effect = json!({
+            "op":"attach", "attachment_kind":"equipment", "targeted_equipment_version":1,
+            "source":"$target_group.target_0",
+            "target": if to_source { "$source.zone_object" } else { "$target_group.target_1" },
+        });
+        let mut equipment = json!({
+            "categories": ["permanent"], "controller_relation": "you", "id": "target_0",
+            "subtypes_any": ["equipment"], "zones": ["battlefield"]
+        });
+        equipment[if self_entry { "count" } else { "up_to" }] = json!(1);
+        let mut groups = vec![equipment];
+        if !to_source {
+            groups.push(if self_entry {
+                json!({
+                    "categories": ["permanent"], "controller_relation": "you", "id": "target_1",
+                    "types_any": ["creature"], "up_to": 1, "zones": ["battlefield"]
+                })
+            } else {
+                json!({
+                    "categories": ["permanent"], "controller_relation": "you", "id": "target_1",
+                    "subtypes_any": ["rebel"], "count": 1, "zones": ["battlefield"]
+                })
+            });
+        }
+        let schema = json!({ "groups": groups });
+        if ctx.schema_version < 6 || ability.active_zone != "battlefield"
+            || (self_entry && to_source) || ability.effects != [effect]
+            || ability.requires_arbiter || ability.trust_level != "trusted"
+            || ability.trigger_limit.is_some() || ability.cost_schema.is_some()
+            || ability.destination.is_some() || !ability.handlers.is_empty()
+            || !ability.modes.is_empty()
+            || !["attachment.action.fixed_source","attachment.action.targeted_equipment",
+                "target.revalidate_resolution","trigger.placement.apnap"].iter().all(|cap| ability.has_capability(cap))
+            || ability.target_schema.as_ref() != Some(&schema)
+        {
+            return Err(LoweringError::native("unsupported controlled Equipment trigger operands"));
+        }
+        return Ok(Some((vec![], vec![Operation::AttachTargetEquipment { to_source }])));
+    }
+
     // Targeted entry attachment (e.g. Kemba, Kha Enduring; Sokka and Suki).
     if first_op == Some("attach")
         && ability.effects[0]
@@ -2521,6 +2567,52 @@ mod tests {
         let base = LoweringContext::new(&record, &program, 6);
         let ctx = base.for_ability(&program.abilities[0]).unwrap();
         assert!(lower_enchant(&ctx, &program.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn grouped_equipment_trigger_preserves_optional_recipient_and_source() {
+        for (to_source, self_entry) in [(true,false), (false,false), (false,true)] {
+            let mut group = json!({"categories":["permanent"],"controller_relation":"you",
+                "id":"target_0","subtypes_any":["equipment"],"zones":["battlefield"]});
+            group[if self_entry { "count" } else { "up_to" }] = json!(1);
+            let mut groups = vec![group];
+            if !to_source {
+                groups.push(if self_entry {
+                    json!({"categories":["permanent"],"controller_relation":"you","id":"target_1",
+                        "types_any":["creature"],"up_to":1,"zones":["battlefield"]})
+                } else {
+                    json!({"categories":["permanent"],"controller_relation":"you","id":"target_1",
+                        "subtypes_any":["rebel"],"count":1,"zones":["battlefield"]})
+                });
+            }
+            let mut ab = AbilityIR {
+                event: if self_entry { "permanent.enter.self".into() } else { "step.begin".into() },
+                active_zone:"battlefield".into(), trust_level:"trusted".into(),
+                capability_dependencies:["attachment.action.fixed_source","attachment.action.targeted_equipment",
+                    "target.revalidate_resolution","trigger.placement.apnap"].map(str::to_owned).to_vec(),
+                // Beginning-combat operands captured from Sokka and Barret.
+                event_condition: (!self_entry).then(|| json!({"all": [
+                    {"field":"player","op":"eq","value":"$source.controller"},
+                    {"field":"step","op":"eq","value":"beginning_combat"}
+                ]})),
+                effects:vec![json!({"op":"attach","source":"$target_group.target_0",
+                    "attachment_kind":"equipment","targeted_equipment_version":1,
+                    "target":if to_source {"$source.zone_object"} else {"$target_group.target_1"}})],
+                target_schema:Some(json!({"groups":groups})), ..Default::default()
+            };
+            let (record, program) = equipment_record_program(ab.clone());
+            let ctx = LoweringContext::new(&record, &program, 6);
+            let run = |ab: &AbilityIR| lower_attachment_trigger_with_derivatives(&ctx,ab,&mut Vec::new());
+            let (flat, ops) = run(&ab).unwrap().unwrap();
+            assert!(flat.is_empty());
+            assert_eq!(ops, [Operation::AttachTargetEquipment { to_source }]);
+            let mut wrong_controller = ab.clone();
+            wrong_controller.target_schema.as_mut().unwrap()["groups"][0]["controller_relation"] =
+                json!("opponent");
+            assert!(run(&wrong_controller).is_err());
+            ab.target_schema.as_mut().unwrap()["globally_distinct"] = json!(false);
+            assert!(run(&ab).is_err());
+        }
     }
 
     #[test]

@@ -1638,6 +1638,12 @@ pub(crate) fn try_lower_target_predicate_native(
     spec.validate().map_err(err)?;
 
     match spec {
+        W8TargetPredicateSpec::AnnouncedStackTarget(AnnouncedStackTargetSpec {
+            domain: StackTargetDomain::SpellOnly,
+            kind: AnnouncedStackTargetKind::SingleAnnouncedStackTarget,
+            count: 1,
+            exclude_self: false,
+        }) => return Ok(Some(TargetRequirement::SingleTargetSpell)),
         W8TargetPredicateSpec::SpellOrBattlefieldCreature(multi) => {
             let predicate = ObjectPredicate {
                 zones: vec![Zone::Stack, Zone::Battlefield],
@@ -2105,6 +2111,29 @@ mod tests {
             })
         );
         assert!(try_lower_target_predicate_native(&spec).expect("ok").is_none());
+    }
+
+    #[test]
+    fn single_announced_spell_must_not_fall_back_to_unrestricted_stack_spell() {
+        let mut input = as_map(json!({
+            "zones": ["stack"], "categories": ["spell"],
+            "predicate": "single_announced_stack_target", "count": 1
+        }));
+        let spec = try_parse_target_predicate_spec(&input).unwrap().unwrap();
+        assert!(matches!(&spec,
+            W8TargetPredicateSpec::AnnouncedStackTarget(AnnouncedStackTargetSpec {
+                domain: StackTargetDomain::SpellOnly,
+                kind: AnnouncedStackTargetKind::SingleAnnouncedStackTarget,
+                count: 1, exclude_self: false,
+            })
+        ));
+        assert_eq!(try_lower_target_predicate_native(&spec).unwrap(),
+            Some(TargetRequirement::SingleTargetSpell));
+        input.insert("count".into(), json!(2));
+        assert!(try_parse_target_predicate_spec(&input).is_err());
+        input.insert("count".into(), json!(1));
+        input.insert("categories".into(), json!(["ability"]));
+        assert!(try_parse_target_predicate_spec(&input).is_err());
     }
 
     #[test]

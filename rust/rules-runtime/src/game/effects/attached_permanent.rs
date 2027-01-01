@@ -97,6 +97,30 @@ pub fn resolve_attached_permanent(
     Ok(Some(host))
 }
 
+/// A live Aura uses its current link. After departure use only the
+/// pre-departure attachment of the exact activated source incarnation.
+pub(super) fn enchanted_creature_for_move(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<Option<ObjectRef>, Error> {
+    let source = entry.object.source.ok_or_else(|| super::invalid_state("Aura move lost source"))?;
+    if entry.object.kind != crate::game::scheduler::StackKind::ActivatedAbility {
+        return Err(super::invalid_state("Aura move needs an activated source"));
+    }
+    if state.object(source).is_ok() {
+        return resolve_attached_permanent(state, catalog, source, &[CardType::Creature], None);
+    }
+    let Some(receipt) = events::departure(state, source) else { return Ok(None) };
+    if receipt.before.origin != Zone::Battlefield || receipt.before.object != source {
+        return Ok(None);
+    }
+    let Some(host) = receipt.attached_object_before_departure() else { return Ok(None) };
+    if !state.object(host).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+        return Ok(None);
+    }
+    Ok(layers::current_characteristics(state, catalog, host)?
+        .filter(|facts| facts.has_type(CardType::Creature)).map(|_| host))
+}
+
 fn set_attached_tap_state(
     state: &mut State,
     catalog: &Catalog,
@@ -194,6 +218,119 @@ pub fn add_counters_attached(
     else {
         return Ok(Vec::new());
     };
+    place_host_counters(state, catalog, entry, host, counter, amount)
+}
+
+/// A paid return has already detached the Aura. Only its paid departure
+/// records which incarnation was enchanted immediately before payment.
+pub(super) fn add_counters_after_source_return(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    counter: CounterKind,
+    amount: u32,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::cost::CostSlotId;
+    use crate::game::scheduler::StackKind;
+    let invalid = || Error::new(ErrorCode::InvalidState, "missing or mismatched returned Aura receipt");
+    let source = entry.object.source.ok_or_else(invalid)?;
+    let paid = entry.paid_cost.as_ref().ok_or_else(invalid)?;
+    let payment = paid.source_payment.as_ref().ok_or_else(invalid)?;
+    if entry.object.kind != StackKind::ActivatedAbility
+        || paid.payer != entry.object.controller
+        || entry.object.program.ability.as_deref() != Some(paid.ability.as_str())
+        || paid.announced_source != source || payment.object != source
+        || payment.slot != CostSlotId::SOURCE || payment.occurrence != 0
+    {
+        return Err(invalid());
+    }
+    let receipt = events::paid_departure(
+        state, source, payment.departure_event, paid.payer, &paid.ability,
+        payment.slot, events::PaidDepartureKind::ReturnToOwnerHand,
+    ).map_err(|error| effect_error(entry, error))?;
+    if receipt.before.origin != Zone::Battlefield || receipt.before.object != source {
+        return Err(invalid());
+    }
+    let Some(host) = receipt.attached_object_before_departure() else { return Ok(false) };
+    if !state.object(host).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+        return Ok(false);
+    }
+    Ok(!place_host_counters(state, catalog, entry, host, counter, amount)?.is_empty())
+}
+
+fn enchanted_entry_x(state: &State, entry: &StackEntry, source: ObjectRef) -> Result<u32, Error> {
+    use events::{EventKind, TriggerContext};
+    let receipt = entry.trigger_occurrence
+        .ok_or_else(|| invalid_artifact("entry X lacks its triggering receipt"))?;
+    if !matches!(entry.trigger_context, TriggerContext::Entry { permanent } if permanent == source)
+        && !matches!(entry.trigger_context, TriggerContext::SubscribedZone { subject, event }
+            if subject == source && event == receipt.cause)
+    {
+        return Err(invalid_artifact("entry X does not identify this source"));
+    }
+    let arrival = events::event_at(state,receipt.cause)
+        .ok_or_else(|| invalid_artifact("entry X lacks its arrival"))?;
+    let EventKind::ZoneChanged { from, origin, to:Some(object), destination:Zone::Battlefield, .. } = &arrival.kind
+        else { return Err(invalid_artifact("entry X has no battlefield arrival")) };
+    if *object != source {
+        return Err(invalid_artifact("entry X has another incarnation"));
+    }
+    // A permanent put onto the battlefield without being cast has X = 0.
+    if *origin != Zone::Stack { return Ok(0); }
+    let spell = from.as_ref().ok_or_else(|| invalid_artifact("entry X lacks its stack object"))?;
+    let cast = events::journal(state).iter().rev().find_map(|row| match &row.kind {
+        EventKind::SpellCast {source:cast, announced_x,..}
+            if row.id < receipt.cause && cast == spell => Some(announced_x.unwrap_or(0)),
+        _ => None,
+    });
+    cast.ok_or_else(|| invalid_artifact("entry X lacks the original cast receipt"))
+}
+
+pub(super) fn apply_bound_counter_rule(
+    state: &mut State, catalog: &Catalog, entry: &StackEntry, op: &crate::game::artifacts::Operation,
+) -> Result<bool, Error> {
+    use crate::game::artifacts::Operation;
+    let source = entry.object.source.ok_or_else(|| invalid_artifact("counter instruction lacks an attachment"))?;
+    // Use the current link even after a move between hosts. Only a departed
+    // attachment may use the link sealed before that incarnation left.
+    let host = match state.object(source) {
+        Ok(card) if card.zone == Zone::Battlefield && !card.phased_out => match card.attached_to {
+            Some(AttachmentTarget::Object(host)) => Some(host),
+            _ => None,
+        },
+        Ok(_) => None,
+        Err(_) => events::departure(state,source)
+            .filter(|receipt| receipt.before.origin == Zone::Battlefield)
+            .and_then(|receipt| receipt.attached_object_before_departure()),
+    };
+    let Some(host) = host else { return Ok(false) };
+    if !state.object(host).is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) {
+        return Ok(false);
+    }
+    let kind = CounterKind::PlusOnePlusOne;
+    let amount = match op {
+        Operation::DoubleEnchantedPlusCounters => state.counter_kind_count(host,kind)?,
+        Operation::CounterEquippedCreatureBySubtype => {
+            let Some(facts) = layers::current_characteristics(state,catalog,host)? else { return Ok(false) };
+            if facts.all_creature_types || facts.subtypes.iter().any(|v| v.eq_ignore_ascii_case("vampire")) {
+                2
+            } else { 1 }
+        }
+        Operation::CounterEnchantedPermanentByEntryX => enchanted_entry_x(state,entry,source)?,
+        _ => return Err(invalid_artifact("unknown attached counter rule")),
+    };
+    if amount == 0 { return Ok(false) }
+    Ok(!place_host_counters(state,catalog,entry,host,kind,amount)?.is_empty())
+}
+
+fn place_host_counters(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    host: ObjectRef,
+    counter: CounterKind,
+    amount: u32,
+) -> Result<Vec<CounterReceipt>, Error> {
     let prepared = events::prepare_resolved_counters_with_actor(
         state,
         vec![ResolvedCounterLeg {
@@ -499,11 +636,40 @@ mod tests {
     }
 
     fn setup() -> (Catalog, State, ObjectRef, ObjectRef) {
+        setup_with_aura(card_def(AURA_ID, "Attached Test Aura", CardType::Enchantment))
+    }
+
+    #[test]
+    fn absolute_untap_restraint_blocks_effect_until_detached() {
+        use crate::game::artifacts::{UntapStepRule, UntapStepRuleKind, fixture_ability};
+        let mut aura = card_def(AURA_ID, "Attached Test Aura", CardType::Enchantment);
+        aura.abilities.push(fixture_ability(
+            format!("{AURA_ID}:restraint"),
+            AbilityKind::UntapStepRule {
+                rule: UntapStepRule::new(UntapStepRuleKind::ProhibitAttachedCreatureAlways),
+            },
+            vec![], vec![],
+        ));
+        let (catalog, mut state, aura, host) = setup_with_aura(aura);
+        state.set_tapped(host, true).unwrap();
+        assert!(events::attached_untap_prohibited(&state, &catalog, host).unwrap());
+        assert!(events::commit_ordinary_tap(
+            &mut state, &catalog, host, false, CommittedTapCause::Effect
+        ).unwrap().is_none());
+        assert!(state.object(host).unwrap().tapped);
+        state.detach(aura).unwrap();
+        assert!(!events::attached_untap_prohibited(&state, &catalog, host).unwrap());
+        assert!(events::commit_ordinary_tap(
+            &mut state, &catalog, host, false, CommittedTapCause::Effect
+        ).unwrap().is_some());
+    }
+
+    fn setup_with_aura(aura_definition: CardDefinition) -> (Catalog, State, ObjectRef, ObjectRef) {
         let catalog = fixture_catalog_v6_with_tokens(
             vec![
                 card_def(CREATURE_ID, "Attached Host Bear", CardType::Creature),
                 card_def(LAND_ID, "Attached Host Land", CardType::Land),
-                card_def(AURA_ID, "Attached Test Aura", CardType::Enchantment),
+                aura_definition,
             ],
             vec![],
         )
@@ -602,6 +768,37 @@ mod tests {
     }
 
     #[test]
+    fn aura_move_retains_the_departed_link_but_not_a_reentered_host() {
+        let (catalog, mut state, aura, host) = setup();
+        let entry = make_entry(aura, None, vec![], None);
+        assert_eq!(enchanted_creature_for_move(&state, &catalog, &entry).unwrap(), Some(host));
+        let remove = events::ZoneProposal::for_object(&state, aura, Zone::Graveyard, None).unwrap();
+        events::move_zone(&mut state, &catalog, remove).unwrap();
+        assert_eq!(enchanted_creature_for_move(&state, &catalog, &entry).unwrap(), Some(host));
+        let bounce = events::ZoneProposal::for_object(&state, host, Zone::Hand, None).unwrap();
+        let moved = events::move_zone(&mut state, &catalog, bounce).unwrap();
+        let reenter = events::ZoneProposal::for_object(&state, moved.object, Zone::Battlefield, Some(ACTOR)).unwrap();
+        events::move_zone(&mut state, &catalog, reenter).unwrap();
+        assert_eq!(enchanted_creature_for_move(&state, &catalog, &entry).unwrap(), None);
+    }
+
+    #[test]
+    fn attached_dynamic_counters_double_live_amount_and_reject_unproved_x() {
+        use crate::game::artifacts::Operation;
+        let (catalog,mut state,aura,host) = setup();
+        let entry = make_entry(aura,None,vec![],None);
+        let double = Operation::DoubleEnchantedPlusCounters;
+        assert!(!apply_bound_counter_rule(&mut state,&catalog,&entry,&double).unwrap());
+        state.add_counters(host,"+1/+1",3).unwrap();
+        assert!(apply_bound_counter_rule(&mut state,&catalog,&entry,&double).unwrap());
+        assert_eq!(state.counter_count(host,"+1/+1").unwrap(),6);
+        assert!(apply_bound_counter_rule(&mut state,&catalog,&entry,&Operation::CounterEnchantedPermanentByEntryX).is_err());
+        assert_eq!(state.counter_count(host,"+1/+1").unwrap(),6);
+        state.move_object(host,Zone::Graveyard,None).unwrap();
+        assert!(!apply_bound_counter_rule(&mut state,&catalog,&entry,&double).unwrap());
+    }
+
+    #[test]
     fn attached_ops_apply_tap_counters_eot_modify_untap_and_regenerate() {
         let (catalog, mut state, aura, host) = setup();
         let entry = make_entry(aura, None, vec![], None);
@@ -691,6 +888,9 @@ mod tests {
         let activation = events::emit(
             &mut state,
             EventKind::AbilityActivated {
+                permanent_types: Vec::new(), payer_cost: None,
+                waterbend: None,
+                loyalty_x: None,
                 seat: ACTOR,
                 source: aura,
                 ability: REGEN_ABILITY_ID.into(),
@@ -725,6 +925,91 @@ mod tests {
                 } if subject == host && creator == ACTOR && stack == StackId(1)
             )
         }));
+    }
+
+    #[test]
+    fn entry_x_reads_the_cast_of_the_preceding_stack_incarnation() {
+        use crate::game::events::{TriggerContext,TriggerReceiptId,TriggerId};
+        let (catalog,mut state,aura,host) = setup();
+        let mut entry = make_entry(aura,None,vec![],None);
+        entry.object.kind = StackKind::TriggeredAbility;
+        let spell = ObjectRef { id:aura.id, incarnation:0 };
+        let cast = events::emit(&mut state,EventKind::SpellCast {
+            seat:ACTOR,source:spell,origin:Zone::Hand,ability:format!("{AURA_ID}:spell"),
+            targets:vec![],spent:[0;6],spent_sources:vec![],kicker_paid:false,warped:false,
+            announced_x:Some(3),addons:vec![],default_destination:None,facts:None,
+        }).unwrap();
+        let arrival = events::emit_caused(&mut state,cast,EventKind::ZoneChanged {
+            from:Some(spell),origin:Zone::Stack,to:Some(aura),destination:Zone::Battlefield,
+            entry:None,details:None,
+        }).unwrap();
+        entry.trigger_occurrence = Some(TriggerReceiptId {id:TriggerId(1),cause:arrival,discovery:None});
+        entry.trigger_context = TriggerContext::Entry { permanent:aura };
+        assert!(apply_bound_counter_rule(&mut state,&catalog,&entry,&Operation::CounterEnchantedPermanentByEntryX).unwrap());
+        assert_eq!(state.counter_count(host,"+1/+1").unwrap(),3);
+        entry.trigger_context = TriggerContext::Entry { permanent:host };
+        assert!(apply_bound_counter_rule(&mut state,&catalog,&entry,&Operation::CounterEnchantedPermanentByEntryX).is_err());
+    }
+
+    #[test]
+    fn paid_aura_return_uses_exact_departure_and_host_incarnation() {
+        use crate::game::artifacts::cost::{CostDeclaration, CostSlotId, PaidCostReceipt, PaidObjectCost};
+        let (catalog, mut state, aura, host) = setup();
+        let mut entry = make_entry(aura, Some(REGEN_ABILITY_ID), vec![], None);
+        let proposal = events::ZoneProposal::for_object(&state, aura, Zone::Hand, None).unwrap();
+        let arrival = events::move_zone_for_cost(
+            &mut state, &catalog, proposal, events::DepartureCause::PaidCost {
+                payer: ACTOR, ability: REGEN_ABILITY_ID.into(), cost_slot: CostSlotId::SOURCE,
+                operation: events::PaidDepartureKind::ReturnToOwnerHand,
+            }, events::DepartureDemand { attachments: true, ..Default::default() },
+        ).unwrap();
+        let apply = |state: &mut State, entry: &StackEntry| {
+            add_counters_after_source_return(state, &catalog, entry, CounterKind::PlusOnePlusOne, 2)
+        };
+        assert!(apply(&mut state, &entry).is_err());
+        let receipt = PaidCostReceipt {
+            payer: ACTOR, announced_source: aura, ability: REGEN_ABILITY_ID.into(),
+            declaration: CostDeclaration::default(), mana_spent: [0; 6], spent_sources: vec![],
+            default_destination: None, intrinsic_counter_prohibition: false, objects: vec![],
+            source_damage: None, counter: None, activation_price: None, granted_play: None,
+            source_payment: Some(PaidObjectCost {
+                slot: CostSlotId::SOURCE, occurrence: 0, object: aura,
+                departure_event: arrival.event, tap_paid: false,
+            }),
+        };
+        entry.paid_cost = Some(serde_json::from_value(serde_json::to_value(receipt).unwrap()).unwrap());
+        assert!(apply(&mut state, &entry).unwrap());
+        assert_eq!(state.object(host).unwrap().counters.get("+1/+1"), Some(&2));
+        state.object_mut(host).unwrap().phased_out = true;
+        assert!(!apply(&mut state, &entry).unwrap());
+        state.object_mut(host).unwrap().phased_out = false;
+        let gone = state.move_object(host, Zone::Hand, None).unwrap();
+        let returned = state.move_object(gone, Zone::Battlefield, Some(ACTOR)).unwrap();
+        assert!(!apply(&mut state, &entry).unwrap());
+        assert!(state.object(returned).unwrap().counters.is_empty());
+    }
+
+    #[test]
+    fn attached_death_counters_read_current_subtype_and_lock_departure_host() {
+        let (catalog, mut state, source, host) = setup();
+        let entry = make_entry(source,None,vec![],None);
+        let rule = Operation::CounterEquippedCreatureBySubtype;
+        assert!(apply_bound_counter_rule(&mut state,&catalog,&entry,&rule).unwrap());
+        assert_eq!(state.counter_count(host,"+1/+1").unwrap(),1);
+        layers::add_subtypes_and_modifier_until_end_of_turn(
+            &mut state,&catalog,host,vec!["vampire".into()],None,
+        ).unwrap();
+        let movement = events::ZoneProposal::for_object(&state,source,Zone::Hand,None).unwrap();
+        events::move_zone_for_cost(&mut state,&catalog,movement,events::DepartureCause::PaidCost {
+            payer:ACTOR, ability:REGEN_ABILITY_ID.into(),
+            cost_slot:crate::game::artifacts::cost::CostSlotId::SOURCE,
+            operation:events::PaidDepartureKind::ReturnToOwnerHand,
+        },events::DepartureDemand { attachments:true,..Default::default() }).unwrap();
+        assert!(apply_bound_counter_rule(&mut state,&catalog,&entry,&rule).unwrap());
+        assert_eq!(state.counter_count(host,"+1/+1").unwrap(),3);
+        let departed = state.move_object(host,Zone::Hand,None).unwrap();
+        state.move_object(departed,Zone::Battlefield,Some(ACTOR)).unwrap();
+        assert!(!apply_bound_counter_rule(&mut state,&catalog,&entry,&rule).unwrap());
     }
 
     #[test]

@@ -751,7 +751,8 @@ mod tests {
     use super::*;
     use crate::lowering::tokens::earthbend::lower_earthbend_land;
     use crate::lowering::tokens::incubate::lower_incubate;
-    use crate::lowering::tokens::populate::lower_populate;
+    // Match the same handler registered for the populate opcode.
+    use crate::lowering::instructions::counters_tokens::lower_populate;
     use crate::lowering::tokens::roles::lower_create_role_token;
     use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
@@ -1044,7 +1045,7 @@ mod tests {
             "aura_target_ref": "$target.0",
             "characteristics": { "type_line": "Token Enchantment \u{2014} Aura Role", "colors": [] }
         });
-        assert!(
+        assert_eq!(
             lower_create_role_token(
                 &ctx,
                 role.as_object().unwrap(),
@@ -1052,8 +1053,8 @@ mod tests {
                 &mut Vec::new()
             )
             .unwrap_err()
-            .message
-            .contains("303.4j")
+            .message,
+            r#"create_role_token.characteristics is missing required key "ability_fragments""#
         );
 
         let incubate = json!({
@@ -1135,6 +1136,30 @@ mod tests {
             .contains("targets")
         );
 
+        // Sundering Growth's destroy clause supplies the ability's target.
+        let mut sundering_growth = program.clone();
+        let ability = &mut sundering_growth.abilities[0];
+        ability.target_schema = Some(json!({
+            "categories": ["permanent"], "count": 1,
+            "types_any": ["artifact", "enchantment"], "zones": ["battlefield"]
+        }));
+        ability.effects = vec![json!({"card": "$target.0", "op": "destroy"}), populate.clone()];
+        let base = LoweringContext::new(&record, &sundering_growth, 6);
+        let sundering_ctx = base.for_ability(&sundering_growth.abilities[0]).unwrap()
+            .for_instruction(1);
+        let targets = [TargetRequirement::Object {
+            predicate: _np_rules_native::game::artifacts::ObjectPredicate {
+                zones: vec![_np_rules_native::game::state::Zone::Battlefield],
+                types_any: vec![CardType::Artifact, CardType::Enchantment],
+                ..Default::default()
+            },
+        }];
+        assert_eq!(
+            lower_populate(&sundering_ctx, populate.as_object().unwrap(), &targets, &mut Vec::new())
+                .unwrap(),
+            Operation::Populate
+        );
+
         let pop_full_flowering = json!({
             "op": "populate",
             "schema_version": 2,
@@ -1149,7 +1174,7 @@ mod tests {
             )
             .unwrap_err()
             .message
-            .contains("token_only_once")
+            .contains("unexpected instruction fields: got {\"count\", \"op\", \"schema_version\"}, expected [\"op\"]")
         );
 
         let pop_ghired = json!({ "op": "populate", "attacking": true });
@@ -1157,7 +1182,7 @@ mod tests {
             lower_populate(&ctx, pop_ghired.as_object().unwrap(), &[], &mut Vec::new())
                 .unwrap_err()
                 .message
-                .contains("attacking=true")
+                .contains("unexpected instruction fields: got {\"attacking\", \"op\"}, expected [\"op\"]")
         );
 
         let pop_determined = json!({ "op": "populate", "schema_version": 3 });
@@ -1170,7 +1195,7 @@ mod tests {
             )
             .unwrap_err()
             .message
-            .contains("schema_version=3")
+            .contains("unexpected instruction fields: got {\"op\", \"schema_version\"}, expected [\"op\"]")
         );
 
         let dist = json!({

@@ -361,6 +361,54 @@ pub(super) fn reconfigure_activation(
     ))
 }
 
+/// Equipment token children are paid on the token, never on its creator.
+pub(in crate::lowering) fn validate_token_equip_child(
+    ctx: &LoweringContext<'_>,
+    child: &AbilityIR,
+    fragment: &Value,
+) -> LoweringResult<()> {
+    let invalid = || LoweringError::native("token Equip child disagrees with its grant");
+    let [catalog] = child.handlers.as_slice() else {
+        return Err(invalid());
+    };
+    let (raw, meta, mana, _, expected) =
+        super::catalog::parse_catalog_context(ctx, child, catalog, "token Equip")?;
+    let target = equip_target_schema();
+    let cost = expected_cost_schema(
+        &mana_cost_to_json(mana), &meta.cost_text, false, false, false, false, 0,
+        None, None, None, None, None, None,
+    );
+    if child.event != "activate"
+        || meta.ability_id != "ab1"
+        || meta.line_index != 0
+        || child.template_id() != Some("fixed-source-equipment-attach-trigger-v1")
+        || !GRANTED_EQUIP_CAPABILITIES.iter().all(|cap| child.has_capability(cap))
+        || !catalog_matches(catalog, Value::Object(expected))
+        || !common_attachment_catalog_ok(raw, false, false, false)
+        || raw.get("builtin_semantic_key") != Some(&json!("builtin:equip"))
+        || raw.get("target_schema") != Some(&target)
+        || child.target_schema.as_ref() != Some(&target)
+        || child.cost_schema.as_ref() != Some(&cost)
+        || child.effects != [attach_source_effect()]
+        || meta.oracle_line != format!("Equip {}", meta.cost_text)
+        || meta.cost_text != format!("{{{}}}", mana.generic)
+        || mana.colored != [0; 6]
+        || fragment != &json!({
+            "kind": "granted_activated",
+            "value": {
+                "schema_version": 1, "semantic_key": child.key,
+                "ability_id": child.ability_id, "mana": {"GENERIC": mana.generic},
+                "cost_text": meta.cost_text, "effect_text": meta.effect_text,
+                "fixed_mana_outputs": [], "mana_ability": false,
+                "tap_source": false, "sorcery_speed": true
+            }
+        })
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 pub(super) fn granted_equip_activation(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,

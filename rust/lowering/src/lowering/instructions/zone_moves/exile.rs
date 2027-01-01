@@ -465,6 +465,73 @@ pub(crate) fn lower_exile(
     Ok(Operation::Exile { target: slot })
 }
 
+/// A fixed token depends on the exiled card's type, never the activation source.
+/// Copy results and committed-only predicates need different receipt semantics.
+pub(crate) fn lower_exile_public_graveyard_card_for_token(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use crate::lowering::tokens::{lower_fixed_token, register_token};
+    use _np_rules_native::game::artifacts::instruction_path::{EffectCondition, InstructionBranch};
+
+    const OP: &str = "exile_public_graveyard_card_for_token";
+    require_exact_keys(map, &["op", "card", "result"], OP)?;
+    if ctx.schema_version < 6
+        || str_field(map, "op") != Some(OP)
+        || str_field(map, "card") != Some("$target.0")
+        || !matches!(targets, [target] if is_graveyard_target(target))
+        || !is_event_zone(ctx, "activate", "battlefield")
+        || ![
+            "card.exile.public_graveyard",
+            "card.exile.public_graveyard_fixed_creature_token",
+            "target.revalidate_resolution",
+            "token.creation.fixed_definition",
+        ].iter().all(|cap| ctx.has_capability(cap))
+    {
+        return Err(err("graveyard token requires a checked single-target battlefield activation"));
+    }
+    let result = map["result"].as_object().ok_or_else(|| err("expected graveyard token result"))?;
+    require_exact_keys(result, &["schema_version", "predicate", "token_effect"], OP)?;
+    let token_effect = &result["token_effect"];
+    if result["schema_version"].as_u64() != Some(1)
+        || str_field(result, "predicate") != Some("creature_card")
+        || token_effect.get("quantity").and_then(Value::as_u64) != Some(1)
+        || token_effect.get("characteristics").and_then(|v| v.get("activated_ability_profile")).is_some()
+    {
+        return Err(err("expected a single fixed creature token for a creature card"));
+    }
+    let child = ctx.with_instruction_child(InstructionBranch::Sequence, 1)
+        .with_instruction_child(InstructionBranch::Then, 0);
+    if child.instruction_child_depth != ctx.instruction_child_depth + 2 {
+        return Err(err("graveyard token exceeds the supported derivative path depth"));
+    }
+    let definition = lower_fixed_token(&child, token_effect)?;
+    let token = register_token(derivatives, definition);
+    Ok(Operation::Sequence {
+        body: vec![
+            Operation::Exile { target: 0 },
+            Operation::Conditional {
+                condition: EffectCondition::PriorZoneCardType {
+                    slot: 0,
+                    origin: Zone::Graveyard,
+                    card_type: CardType::Creature,
+                },
+                then_body: vec![Operation::CreateToken {
+                    token,
+                    count: 1,
+                    recipient: None,
+                    tapped: false,
+                    attacking: false,
+                    cleanup: None,
+                }],
+                else_body: Vec::new(),
+            },
+        ],
+    })
+}
+
 /// Closed lowerer for `"exile_all"`.
 ///
 /// Supports:
@@ -740,6 +807,86 @@ mod tests {
     };
     use super::super::tuck::lower_tuck;
     use serde_json::json;
+    #[test]
+    fn graveyard_token_checks_departure_type_before_creating_one_derivative() {
+        use _np_rules_native::game::artifacts::instruction_path::{EffectCondition, InstructionBranch};
+        let effect = json!({
+            "op":"exile_public_graveyard_card_for_token", "card":"$target.0",
+            "result":{"predicate":"creature_card","schema_version":1,"token_effect":{
+                "op":"create_token","controller":"$controller","quantity":1,"name":"Human Soldier Token",
+                "characteristics":{"colors":["W"],"literal_token_name_version":1,
+                    "power":"1","toughness":"1","type_line":"Token Creature — Human Soldier"}
+            }}
+        });
+        let (rec, prog) = make_ctx_data("activate", "battlefield", vec![
+            "card.exile.public_graveyard", "card.exile.public_graveyard_fixed_creature_token",
+            "target.revalidate_resolution", "token.creation.fixed_definition",
+        ], vec![effect.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6)
+            .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let targets = [TargetRequirement::AnyGraveyard {
+            predicate: ObjectPredicate { zones: vec![Zone::Graveyard], ..ObjectPredicate::default() },
+            maximum_mana_value: None,
+        }];
+        let mut derivatives = Vec::new();
+        let op = crate::lowering::instructions::lower_instruction_with_derivatives(
+            &ctx, &effect, &targets, &mut derivatives,
+        ).unwrap();
+        assert_eq!(derivatives.len(), 1);
+        let expected_path = ctx.instruction_path().unwrap()
+            .child(InstructionBranch::Sequence, 1).unwrap()
+            .child(InstructionBranch::Then, 0).unwrap();
+        assert_eq!(derivatives[0].instruction_path.as_ref(), Some(&expected_path));
+        assert_eq!(op, Operation::Sequence { body: vec![
+            Operation::Exile { target: 0 },
+            Operation::Conditional {
+                condition: EffectCondition::PriorZoneCardType {
+                    slot: 0, origin: Zone::Graveyard, card_type: CardType::Creature,
+                },
+                then_body: vec![Operation::CreateToken {
+                    token: derivatives[0].id.clone(), count: 1, recipient: None,
+                    tapped: false, attacking: false, cleanup: None,
+                }],
+                else_body: vec![],
+            },
+        ]});
+        let mut rejected = Vec::new();
+        for (pointer, value) in [
+            ("/card", json!("$target.1")),
+            ("/result/predicate", json!("committed_creature_card")),
+            ("/result/schema_version", json!(2)),
+            ("/result/token_effect/quantity", json!(2)),
+            ("/result/token_effect/controller", json!("$target.0")),
+        ] {
+            let mut bad = effect.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            assert!(lower_exile_public_graveyard_card_for_token(
+                &ctx, as_map(&bad), &targets, &mut rejected,
+            ).is_err());
+        }
+        assert!(lower_exile_public_graveyard_card_for_token(
+            &ctx, as_map(&effect), &[TargetRequirement::Creature], &mut rejected,
+        ).is_err());
+        assert!(rejected.is_empty());
+    }
+
+    #[test]
+    fn owner_permission_modes_never_become_plain_exile() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![CAP_EXILE_EFFECT], vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6)
+            .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivatives = Vec::new();
+        let mut effect = json!({"op":"exile_all", "cards":"$targets"});
+        let targets = [TargetRequirement::Creature];
+        assert_eq!(lower_exile_all(&ctx, as_map(&effect), &targets, &mut derivatives).unwrap(),
+            Operation::ExileTargets { targets: vec![0] });
+        for mode in [1, 2, 3, 4, 6, 7] {
+            effect["airbend_selected_permanents"] = json!(mode);
+            assert!(lower_exile_all(&ctx, as_map(&effect), &targets, &mut derivatives).is_err());
+        }
+        assert!(derivatives.is_empty());
+    }
+
     #[test]
     fn exile_and_exile_all_lower_targets_and_filtered_sets() {
         let (rec, prog) = make_ctx_data("resolve", "stack", vec![CAP_EXILE_EFFECT], vec![]);

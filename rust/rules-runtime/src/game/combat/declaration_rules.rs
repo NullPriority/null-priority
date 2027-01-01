@@ -166,6 +166,11 @@ pub struct BlockPairInput<'a> {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DeclarationRestriction {
+    CanBlockTapped,
+    CanBlockShadow,
+    ReachAgainstDragons,
+    IgnoreLandwalk,
+    IgnoreBasicLandwalk { keyword: Keyword },
     CantAttack,
     CantBlock,
     CantAttackOrBlock,
@@ -210,6 +215,20 @@ pub enum DeclarationRestriction {
     },
     UnlimitedBlockCapacity,
     CanAttackWithDefender,
+    CanAttackWithDefenderIfPower { minimum: i32, controlled: bool },
+    CanAttackWithDefenderIfEnchantedOrEquipped,
+    CanAttackAsThoughHaste,
+    /// Only admitted as the operand of a targeted resolution grant.
+    SourceBlockPair { required: bool },
+    /// Resolved target-side rule bound to the source incarnation for this turn.
+    BoundBlockPair { attacker: ObjectRef, required: bool },
+    AttackOnlyAlone,
+    RequiresTwoOtherAttackers,
+    RequiresTwoOtherBlockers,
+    CantAttackSamePlayerThisTurn,
+    CantBlockSourceControllerCreatures,
+    MaxTotalAttackers { maximum: u16 },
+    MaxTotalBlockers { maximum: u16 },
     RequiresAnotherAttacker,
     RequiresAnotherBlocker,
     AttackEachCombatIfAble,
@@ -284,12 +303,29 @@ impl DeclarationRestriction {
             | Self::Fear
             | Self::Intimidate
             | Self::Skulk
+            | Self::CanBlockTapped
+            | Self::CanBlockShadow
+            | Self::ReachAgainstDragons
+            | Self::IgnoreLandwalk
+            | Self::IgnoreBasicLandwalk { .. }
             | Self::Landwalk { .. }
             | Self::BlockCap { .. }
             | Self::MinimumBlockers { .. }
             | Self::AdditionalBlockCapacity { .. }
             | Self::UnlimitedBlockCapacity
             | Self::CanAttackWithDefender
+            | Self::CanAttackWithDefenderIfPower { .. }
+            | Self::CanAttackWithDefenderIfEnchantedOrEquipped
+            | Self::CanAttackAsThoughHaste
+            | Self::SourceBlockPair { .. }
+            | Self::BoundBlockPair { .. }
+            | Self::AttackOnlyAlone
+            | Self::RequiresTwoOtherAttackers
+            | Self::RequiresTwoOtherBlockers
+            | Self::CantAttackSamePlayerThisTurn
+            | Self::CantBlockSourceControllerCreatures
+            | Self::MaxTotalAttackers { .. }
+            | Self::MaxTotalBlockers { .. }
             | Self::RequiresAnotherAttacker
             | Self::RequiresAnotherBlocker
             | Self::AttackEachCombatIfAble
@@ -320,8 +356,30 @@ impl DeclarationRestriction {
             ));
         }
         match self {
+            Self::IgnoreBasicLandwalk { keyword } => {
+                if schema_version != 6 || basic_landwalk_type(*keyword).is_none() {
+                    return Err(invalid_rule("expected a basic landwalk permission in schema 6"));
+                }
+                Ok(())
+            }
+            Self::SourceBlockPair { .. } | Self::BoundBlockPair { .. } => Err(invalid_rule(
+                "directed blocking is legal only as a targeted temporary resolution grant",
+            )),
+            Self::MaxTotalAttackers { maximum } | Self::MaxTotalBlockers { maximum } => {
+                if schema_version != 6 || !matches!(*maximum, 1 | 2) {
+                    return Err(invalid_rule("total declaration caps require schema 6 and a maximum of one or two"));
+                }
+                Ok(())
+            }
+            Self::CanAttackWithDefenderIfPower { minimum, .. } if *minimum < 0 => {
+                Err(invalid_rule("defender permission requires nonnegative power"))
+            }
             Self::CantBlock | Self::CantBeBlocked => Ok(()),
-            Self::CantAttack
+            Self::CanBlockTapped
+            | Self::CanBlockShadow
+            | Self::ReachAgainstDragons
+            | Self::IgnoreLandwalk
+            | Self::CantAttack
             | Self::CantAttackOrBlock
             | Self::CantBeBlockedByPowerGreater
             | Self::CantBeBlockedByPowerLess
@@ -333,6 +391,9 @@ impl DeclarationRestriction {
             | Self::Skulk
             | Self::UnlimitedBlockCapacity
             | Self::CanAttackWithDefender
+            | Self::CanAttackWithDefenderIfPower { .. }
+            | Self::CanAttackWithDefenderIfEnchantedOrEquipped
+            | Self::CanAttackAsThoughHaste
             | Self::RequiresAnotherAttacker
             | Self::RequiresAnotherBlocker
             | Self::AttackEachCombatIfAble
@@ -345,6 +406,11 @@ impl DeclarationRestriction {
             | Self::SourceOpponentsCantAttackIfCastSpellThisTurn
             | Self::CantAttackUnlessOpponentDealtDamageThisTurn
             | Self::CantAttackUnlessDefendingPlayerPoisoned
+            | Self::AttackOnlyAlone
+            | Self::RequiresTwoOtherAttackers
+            | Self::RequiresTwoOtherBlockers
+            | Self::CantAttackSamePlayerThisTurn
+            | Self::CantBlockSourceControllerCreatures
             | Self::CantAttackUnlessDefendingPlayerIsMonarch => {
                 if schema_version < 6 {
                     return Err(invalid_rule(
@@ -646,8 +712,48 @@ pub(super) fn allows_own_declaration(
     Ok(true)
 }
 
-fn attacker_self_blocked(creature: &CharacteristicFacts) -> bool {
+fn current_defender_permission(
+    read: &CharacteristicRead<'_>,
+    creature: &CharacteristicFacts,
+) -> Result<bool, Error> {
+    for rule in &creature.declaration_rules {
+        match rule {
+            DeclarationRestriction::CanAttackWithDefenderIfPower { minimum, controlled } => {
+                if creature.power.is_some_and(|power| power >= *minimum) {
+                    return Ok(true);
+                }
+                if *controlled {
+                    for card in read.state().battlefield().filter(|card| {
+                        !card.phased_out && card.controller == creature.controller
+                            && card.reference() != creature.reference
+                    }) {
+                        if read.current(card.reference())?.is_some_and(|other| {
+                            other.has_type(CardType::Creature)
+                                && other.power.is_some_and(|power| power >= *minimum)
+                        }) {
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
+            DeclarationRestriction::CanAttackWithDefenderIfEnchantedOrEquipped => {
+                let card = read.state().object(creature.reference)?;
+                let (equipped, enchanted, _) = crate::game::layers::predicates::attachment_flags(
+                    read.state(), read.catalog(), card,
+                );
+                if enchanted || equipped {
+                    return Ok(true);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+fn attacker_self_blocked(creature: &CharacteristicFacts, conditional_permission: bool) -> bool {
     let defender_blocks = creature.has_keyword(Keyword::Defender)
+        && !conditional_permission
         && !creature
             .declaration_rules
             .contains(&DeclarationRestriction::CanAttackWithDefender);
@@ -665,7 +771,9 @@ pub(super) fn attacker_allows_own_declaration(
     read: &CharacteristicRead<'_>,
     creature: &CharacteristicFacts,
 ) -> Result<bool, Error> {
-    if attacker_self_blocked(creature) {
+    let permission = creature.has_keyword(Keyword::Defender)
+        && current_defender_permission(read, creature)?;
+    if attacker_self_blocked(creature, permission) {
         return Ok(false);
     }
     allows_own_declaration(read, creature)
@@ -772,12 +880,13 @@ pub(super) fn requires_another_blocker(creature: &CharacteristicFacts) -> bool {
         .contains(&DeclarationRestriction::RequiresAnotherBlocker)
 }
 
-/// Collect lowercase subtypes of all unphased battlefield lands controlled by `defender`.
-pub(crate) fn defender_land_subtypes(
+/// Read both subtype and supertype facts of the defending player's live lands.
+pub(crate) fn defender_land_facts(
     read: &CharacteristicRead<'_>,
     defender: SeatId,
-) -> Result<BTreeSet<String>, Error> {
+) -> Result<(BTreeSet<String>, bool), Error> {
     let mut subtypes = BTreeSet::new();
+    let mut legendary = false;
     for card in read
         .state()
         .battlefield()
@@ -786,12 +895,13 @@ pub(crate) fn defender_land_subtypes(
         if let Some(facts) = read.current(card.reference())?
             && facts.has_type(CardType::Land)
         {
+            legendary |= facts.legendary;
             for subtype in facts.subtypes {
                 subtypes.insert(subtype.to_ascii_lowercase());
             }
         }
     }
-    Ok(subtypes)
+    Ok((subtypes, legendary))
 }
 
 /// Returns whether a creature currently has flying via either keyword or declaration grant.
@@ -924,6 +1034,11 @@ pub fn block_evasion_rejection(
     }
     for rule in &blocker.declaration_rules {
         match rule {
+            DeclarationRestriction::BoundBlockPair { attacker: source, required: false }
+                if *source == attacker.reference =>
+            {
+                return Some(BlockRejection::CantBlock);
+            }
             DeclarationRestriction::CantBlockMatching { predicate }
                 if matches(
                     attacker,
@@ -958,10 +1073,17 @@ pub fn block_evasion_rejection(
             return Some(BlockRejection::BlockOnly);
         }
     }
-    if has_flying(attacker) && !(has_flying(blocker) || blocker.has_keyword(Keyword::Reach)) {
+    let permissions = &blocker.declaration_rules;
+    let dragon_reach = permissions.contains(&DeclarationRestriction::ReachAgainstDragons)
+        && (attacker.all_creature_types
+            || attacker.subtypes.iter().any(|s| s.eq_ignore_ascii_case("dragon")));
+    if has_flying(attacker) && !(has_flying(blocker) || blocker.has_keyword(Keyword::Reach) || dragon_reach) {
         return Some(BlockRejection::Flying);
     }
-    if has_shadow(attacker) != has_shadow(blocker) {
+    // The optional assumption only bridges a nonshadow blocker to a shadow attacker.
+    if has_shadow(attacker) != has_shadow(blocker)
+        && !(has_shadow(attacker) && permissions.contains(&DeclarationRestriction::CanBlockShadow))
+    {
         return Some(BlockRejection::Shadow);
     }
     if has_horsemanship(attacker) && !has_horsemanship(blocker) {
@@ -985,8 +1107,18 @@ pub fn block_evasion_rejection(
     {
         return Some(BlockRejection::Skulk);
     }
+    let ignores_landwalk = |land_type: &str| {
+        permissions.iter().any(|rule| match rule {
+            DeclarationRestriction::IgnoreLandwalk => true,
+            DeclarationRestriction::IgnoreBasicLandwalk { keyword } => basic_landwalk_type(*keyword)
+                .is_some_and(|name| name.eq_ignore_ascii_case(land_type)),
+            _ => false,
+        })
+    };
     for &(keyword, subtype, label) in &BASIC_LANDWALK_KEYWORDS {
-        if attacker.has_keyword(keyword) && defender_land_subtypes.contains(subtype) {
+        if attacker.has_keyword(keyword) && defender_land_subtypes.contains(subtype)
+            && !ignores_landwalk(subtype)
+        {
             return Some(BlockRejection::Landwalk(label.to_owned()));
         }
     }
@@ -1001,6 +1133,11 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::CantBlockMatching { .. }
             | DeclarationRestriction::CantBlockPowerGreater
             | DeclarationRestriction::CantBeBlockedWhileDefendingPlayerControls { .. }
+            | DeclarationRestriction::CanBlockTapped
+            | DeclarationRestriction::CanBlockShadow
+            | DeclarationRestriction::ReachAgainstDragons
+            | DeclarationRestriction::IgnoreLandwalk
+            | DeclarationRestriction::IgnoreBasicLandwalk { .. }
             | DeclarationRestriction::Flying
             | DeclarationRestriction::Shadow
             | DeclarationRestriction::Horsemanship
@@ -1009,6 +1146,18 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::AdditionalBlockCapacity { .. }
             | DeclarationRestriction::UnlimitedBlockCapacity
             | DeclarationRestriction::CanAttackWithDefender
+            | DeclarationRestriction::CanAttackWithDefenderIfPower { .. }
+            | DeclarationRestriction::CanAttackWithDefenderIfEnchantedOrEquipped
+            | DeclarationRestriction::CanAttackAsThoughHaste
+            | DeclarationRestriction::SourceBlockPair { .. }
+            | DeclarationRestriction::BoundBlockPair { .. }
+            | DeclarationRestriction::AttackOnlyAlone
+            | DeclarationRestriction::RequiresTwoOtherAttackers
+            | DeclarationRestriction::RequiresTwoOtherBlockers
+            | DeclarationRestriction::CantAttackSamePlayerThisTurn
+            | DeclarationRestriction::CantBlockSourceControllerCreatures
+            | DeclarationRestriction::MaxTotalAttackers { .. }
+            | DeclarationRestriction::MaxTotalBlockers { .. }
             | DeclarationRestriction::RequiresAnotherAttacker
             | DeclarationRestriction::RequiresAnotherBlocker
             | DeclarationRestriction::AttackEachCombatIfAble
@@ -1091,7 +1240,9 @@ pub fn block_evasion_rejection(
                 }
             }
             DeclarationRestriction::Landwalk { land_type } => {
-                if defender_land_subtypes.contains(&land_type.to_ascii_lowercase()) {
+                if defender_land_subtypes.contains(&land_type.to_ascii_lowercase())
+                    && !ignores_landwalk(land_type)
+                {
                     return Some(BlockRejection::Landwalk(land_type.clone()));
                 }
             }
@@ -1104,6 +1255,17 @@ pub fn block_evasion_rejection(
 /// protection (CR 702.16), and source-bound `AbilityKind::BlockerRestriction`.
 /// Returns `Ok(None)` when legal, or `Ok(Some(reason))` when prevented.
 pub fn evaluate_block_pair(input: &BlockPairInput<'_>) -> Result<Option<BlockRejection>, Error> {
+    evaluate_block_pair_with_lands(input, false)
+}
+
+pub(super) fn evaluate_block_pair_with_lands(
+    input: &BlockPairInput<'_>, legendary_land: bool,
+) -> Result<Option<BlockRejection>, Error> {
+    if legendary_land && input.attacker.has_keyword(Keyword::LegendaryLandwalk)
+        && !input.blocker.declaration_rules.contains(&DeclarationRestriction::IgnoreLandwalk)
+    {
+        return Ok(Some(BlockRejection::Landwalk("Legendary land".into())));
+    }
     if let Some(rejection) = block_evasion_rejection(
         input.attacker,
         input.blocker,
@@ -1220,6 +1382,55 @@ mod tests {
             declaration_rules,
             band_qualities: Vec::new(),
         }
+    }
+
+    #[test]
+    fn legendary_landwalk_checks_supertype_and_only_general_evasion_override() {
+        let attacker = test_creature(1, 0, 2, vec![], vec![CardType::Creature],
+            vec![Keyword::LegendaryLandwalk], vec![]);
+        let blocker = test_creature(2, 1, 2, vec![], vec![CardType::Creature], vec![],
+            vec![DeclarationRestriction::IgnoreBasicLandwalk { keyword: Keyword::Islandwalk }]);
+        let lands = BTreeSet::new();
+        let check = |blocker: &CharacteristicFacts, legendary| evaluate_block_pair_with_lands(
+            &BlockPairInput { attacker: &attacker, blocker, attacker_abilities: &[], defender_land_subtypes: &lands },
+            legendary,
+        ).unwrap();
+        assert_eq!(check(&blocker, false), None);
+        assert!(matches!(check(&blocker, true), Some(BlockRejection::Landwalk(_))));
+        let mut ignores = blocker;
+        ignores.declaration_rules.push(DeclarationRestriction::IgnoreLandwalk);
+        assert_eq!(check(&ignores, true), None);
+    }
+
+    #[test]
+    fn as_though_block_permissions_preserve_other_evasion() {
+        use DeclarationRestriction as Rule;
+        let lands = BTreeSet::from(["island".to_string(), "swamp".to_string()]);
+        let mut walker = test_creature(
+            1, 0, 2, vec![], vec![CardType::Creature], vec![Keyword::Islandwalk], vec![],
+        );
+        let island = Rule::IgnoreBasicLandwalk { keyword: Keyword::Islandwalk };
+        assert!(island.validate(5).is_err());
+        assert!(Rule::IgnoreBasicLandwalk { keyword: Keyword::Flying }.validate(6).is_err());
+        let mut blocker = test_creature(
+            2, 1, 2, vec![], vec![CardType::Creature], vec![], vec![island],
+        );
+        assert_eq!(block_evasion_rejection(&walker, &blocker, &lands), None);
+        walker.declaration_rules.push(Rule::Landwalk { land_type: "Swamp".into() });
+        assert!(matches!(block_evasion_rejection(&walker, &blocker, &lands), Some(BlockRejection::Landwalk(_))));
+        blocker.declaration_rules = vec![Rule::IgnoreLandwalk];
+        assert_eq!(block_evasion_rejection(&walker, &blocker, &lands), None);
+        walker.declaration_rules.push(Rule::Shadow);
+        assert_eq!(block_evasion_rejection(&walker, &blocker, &lands), Some(BlockRejection::Shadow));
+        blocker.declaration_rules.push(Rule::CanBlockShadow);
+        assert_eq!(block_evasion_rejection(&walker, &blocker, &lands), None);
+        walker.declaration_rules.push(Rule::Flying);
+        blocker.declaration_rules.push(Rule::ReachAgainstDragons);
+        assert_eq!(block_evasion_rejection(&walker, &blocker, &lands), Some(BlockRejection::Flying));
+        walker.subtypes.push("Dragon".into());
+        assert_eq!(block_evasion_rejection(&walker, &blocker, &lands), None);
+        blocker.declaration_rules.push(Rule::CantBlock);
+        assert_eq!(block_evasion_rejection(&walker, &blocker, &lands), Some(BlockRejection::CantBlock));
     }
 
     #[test]
@@ -1722,6 +1933,30 @@ mod tests {
     }
 
     #[test]
+    fn paired_subtype_filters_apply_in_both_blocking_directions() {
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            subtypes_none: vec!["spirit".into()],
+            ..Default::default()
+        };
+        let spirit = test_creature(11, 0, 1, vec![], vec![CardType::Creature], vec![], vec![
+            DeclarationRestriction::CantBlockMatching { predicate: predicate.clone() },
+            DeclarationRestriction::CantBeBlockedBy { predicate },
+        ]);
+        let mut other = test_creature(12, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        let lands = BTreeSet::new();
+        assert_eq!(block_evasion_rejection(&spirit, &other, &lands), Some(BlockRejection::CantBeBlockedBy));
+        assert_eq!(block_evasion_rejection(&other, &spirit, &lands), Some(BlockRejection::CantBlock));
+        other.subtypes = vec!["Spirit".into()];
+        assert_eq!(block_evasion_rejection(&spirit, &other, &lands), None);
+        assert_eq!(block_evasion_rejection(&other, &spirit, &lands), None);
+        other.subtypes.clear();
+        other.all_creature_types = true;
+        assert_eq!(block_evasion_rejection(&spirit, &other, &lands), None);
+    }
+
+    #[test]
     fn block_capacity_variants_validate_stack_and_ignore_evasion() {
         let extra_one = DeclarationRestriction::AdditionalBlockCapacity { count: 1 };
         let extra_zero = DeclarationRestriction::AdditionalBlockCapacity { count: 0 };
@@ -1816,11 +2051,23 @@ mod tests {
         );
         let normal = test_creature(4, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
 
-        assert!(attacker_self_blocked(&wall));
-        assert!(!attacker_self_blocked(&freed_wall));
-        assert!(attacker_self_blocked(&forbidden_wall));
-        assert!(attacker_self_blocked(&locked_wall));
-        assert!(!attacker_self_blocked(&normal));
+        assert!(attacker_self_blocked(&wall, false));
+        assert!(!attacker_self_blocked(&freed_wall, false));
+        assert!(attacker_self_blocked(&forbidden_wall, false));
+        assert!(attacker_self_blocked(&locked_wall, false));
+        assert!(!attacker_self_blocked(&normal, false));
+        assert!(!attacker_self_blocked(&wall, true));
+        assert!(attacker_self_blocked(&forbidden_wall, true));
+        assert!(attacker_self_blocked(&locked_wall, true));
+        for rule in [
+            DeclarationRestriction::CanAttackWithDefenderIfPower { minimum: 4, controlled: true },
+            DeclarationRestriction::CanAttackWithDefenderIfEnchantedOrEquipped,
+            DeclarationRestriction::CanAttackAsThoughHaste,
+        ] {
+            assert!(rule.requires_v6());
+            assert!(rule.validate(5).is_err());
+            assert!(rule.validate(6).is_ok());
+        }
 
         let no_lands = BTreeSet::new();
         assert_eq!(block_evasion_rejection(&freed_wall, &normal, &no_lands), None);

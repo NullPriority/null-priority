@@ -44,13 +44,15 @@ fn target(
     else {
         return Ok(None);
     };
-    if affected.object.kind != StackKind::Spell {
-        return Err(invalid_state("conditional counter did not bind a spell"));
+    // Only the hand activation can address a nonspell item. The actual
+    // price and program are verified again by the shared payment window.
+    if affected.object.kind != StackKind::Spell && resolving.object.kind != StackKind::ActivatedAbility {
+        return Err(invalid_state("conditional counter did not bind a spell or channel target"));
     }
     Ok(Some((stack, affected.object.controller)))
 }
 
-fn generic_price(generic_amount: u32) -> Result<ManaCost, Error> {
+pub(super) fn generic_price(generic_amount: u32) -> Result<ManaCost, Error> {
     let generic = u16::try_from(generic_amount)
         .map_err(|_| invalid_state("conditional counter generic price exceeds u16 range"))?;
     Ok(ManaCost {
@@ -137,6 +139,92 @@ pub(super) fn validate_dynamic(
     validate(state, entry, request, slot, &price)
 }
 
+/// The active authored operand supplies the destination and child, never
+/// the reply. Even a zero announced cost is a voluntary payment here.
+pub(super) fn resume_result(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    request: ResolutionManaRequest,
+    selection: &Selection,
+    result: &crate::game::artifacts::instruction::CounterPaymentResult,
+) -> Result<EffectProgress, Error> {
+    use crate::game::artifacts::instruction::CounterPaymentResult;
+    use crate::game::artifacts::instruction_path::{InstructionBranch, InstructionPath};
+    use super::counter_followup::{self, CounterDestination, CounterOutcome};
+
+    let stack = request.target_spell.ok_or_else(|| invalid_state("missing counter payment target"))?;
+    let paid = match actions::commit_resolution_mana(state, catalog, &request, selection)? {
+        ResolutionPaymentAnswer::Paid(spent) => {
+            events::publish_resolution_mana_paid(state, entry.id, request.payer, spent,
+                super::cause(entry), Some(stack)).map_err(|error| effect_error(entry, error))?;
+            true
+        }
+        ResolutionPaymentAnswer::Declined => {
+            let destination = if matches!(result, CounterPaymentResult::Exile) {
+                CounterDestination::Exile
+            } else {
+                CounterDestination::Graveyard
+            };
+            let outcome = counter_followup::counter_target_with_destination(
+                catalog, state, entry, stack, destination,
+            )?;
+            let snapshot = match outcome {
+                CounterOutcome::Countered { snapshot, .. }
+                | CounterOutcome::Uncounterable { snapshot } => snapshot,
+                CounterOutcome::Missing => return Err(invalid_state("counter payment target vanished")),
+            };
+            if !matches!(result, CounterPaymentResult::Always { .. }) {
+                return Ok(completed(snapshot.countered));
+            }
+            counter_followup::record_snapshot(state, entry.id, snapshot)?;
+            false
+        }
+    };
+    if result.effect().is_none() {
+        return Ok(completed(paid));
+    }
+    let live = scheduler::stack(state).last().filter(|top| top.id == entry.id)
+        .cloned().ok_or_else(|| invalid_state("counter payment lost resolving item"))?;
+    let child = InstructionPath::flat(entry.instruction)
+        .and_then(|root| root.child(InstructionBranch::Then, 0))
+        .ok_or_else(|| invalid_state("counter payment child path overflow"))?;
+    super::execute_v4_path(state, catalog, &live, child)
+}
+
+/// Validate the causal answer for a held private choice or replacement
+/// within the one permitted follow-up. A paid-only child cannot be restored
+/// after a decline, including a failed attempt to counter an uncounterable spell.
+pub(super) fn result_due(
+    state: &State,
+    entry: &StackEntry,
+    price: u32,
+    paid_only: bool,
+) -> bool {
+    let [Target::Stack { stack }] = entry.object.targets.as_slice() else { return false };
+    let live = scheduler::stack(state).iter().find(|item| item.id == *stack);
+    if let Some(snapshot) = entry.counter_target_snapshot.as_ref() {
+        if paid_only || snapshot.stack != *stack {
+            return false;
+        }
+        if !snapshot.countered {
+            return live.is_some_and(|item| item.object.controller == snapshot.controller);
+        }
+        return live.is_none() && events::journal(state).iter().any(|event| matches!(
+            &event.kind, events::EventKind::Scheduler(scheduler::SchedulerEvent::StackCountered {
+                stack: target, by,
+            }) if target == stack && *by == entry.id
+        ));
+    }
+    let Some(target) = live else { return false };
+    events::journal(state).iter().any(|event| matches!(
+        &event.kind, events::EventKind::ResolutionManaPaid {
+            stack: resolving, payer, spent, target_spell: Some(affected),
+        } if *resolving == entry.id && affected == stack && *payer == target.object.controller
+            && spent.iter().copied().map(u64::from).sum::<u64>() == u64::from(price)
+    ))
+}
+
 pub(super) fn resume_outcome(
     state: &mut State,
     catalog: &Catalog,
@@ -149,8 +237,9 @@ pub(super) fn resume_outcome(
         .ok_or_else(|| invalid_state("conditional payment has no authenticated target"))?;
     match actions::commit_resolution_mana(state, catalog, &request, selection)? {
         ResolutionPaymentAnswer::Paid(spent) => {
-            events::publish_resolution_mana_paid(
+            events::publish_resolution_mana_paid_with_catalog(
                 state,
+                catalog,
                 entry.id,
                 request.payer,
                 spent,

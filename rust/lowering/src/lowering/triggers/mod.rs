@@ -65,6 +65,9 @@ pub fn lower_trigger(
 
     // Explicit fail-closed diagnostics for trigger events without a dedicated
     // Timing / TriggerEvent variant in the native runtime.
+    if ability.event == "ability.nonmana.activated" {
+        return lower_permanent_activation(schema_version, ability).map(Some);
+    }
     if ability.event == "permanent.graveyard.self" {
         return lower_permanent_graveyard_self(schema_version, ability).map(Some);
     }
@@ -109,10 +112,8 @@ pub fn lower_trigger(
     if ability.event == "permanent.exerted" {
         return lower_permanent_exerted(schema_version, ability).map(Some);
     }
-    if ability.event == "card.discarded.batch" {
-        return Err(LoweringError::native(
-            "card.discarded.batch requires OneOrMore discard batch support on Timing::Discard",
-        ));
+    if matches!(ability.event.as_str(), "card.discarded.batch" | "card.discarded.opponent_effect.self") {
+        return events::lower_discard_action(schema_version, ability).map(Some);
     }
     if ability.event == "object.became_target" {
         return targeting::lower_became_target_hook(schema_version, ability);
@@ -158,6 +159,10 @@ pub fn lower_trigger(
         return Ok(Some(kind));
     }
     check_untap_on_spell_cast(schema_version, ability)?;
+
+    if ability.active_zone == "command" && ability.event == "spell.cast" {
+        return spell_cast::lower_command_cast(schema_version, ability);
+    }
 
     // triggers.py shell check (do not require current_ability_fragment_required
     // globally; specialized paths such as tap/mana/soulbond/entry extensions
@@ -708,6 +713,65 @@ pub(super) fn lower_legacy_trigger(
     }
 }
 
+fn lower_permanent_activation(
+    version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+    use _np_rules_native::game::events::{Cardinality, SourceRoster, Subscription, Timing};
+    use serde_json::json;
+
+    let invalid = || LoweringError::native("unsupported public permanent activation trigger");
+    if version < 6 || !eligible_shell(ability, &["battlefield"], true, false, false, false, false, true)
+        || !ability.modes.is_empty() || ability.has_coverage(COVERAGE_MULTI_EVENT)
+        || !ability.has_coverage("trigger-event-normalized-public-action")
+        || !["trigger.effect.fixed_event", "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"].iter().all(|cap| ability.has_capability(cap))
+    {
+        return Err(invalid());
+    }
+    let [effect] = ability.effects.as_slice() else { return Err(invalid()) };
+    let condition = ability.event_condition.as_ref().ok_or_else(invalid)?;
+    let shape = |op: &str, types: &[&str]| json!({"all":[
+        {"field":"player","op":op,"value":"$source.controller"},
+        {"field":"source_types","op":"contains_any","value":types}
+    ]});
+    let (player, types_any) = if condition == &shape("ne", &["artifact","creature","land"])
+        && ability.has_capability("trigger.event.opponent_public_permanent_nonmana_activation_damage")
+        && matches!(effect["amount"].as_u64(), Some(1 | 2))
+        && effect == &json!({"op":"damage","amount":effect["amount"],
+            "source":"$source","target":"$context.player"})
+    {
+        (PlayerRelation::Opponent, vec![CardType::Artifact, CardType::Creature, CardType::Land])
+    } else if condition == &shape("ne", &["creature","land"])
+        && ability.has_capability("trigger.event.opponent_creature_or_land_nonmana_activation_draw")
+        && ability.has_capability("effect.choice.optional_fixed")
+        && ability.has_capability("zone.draw.library_to_hand")
+        && effect == &json!({"op":"offer_optional_effect","player":"$controller",
+            "effects":[{"op":"draw","player":"$controller","private":true,"count":1}]})
+    {
+        (PlayerRelation::Opponent, vec![CardType::Creature, CardType::Land])
+    } else if condition == &shape("eq", &["artifact","creature"])
+        && ability.has_capability("trigger.event.artifact_or_creature_nonmana_activation")
+        && ability.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+        && effect == &json!({"op":"modify_stats_until_end_of_turn","card":"$source.zone_object",
+            "power":1,"toughness":1})
+    {
+        (PlayerRelation::Controller, vec![CardType::Artifact, CardType::Creature])
+    } else {
+        return Err(invalid());
+    };
+    Ok(AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::PermanentAbilityActivated { player, types_any },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        }),
+    })
+}
+
 fn lower_self_became_monstrous(
     schema_version: u16,
     ability: &AbilityIR,
@@ -745,9 +809,10 @@ fn lower_self_became_monstrous(
             "permanent.designated_monstrous.self trigger does not accept intervening condition coverage",
         ));
     }
-    if condition_opt(ability).is_some() {
+    // The committed transition already compares the observer's exact object reference.
+    if condition_opt(ability).is_some_and(|clause| !json_exact_eq(clause, &source_object_clause())) {
         return Err(LoweringError::native(
-            "permanent.designated_monstrous.self trigger does not accept an event_condition envelope",
+            "permanent.designated_monstrous.self requires card == $source.ref when conditioned",
         ));
     }
     if non_null_opt(&ability.trigger_limit).is_some() {

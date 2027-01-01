@@ -489,9 +489,16 @@ pub fn lower_proliferate(
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "proliferate")?;
     if map.contains_key("proliferate_phase_out_version") {
-        return Err(err(
-            "proliferate_phase_out_version is not supported by Operation::Proliferate",
-        ));
+        require_exact_keys(map, &["op", "proliferate_phase_out_version"])?;
+        if as_u16(&map["proliferate_phase_out_version"]) != Some(1)
+            || !targets.is_empty() || !super::context::is_spell_source(ctx)
+            || !ctx.has_capability("counter.producer.proliferate")
+            || !ctx.has_capability("counter.producer.proliferate_controlled_phase_out")
+            || !ctx.has_capability("permanent.phasing.fixed_phase_out")
+        {
+            return Err(err("proliferate phase-out needs its controlled spell result"));
+        }
+        return Ok(Operation::ProliferateThenPhaseOut);
     }
     if map.len() == 1 {
         require_exact_keys(map, &["op"])?;
@@ -676,9 +683,31 @@ pub fn lower_counter_stack_followup(
                     }
                     (target, items)
                 }
+                2 | 3 if ctx.has_capability("stack.counter.controller_followup")
+                    && ctx.has_capability("stack.counter.effect")
+                    && ctx.has_capability("target.revalidate_resolution") => {
+                    return lower_snapshot_followup(ctx, map, targets, derivatives, ver);
+                }
                 2 => return Err(validate_counter_followup_v2_and_fail(map)),
                 3 => return Err(validate_counter_followup_v3_and_fail(map)),
                 5 => return Err(validate_counter_followup_v5_and_fail(map)),
+                6 if super::context::is_spell_source(ctx)
+                    && ctx.has_capability("stack.counter.effect")
+                    && ctx.has_capability("stack.counter.destination_replacement")
+                    && ctx.has_capability("stack.counter.library_position_choice")
+                    && ctx.has_capability("target.revalidate_resolution")
+                    && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, predicate: None }])
+                    && str_field(map, "stack") == Some("$target.0") => {
+                    use _np_rules_native::game::artifacts::instruction::CounterTargetDestination;
+                    require_exact_keys(map, &["op","schema_version","stack"])?;
+                    return Ok(Operation::ChooseOption {
+                        player: RecipientRef::Controller, target: Some(0),
+                        options: [CounterTargetDestination::OwnerLibraryTop, CounterTargetDestination::OwnerLibraryBottom]
+                            .into_iter().map(|destination| vec![Operation::CounterStackTarget {
+                                target: 0, destination,
+                            }]).collect(),
+                    });
+                }
                 6 => return Err(validate_counter_followup_v6_and_fail(map)),
                 7 => return Err(validate_counter_followup_v7_and_fail(map)),
                 8 => return Err(validate_counter_followup_v8_and_fail(map)),
@@ -754,19 +783,163 @@ pub fn lower_counter_stack_followup(
         }
     };
 
-    let body = lower_child_ops(
-        ctx,
-        InstructionBranch::Then,
-        raw_body,
-        targets,
-        derivatives,
-        1,
-    )?;
+    // Damage refers to the controller of the original spell even when that
+    // spell cannot be countered. The snapshot owner distinguishes illegal targets.
+    if op == "resolve_stack_counter_followup" && target == 0
+        && !map.contains_key("counter_destination")
+        && ctx.current_ability.is_some_and(|a| a.event == "resolve" && a.active_zone == "stack")
+        && ["stack.counter.controller_followup", "stack.counter.effect", "damage.amount.positive",
+            "damage.result.player_life", "damage.source.stack_current_or_lki", "target.revalidate_resolution"]
+            .iter().all(|cap| ctx.has_capability(cap))
+        && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
+        && let [child] = raw_body.as_slice()
+        && let Some(amount) = child.get("amount").and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok()).filter(|n| *n > 0)
+        && child == &serde_json::json!({"op":"damage","source":"$source",
+            "target":"$target.current_controller.0","amount":amount})
+    {
+        return Ok(Operation::CounterStackFollowup {
+            target, destination, guard: None, follow_if_uncounterable: true,
+            body: vec![Operation::DamageTo {
+                amount, recipient: RecipientRef::TargetController { slot: 0 },
+            }],
+        });
+    }
+
+    // "Its controller draws a card" still applies to a legal target that
+    // cannot be countered. Missing or illegal targets do not get a followup.
+    let follow_if_uncounterable = op == "resolve_stack_counter_followup"
+        && target == 0
+        && !map.contains_key("counter_destination")
+        && ctx.current_ability.is_some_and(|a| a.event == "activate" && a.active_zone == "battlefield")
+        && ctx.has_capability("stack.counter.controller_followup")
+        && ctx.has_capability("stack.counter.effect")
+        && ctx.has_capability("zone.draw.library_to_hand")
+        && matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
+        && raw_body.as_slice() == [serde_json::json!({
+            "op": "draw", "player": "$target.current_controller.0", "count": 1, "private": true
+        })];
+    let body = if follow_if_uncounterable {
+        vec![Operation::DrawFor {
+            amount: 1, recipient: RecipientRef::TargetController { slot: 0 },
+        }]
+    } else {
+        lower_child_ops(ctx, InstructionBranch::Then, raw_body, targets, derivatives, 1)?
+    };
     Ok(Operation::CounterStackFollowup {
+        guard: None,
+        follow_if_uncounterable,
         target,
         body,
         destination,
     })
+}
+
+fn lower_snapshot_followup(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+    version: u16,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::{CounterKind, LibraryInstruction};
+    use _np_rules_native::game::artifacts::instruction::{CounterSpellGuard, CounterTargetDestination};
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+    use _np_rules_native::game::state::PlayerCounterName;
+    if str_field(map, "stack") != Some("$target.0")
+        || !matches!(targets, [TargetRequirement::StackSpell { exclude_self: true, .. }])
+    {
+        return Err(err("counter followup needs an exact announced other spell"));
+    }
+    let source_entry = ctx.current_ability.is_some_and(|ab|
+        ab.event == "permanent.enter.self" && ab.active_zone == "battlefield");
+    if !super::context::is_spell_source(ctx)
+        && !(source_entry && version == 3 && str_field(map, "result") == Some("source_plus_one_counters"))
+    {
+        return Err(err("unsupported spell snapshot result source"));
+    }
+    let mut guard = None;
+    let amount = AmountExpr::Captured(BoundAmountRef::CounterTargetManaValue);
+    let child = if version == 2 {
+        require_exact_keys(map, &["op","schema_version","stack","subject","followups"])?;
+        match str_field(map, "subject") {
+            Some("jace_planeswalker_spell") if ctx.has_capability("library.scry.fixed_controller")
+                && map["followups"] == serde_json::json!([{"op":"scry","player":"$controller","count":2}]) => {
+                guard = Some(CounterSpellGuard::JacePlaneswalker);
+                Operation::Library { instruction: LibraryInstruction::Scry { count: 2 } }
+            }
+            Some("legendary_creature_spell") if ctx.has_capability("designation.ring.temptation")
+                && map["followups"] == serde_json::json!([{"op":"tempt_with_the_ring","player":"$controller"}]) => {
+                guard = Some(CounterSpellGuard::LegendaryCreature);
+                Operation::TemptWithTheRing
+            }
+            _ => return Err(err("unsupported spell snapshot condition or followup")),
+        }
+    } else {
+        require_exact_keys(map, &["op","schema_version","stack","result"])?;
+        if !ctx.has_capability("stack.counter.mana_value_followup") {
+            return Err(err("counter snapshot requires mana value followup capability"));
+        }
+        match str_field(map, "result") {
+            Some("proliferate_at_most_three") if ctx.has_capability("counter.producer.proliferate") => {
+                guard = Some(CounterSpellGuard::ManaValueAtMostThree);
+                Operation::Proliferate
+            }
+            Some("draw") if ctx.has_capability("stack.counter.mana_value_draw")
+                && ctx.has_capability("zone.draw.library_to_hand") => Operation::DrawAmount { amount },
+            Some("controller_life") if ctx.has_capability("life.change.effect") => Operation::GainLifeAmount {
+                amount, recipient: RecipientRef::TargetController { slot: 0 },
+            },
+            Some("source_plus_one_counters") if source_entry && ctx.has_capability("counter.producer.fixed_effect") =>
+                Operation::AddSourceCountersAmount { kind: CounterKind::PlusOnePlusOne, amount },
+            Some("energy") if ctx.has_capability("counter.producer.fixed_player_effect") =>
+                Operation::PlacePlayerCountersAmount {
+                    recipient: RecipientRef::Controller, counter: PlayerCounterName::energy(), amount,
+                },
+            Some(kind @ ("treasure" | "thopter" | "ooze")) if ctx.has_capability("token.creation.fixed_definition") => {
+                let token_ctx = ctx.with_instruction_child(InstructionBranch::Then, 0);
+                let token = if kind == "treasure" {
+                    super::tokens::lower_predefined_treasure_token(&token_ctx, derivatives)?
+                } else {
+                    let (name, characteristics) = if kind == "ooze" {
+                        ("Ooze Token", serde_json::json!({
+                            "type_line":"Token Creature \u{2014} Ooze", "colors":["G"],
+                            "literal_token_name_version":1, "power":0, "toughness":0
+                        }))
+                    } else {
+                        ("Thopter Token", serde_json::json!({
+                            "type_line":"Token Artifact Creature \u{2014} Thopter", "colors":[],
+                            "literal_token_name_version":1, "power":1, "toughness":1, "keywords":["Flying"]
+                        }))
+                    };
+                    let token = super::tokens::lower_fixed_token(&token_ctx, &serde_json::json!({
+                        "op":"create_token","name":name,"controller":"$controller","quantity":1,
+                        "characteristics":characteristics
+                    }))?;
+                    let id = token.id.clone();
+                    derivatives.push(token);
+                    id
+                };
+                if kind == "ooze" {
+                    Operation::CreateTokenDynamicPT {
+                        token, amount: AmountExpr::Fixed(1), power_expr: Some(amount.clone()),
+                        toughness_expr: Some(amount), recipient: None, tapped: false, attacking: false, cleanup: None,
+                    }
+                } else {
+                    Operation::CreateTokenAmount {
+                        token, amount, recipient: None, tapped: false, attacking: false, cleanup: None,
+                    }
+                }
+            }
+            _ => return Err(validate_counter_followup_v3_and_fail(map)),
+        }
+    };
+    let operation = Operation::CounterStackFollowup {
+        target: 0, body: vec![child], destination: CounterTargetDestination::Graveyard,
+        follow_if_uncounterable: true, guard,
+    };
+    operation.validate().map_err(|e| err(e.to_string()))?;
+    Ok(operation)
 }
 
 fn validate_counter_followup_v2_and_fail(
@@ -841,7 +1014,7 @@ fn validate_counter_followup_v3_and_fail(
         "next_main_colorless" | "next_precombat_colors" => {
             "BoundAmountRef::CounterTargetManaValue and delayed dynamic mana trigger"
         }
-        "hand_cast" => "BoundAmountRef::CounterTargetManaValue and bounded hand-cast followup",
+        "hand_cast" => "a resolving child cast with an authenticated CounterTargetManaValue limit",
         "ooze" => "BoundAmountRef::CounterTargetManaValue and dynamic P/T token creation",
         "controller_life" | "source_plus_one_counters" => {
             "BoundAmountRef::CounterTargetManaValue and CounterFollowupPolicy::AlwaysIfTargeted"
@@ -863,7 +1036,7 @@ fn validate_counter_followup_v5_and_fail(
         return e;
     }
     err(
-        "resolve_stack_counter_followup schema_version 5 requires CounterTargetSnapshot card-type capture and shared-type hand-cast followup in rules-runtime (see stack_followup_v2.patch)",
+        "resolve_stack_counter_followup schema_version 5 requires a resolving shared-type hand-cast continuation using CounterTargetSnapshot.types",
     )
 }
 
@@ -905,7 +1078,7 @@ fn validate_counter_followup_v8_and_fail(
         return e;
     }
     err(
-        "resolve_stack_counter_followup schema_version 8 requires CounterTargetSnapshot paid_mana capture, BoundAmountRef::CounterTargetPaidMana, and Wizard-gated delayed mana trigger in rules-runtime (see stack_followup_v2.patch)",
+        "resolve_stack_counter_followup schema_version 8 requires a Wizard-gated delayed mana trigger retaining CounterTargetPaidMana",
     )
 }
 
@@ -968,17 +1141,127 @@ fn parse_stack_target_slot(val: &Value) -> LoweringResult<u8> {
 ///
 /// Schema versions `3 | 4 | 6 | 7` (dynamic amounts, `spend_restriction`,
 /// `retain_until`) fail closed explicitly.
+/// The optional limit belongs to successful mana production. It is never
+/// lowered as a once-per-turn trigger claim at declaration.
+pub(crate) fn optional_main_phase_land_mana(ability: &crate::lowering::input::AbilityIR) -> bool {
+    use serde_json::json;
+    ability.event == "step.begin" && ability.active_zone == "battlefield"
+        && ability.has_capability("mana.production.once_per_turn_targeted_main_phase")
+        && ability.has_capability("trigger.usage.once_per_turn_optional_result")
+        && ability.modes.is_empty()
+        && ability.target_schema.as_ref() == Some(&json!({"categories":["player"],"count":1,"player_relation":"opponent","zones":["player"]}))
+        && ability.trigger_limit.as_ref() == Some(&json!({"kind":"optional_result_once_per_turn","schema_version":5}))
+        && ability.event_condition.as_ref() == Some(&json!({"all":[{"field":"player","op":"eq","value":"$source.controller"},{"field":"step","op":"eq","value":"main"}]}))
+        && ability.effects.as_slice() == [json!({"amount":{"amount":{"coefficient":1,"kind":"public_query_effect_amount","quantity":{"counter_name":null,"exclude_attached_object":false,"exclude_source":false,"query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":["island"],"supertypes_all":[],"tapped":null,"token":null,"types_all":["land"],"types_any":[],"zones":["battlefield"]},"schema_version":1,"scope":"controller_zone"},"schema_version":1},"kind":"target_player_public_query_amount","schema_version":1,"target_index":0},"colors":["B","G","R","U","W"],"op":"choose_mana","player":"$controller","schema_version":4,"selection":"one_color","source":"$source"})]
+}
+
 pub fn lower_choose_mana(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "choose_mana")?;
+    if matches!(targets, [TargetRequirement::OpponentPlayer])
+        && ctx.instruction_child_depth == 0
+        && ctx.current_ability.is_some_and(|ab| optional_main_phase_land_mana(ab)
+            && ab.effects[0].as_object() == Some(map))
+    {
+        return Ok(Operation::OfferManaForOpponentsIslands);
+    }
     let ver = map
         .get("schema_version")
         .and_then(as_u16)
         .ok_or_else(|| err("choose_mana requires integer `schema_version`"))?;
+    if matches!(ver, 3 | 6) && ctx.has_capability("mana.production.fixed_resolution_choice") {
+        use _np_rules_native::game::artifacts::{ManaSpendRestriction, quantity::AmountExpr};
+        if !targets.is_empty() || str_field(map, "player") != Some("$controller")
+            || str_field(map, "source") != Some("$source")
+        {
+            return Err(err("mana choice requires its resolving controller and no targets"));
+        }
+        let ability = ctx.current_ability.ok_or_else(|| err("mana choice lacks ability"))?;
+        let choice = if ver == 6 {
+            require_exact_keys(map, &["op","schema_version","source","player","amount","selection","spend_restriction"])?;
+            if !super::context::is_spell_source(ctx)
+                || !ctx.has_capability("mana.activated.restricted_fixed_output")
+                || !ctx.has_capability("mana.production.fixed_resolution")
+                || map["amount"].as_u64() != Some(4)
+                || str_field(map,"selection") != Some("combination")
+                || str_field(map,"spend_restriction") != Some("mana-restriction-v1|spell.subtypes_any=dragon")
+            {
+                return Err(err("unsupported restricted chosen mana"));
+            }
+            Operation::ChooseManaAmount {
+                amount: AmountExpr::Fixed(4), colors: [true; 5], combination: true,
+                restriction: Some(ManaSpendRestriction::SpellSubtypesAny(vec!["dragon".into()])),
+            }
+        } else {
+            require_exact_keys(map, &["op","schema_version","source","player","amount","selection","colors"])?;
+            if !ctx.has_capability("mana.production.variable_resolution_choice") {
+                return Err(err("missing variable mana choice capability"));
+            }
+            if super::context::is_spell_source(ctx)
+                && ctx.has_capability("casting.additional_cost.fixed_sacrifice")
+                && ctx.has_capability("quantity_expression.paid_sacrifice_mana_value")
+                && str_field(map,"selection") == Some("combination")
+                && map["colors"] == serde_json::json!(["B","R"])
+            {
+                let slot = super::quantities::resolve_paid_sacrifice_slot(ability.cost_schema.as_ref(),
+                    super::quantities::PaidObjectProvider::SpellAdditionalSacrifice)?;
+                Operation::ChooseManaAmount {
+                    amount: super::quantities::lower_amount_with_paid_object(&map["amount"],Some(slot),None,ctx.schema_version)?,
+                    colors: [false,false,true,true,false], combination: true, restriction: None,
+                }
+            } else if ability.event == "step.begin" && ability.active_zone == "battlefield"
+                && ctx.has_capability("mana.production.public_quantity")
+                && ctx.has_capability("quantity_expression.public_query_effect_amount")
+                && str_field(map,"selection") == Some("one_color")
+                && map["colors"] == serde_json::json!(["B","G","R","U","W"])
+            {
+                Operation::ChooseManaAmount {
+                    amount: super::quantities::lower_amount(&map["amount"],ctx.schema_version)?,
+                    colors: [true; 5], combination: false, restriction: None,
+                }
+            } else {
+                return Err(err("unsupported variable chosen mana"));
+            }
+        };
+        choice.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(choice);
+    }
+
+
+    if ver == 7 {
+        use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+        require_exact_keys(map, &[
+            "op", "schema_version", "player", "source", "selection", "amount",
+            "production", "retain_until",
+        ])?;
+        let ability = ctx.current_ability.ok_or_else(|| err("missing mana trigger"))?;
+        if !targets.is_empty() || ability.active_zone != "battlefield"
+            || !ctx.has_capability("mana.production.turn_retained_color")
+            || !ctx.has_capability("mana.production.fixed_resolution_choice")
+            || !ctx.has_capability("mana.production.fixed_resolution")
+            || map["op"].as_str() != Some("choose_mana")
+            || map["player"].as_str() != Some("$controller")
+            || map["source"].as_str() != Some("$source")
+            || map["selection"].as_str() != Some("one_color")
+            || map["retain_until"].as_str() != Some("end_of_turn")
+        {
+            return Err(err("retained production requires a controller's single color choice"));
+        }
+        let amount = match (ability.event.as_str(), map["production"].as_str()) {
+            ("creature.attacks", Some("attack")) if map["amount"].as_u64() == Some(1) =>
+                AmountExpr::Fixed(1),
+            ("permanent.turned_face_up", Some("face_up")) if map["amount"].as_u64() == Some(2) =>
+                AmountExpr::Fixed(2),
+            ("damage.dealt.self", Some("combat_damage")) if map["amount"].as_str() == Some("$context.amount") =>
+                AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+            _ => return Err(err("retained mana lacks its exact production and amount binding")),
+        };
+        return Ok(Operation::ChooseTurnMana { amount });
+    }
 
     match ver {
         2 => {
@@ -1533,7 +1816,7 @@ mod tests {
     }
 
     #[test]
-    fn proliferate_accepts_bare_and_order_v1_and_rejects_phase_out() {
+    fn proliferate_accepts_bare_and_order_v1_and_requires_phase_out_capabilities() {
         let bare = json!({ "op": "proliferate" });
         let ordered = json!({ "op": "proliferate", "proliferate_order_version": 1 });
         let phase_out = json!({ "op": "proliferate", "proliferate_phase_out_version": 1 });
@@ -1556,6 +1839,16 @@ mod tests {
             Operation::Proliferate
         );
         assert!(lower_proliferate(&ctx, as_map(&phase_out), &[], &mut derivs).is_err());
+        let (rec2,prog2) = make_ctx_data("resolve","stack",vec![
+            "counter.producer.proliferate","counter.producer.proliferate_controlled_phase_out",
+            "permanent.phasing.fixed_phase_out",
+        ], vec![phase_out.clone()]);
+        let base2 = LoweringContext::new(&rec2,&prog2,6);
+        let active = base2.for_ability(&prog2.abilities[0]).unwrap().for_instruction(0);
+        assert_eq!(lower_proliferate(&active,as_map(&phase_out),&[],&mut derivs).unwrap(),
+            Operation::ProliferateThenPhaseOut);
+        let bad = json!({"op":"proliferate","proliferate_phase_out_version":true});
+        assert!(lower_proliferate(&active,as_map(&bad),&[],&mut derivs).is_err());
         assert!(lower_proliferate(&ctx, as_map(&bad_ver), &[], &mut derivs).is_err());
 
         let base_v5 = LoweringContext::new(&rec, &prog, 5);
@@ -1793,7 +2086,7 @@ mod tests {
                     "schema_version": 8,
                     "stack": "$target.0",
                 }),
-                "paid_mana",
+                "resolve_stack_counter_followup schema_version 8 requires a Wizard-gated delayed mana trigger retaining CounterTargetPaidMana",
             ),
         ];
 
@@ -1830,6 +2123,127 @@ mod tests {
                 .unwrap_err()
                 .to_string();
         assert!(bad_msg.contains("unsupported result"));
+    }
+
+    #[test]
+    fn spell_counter_damage_retains_its_legal_uncounterable_target() {
+        let mut payload = json!({
+            "op":"resolve_stack_counter_followup","schema_version":1,"stack":"$target.0",
+            "followups":[{"op":"damage","source":"$source","target":"$target.current_controller.0","amount":2}]
+        });
+        let (rec, prog) = make_ctx_data("resolve","stack",vec![
+            "stack.counter.controller_followup", "stack.counter.effect", "damage.amount.positive",
+            "damage.result.player_life", "damage.source.stack_current_or_lki", "target.revalidate_resolution",
+        ],vec![payload.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        let targets = [TargetRequirement::StackSpell { exclude_self: true, predicate: None }];
+        let lower = |p: &Value| lower_counter_stack_followup(&ctx, as_map(p), &targets, &mut vec![]);
+        let op = lower(&payload).unwrap();
+        op.validate().unwrap();
+        assert!(matches!(&op, Operation::CounterStackFollowup { follow_if_uncounterable: true, body, .. }
+            if matches!(body.as_slice(), [Operation::DamageTo {
+                amount: 2, recipient: RecipientRef::TargetController { slot: 0 }
+            }])));
+        payload["followups"][0]["target"] = json!("$target.current_controller.1");
+        assert!(lower(&payload).is_err());
+    }
+
+    #[test]
+    fn unresolved_counter_delays_and_child_casts_fail_closed_even_with_capabilities() {
+        let caps = vec!["stack.counter.controller_followup","stack.counter.effect","target.revalidate_resolution",
+            "stack.counter.mana_value_followup","stack.counter.next_turn_draw_pair",
+            "stack.counter.mana_value_hand_cast","stack.counter.shared_type_hand_cast",
+            "stack.counter.wizard_paid_mana_next_main","casting.resolution.fixed_bounded_hand",
+            "mana.production.fixed_resolution","mana.production.variable_resolution_choice",
+            "trigger.placement.apnap","zone.draw.library_to_hand"];
+        let (record,prog) = make_ctx_data("resolve","stack",caps,vec![]);
+        let base = LoweringContext::new(&record,&prog,6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let targets = [TargetRequirement::StackSpell { exclude_self: true, predicate: None }];
+        for (version, result) in [(3,Some("hand_cast")), (3,Some("next_main_colorless")),
+            (3,Some("next_precombat_colors")), (5,None), (7,None), (8,None)] {
+            let mut payload = json!({"op":"resolve_stack_counter_followup","schema_version":version,"stack":"$target.0"});
+            if let Some(result) = result { payload["result"] = json!(result); }
+            let mut derivatives = vec![];
+            assert!(lower_counter_stack_followup(&ctx,as_map(&payload),&targets,&mut derivatives).is_err());
+            assert!(derivatives.is_empty());
+        }
+    }
+
+    #[test]
+    fn snapshot_counter_results_reject_unbound_operands_and_extra_clauses() {
+        let caps = vec!["stack.counter.controller_followup","stack.counter.effect","target.revalidate_resolution",
+            "stack.counter.mana_value_followup","stack.counter.mana_value_draw","zone.draw.library_to_hand",
+            "life.change.effect","counter.producer.fixed_player_effect","counter.producer.proliferate",
+            "designation.ring.temptation","library.scry.fixed_controller","token.creation.fixed_definition"];
+        let (record,prog) = make_ctx_data("resolve","stack",caps,vec![
+            json!({"op":"resolve_stack_counter_followup","stack":"$target.0","schema_version":3,"result":"treasure"})
+        ]);
+        let base = LoweringContext::new(&record,&prog,6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let targets = [TargetRequirement::StackSpell { exclude_self: true, predicate: None }];
+        let run = |payload: &Value| lower_counter_stack_followup(
+            &ctx, as_map(payload), &targets, &mut vec![],
+        );
+        for result in ["draw","controller_life","energy","proliferate_at_most_three","ooze","thopter","treasure"] {
+            let mut payload = json!({"op":"resolve_stack_counter_followup","schema_version":3,
+                "stack":"$target.0","result":result});
+            let op = run(&payload).unwrap();
+            assert!(matches!(op, Operation::CounterStackFollowup { follow_if_uncounterable: true, .. }));
+            payload["stack"] = json!("$target.1");
+            assert!(run(&payload).is_err());
+            payload["stack"] = json!("$target.0");
+            payload["extra"] = json!(true);
+            assert!(run(&payload).is_err());
+        }
+        let mut payload = json!({"op":"resolve_stack_counter_followup","schema_version":2,
+            "stack":"$target.0","subject":"jace_planeswalker_spell",
+            "followups":[{"op":"scry","count":2,"player":"$controller"}]});
+        assert!(run(&payload).is_ok());
+        payload["subject"] = json!("legendary_creature_spell");
+        assert!(run(&payload).is_err());
+        payload["followups"] = json!([{"op":"tempt_with_the_ring","player":"$controller"}]);
+        assert!(run(&payload).is_ok());
+    }
+
+    #[test]
+    fn activated_counter_draw_preserves_uncounterable_policy() {
+        let mut payload = json!({
+            "op":"resolve_stack_counter_followup", "schema_version":1, "stack":"$target.0",
+            "followups":[{"op":"draw","player":"$target.current_controller.0","private":true,"count":1}]
+        });
+        let (rec, prog) = make_ctx_data("activate", "battlefield", vec![
+            "stack.counter.controller_followup", "stack.counter.effect", "zone.draw.library_to_hand",
+        ], vec![payload.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+        let targets = [TargetRequirement::StackSpell { exclude_self: true, predicate: None }];
+        let lower = |p: &Value| lower_counter_stack_followup(&ctx, as_map(p), &targets, &mut Vec::new());
+        let op = lower(&payload).unwrap();
+        op.validate().unwrap();
+        let mut wire = serde_json::to_value(&op).unwrap();
+        assert_eq!(wire["follow_if_uncounterable"], true);
+        assert_eq!(serde_json::from_value::<Operation>(wire.clone()).unwrap(), op);
+        wire.as_object_mut().unwrap().remove("follow_if_uncounterable");
+        let legacy: Operation = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(legacy).unwrap(), wire);
+        assert!(matches!(op, Operation::CounterStackFollowup { follow_if_uncounterable: true, .. }));
+        payload["followups"][0]["private"] = json!(false);
+        assert!(lower(&payload).is_err());
+    }
+
+    #[test]
+    fn counter_library_position_choice_requires_single_other_spell() {
+        let payload = json!({"op":"resolve_stack_counter_followup","stack":"$target.0","schema_version":6});
+        let (record,prog) = make_ctx_data("resolve","stack",vec![
+            "stack.counter.effect","stack.counter.destination_replacement","stack.counter.library_position_choice",
+            "target.revalidate_resolution"
+        ],vec![payload.clone()]);
+        let base = LoweringContext::new(&record,&prog,6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let run = |exclude_self| lower_counter_stack_followup(&ctx,as_map(&payload),
+            &[TargetRequirement::StackSpell { exclude_self, predicate:None }],&mut vec![]);
+        assert!(matches!(run(true),Ok(Operation::ChooseOption {target:Some(0),options,..}) if options.len()==2));
+        assert!(run(false).is_err());
     }
 
     #[test]
@@ -1902,6 +2316,112 @@ mod tests {
         assert!(
             lower_counter_stack_followup(&ctx5, as_map(&v5_exile), &targets, &mut derivs).is_err()
         );
+    }
+
+    #[test]
+    fn turn_mana_requires_exact_trigger_and_color_policy() {
+        for (event, production, amount) in [
+            ("creature.attacks", "attack", json!(1)),
+            ("permanent.turned_face_up", "face_up", json!(2)),
+            ("damage.dealt.self", "combat_damage", json!("$context.amount")),
+        ] {
+            let node = json!({"op":"choose_mana","player":"$controller","source":"$source",
+                "schema_version":7,"production":production,"selection":"one_color",
+                "amount":amount,"retain_until":"end_of_turn"});
+            let (rec, prog) = make_ctx_data(event, "battlefield", vec![
+                "mana.production.turn_retained_color", "mana.production.fixed_resolution_choice",
+                "mana.production.fixed_resolution",
+            ], vec![node.clone()]);
+            let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+            let lower = |v: &Value| lower_choose_mana(&ctx, as_map(v), &[], &mut vec![]);
+            assert!(matches!(lower(&node).unwrap(), Operation::ChooseTurnMana { .. }));
+            for (key, value) in [
+                ("amount", json!(0)), ("selection", json!("combination")),
+                ("retain_until", json!("end_of_combat")), ("restriction", json!("spells")),
+            ] {
+                let mut bad = node.clone();
+                bad[key] = value;
+                assert!(lower(&bad).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn optional_main_phase_mana_needs_exact_target_query_and_result_limit() {
+        let op = json!({"amount":{"amount":{"coefficient":1,"kind":"public_query_effect_amount","quantity":{"counter_name":null,"exclude_attached_object":false,"exclude_source":false,"query":{"colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":["island"],"supertypes_all":[],"tapped":null,"token":null,"types_all":["land"],"types_any":[],"zones":["battlefield"]},"schema_version":1,"scope":"controller_zone"},"schema_version":1},"kind":"target_player_public_query_amount","schema_version":1,"target_index":0},"colors":["B","G","R","U","W"],"op":"choose_mana","player":"$controller","schema_version":4,"selection":"one_color","source":"$source"});
+        let (record, mut program) = make_ctx_data("step.begin", "battlefield",
+            vec!["mana.production.once_per_turn_targeted_main_phase",
+                "trigger.usage.once_per_turn_optional_result"], vec![op.clone()]);
+        let ability = &mut program.abilities[0];
+        ability.target_schema = Some(json!({"categories":["player"],"count":1,"player_relation":"opponent","zones":["player"]}));
+        ability.trigger_limit = Some(json!({"kind":"optional_result_once_per_turn","schema_version":5}));
+        ability.event_condition = Some(json!({"all":[{"field":"player","op":"eq","value":"$source.controller"},{"field":"step","op":"eq","value":"main"}]}));
+        let lower = |program: &CardProgram, target| {
+            let mut ctx = LoweringContext::new(&record, program, 6);
+            let ab = &program.abilities[0];
+            ctx.current_ability = Some(ab);
+            lower_choose_mana(&ctx, ab.effects[0].as_object().unwrap(), &[target], &mut Vec::new())
+        };
+        assert_eq!(lower(&program, TargetRequirement::OpponentPlayer).unwrap(),
+            Operation::OfferManaForOpponentsIslands);
+        assert!(lower(&program, TargetRequirement::Player).is_err());
+        program.abilities[0].effects[0]["amount"]["target_index"] = json!(1);
+        assert!(lower(&program, TargetRequirement::OpponentPlayer).is_err());
+        program.abilities[0].effects[0] = op;
+        program.abilities[0].trigger_limit = Some(json!({"kind":"once_per_turn","schema_version":1}));
+        assert!(lower(&program, TargetRequirement::OpponentPlayer).is_err());
+    }
+
+    #[test]
+    fn one_color_mana_binds_a_public_controller_query() {
+        let (rec,prog) = make_ctx_data("step.begin","battlefield",vec![
+            "mana.production.fixed_resolution_choice","mana.production.variable_resolution_choice",
+            "mana.production.public_quantity","quantity_expression.public_query_effect_amount"
+        ],vec![]);
+        let base = LoweringContext::new(&rec,&prog,6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut raw = json!({"op":"choose_mana","player":"$controller","source":"$source","schema_version":3,
+            "selection":"one_color","colors":["B","G","R","U","W"],
+            "amount":{"kind":"public_query_effect_amount","coefficient":1,"schema_version":1,
+                "quantity":{"counter_name":null,"exclude_source":false,"exclude_attached_object":false,
+                    "schema_version":1,"scope":"controller_zone",
+                    "query":{"zones":["battlefield"],"subtypes_all":["shrine"],"types_all":["enchantment"]}}}});
+        assert!(matches!(lower_choose_mana(&ctx,as_map(&raw),&[],&mut vec![]),
+            Ok(Operation::ChooseManaAmount { combination: false, colors: [true,true,true,true,true], .. })));
+        raw["selection"] = json!("combination");
+        assert!(lower_choose_mana(&ctx,as_map(&raw),&[],&mut vec![]).is_err());
+    }
+
+    #[test]
+    fn chosen_mana_requires_bound_sacrifice_and_exact_restriction() {
+        let (rec,mut prog) = make_ctx_data("resolve","stack",vec![
+            "mana.production.fixed_resolution_choice","mana.production.variable_resolution_choice",
+            "mana.activated.restricted_fixed_output","mana.production.fixed_resolution",
+            "quantity_expression.paid_sacrifice_mana_value","casting.additional_cost.fixed_sacrifice",
+        ], vec![]);
+        let run = |p: &CardProgram, raw: &Value| {
+            let base = LoweringContext::new(&rec,p,6);
+            let ctx = base.for_ability(&p.abilities[0]).unwrap().for_instruction(0);
+            lower_choose_mana(&ctx,as_map(raw),&[],&mut vec![])
+        };
+        let mut restricted = json!({"op":"choose_mana","player":"$controller","source":"$source",
+            "selection":"combination","amount":4,"schema_version":6,
+            "spend_restriction":"mana-restriction-v1|spell.subtypes_any=dragon"});
+        assert!(matches!(run(&prog,&restricted),Ok(Operation::ChooseManaAmount {restriction: Some(_),..})));
+        restricted["spend_restriction"] = json!("any");
+        assert!(run(&prog,&restricted).is_err());
+        let mut paid = json!({"op":"choose_mana","player":"$controller","source":"$source",
+            "selection":"combination","colors":["B","R"],"schema_version":3,
+            "amount":{"binding_id":null,"characteristic":"mana_value","coefficient":1,
+                "history_fact":null,"kind":"scalar_effect_amount","origin":"paid_sacrifice_mana_value",
+                "schema_version":12}});
+        assert!(run(&prog,&paid).is_err());
+        prog.abilities[0].cost_schema = Some(json!({"additional_costs":[
+            {"kind":"sacrifice","count":1,"predicate":{"zones":["battlefield"],"types_any":["creature"]}}
+        ]}));
+        assert!(run(&prog,&paid).is_ok());
+        paid["colors"] = json!(["W","R"]);
+        assert!(run(&prog,&paid).is_err());
     }
 
     #[test]

@@ -392,8 +392,27 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
                     validate_paid_action(catalog, state, entry, ability, source_damage)?;
                     r_body.len()
                 } else {
-                    let instructions =
-                        crate::game::actions::validate_stack_declaration(catalog, entry, ability)?;
+                    if ability.target_groups.iter().any(|group|
+                        group.count == crate::game::artifacts::action_targets::TargetCount::OpponentsAttackedThisTurn)
+                    {
+                        let receipt = entry.trigger_occurrence.ok_or_else(||
+                            invalid_state("attack-history targets have no triggering receipt"))?;
+                        let limit = events::attack_target_limit(state, object.controller, receipt.cause)?;
+                        if object.targets.len() > usize::from(limit) {
+                            return Err(invalid_state("saved targets exceed distinct attacked opponents"));
+                        }
+                    }
+                    use crate::game::artifacts::action_targets::TargetCount;
+                    let instructions = if let [group] = ability.target_groups.as_slice()
+                        && group.count == TargetCount::UpToSourceVerse
+                    {
+                        let maximum = effects::paid_verse_limit(state, entry)?;
+                        let mut bound = ability.clone();
+                        bound.target_groups[0].count = TargetCount::Range { minimum: 0, maximum };
+                        crate::game::actions::validate_stack_declaration(catalog, entry, &bound)?
+                    } else {
+                        crate::game::actions::validate_stack_declaration(catalog, entry, ability)?
+                    };
                     let parts = crate::game::actions::bound_mode_parts_for_entry(ability, entry)?;
                     let source_damage = parts
                         .iter()
@@ -420,6 +439,19 @@ fn expected_source_cost(
     use crate::game::events::PaidDepartureKind;
 
     match &ability.kind {
+        AbilityKind::Activated { activation }
+            if activation.requirements.source_payment
+                == Some(crate::game::artifacts::activation_requirements::ActivationSourcePayment::ReturnToOwnerHand) =>
+        {
+            if activation.access != ActivationAccess::BattlefieldController
+                || activation.cost.discard_source
+                || activation.cost.exile_source
+                || activation.cost.sacrifice_source
+            {
+                return Err(invalid_state("Invalid source return payment"));
+            }
+            Ok(Some((Zone::Battlefield, PaidDepartureKind::ReturnToOwnerHand)))
+        }
         AbilityKind::Activated { activation } if activation.cost.discard_source => {
             if activation.access != ActivationAccess::HandOwner
                 || activation.cost.exile_source
@@ -459,6 +491,79 @@ fn expected_source_cost(
     }
 }
 
+/// The closed exert price commits a single PermanentExerted occurrence after
+/// all other payments. Only discoveries caused by that occurrence can intervene
+/// before the activated ability announcement. Never reuse an earlier exertion.
+fn has_exert_payment(
+    journal: &[events::Event],
+    announcement: events::EventId,
+    source: crate::game::state::ObjectRef,
+    payer: SeatId,
+    ability: &str,
+) -> bool {
+    let end = journal.partition_point(|row| row.id < announcement);
+    let mut next = announcement;
+    let mut cause = None;
+    for row in journal[..end].iter().rev() {
+        if row.id.0.checked_add(1) != Some(next.0) {
+            return false;
+        }
+        match &row.kind {
+            events::EventKind::TriggerDiscovered { occurrence }
+                if row.cause == Some(occurrence.cause)
+                    && cause.is_none_or(|id| id == occurrence.cause) =>
+            {
+                cause = row.cause;
+                next = row.id;
+            }
+            events::EventKind::PermanentExerted { permanent, controller, linked_program } => {
+                return row.cause.is_none()
+                    && cause.is_none_or(|id| id == row.id)
+                    && *permanent == source
+                    && *controller == payer
+                    && linked_program == ability;
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The activated action already authenticates the ability, source and seat.
+/// A placement can pay only the immediately following announcement, allowing
+/// only triggers discovered from this very placement between the two.
+fn has_source_counter_placement(
+    journal: &[events::Event],
+    announcement: events::EventId,
+    source: crate::game::state::ObjectRef,
+    payer: SeatId,
+) -> bool {
+    let end = journal.partition_point(|row| row.id < announcement);
+    let mut next = announcement;
+    let mut cause = None;
+    for row in journal[..end].iter().rev() {
+        if row.id.0.checked_add(1) != Some(next.0) {
+            return false;
+        }
+        match &row.kind {
+            events::EventKind::TriggerDiscovered { occurrence }
+                if row.cause == Some(occurrence.cause)
+                    && cause.is_none_or(|id| id == occurrence.cause) =>
+            {
+                cause = row.cause;
+                next = row.id;
+            }
+            events::EventKind::CounterPlaced { subject, counter, amount: 1, actor: Some(actor), .. } => {
+                return row.cause.is_none()
+                    && cause.is_none_or(|id| id == row.id)
+                    && *subject == source && *actor == payer && counter == "-1/-1";
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 fn validate_paid_action(
     catalog: &Catalog,
     state: &State,
@@ -477,7 +582,7 @@ fn validate_paid_action(
         .action_announcement
         .map(|event| {
             events::event_at(state, event)
-                .filter(|row| placement::action_matches(entry, &row.kind))
+                .filter(|row| placement::restored_action_matches(catalog, state, entry, &row.kind))
                 .ok_or_else(|| invalid_state("Stack action lost its committed announcement"))
         })
         .transpose()?;
@@ -514,6 +619,22 @@ fn validate_paid_action(
         }
         return Ok(());
     };
+    let printed_ability = ability;
+    let priced = if matches!(paid.declaration.cast_method, CastMethod::WebSlinging | CastMethod::GraveyardDiscard) {
+        let definition = catalog.card(&entry.object.program.card)
+            .ok_or_else(|| invalid_state("Missing paid spell definition"))?;
+        Some(crate::game::artifacts::cast_permissions::priced_spell(
+            definition, ability, paid.declaration.cast_method,
+        )?)
+    } else {
+        None
+    };
+    let ability = priced.as_deref().unwrap_or(ability);
+    if let Some(recipient) = paid.declaration.gift_recipient
+        && (recipient == paid.payer || state.player(recipient).is_err() || entry.object.kind != StackKind::Spell)
+    {
+        return Err(invalid_state("restored gift promise does not name an opponent of the spell's payer"));
+    }
     paid.validate_for(ability.costs.as_ref())?;
     let source = entry
         .object
@@ -527,6 +648,41 @@ fn validate_paid_action(
     };
     let action = announcement
         .ok_or_else(|| invalid_state("Paid action is missing its committed announcement"))?;
+    if paid.declaration.alternative_option.is_some()
+        && (!matches!(ability.kind, AbilityKind::Spell)
+            || paid.declaration.cast_method != CastMethod::Printed
+            || ability.costs.as_ref().and_then(crate::game::actions::supported_sacrifice_or_mana).is_none()
+            || !matches!(action.kind, EventKind::SpellCast { origin: Zone::Hand, .. }))
+    {
+        return Err(invalid_state("Alternative cost lacks an admitted hand-cast spell declaration"));
+    }
+    if let AbilityKind::Activated { activation } = &ability.kind
+        && activation.requirements.source_payment == Some(
+            crate::game::artifacts::activation_requirements::ActivationSourcePayment::Exert,
+        )
+        && !has_exert_payment(events::journal(state), action.id, source, paid.payer, &ability.id)
+    {
+        return Err(invalid_state("Activated ability lacks its exact exert payment"));
+    }
+    if let AbilityKind::Activated { activation } = &ability.kind {
+        if !matches!(&action.kind, EventKind::AbilityActivated { payer_cost, .. }
+            if *payer_cost == paid.declaration.payer_cost)
+        {
+            return Err(invalid_state("activation payment witness changed"));
+        }
+        events::validate_payer_cost(state, action, activation.requirements.source_payment)?;
+    } else if paid.declaration.payer_cost.is_some() {
+        return Err(invalid_state("activation payment witness on non-activation"));
+    }
+    if let AbilityKind::Activated { activation } = &ability.kind
+        && activation.requirements.source_payment == Some(
+            crate::game::artifacts::activation_requirements::ActivationSourcePayment::PlaceMinusOneMinusOne,
+        )
+        && (paid.source_payment.is_some()
+            || !has_source_counter_placement(events::journal(state), action.id, source, paid.payer))
+    {
+        return Err(invalid_state("Activation lacks the exact source counter placement payment"));
+    }
     let (spent, spent_sources) = match &action.kind {
         EventKind::SpellCast {
             spent,
@@ -546,8 +702,13 @@ fn validate_paid_action(
                     "Cast announcement differs from its paid repeatable addon declaration",
                 ));
             }
+            if ability.costs.as_ref().is_some_and(|spec| spec.random_discard == 1) {
+                events::departures::validate_random_spell_discard(
+                    state, source, paid.payer, &paid.ability, action.id,
+                )?;
+            }
             crate::game::actions::validate_cast_method_receipt(
-                state, catalog, entry, ability, *origin,
+                state, catalog, entry, printed_ability, *origin,
             )?;
             (spent, spent_sources)
         }
@@ -572,7 +733,23 @@ fn validate_paid_action(
             "Stack payment differs from its announce binding",
         ));
     }
+    let authored_loyalty_x = ability.costs.as_ref().is_some_and(|price| price.loyalty_x);
+    if let EventKind::AbilityActivated { loyalty_x, .. } = &action.kind
+        && (*loyalty_x != paid.declaration.announced_x.filter(|_| authored_loyalty_x)
+            || loyalty_x.is_some() != authored_loyalty_x)
+    {
+        return Err(invalid_state("Loyalty X differs from its committed announcement"));
+    }
     let counter_cost = match &ability.kind {
+        AbilityKind::Activated { activation } if ability.costs.as_ref().is_some_and(|c| c.loyalty_x) => {
+            let amount = paid.declaration.announced_x.ok_or_else(|| invalid_state("Missing announced loyalty"))?;
+            if activation.cost.loyalty_delta != Some(0) || activation.requirements.source_counter.is_some() {
+                return Err(invalid_state("Inconsistent loyalty price"));
+            }
+            (amount > 0).then_some(crate::game::artifacts::activation_requirements::SourceCounterCost {
+                counter: crate::game::artifacts::CounterKind::Loyalty, amount, any_kind: false,
+            })
+        }
         AbilityKind::Activated { activation } => activation.requirements.source_counter,
         _ => None,
     };
@@ -608,11 +785,32 @@ fn validate_paid_action(
                 "Paid object departure must precede announcement",
             ));
         }
-        let receipt = match ability
-            .costs
-            .as_ref()
-            .and_then(|cost| cost.object(choice.slot))
-        {
+        let authored = ability.costs.as_ref().and_then(|cost| cost.object(choice.slot));
+        let resolved = if matches!(authored, Some(ObjectCost::Alternative { .. })) {
+            let (object, _) = ability.costs.as_ref()
+                .and_then(crate::game::actions::supported_sacrifice_or_mana)
+                .ok_or_else(|| invalid_state("Unrecognized alternative sacrifice receipt"))?;
+            if paid.declaration.alternative_option != Some(0) {
+                return Err(invalid_state("Mana alternative cannot have paid object receipts"));
+            }
+            Some(object)
+        } else {
+            authored
+        };
+        let receipt = match resolved {
+            None if ability.costs.as_ref().and_then(|cost| cost.squad_discard_slot()) == Some(choice.slot) => {
+                let receipt = events::paid_selected_departure(
+                    state, choice.object, choice.departure_event, paid.payer, &paid.ability,
+                    choice.slot, choice.occurrence, PaidDepartureKind::Discard,
+                )?;
+                if choice.tap_paid || choice.object.id == paid.announced_source.id
+                    || receipt.before.origin != Zone::Hand || receipt.before.owner != paid.payer
+                    || receipt.before.discard_actor != Some(paid.payer)
+                {
+                    return Err(invalid_state("squad discard receipt differs from its original hand occurrence"));
+                }
+                receipt
+            }
             Some(ObjectCost::Discard) => {
                 if choice.tap_paid {
                     return Err(invalid_state(
@@ -682,10 +880,10 @@ fn validate_paid_action(
                     }
                 }
             }
-            Some(ObjectCost::Blight { amount, .. }) => {
+            Some(ObjectCost::Blight { amount, .. } | ObjectCost::CounterPlacement { amount, .. }) => {
                 if choice.tap_paid {
                     return Err(invalid_state(
-                        "Blight cost receipt must not be marked tap-paid",
+                        "Counter cost receipt must not be marked tap-paid",
                     ));
                 }
                 match events::event_at(state, choice.departure_event).map(|row| &row.kind) {
@@ -694,6 +892,7 @@ fn validate_paid_action(
                         counter,
                         amount: placed,
                         actor,
+                        was_creature: _,
                     }) if *subject == choice.object
                         && *actor == Some(paid.payer)
                         && counter == "-1/-1"
@@ -703,7 +902,7 @@ fn validate_paid_action(
                     }
                     _ => {
                         return Err(invalid_state(
-                            "Blight cost receipt does not match its committed counter placement",
+                            "Counter cost receipt does not match its committed counter placement",
                         ));
                     }
                 }
@@ -762,6 +961,13 @@ fn validate_paid_action(
                     choice.occurrence,
                     kind,
                 )?;
+                if let Some(history) = term.predicate.as_ref().and_then(|p| p.damage_history)
+                    && !crate::game::actions::matches_damage_history_before(
+                        state, choice.object, paid.payer, history, Some(choice.departure_event),
+                    )
+                {
+                    return Err(invalid_state("Selected payment lacks its prior damage history"));
+                }
                 if receipt.before.origin != term.access.zone() {
                     return Err(invalid_state(
                         "Selected cost departure originated outside its authored payer zone",
@@ -866,6 +1072,52 @@ fn validate_paid_action(
                 "Paid selection changed its original source facts",
             ));
         }
+    }
+    let waterbend = match &ability.kind {
+        AbilityKind::Activated { activation } => activation.requirements.waterbend
+            .map(|bound| (bound, activation.cost.tap_source)),
+        _ => None,
+    };
+    let announced_waterbend = match &action.kind {
+        EventKind::AbilityActivated { waterbend, .. } => waterbend.as_ref(),
+        _ => None,
+    };
+    if announced_waterbend != paid.declaration.waterbend.as_ref() {
+        return Err(invalid_state("Waterbend receipt differs from the announced price or tap events"));
+    }
+    match (waterbend, &paid.declaration.waterbend) {
+        (None, None) => {}
+        (Some((bound, reserve_source)), Some(price)) => {
+            let spent: u64 = paid.mana_spent.into_iter().map(u64::from).sum();
+            if catalog.schema_version() < 6
+                || price.taps.len() > usize::from(bound)
+                || spent + price.taps.len() as u64 != u64::from(price.adjusted_generic)
+            {
+                return Err(invalid_state("Waterbend payment does not cover the locked price"));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            let mut previous = None;
+            for (occurrence, &(object, event)) in price.taps.iter().enumerate() {
+                if !seen.insert(object.id) || (reserve_source && object == paid.announced_source)
+                    || event >= action.id || previous.is_some_and(|earlier| earlier >= event)
+                {
+                    return Err(invalid_state("Invalid Waterbend payment order or subject"));
+                }
+                previous = Some(event);
+                events::validate_selected_tap_payment(
+                    state, event, object, paid.payer, &paid.ability, CostSlotId::WATERBEND, occurrence as u16,
+                )?;
+                use crate::game::artifacts::CardType;
+                if !matches!(
+                    events::event_at(state, event).map(|record| &record.kind),
+                    Some(EventKind::TapChanged { before, .. })
+                        if before.has_type(CardType::Artifact) || before.has_type(CardType::Creature)
+                ) {
+                    return Err(invalid_state("Waterbend tap lacks eligible prior characteristics"));
+                }
+            }
+        }
+        _ => return Err(invalid_state("Waterbend price and paid declaration disagree")),
     }
     if !paid.declaration.conspire_paid.is_empty() {
         if catalog.schema_version() < 6 {
@@ -1103,6 +1355,82 @@ mod tests {
                 .expect("hand owner exile_source should be accepted"),
             Some((Zone::Hand, PaidDepartureKind::Exile)),
         );
+    }
+
+    #[test]
+    fn source_counter_placement_receipt_rejects_stale_wrong_and_missing_payments() {
+        use crate::game::events::{Event, EventId, EventKind};
+        use crate::game::state::{ObjectId, ObjectRef, SeatId};
+
+        let source = ObjectRef { id: ObjectId(34), incarnation: 2 };
+        let row = Event {
+            id: EventId(41), cause: None,
+            kind: EventKind::CounterPlaced {
+                subject: source, counter: "-1/-1".into(), amount: 1, actor: Some(SeatId(0)), was_creature: Some(true),
+            },
+        };
+        let accepts = |event: &Event, object, actor, id| {
+            super::has_source_counter_placement(std::slice::from_ref(event), EventId(id), object, SeatId(actor))
+        };
+        assert!(accepts(&row, source, 0, 42));
+        assert!(!accepts(&row, source, 0, 43));
+        assert!(!accepts(&row, source, 1, 42));
+        assert!(!accepts(&row, ObjectRef { incarnation: 3, ..source }, 0, 42));
+        for (counter, amount, actor) in [
+            ("+1/+1", 1, Some(SeatId(0))), ("-1/-1", 2, Some(SeatId(0))), ("-1/-1", 1, None),
+        ] {
+            let mut bad = row.clone();
+            bad.kind = EventKind::CounterPlaced { subject: source, counter: counter.into(), amount, actor, was_creature: Some(true) };
+            assert!(!accepts(&bad, source, 0, 42));
+        }
+        assert!(!super::has_source_counter_placement(&[], EventId(42), source, SeatId(0)));
+    }
+
+    #[test]
+    fn exert_receipt_binds_payer_incarnation_and_announcement() {
+        use crate::game::events::{Event, EventId, EventKind};
+        use crate::game::state::{ObjectId, ObjectRef, SeatId};
+
+        let source = ObjectRef { id: ObjectId(34), incarnation: 2 };
+        let event = Event {
+            id: EventId(41),
+            cause: None,
+            kind: EventKind::PermanentExerted {
+                permanent: source,
+                controller: SeatId(0),
+                linked_program: "card:activate:a".into(),
+            },
+        };
+        let journal = [event];
+        let valid = |id, object, seat, program| {
+            super::has_exert_payment(&journal, EventId(id), object, SeatId(seat), program)
+        };
+        assert!(valid(42, source, 0, "card:activate:a"));
+        assert!(!valid(41, source, 0, "card:activate:a"));
+        assert!(!valid(43, source, 0, "card:activate:a"));
+        assert!(!valid(42, source, 1, "card:activate:a"));
+        assert!(!valid(42, source, 0, "card:activate:b"));
+        let later = ObjectRef { incarnation: 3, ..source };
+        assert!(!valid(42, later, 0, "card:activate:a"));
+        assert!(!super::has_exert_payment(&[], EventId(42), source, SeatId(0), "card:activate:a"));
+    }
+
+    #[test]
+    fn source_return_receipt_requires_battlefield_origin() {
+        use crate::game::artifacts::activation_requirements::ActivationSourcePayment;
+        let mut ab = exile_source_ability(ActivationAccess::BattlefieldController);
+        if let AbilityKind::Activated { activation } = &mut ab.kind {
+            activation.requirements.source_payment = Some(ActivationSourcePayment::ReturnToOwnerHand);
+        }
+        assert!(expected_source_cost(&ab).is_err());
+        if let AbilityKind::Activated { activation } = &mut ab.kind {
+            activation.cost.exile_source = false;
+        }
+        assert_eq!(expected_source_cost(&ab).unwrap(), Some((Zone::Battlefield, crate::game::events::PaidDepartureKind::ReturnToOwnerHand)));
+        if let AbilityKind::Activated { activation } = &mut ab.kind {
+            activation.access = ActivationAccess::OwnGraveyard;
+        }
+        assert!(expected_source_cost(&ab).is_err());
     }
 
     #[test]

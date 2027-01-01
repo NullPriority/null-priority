@@ -1,5 +1,5 @@
 //! Execute `Operation::RemoveFromCombat` (CR 506.4) through
-//! `combat::remove_from_combat` and optional pre-removal untap via
+//! `combat::remove_from_combat` and ordered untap via
 //! `events::commit_ordinary_tap`.
 
 use super::{EffectProgress, bindings, completed, effect_error, invalid_state};
@@ -42,12 +42,19 @@ fn resolve_subject(
     }
 }
 
-pub(super) fn execute(
+#[cfg(test)]
+fn execute(state: &mut State, catalog: &Catalog, entry: &StackEntry,
+    subject: RemoveFromCombatSubject, untap_before: bool) -> Result<EffectProgress, Error> {
+    execute_ordered(state, catalog, entry, subject, untap_before, false)
+}
+
+pub(super) fn execute_ordered(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
     subject: RemoveFromCombatSubject,
     untap_before: bool,
+    untap_after: bool,
 ) -> Result<EffectProgress, Error> {
     let Some(object) = resolve_subject(state, entry, subject)? else {
         return Ok(completed(false));
@@ -83,6 +90,11 @@ pub(super) fn execute(
     }
     changed |= combat::remove_from_combat(state, object)
         .map_err(|error| effect_error(entry, error))?;
+    if untap_after {
+        changed |= events::commit_ordinary_tap(
+            state, catalog, object, false, events::CommittedTapCause::Effect,
+        ).map_err(|error| effect_error(entry, error))?.is_some();
+    }
     Ok(completed(changed))
 }
 
@@ -325,6 +337,28 @@ mod tests {
         assert!(state.combat().is_blocking(blocker));
         assert!(state.object(attacker).unwrap().tapped);
         assert!(tap_events(&state).is_empty());
+    }
+
+    #[test]
+    fn remove_then_untap_keeps_the_original_subject() {
+        let catalog = catalog();
+        let mut state = state_with_players(&catalog,vec![
+            fixture_card(ATTACKER_SEAT,ATTACKER_SEAT,false),
+            fixture_card(DEFENDER_SEAT,DEFENDER_SEAT,false),
+        ]);
+        let attacker = battlefield_refs(&state,ATTACKER_SEAT)[0];
+        let blocker = battlefield_refs(&state,DEFENDER_SEAT)[0];
+        setup_attack_and_block(&catalog,&mut state,attacker,blocker);
+        state.set_tapped(attacker,true).unwrap();
+        let frame = entry(ATTACKER_SEAT,None,vec![Target::Object{object:attacker}],TriggerContext::None);
+        let run = |state: &mut State| execute_ordered(state,&catalog,&frame,
+            RemoveFromCombatSubject::Target { slot:0 },false,true).unwrap();
+        assert_completed(run(&mut state),true);
+        assert!(!state.combat().is_attacking(attacker));
+        assert!(!state.object(attacker).unwrap().tapped);
+        state.set_tapped(attacker,true).unwrap();
+        assert_completed(run(&mut state),false);
+        assert!(state.object(attacker).unwrap().tapped);
     }
 
     #[test]

@@ -2421,9 +2421,31 @@ pub fn validate_mutate_trigger(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
 ) -> LoweringResult<()> {
-    if ctx.record.layout != "mutate" {
+    // CR 702.140: the permanent being mutated need not have its own
+    // mutate cost. Only the separate cast-permission owner accepts that cost.
+    let ordinary_observer = ctx.schema_version >= 6 && ctx.record.layout == "normal"
+        && crate::lowering::input::parse_type_line(&ctx.record.type_line).1.iter().any(|ty| ty == "creature")
+        && ability.event == EVENT_MUTATED_SELF && ability.handlers.is_empty()
+        && ability.cost_schema.is_none() && ability.destination.is_none() && ability.modes.is_empty()
+        && ability.trigger_limit.is_none() && ability.has_coverage("current_ability_fragment_required")
+        && ability.has_coverage("trigger-event-normalized-public-action")
+        && ability.has_capability("trigger.event.normalized_public_action")
+        && ability.has_capability("trigger.placement.apnap")
+        && matches!(ability.effects.as_slice(), [effect] if
+            (ability.target_schema.is_none() && ability.has_capability("counter.producer.fixed_event_trigger")
+                && effect == &serde_json::json!({"op":"place_counters","source":"$source",
+                    "card":"$source.zone_object","counter":"+1/+1","amount":1}))
+            || (ability.has_capability("trigger.effect.fixed_event")
+                && ability.has_capability("target.revalidate_resolution")
+                && ability.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn")
+                && ability.target_schema.as_ref() == Some(&serde_json::json!({
+                    "categories":["permanent"],"controller_relation":"opponent","count":1,
+                    "types_any":["creature"],"zones":["battlefield"]}))
+                && effect == &serde_json::json!({"op":"modify_stats_until_end_of_turn","card":"$target.0",
+                    "power":-2,"toughness":-2})));
+    if ctx.record.layout != "mutate" && !ordinary_observer {
         return Err(LoweringError::native(
-            "permanent.mutated.self trigger requires mutate layout",
+            "permanent.mutated.self trigger requires a mutate layout or a closed creature observer",
         ));
     }
     if ability.active_zone != "battlefield" {

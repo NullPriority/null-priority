@@ -768,6 +768,69 @@ pub enum TurnSkipScope {
     AllOfThisTurn,
 }
 
+/// A conditional counter either replaces its successful destination or
+/// schedules exactly one authenticated child after the payer answers.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "when", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CounterPaymentResult {
+    Exile,
+    Always { effect: Box<Operation> },
+    Paid { effect: Box<Operation> },
+}
+
+impl CounterPaymentResult {
+    pub(crate) fn effect(&self) -> Option<&Operation> {
+        match self {
+            Self::Exile => None,
+            Self::Always { effect } | Self::Paid { effect } => Some(effect.as_ref()),
+        }
+    }
+
+    fn validate(&self, amount: &AmountExpr) -> Result<(), Error> {
+        use super::private_selection::{ApnapAction, ApnapZone};
+        let fixed = matches!(amount, AmountExpr::Fixed(1..=65535));
+        let announced = matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX));
+        let supported = match self {
+            Self::Exile => fixed || announced,
+            Self::Paid { effect } => fixed && matches!(effect.as_ref(),
+                Operation::Library { instruction: LibraryInstruction::Surveil { count: 2 } }
+                | Operation::CreateToken { count: 1, recipient: None, tapped: false,
+                    attacking: false, cleanup: None, .. }),
+            Self::Always { effect } => match effect.as_ref() {
+                Operation::DamageToAmount { amount: child, recipient: RecipientRef::TargetController { slot: 0 } }
+                | Operation::GainLifeAmount { amount: child, recipient: RecipientRef::Controller } =>
+                    announced && child == amount,
+                Operation::ChooseCardsApnap { selection } => fixed
+                    && selection.players == RecipientRef::TargetController { slot: 0 }
+                    && selection.zone == ApnapZone::Hand && selection.hidden
+                    && selection.action == ApnapAction::Discard && selection.count == 1
+                    && selection.count_expr.is_none() && selection.minimum.is_none()
+                    && selection.alternative_discard.is_none()
+                    && selection.predicate == ObjectPredicate {
+                        zones: vec![Zone::Hand], ..ObjectPredicate::default()
+                    },
+                _ => false,
+            },
+        };
+        if !supported {
+            return Err(invalid_artifact("conditional counter has an unsupported payment result"));
+        }
+        if let Some(effect) = self.effect() {
+            effect.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// A condition read from the targeted spell immediately before attempting to counter it.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CounterSpellGuard {
+    JacePlaneswalker,
+    LegendaryCreature,
+    ManaValueAtMostThree,
+}
+
 /// Replacement destination for a countered physical spell card (CR 701.5a).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -826,6 +889,56 @@ pub enum MultiplyStatsTarget {
     },
 }
 
+/// Resolution-time use of a single creature entry, including signed power.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntrantPowerEffect {
+    OpponentLosesStatDifference,
+    CounterOnEntrantIfLessOtherwiseSource,
+    CountersEqualPower,
+}
+
+/// Target domains created only after the exact death arrival is exiled.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeathExileResult {
+    ReturnOwnCreature,
+    ExileCreaturePerOpponent,
+}
+
+impl DeathExileResult {
+    pub(crate) fn trigger(self) -> Operation {
+        use super::action_targets::{TargetCount, TargetGroupId};
+        use super::object_predicate::ControllerRelation;
+        let (targets, target_groups, effect) = match self {
+            Self::ReturnOwnCreature => (
+                vec![TargetRequirement::OwnGraveyard {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard], types_any: vec![CardType::Creature],
+                        ..Default::default()
+                    },
+                    maximum_mana_value: None,
+                }],
+                Vec::new(), Operation::ReturnToHand { target: 0 },
+            ),
+            Self::ExileCreaturePerOpponent => {
+                let mut group = TargetGroup::new(TargetGroupId(0),
+                    TargetRequirement::Object { predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield], controller: ControllerRelation::Opponent,
+                        types_any: vec![CardType::Creature], ..Default::default()
+                    }},
+                    TargetCount::AnyNumber { minimum: 0 });
+                group.distinct_controllers = true;
+                (Vec::new(), vec![group], Operation::ExileDistinctControllerTargets)
+            }
+        };
+        Operation::ReflexiveTrigger {
+            controller: RecipientRef::Controller, target_schema_present: true, targets,
+            target_groups, body: vec![effect], paid_x_binding: false, mechanic_ids: vec![],
+        }
+    }
+}
+
 /// Binding for an event-carried object that receives counters from `AddEventObjectCounters`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -856,6 +969,8 @@ pub enum TargetLibraryInspectionMode {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HandInspectionAction {
+    DiscardUpToVerse,
+    ExileLinked { lifetime: ExileLinkLifetime },
     Observe,
     Discard,
     DiscardAll,
@@ -881,6 +996,7 @@ pub enum HandChooser {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OptionalPaymentCost {
+    DiscardOneAtRandom,
     Discard {
         predicate: ObjectPredicate,
         amount: u16,
@@ -910,6 +1026,7 @@ pub enum OptionalPaymentCost {
         counter: CounterKind,
         amount: u16,
     },
+    PayHalfCurrentLifeRoundedUp,
     PayLife {
         amount: u16,
     },
@@ -935,7 +1052,7 @@ impl OptionalPaymentCost {
                 }
                 Ok(())
             }
-            Self::SacrificeSource => Ok(()),
+            Self::DiscardOneAtRandom | Self::SacrificeSource | Self::PayHalfCurrentLifeRoundedUp => Ok(()),
             Self::RemoveSourceCounter { amount, .. }
             | Self::PayLife { amount }
             | Self::PayEnergy { amount } => {
@@ -1217,7 +1334,9 @@ impl NextCastSpellScope {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DelayedScheduleTiming {
+    SameTurnNextAttack,
     NextAnyUpkeep,
+    NextOwnUpkeep,
     EndOfCombat,
     NextEndStep,
     SameTurnNextSpellCast {
@@ -1232,6 +1351,9 @@ pub enum DelayedScheduleTiming {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DelayedObjectBinding {
+    SourceDeathArrival,
+    PaidSacrificeArrival,
+    SmallOwnedDeathArrival,
     Source,
     EventBlockCounterpart,
     EventDamagedPermanent,
@@ -1243,6 +1365,9 @@ pub enum DelayedObjectBinding {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DelayedFixedObjectAction {
+    ReturnDeathArrivalToOwnerHand,
+    ReturnSacrificeArrivalToOwnerBattlefield,
+    ReturnWhileSourcePresent,
     Destroy { regeneration: RegenerationPolicy },
     Exile,
     Sacrifice,
@@ -1464,6 +1589,17 @@ pub enum SetLifeTotalValue {
 pub enum SourceLifeExchangeCharacteristic {
     Power,
     Toughness,
+}
+
+/// Each instruction reads the declared span of one creature clause.
+/// Optional groups never create phantom slots or shift the following clause.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreatureClauseAction {
+    PlacePlusOneCounters { amount: u32 },
+    GainControlUntilEndOfTurn,
+    Untap,
+    HasteUntilEndOfTurn,
 }
 
 /// Counter count mode for `Operation::AddCountersToTargets`.
@@ -1689,11 +1825,20 @@ pub enum AttackDestinationScope {
 #[serde(rename_all = "snake_case")]
 pub enum EventObjectRef {
     PermanentObject,
+    AttackingSource,
     DamagedPermanent,
     BlockCounterpart,
     DamageDealer,
     DamageDealerPermanent,
     EntryObject,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NextUncounterableScope {
+    Any,
+    Creature,
+    InstantOrSorcery,
 }
 
 /// Duration for a granted spell cost reduction or free-cast permission from
@@ -2168,6 +2313,9 @@ pub enum LinkedDeathCastPhase {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CastPermissionGrant {
+    ProhibitOpponentSpellsThisTurn,
+    ProhibitOpponentNoncreatureSpellsThisTurn,
+    ProhibitAllNoncreatureSpellsThisTurn,
     /// Controller may cast/play matching cards as though they had flash.
     TemporaryTiming {
         scope: TemporaryCastTimingScope,
@@ -2176,6 +2324,10 @@ pub enum CastPermissionGrant {
     },
     /// Controller may cast one creature spell from their own graveyard this turn.
     OneOwnedGraveyardCreature,
+    /// Dynamic permission for the controller's graveyard paired with an exile replacement.
+    OwnedGraveyardTurnWithExile,
+    /// Only legendary card incarnations present at resolution receive this permission.
+    CurrentOwnedLegendaryGraveyardCards,
     /// Controller may cast the targeted owned graveyard card this turn (timing rules apply).
     OwnedGraveyardCard {
         target: u8,
@@ -2206,7 +2358,13 @@ impl CastPermissionGrant {
                 }
                 Ok(())
             }
-            Self::OneOwnedGraveyardCreature | Self::LibraryTopLifePlayTurn => Ok(()),
+            Self::ProhibitOpponentSpellsThisTurn
+            | Self::ProhibitOpponentNoncreatureSpellsThisTurn
+            | Self::ProhibitAllNoncreatureSpellsThisTurn
+            | Self::OneOwnedGraveyardCreature
+            | Self::OwnedGraveyardTurnWithExile
+            | Self::CurrentOwnedLegendaryGraveyardCards
+            | Self::LibraryTopLifePlayTurn => Ok(()),
             Self::OwnedGraveyardCard { types_any, .. } => {
                 if types_any.is_empty() {
                     return Err(invalid_artifact(
@@ -2245,6 +2403,76 @@ impl CastPermissionGrant {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SweepManaValue {
+    ChargeCounters,
+    FuseCounters,
+    EqualPaidX,
+    AtMostPaidX,
+    CastSpell,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachedDestructionScope {
+    EquipmentOnCreature,
+    AurasOnLand,
+    AurasEquipmentOnCreature,
+    FlyingCreatureAndEquipment,
+    CreaturesAndAttached,
+}
+
+impl AttachedDestructionScope {
+    pub fn accepts_targets(self, targets: &[TargetRequirement]) -> bool {
+        if self == Self::CreaturesAndAttached {
+            return targets.is_empty();
+        }
+        match targets {
+            [TargetRequirement::Creature] => matches!(self,
+                Self::EquipmentOnCreature | Self::AurasEquipmentOnCreature),
+            [TargetRequirement::Object { predicate }] if predicate.zones == [Zone::Battlefield] => {
+                let host = if self == Self::AurasOnLand { CardType::Land } else { CardType::Creature };
+                (predicate.types_all.contains(&host) || predicate.types_any == [host])
+                    && (self != Self::FlyingCreatureAndEquipment
+                        || predicate.keywords_all.contains(&Keyword::Flying))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The player relation is resolved once, immediately before selecting creatures.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoadCreatureScope {
+    Opponents,
+    TargetPlayer,
+    CombatDamageRecipient,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CounterSetFollowup {
+    Vigilance,
+    Untap,
+    Trample,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttackerCount {
+    OtherControlledCreatures,
+    OtherAttackersSharingCreatureType,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenPlayerMeasure {
+    TotalRadCounters,
+    OpponentsWithLessLife,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
@@ -2259,12 +2487,15 @@ pub enum Operation {
     CounterUnlessPaidAmount {
         target: u8,
         amount: AmountExpr,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<CounterPaymentResult>,
     },
     UntapTarget {
         target: u8,
     },
     UntapSource,
     AdditionalLandPlay,
+    ControllerHexproofUntilEndOfTurn,
     /// Grant a turn- or next-turn-scoped cast/play permission (schema v6+).
     GrantCastPermission {
         grant: CastPermissionGrant,
@@ -2277,6 +2508,8 @@ pub enum Operation {
         selection: PublicZoneSelection,
         followup: PublicZoneFollowup,
     },
+    /// Only this damage event ignores prevention, not the entire source.
+    UnpreventableDamage { amount: u32, target: u8 },
     Damage {
         amount: u32,
         target: u8,
@@ -2291,8 +2524,15 @@ pub enum Operation {
         amount: u32,
         recipient: RecipientRef,
     },
+    DrawForAmount {
+        amount: AmountExpr,
+        target: u8,
+    },
     GainLife {
         amount: u32,
+    },
+    ReturnSpellToHand {
+        or_creature: bool,
     },
     ReturnToHand {
         target: u8,
@@ -2323,7 +2563,12 @@ pub enum Operation {
         entry_counter: Option<EntryCounterOperand>,
     },
     ReanimateSourceTapped,
+    /// Return the exact public graveyard/exile arrival of the triggering
+    /// departure under the ability controller's control.
+    ReanimateDepartedPermanent,
     ReanimateSourceUntapped,
+    /// Return the source after a counterless death, tapped with two stun counters.
+    ReturnCounterlessDeathTapped,
     UnearthSource,
     ReturnLinkedExiled {
         lifetime: ExileLinkLifetime,
@@ -2342,12 +2587,28 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<u8>,
     },
+    GrantZoneObjectKeyword { target: u8, keyword: Keyword },
+    ProhibitRegenerationThisTurn { target: u8 },
     MadnessCastChoice {
         mana: ManaCost,
+    },
+    DestroyAttachedSet {
+        scope: AttachedDestructionScope,
+    },
+    DestroyByManaValue {
+        predicate: ObjectPredicate,
+        bound: SweepManaValue,
     },
     TapTarget {
         target: u8,
     },
+    /// Use the same legal target set to untap and then grant fixed stats through end of turn.
+    UntapAndModifyAnnouncedCreatures { power: i32, toughness: i32 },
+    /// Tap the still-legal members of the sole announced battlefield group.
+    SetAnnouncedTargetsTapped { tapped: bool },
+    ApplyCreatureClause { group: u16, action: CreatureClauseAction },
+    /// Each still-legal member of one own-graveyard group, including X = 0.
+    ReturnAnnouncedGraveyardTargetsToHand,
     Regenerate {
         target: u8,
     },
@@ -2382,6 +2643,7 @@ pub enum Operation {
     Renown {
         amount: u32,
     },
+    SpellAscend,
     BecomeSaddled,
     AddCountersAmount {
         target: u8,
@@ -2392,6 +2654,7 @@ pub enum Operation {
         kind: CounterKind,
         amount: AmountExpr,
     },
+    EntrantPower { effect: EntrantPowerEffect },
     AddEventObjectCounters {
         binding: EventCounterBinding,
         kind: CounterKind,
@@ -2409,8 +2672,19 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cleanup: Option<TokenCleanup>,
     },
+    CreateTokenWithTemporaryHaste {
+        token: CardId,
+        count: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cleanup: Option<TokenCleanup>,
+    },
     CreateTokenAttackThisCombat {
         token: CardId,
+    },
+    CreateAttachedArmorToken { token: CardId, target: u8 },
+    CreateAttachedRoleToken {
+        token: CardId,
+        target: u8,
     },
     CreateTokenThenAttachSource {
         token: CardId,
@@ -2439,6 +2713,12 @@ pub enum Operation {
         keyword_duration: Option<TokenKeywordDuration>,
     },
     Explore,
+    RemoveChosenCounters { target: u8, up_to_three: bool },
+    RemoveAllTargetCounters {
+        target: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        counter: Option<CounterKind>,
+    },
     RemoveAllCounters {
         predicate: ObjectPredicate,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2482,10 +2762,22 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cleanup: Option<TokenCleanup>,
     },
+    DamageFromOccurrence {
+        amount: AmountExpr,
+        target: u8,
+    },
     DamageAmount {
         amount: AmountExpr,
         target: u8,
     },
+    /// Non-targeted damage to the opposing member of the sealed blocking pair.
+    AttackerDamageEachOpponent { amount: u32 },
+    RepeatCombatDamageToOtherOpponents,
+    DamageBlockCounterpart { amount: u32 },
+    /// Destroy both members of the blocker's committed pair in one event batch.
+    DestroySource,
+    GoadAttackTargets,
+    DestroyBlockingPair,
     DamageTo {
         amount: u32,
         recipient: RecipientRef,
@@ -2494,6 +2786,14 @@ pub enum Operation {
         amount: AmountExpr,
         recipient: RecipientRef,
     },
+    /// Evaluate a public battlefield count separately for each affected player.
+    DamageByPlayerCount {
+        predicate: ObjectPredicate,
+        multiplier: u32,
+        opponents_only: bool,
+    },
+    DamageOpponentsByArrivalCount,
+    ProhibitPreventionUntilEndOfTurn,
     DamageBatch {
         batch: DamageBatch,
     },
@@ -2530,6 +2830,9 @@ pub enum Operation {
     ChooseCardsApnap {
         selection: ApnapSelection,
     },
+    /// Exile two cards for play this turn, then create the ordered rewards
+    /// once per represented category (land first, nonland second).
+    ExileTopWithTypeRewards { rewards: Vec<Operation> },
     CommittedSacrifice {
         spec: super::private_selection::CommittedSacrificeSpec,
     },
@@ -2551,6 +2854,8 @@ pub enum Operation {
         count: u16,
         scope: TurnSkipScope,
     },
+    CounterAbilityAndDestroySource,
+    CounterSpellIfColor { target: u8, color: ManaColor },
     CounterStackTarget {
         target: u8,
         #[serde(default, skip_serializing_if = "CounterTargetDestination::is_default")]
@@ -2620,6 +2925,10 @@ pub enum Operation {
     ModifySelectionCharacteristics {
         predicate: ObjectPredicate,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_player: Option<u8>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        until_controller_next_turn: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         base_power: Option<i32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base_toughness: Option<i32>,
@@ -2640,6 +2949,13 @@ pub enum Operation {
     },
     ModifyTargetCharacteristics {
         target: u8,
+        #[serde(default, skip_serializing_if = "is_false")]
+        until_controller_next_turn: bool,
+        /// Evaluated once at resolution, before applying the type change.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        derived_base: Option<AmountExpr>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        persistent: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base_power: Option<i32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2684,11 +3000,22 @@ pub enum Operation {
         predicate: ObjectPredicate,
         modifier: Modifier,
     },
+    ModifyControllerCreaturesThenUntap {
+        power: i32,
+        toughness: i32,
+    },
     ModifyTargetBoundSelection {
         selector: TargetBoundSelection,
         modifier: Modifier,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         untap: bool,
+    },
+    ModifySelectionAsymmetric {
+        predicate: ObjectPredicate,
+        power: AmountExpr,
+        toughness: AmountExpr,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords: Vec<Keyword>,
     },
     ModifySelectionDynamic {
         predicate: ObjectPredicate,
@@ -2696,12 +3023,15 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keywords: Vec<Keyword>,
     },
+    SacrificeSourceUnlessCastWith { color: ManaColor },
     SacrificeSource,
     ReturnSourceToHand,
     ModifyBoundAttacker {
         modifier: Modifier,
     },
     ModifyBoundAttackerDynamic {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        per: Option<AttackerCount>,
         power: AmountExpr,
         toughness: AmountExpr,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2764,6 +3094,11 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "GraveyardTargetScope::is_own")]
         scope: GraveyardTargetScope,
     },
+    MoveEnchantedCreature {
+        destination: Zone,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<LibraryPosition>,
+    },
     MoveSourceToOwnerZone {
         destination: Zone,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2779,11 +3114,26 @@ pub enum Operation {
     Bolster {
         amount: u32,
     },
+    ChooseTurnMana { amount: AmountExpr },
+    /// Controller main phases, optional mana of one color per Island
+    /// controlled by the declared opponent, once per successful result.
+    OfferManaForOpponentsIslands,
+    BolsterArtifactTokenNames,
+    ChooseManaAmount {
+        amount: AmountExpr,
+        combination: bool,
+        colors: [bool; 5],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restriction: Option<ManaSpendRestriction>,
+    },
     ChooseMana {
         amount: u32,
         #[serde(default, skip_serializing_if = "is_false")]
         combination: bool,
         colors: [bool; 5],
+    },
+    DiscardRandomAmount {
+        amount: AmountExpr,
     },
     DiscardHands {
         players: RecipientRef,
@@ -2796,6 +3146,11 @@ pub enum Operation {
         #[serde(default)]
         draw_offset: u8,
     },
+    /// Simultaneously return each affected hand, shuffle, then draw each
+    /// player's own committed library arrivals in APNAP order.
+    ShuffleHandThenDraw { all_players: bool },
+    /// All players draw the same maximum committed whole-hand discard count.
+    DiscardHandsDrawGreatest,
     /// Whole-hand discard wheel (CR 701.8): discards each resolved live
     /// player's entire hand simultaneously, captures each player's actual
     /// committed discarded count, then draws `max(0, count + draw_offset)`
@@ -2819,6 +3174,8 @@ pub enum Operation {
         target: u8,
         steps: u8,
     },
+    /// Tap one creature, suppressing step untaps while the source stays controlled.
+    TapWhileSourceControlled { optional: bool },
     TapTargetWhileSourceRemainsTapped {
         target: u8,
     },
@@ -2832,6 +3189,7 @@ pub enum Operation {
     CumulativeUpkeep {
         cost_per_counter: ManaCost,
     },
+    UntapControlledCreaturesOnAttack,
     ScheduleDelayedTrigger {
         timing: DelayedScheduleTiming,
         ability_id: AbilityId,
@@ -2846,6 +3204,10 @@ pub enum Operation {
         action: DelayedFixedObjectAction,
     },
     CounterStackFollowup {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        follow_if_uncounterable: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        guard: Option<CounterSpellGuard>,
         target: u8,
         body: Vec<Operation>,
         #[serde(default, skip_serializing_if = "CounterTargetDestination::is_default")]
@@ -2856,11 +3218,26 @@ pub enum Operation {
         counter: PlayerCounterName,
         amount: u32,
     },
+    PlaceCountersOnTargetPlayerSet {
+        target: u8,
+        predicate: ObjectPredicate,
+        kind: CounterKind,
+        count: u32,
+    },
+    PlaceCountersThenFollowup { followup: CounterSetFollowup },
+    PlaceCounterGroup { include_source: bool, kind: CounterKind, count: u32 },
+    PlaceCounterGroups { placements: [(CounterKind, u32); 2] },
     PlaceCountersOnSet {
         predicate: ObjectPredicate,
         kind: CounterKind,
         count: u32,
     },
+    CounterOtherCreaturesByToughness,
+    CounterCreaturesThatAttacked,
+    DoubleEnchantedPlusCounters,
+    CounterEquippedCreatureBySubtype,
+    CounterEnchantedPermanentByEntryX,
+    CounterSourceByArrivalCount,
     DoubleCountersOnSet {
         predicate: ObjectPredicate,
         kind: CounterKind,
@@ -2876,6 +3253,7 @@ pub enum Operation {
         amount: AmountExpr,
     },
     Proliferate,
+    ProliferateThenPhaseOut,
     ChooseUntapLands {
         maximum: u32,
         controller_scope: UntapLandsControllerScope,
@@ -2891,6 +3269,7 @@ pub enum Operation {
         left: ExchangePermanentRef,
         right: ExchangePermanentRef,
     },
+    RestoreCreatureControlToOwners,
     /// CR 613.1b Layer 2 mass permanent control-changing effect (`gain_control_set`).
     GainControlSet {
         predicate: ObjectPredicate,
@@ -2919,6 +3298,17 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recipient: Option<RecipientRef>,
     },
+    ReanimateAfterMill,
+    BounceForPowerCounters,
+    ReanimateAttacking,
+    OfferLifeToCounterCast { half: bool },
+    DrawOpponentHandSurplus,
+    SpareBeforeDestruction { include_planeswalkers: bool },
+    CollectiveSourceDamage {
+        amount: u32,
+        opponents_only: bool,
+        result: Vec<Operation>,
+    },
     ChooseOption {
         player: RecipientRef,
         options: Vec<Vec<Operation>>,
@@ -2945,6 +3335,8 @@ pub enum Operation {
     /// CR 701.30 (Populate): choose a creature token you control and create a
     /// token copy of it.
     Populate,
+    /// Create a fixed token for the opponent selected as the spell was cast.
+    CreatePromisedToken { token: CardId },
     /// CR 701.35 (Investigate sequentially): investigate N separate times,
     /// creating a predefined Clue token and publishing a distinct
     /// `TokensCreated` + `ZoneChanged` event pair for each iteration.
@@ -2952,15 +3344,27 @@ pub enum Operation {
         clue_token: CardId,
         count: InvestigateCount,
     },
+    /// Second token instruction of an attached-player attack trigger.
+    CreateAttackingOpponentToken { token: CardId },
+    /// One fixed token per +1/+1 counter on the departing creature.
+    CreateTokensForDepartureCounters { token: CardId },
+    CreateTokensForPlayerTotals { token: CardId, measure: TokenPlayerMeasure },
     /// CR 707.10: copy a spell or activated/triggered ability on the stack.
+    ChangeSingleSpellTarget,
+    LoseLifeForTargetSpellManaValue,
     CopyStackItem {
         source: StackCopySource,
         #[serde(default, skip_serializing_if = "StackCopyTargetMode::is_default")]
         target_mode: StackCopyTargetMode,
     },
+    /// Phase the still-legal members of one announced group simultaneously.
+    PhaseOutTargets {},
     /// CR 702.26: phase out the targeted permanent.
     PhaseOutPermanent {
         target: u8,
+    },
+    GoadCreatures {
+        scope: GoadCreatureScope,
     },
     /// CR 701.38: goad the targeted creature permanent until the goader's next
     /// turn (or for the rest of the game when `rest_of_game` is true).
@@ -2981,6 +3385,14 @@ pub enum Operation {
     /// CR 701.34: manifest the top card of the controller's library face down
     /// as a 2/2 creature permanent.
     ManifestTop,
+    /// Place +1/+1 counters after the exact face-down arrival is committed.
+    ManifestTopWithCounters { amount: AmountExpr },
+    /// Attach the triggering Equipment to the chosen manifested creature.
+    ManifestDreadAttachSource,
+    ManifestTopTwo,
+    ManifestHand,
+    CloakTop,
+    CloakTopFiveChooseTwo,
     /// CR 701.58 (CR 701.40b): look at the top two cards of the controller's
     /// library privately, manifest one face down as a 2/2 creature permanent,
     /// and put the other into the owner's graveyard.
@@ -3003,6 +3415,10 @@ pub enum Operation {
         color: Option<ManaColor>,
         followup: ColoredHandFollowup,
     },
+    /// CR 122.8. Put the source's pre-departure counters on a controlled creature.
+    PlaceSourceDepartureCounters { target: u8, death_only: bool },
+    /// Place the declared positive shares of the sole counter division.
+    DistributeCounters { kind: CounterKind },
     /// CR 702.43a (Modular): optionally move the source's +1/+1 counters from
     /// its LKI departure snapshot onto the targeted artifact creature.
     OfferModularCounterTransfer {
@@ -3166,7 +3582,11 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "is_false")]
         transformed: bool,
     },
-    /// Apply `modifier` to 1 to 5 targeted permanents.
+    /// Restrict the surviving members of the preceding damage group this turn.
+    ProhibitDamageGroupBlocking,
+    SetTargetGroupColorUntilEndOfTurn {
+        color: ManaColor,
+    },
     ModifyTargets {
         targets: Vec<u8>,
         modifier: Modifier,
@@ -3226,6 +3646,8 @@ pub enum Operation {
     },
     /// Exile cards that died as part of the triggering event.
     ExileDeathArrivals,
+    ExileDeathForReflexive { result: DeathExileResult },
+    ExileDistinctControllerTargets,
     /// Exile the triggering death arrival(s) matching the subscribed subject
     /// if still in the graveyard with matching CR 400.7 incarnation; if at least
     /// one card is actually exiled, return the announced graveyard `target` to
@@ -3300,6 +3722,8 @@ pub enum Operation {
         scope: ObjectPredicate,
         followup: DestroyAllFollowup,
     },
+    /// Fixed Equipment slot 0 attaches to either this activation source or creature slot 1.
+    AttachTargetEquipment { to_source: bool },
     /// Attach the targeted permanent to the event entry object.
     AttachTargetToEntry {
         target: u8,
@@ -3364,6 +3788,8 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "is_false")]
         announced_target_count: bool,
     },
+    /// Each affected controller creates one fixed token per qualifying permanent.
+    DestroyForControllerTokens { token: CardId, destroyed_only: bool },
     /// Destroy targeted permanents, supporting dynamic announced target counts (X / any number).
     DestroyTargets {
         targets: Vec<u8>,
@@ -3395,6 +3821,7 @@ pub enum Operation {
         scope: TemporaryCopyScope,
         duration: Duration,
     },
+    GrantNextUncounterable { scope: NextUncounterableScope },
     /// Grant resolving-controller spell cost reductions or one-shot free-cast
     /// permissions (`grant_next_spell_cost_reduction`).
     GrantNextSpellCostReduction {
@@ -3417,6 +3844,8 @@ pub enum Operation {
     },
     /// Cause `recipient` (a player recipient) to win the game (CR 104.2b).
     WinGame { recipient: RecipientRef },
+    /// Only the unpaid branch of a controller's scheduled upkeep payment.
+    LoseOnUnpaidUpkeep,
     /// Set `recipient`'s life total to `value` (CR 119.5).
     SetLifeTotal {
         recipient: RecipientRef,
@@ -3460,11 +3889,14 @@ pub enum Operation {
     },
     /// CR 702.49a: put the revealed Ninjutsu source onto the battlefield tapped and attacking.
     NinjutsuEntry,
-    /// CR 506.4: remove a live combat participant from combat, optionally untapping it first.
+    BecomeBlocked { target: u8 },
+    /// CR 506.4: remove a live combat participant, honoring the authored untap order.
     RemoveFromCombat {
         subject: RemoveFromCombatSubject,
         #[serde(default, skip_serializing_if = "is_false")]
         untap_before: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        untap_after: bool,
     },
     /// Untargeted resolution-time graveyard card choice returning chosen card(s) to hand or battlefield.
     ChooseGraveyardCardToZone {
@@ -3600,6 +4032,7 @@ impl ChooseGraveyardReturnSpec {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PublicZoneSelection {
+    CurrentTurnGraveyard { scope: CurrentTurnGraveyardReturn },
     BattlefieldCreaturesToHand,
     OpponentsGraveyardsToExile,
     Filtered {
@@ -3693,10 +4126,21 @@ pub enum BoundedHandCastLimit {
     CommittedCastManaValue,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CurrentTurnGraveyardReturn {
+    OwnCardsToHand,
+    OwnCreaturesToHand,
+    AllCreaturesToBattlefield,
+}
+
 impl PublicZoneSelection {
     pub fn destination(&self) -> Zone {
         match self {
-            Self::BattlefieldCreaturesToHand => Zone::Hand,
+            Self::CurrentTurnGraveyard {
+                scope: CurrentTurnGraveyardReturn::AllCreaturesToBattlefield,
+            } => Zone::Battlefield,
+            Self::CurrentTurnGraveyard { .. } | Self::BattlefieldCreaturesToHand => Zone::Hand,
             Self::OpponentsGraveyardsToExile => Zone::Exile,
             Self::Filtered { destination, .. } | Self::SameName { destination, .. } => {
                 *destination
@@ -3706,7 +4150,8 @@ impl PublicZoneSelection {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::BattlefieldCreaturesToHand | Self::OpponentsGraveyardsToExile => Ok(()),
+            Self::CurrentTurnGraveyard { .. }
+            | Self::BattlefieldCreaturesToHand | Self::OpponentsGraveyardsToExile => Ok(()),
             Self::Filtered {
                 origin,
                 destination,
@@ -3865,14 +4310,123 @@ impl PublicZoneFollowup {
 }
 
 impl Operation {
+    pub fn controlled_tap_targets_match(
+        optional: bool,
+        targets: &[TargetRequirement],
+        groups: &[TargetGroup],
+    ) -> bool {
+        use super::action_targets::{TargetCount, TargetGroupId};
+        if optional {
+            let [group] = groups else { return false };
+            return targets.is_empty()
+                && matches!(group.count, TargetCount::UpTo(1) | TargetCount::Range {
+                    minimum: 0, maximum: 1,
+                })
+                && group == &TargetGroup::new(
+                    TargetGroupId(0), TargetRequirement::Creature, group.count,
+                );
+        }
+        let [TargetRequirement::Object { predicate }] = targets else { return false };
+        groups.is_empty()
+            && (predicate.colors_any.is_empty()
+                || (predicate.colors_any.len() == 2
+                    && predicate.colors_any.contains(&ManaColor::Red)
+                    && predicate.colors_any.contains(&ManaColor::Green)))
+            && *predicate == (ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: super::ControllerRelation::Opponent,
+                types_any: vec![CardType::Creature],
+                colors_any: predicate.colors_any.clone(),
+                ..ObjectPredicate::default()
+            })
+    }
+
+    pub fn triggered_equipment_groups(to_source: bool, self_entry: bool) -> Vec<TargetGroup> {
+        use super::action_targets::{TargetCount, TargetGroupId};
+        use super::ControllerRelation;
+        let controlled = |types: Vec<CardType>, subtypes: Vec<String>| TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                types_any: types, subtypes_any: subtypes, ..ObjectPredicate::default()
+            },
+        };
+        let mut groups = vec![TargetGroup::new(
+            TargetGroupId(0), controlled(vec![], vec!["equipment".into()]),
+            if self_entry { TargetCount::Fixed(1) } else { TargetCount::UpTo(1) },
+        )];
+        if !to_source {
+            groups.push(if self_entry {
+                TargetGroup::new(TargetGroupId(1), controlled(vec![CardType::Creature], vec![]), TargetCount::UpTo(1))
+            } else {
+                TargetGroup::new(TargetGroupId(1), controlled(vec![], vec!["rebel".into()]), TargetCount::Fixed(1))
+            });
+        }
+        groups
+    }
+
+    pub fn equipment_targets_match(
+        targets: &[TargetRequirement],
+        controlled: bool,
+        to_source: bool,
+    ) -> bool {
+        use super::ControllerRelation;
+        let controller = if controlled {
+            ControllerRelation::ContextController
+        } else {
+            ControllerRelation::Any
+        };
+        let equipment = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller,
+                subtypes_any: vec!["equipment".to_owned()],
+                ..ObjectPredicate::default()
+            },
+        };
+        if to_source {
+            return controlled && targets == [equipment];
+        }
+        let recipient = if controlled {
+            TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller,
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            }
+        } else {
+            TargetRequirement::Creature
+        };
+        targets == [equipment, recipient]
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         match self {
+            Self::TapSourceAttachment {
+                relation: SourceAttachmentRelation::EquippedObject,
+                unattach_equipment: true,
+            } => Err(invalid_artifact("unattach rider requires enchanted permanent")),
+            Self::EntrantPower { .. } => Ok(()),
+            Self::ExileDeathForReflexive { result } => result.trigger().validate(),
+            Self::ExileDistinctControllerTargets => Ok(()),
             Self::AllocatedDamage { allocation } => allocation.validate(),
             Self::CounterUnlessPaid { price, .. } | Self::Echo { price } => {
                 validate_nonzero_mana_cost(*price, "mana payment cost must be non-zero")
             }
-            Self::CounterUnlessPaidAmount { amount, .. } => amount.validate(),
-            Self::Damage { amount, .. } | Self::DamageTo { amount, .. } => {
+            Self::CounterUnlessPaidAmount { amount, result, .. } => {
+                amount.validate()?;
+                if let Some(result) = result {
+                    result.validate(amount)?;
+                }
+                Ok(())
+            }
+            Self::RepeatCombatDamageToOtherOpponents => Ok(()),
+            Self::AttackerDamageEachOpponent { amount } |
+            Self::DamageBlockCounterpart { amount }
+            | Self::UnpreventableDamage { amount, .. }
+            | Self::Damage { amount, .. }
+            | Self::DamageTo { amount, .. } => {
                 validate_positive_u32(*amount, "damage amount must be positive")
                     .map_err(invalid_artifact)?;
                 if let Self::DamageTo { recipient, .. } = self {
@@ -3896,6 +4450,12 @@ impl Operation {
             Self::DrawAmount { amount } | Self::DrawEachPlayerAmount { amount } => {
                 validate_positive_amount_expr(amount, "draw count must be positive")
             }
+            Self::DrawForAmount { amount, .. } => {
+                if !matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX)) {
+                    return Err(invalid_artifact("targeted draw requires the declared X count"));
+                }
+                amount.validate()
+            }
             Self::DrawFor { amount, recipient } => {
                 validate_positive_u32(*amount, "draw count must be positive")
                     .map_err(invalid_artifact)?;
@@ -3909,7 +4469,7 @@ impl Operation {
                 validate_positive_amount_expr(amount, "life gain amount must be positive")?;
                 recipient.validate()
             }
-            Self::DamageAmount { amount, .. } => {
+            Self::DamageFromOccurrence { amount, .. } | Self::DamageAmount { amount, .. } => {
                 validate_positive_amount_expr(amount, "damage amount must be positive")
             }
             Self::DamageToAmount { amount, recipient } => {
@@ -4091,7 +4651,15 @@ impl Operation {
                 }
                 validate_token_recipient_and_flags(recipient.as_ref(), *attacking)
             }
-            Self::CreateTokenAttackThisCombat { token }
+            Self::CreateAttachedArmorToken { token, target }
+            | Self::CreateAttachedRoleToken { token, target } => {
+                if token.is_empty() || *target != 0 {
+                    return Err(invalid_artifact("Role creation requires token and target zero"));
+                }
+                Ok(())
+            }
+            Self::DestroyForControllerTokens { token, .. }
+            | Self::CreateTokenAttackThisCombat { token }
             | Self::CreateTokenThenAttachSource { token }
             | Self::CreateTokenFightOpponents { token } => {
                 if token.is_empty() {
@@ -4116,6 +4684,21 @@ impl Operation {
             Self::RemoveAllCounters { predicate, .. } => {
                 validate_battlefield_predicate(predicate).map_err(invalid_artifact)
             }
+            Self::DamageByPlayerCount { predicate, multiplier, .. } => {
+                if !matches!(*multiplier, 1 | 2)
+                    || predicate.zones != [crate::game::state::Zone::Battlefield]
+                    || predicate.controller != super::ControllerRelation::ContextController
+                    || predicate.controller_seat.is_some()
+                    || predicate.include_phased_out
+                    || predicate.known_to_actor.is_some()
+                    || !matches!(predicate.types_all.as_slice(), [CardType::Land | CardType::Creature])
+                {
+                    return Err(invalid_artifact("damage requires an affected player's public battlefield count"));
+                }
+                predicate.validate()
+            }
+            Self::DamageOpponentsByArrivalCount => Ok(()),
+            Self::ProhibitPreventionUntilEndOfTurn => Ok(()),
             Self::DamageBatch { batch } => {
                 validate_positive_amount_expr(&batch.amount, "damage batch amount must be positive")?;
                 if batch.recipients.is_empty() {
@@ -4170,6 +4753,15 @@ impl Operation {
                 for op in then_body.iter().chain(else_body) {
                     op.validate()?;
                 }
+                Ok(())
+            }
+            Self::ExileTopWithTypeRewards { rewards } => {
+                if rewards.len() != 2 || !rewards.iter().all(|op| matches!(op, Self::CreateToken {
+                    count: 1, recipient: None, tapped: false, attacking: false, cleanup: None, ..
+                })) {
+                    return Err(invalid_artifact("exile rewards require two exact token definitions"));
+                }
+                for reward in rewards { reward.validate()?; }
                 Ok(())
             }
             Self::Sequence { body } => {
@@ -4271,12 +4863,24 @@ impl Operation {
                 Ok(())
             }
             Self::ModifyBoundAttackerDynamic {
+                per,
                 power,
                 toughness,
                 keywords,
             } => {
                 power.validate()?;
                 toughness.validate()?;
+                if let Some(count) = per {
+                    let expected = match count {
+                        AttackerCount::OtherControlledCreatures => 1,
+                        AttackerCount::OtherAttackersSharingCreatureType => 0,
+                    };
+                    if !keywords.is_empty() || *power != AmountExpr::Fixed(1)
+                        || *toughness != AmountExpr::Fixed(expected)
+                    {
+                        return Err(invalid_artifact("unbound attacker count multiplier"));
+                    }
+                }
                 if !crate::game::layers::keywords_unique(keywords) {
                     return Err(invalid_artifact(
                         "duplicate keyword in dynamic bound attacker modifier",
@@ -4351,6 +4955,31 @@ impl Operation {
                 predicate,
                 optional_owner_play_tax,
             } => {
+                if *action == HandInspectionAction::DiscardUpToVerse
+                    && (*target != (HandInspectionTarget::TargetSlot { slot: 0 })
+                        || *visibility != HandVisibility::Look || *chooser != HandChooser::Controller
+                        || predicate.as_ref() != Some(&ObjectPredicate {
+                            zones: vec![Zone::Hand], ..Default::default()
+                        }) || optional_owner_play_tax.is_some())
+                {
+                    return Err(invalid_artifact("verse discard needs one private unfiltered hand"));
+                }
+                if let HandInspectionAction::ExileLinked { lifetime } = action {
+                    let mut expected = ObjectPredicate {
+                        zones: vec![Zone::Hand], types_none: vec![CardType::Land],
+                        ..ObjectPredicate::default()
+                    };
+                    let ordinary = predicate.as_ref() == Some(&expected);
+                    expected.types_none.push(CardType::Creature);
+                    if *target != (HandInspectionTarget::TargetSlot { slot: 0 })
+                        || *visibility != HandVisibility::Reveal || *chooser != HandChooser::Controller
+                        || optional_owner_play_tax.is_some()
+                        || !(ordinary || (*lifetime == ExileLinkLifetime::ReturnOnSourceDeparture
+                            && predicate.as_ref() == Some(&expected)))
+                    {
+                        return Err(invalid_artifact("unsupported linked hand exile"));
+                    }
+                }
                 if predicate.is_some() != (*action != HandInspectionAction::Observe) {
                     return Err(invalid_artifact(
                         "InspectHandAndAct predicate presence must match non-observe action",
@@ -4474,6 +5103,37 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::ModifyControllerCreaturesThenUntap { power, toughness } => {
+                if *power <= 0 || *toughness <= 0 {
+                    return Err(invalid_artifact("controller stat and untap needs positive deltas"));
+                }
+                Ok(())
+            }
+            Self::ModifySelectionAsymmetric {
+                predicate, power, toughness, ..
+            } => {
+                use super::quantity::{AmountArithmetic, EffectiveStat, ObjectRead, QueryDomain, QueryReduction};
+                predicate.validate()?;
+                power.validate()?;
+                toughness.validate()?;
+                let negative = AmountArithmetic { multiplier: -1, ..AmountArithmetic::default() };
+                match (power, toughness) {
+                    (AmountExpr::SourceStat {
+                        characteristic: EffectiveStat::Power,
+                        read: ObjectRead::CurrentOrDeparture,
+                    }, AmountExpr::Fixed(0)) => Ok(()),
+                    (AmountExpr::PublicQuery { quantity, read: ObjectRead::Current }, AmountExpr::Fixed(0))
+                        if matches!((&quantity.domain, &quantity.reduction),
+                            (QueryDomain::Battlefield, QueryReduction::Count | QueryReduction::DistinctPublicNames)
+                            | (QueryDomain::OpponentCount, QueryReduction::Count)) => Ok(()),
+                    (AmountExpr::Adjusted { expr, arithmetic }, AmountExpr::Fixed(0))
+                        if *arithmetic == negative
+                            && matches!(expr.as_ref(), AmountExpr::Captured(BoundAmountRef::CastManaColorCount)) => Ok(()),
+                    (AmountExpr::Captured(BoundAmountRef::AnnouncedX), AmountExpr::Adjusted { expr, arithmetic })
+                        if *arithmetic == negative && expr.as_ref() == power => Ok(()),
+                    _ => Err(invalid_artifact("unsupported asymmetric selection operands")),
+                }
+            }
             Self::ModifySelectionDynamic {
                 predicate, amount, ..
             } => {
@@ -4511,8 +5171,14 @@ impl Operation {
                 cost,
                 then_body,
                 else_body,
-                ..
+                mandatory,
             } => {
+                if matches!(cost, OptionalPaymentCost::DiscardOneAtRandom)
+                    && (*mandatory || !matches!(payer,RecipientRef::Controller)
+                        || !then_body.is_empty() || !matches!(else_body.as_slice(), [Self::SacrificeSource]))
+                {
+                    return Err(invalid_artifact("invalid random discard payment branches"));
+                }
                 payer.validate()?;
                 if !is_player_recipient(payer) {
                     return Err(invalid_artifact(
@@ -4527,6 +5193,24 @@ impl Operation {
                 }
                 for op in then_body.iter().chain(else_body) {
                     op.validate()?;
+                }
+                Ok(())
+            }
+            Self::CounterSpellIfColor { target, color } => {
+                if *target != 0 || *color == ManaColor::Colorless {
+                    return Err(invalid_artifact("resolution color requires one spell target and a color"));
+                }
+                Ok(())
+            }
+            Self::DestroyByManaValue { predicate, .. } => {
+                if predicate.zones != [Zone::Battlefield] || predicate.mana_value.is_some() {
+                    return Err(invalid_artifact("mana value sweep needs a single battlefield predicate"));
+                }
+                predicate.validate()
+            }
+            Self::SacrificeSourceUnlessCastWith { color } => {
+                if *color == ManaColor::Colorless {
+                    return Err(invalid_artifact("entry sacrifice requires a mana color"));
                 }
                 Ok(())
             }
@@ -4606,6 +5290,10 @@ impl Operation {
             | Self::PutGraveyardTargetsInLibrary { position, .. } => {
                 position.validate().map_err(invalid_artifact)
             }
+            Self::MoveEnchantedCreature { destination, position } => match (destination, position) {
+                (Zone::Hand, None) | (Zone::Library, Some(LibraryPosition::FromTop(3))) => Ok(()),
+                _ => Err(invalid_artifact("invalid enchanted creature move destination")),
+            },
             Self::MoveSourceToOwnerZone {
                 destination,
                 position,
@@ -4649,9 +5337,35 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::BolsterArtifactTokenNames => Ok(()),
             Self::Bolster { amount } => {
                 validate_positive_u32(*amount, "bolster amount must be positive")
                     .map_err(invalid_artifact)
+            }
+            Self::ChooseTurnMana { amount } => {
+                if !matches!(amount, AmountExpr::Fixed(1 | 2)
+                    | AmountExpr::Captured(BoundAmountRef::CommittedEventAmount))
+                {
+                    return Err(invalid_artifact("unsupported retained mana operand"));
+                }
+                amount.validate()
+            }
+            Self::OfferManaForOpponentsIslands => Ok(()),
+            Self::ChooseManaAmount { amount, combination, colors, restriction } => {
+                amount.validate()?;
+                let permitted = match (amount, restriction) {
+                    (AmountExpr::PublicQuery { .. }, None) => !*combination && *colors == [true; 5],
+                    (AmountExpr::Captured(BoundAmountRef::PaidObject {
+                        characteristic: super::quantity::PaidObjectCharacteristic::ManaValue, ..
+                    }), None) => *combination && *colors == [false, false, true, true, false],
+                    (AmountExpr::Fixed(4), Some(ManaSpendRestriction::SpellSubtypesAny(subtypes))) =>
+                        *combination && *colors == [true; 5] && subtypes.len() == 1 && subtypes[0] == "dragon",
+                    _ => false,
+                };
+                if !permitted {
+                    return Err(invalid_artifact("invalid variable or restricted mana choice"));
+                }
+                Ok(())
             }
             Self::ChooseMana { amount, colors, .. } => {
                 validate_positive_u32(*amount, "chosen mana amount must be positive")
@@ -4662,6 +5376,12 @@ impl Operation {
                     ));
                 }
                 Ok(())
+            }
+            Self::DiscardRandomAmount { amount } => {
+                if !matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX)) {
+                    return Err(invalid_artifact("random discard needs the declared spell X"));
+                }
+                amount.validate()
             }
             Self::DiscardHands {
                 players,
@@ -4694,6 +5414,7 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::ShuffleHandThenDraw { .. } | Self::DiscardHandsDrawGreatest => Ok(()),
             Self::DiscardHandsThenDraw { players, .. } => {
                 players.validate()?;
                 if !is_player_recipient(players) {
@@ -4748,6 +5469,7 @@ impl Operation {
                 *cost_per_counter,
                 "cumulative upkeep cost per counter must be non-zero",
             ),
+            Self::UntapControlledCreaturesOnAttack => Ok(()),
             Self::ScheduleDelayedTrigger { ability_id, .. } => {
                 if ability_id.trim().is_empty() {
                     return Err(invalid_artifact(
@@ -4756,7 +5478,48 @@ impl Operation {
                 }
                 Ok(())
             }
-            Self::CounterStackFollowup { body, .. } => {
+            Self::CounterStackFollowup { target, body, destination, follow_if_uncounterable, guard } => {
+                use super::quantity::BoundAmountRef::CounterTargetManaValue;
+                let exact_body = match (guard, body.as_slice()) {
+                    (None, [Self::DamageTo { amount: 1.., recipient: RecipientRef::TargetController { slot: 0 } }]) => true,
+                    (None, [Self::DrawFor { amount: 1, recipient: RecipientRef::TargetController { slot: 0 } }])
+                    | (Some(CounterSpellGuard::JacePlaneswalker), [Self::Library {
+                        instruction: super::library::LibraryInstruction::Scry { count: 2 },
+                    }])
+                    | (Some(CounterSpellGuard::LegendaryCreature), [Self::TemptWithTheRing])
+                    | (Some(CounterSpellGuard::ManaValueAtMostThree), [Self::Proliferate])
+                    | (None, [Self::DrawAmount { amount: AmountExpr::Captured(CounterTargetManaValue) }])
+                    | (None, [Self::GainLifeAmount {
+                        recipient: RecipientRef::TargetController { slot: 0 },
+                        amount: AmountExpr::Captured(CounterTargetManaValue),
+                    }])
+                    | (None, [Self::AddSourceCountersAmount {
+                        kind: CounterKind::PlusOnePlusOne, amount: AmountExpr::Captured(CounterTargetManaValue),
+                    }])
+                    | (None, [Self::CreateTokenAmount {
+                        amount: AmountExpr::Captured(CounterTargetManaValue), recipient: None,
+                        tapped: false, attacking: false, cleanup: None, ..
+                    }])
+                    | (None, [Self::CreateTokenDynamicPT {
+                        amount: AmountExpr::Fixed(1),
+                        power_expr: Some(AmountExpr::Captured(CounterTargetManaValue)),
+                        toughness_expr: Some(AmountExpr::Captured(CounterTargetManaValue)),
+                        recipient: None, tapped: false, attacking: false, cleanup: None, ..
+                    }]) => true,
+                    (None, [Self::PlacePlayerCountersAmount {
+                        recipient: RecipientRef::Controller, counter,
+                        amount: AmountExpr::Captured(CounterTargetManaValue),
+                    }]) => *counter == PlayerCounterName::energy(),
+                    _ => false,
+                };
+                if guard.is_some() && !*follow_if_uncounterable {
+                    return Err(invalid_artifact("spell snapshot guard requires a valid targeted spell"));
+                }
+                if *follow_if_uncounterable
+                    && (*target != 0 || *destination != CounterTargetDestination::Graveyard || !exact_body)
+                {
+                    return Err(invalid_artifact("unsupported unconditional counter followup"));
+                }
                 if body.is_empty() {
                     return Err(invalid_artifact(
                         "counter stack followup requires a non-empty body",
@@ -4779,6 +5542,32 @@ impl Operation {
                 validate_positive_u32(*amount, "player counter amount must be positive")
                     .map_err(invalid_artifact)
             }
+            Self::PlaceCountersOnTargetPlayerSet { predicate, count, .. } => {
+                validate_battlefield_predicate(predicate).map_err(invalid_artifact)?;
+                if predicate.controller != super::object_predicate::ControllerRelation::Any
+                    || predicate.controller_seat.is_some()
+                {
+                    return Err(invalid_artifact("target-player counter set conflicts with controller filter"));
+                }
+                validate_positive_u32(*count, "counter count must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::PlaceCountersThenFollowup { .. } => Ok(()),
+            Self::PlaceCounterGroup { include_source, kind, count } => {
+                if matches!((*include_source, *kind, *count),
+                    (true, CounterKind::MinusOneMinusOne | CounterKind::PlusOnePlusOne, 1)
+                    | (false, CounterKind::PlusOnePlusOne, 1..=3))
+                {
+                    Ok(())
+                } else {
+                    Err(invalid_artifact("unsupported fixed grouped counter amount or kind"))
+                }
+            }
+            Self::PlaceCounterGroups { placements } => match placements {
+                [(CounterKind::PlusOnePlusOne,1),(CounterKind::PlusOnePlusOne,1)]
+                | [(CounterKind::PlusOnePlusOne,1),(CounterKind::Charge,2)] => Ok(()),
+                _ => Err(invalid_artifact("unsupported paired counter placements")),
+            },
             Self::PlaceCountersOnSet {
                 predicate, count, ..
             } => {
@@ -4786,6 +5575,12 @@ impl Operation {
                 validate_positive_u32(*count, "counter count must be positive")
                     .map_err(invalid_artifact)
             }
+            Self::CounterOtherCreaturesByToughness
+            | Self::CounterCreaturesThatAttacked
+            | Self::DoubleEnchantedPlusCounters
+            | Self::CounterEquippedCreatureBySubtype
+            | Self::CounterEnchantedPermanentByEntryX
+            | Self::CounterSourceByArrivalCount => Ok(()),
             Self::DoubleCountersOnSet { predicate, .. } => {
                 validate_battlefield_predicate(predicate).map_err(invalid_artifact)
             }
@@ -4816,6 +5611,31 @@ impl Operation {
                         "add mana recipient must be controller or context_player",
                     )),
                 }
+            }
+            Self::ReanimateAfterMill | Self::BounceForPowerCounters |
+            Self::ReanimateAttacking | Self::OfferLifeToCounterCast { .. }
+            | Self::DrawOpponentHandSurplus | Self::SpareBeforeDestruction { .. } => Ok(()),
+            Self::CollectiveSourceDamage { amount, opponents_only, result } => {
+                use super::library::MillPlayer;
+                let valid = match (*opponents_only, *amount, result.as_slice()) {
+                    (true, 4 | 5, [Self::SacrificeSource])
+                    | (false, 5, [Self::DrawFor {
+                        amount: 3, recipient: RecipientRef::AnnouncedTarget { slot: 0 }
+                    }])
+                    | (false, 6, [Self::Library { instruction: LibraryInstruction::Mill {
+                        count: 6, player: MillPlayer::Target { slot: 0 },
+                    }}]) => true,
+                    (false, 6, [Self::DestructionBatch { batch: DestructionBatch {
+                        recipients: RecipientRef::Battlefield { predicate },
+                        regeneration: RegenerationPolicy::Prohibited,
+                    }}]) => *predicate == (ObjectPredicate {
+                        zones: vec![Zone::Battlefield], types_all: vec![CardType::Creature],
+                        ..Default::default()
+                    }),
+                    _ => false,
+                };
+                if !valid { return Err(invalid_artifact("Invalid collective damage result")); }
+                result[0].validate()
             }
             Self::ChooseOption {
                 player, options, ..
@@ -4858,6 +5678,7 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::RestoreCreatureControlToOwners => Ok(()),
             Self::GainControlSet {
                 predicate,
                 duration,
@@ -4889,10 +5710,18 @@ impl Operation {
                 Ok(())
             }
             Self::GiveControl {
+                target,
                 recipient,
                 duration,
-                ..
             } => {
+                if let RecipientRef::UniquePlayerMaximum { metric } = recipient {
+                    if *target != ControlTarget::Source || *duration != Duration::ZoneObject {
+                        return Err(invalid_artifact("unique maximum must control the source zone object"));
+                    }
+                    return super::quantity::PublicCondition::UniquePlayerMaximum {
+                        metric: metric.clone(),
+                    }.validate_stable();
+                }
                 if !matches!(duration, Duration::UntilEndOfTurn | Duration::ZoneObject) {
                     return Err(invalid_artifact(
                         "give_control duration must be until_end_of_turn or zone_object",
@@ -4924,6 +5753,7 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::ReanimateDepartedPermanent => Ok(()),
             Self::DeathReturnWithCounter { entry_counter } => {
                 if !matches!(
                     entry_counter,
@@ -4933,6 +5763,18 @@ impl Operation {
                         "death_return_with_counter requires +1/+1 or -1/-1 entry counter",
                     ));
                 }
+                Ok(())
+            }
+            Self::CreateAttackingOpponentToken { token }
+            | Self::CreateTokensForPlayerTotals { token, .. }
+            | Self::CreateTokensForDepartureCounters { token } => {
+                if token.trim().is_empty() {
+                    return Err(invalid_artifact("departure token creation requires a token definition"));
+                }
+                Ok(())
+            }
+            Self::CreatePromisedToken { token } => {
+                if token.trim().is_empty() { return Err(invalid_artifact("promised token requires a definition")); }
                 Ok(())
             }
             Self::InvestigateSequential { clue_token, count } => {
@@ -5054,6 +5896,10 @@ impl Operation {
                     Ok(())
                 }
             },
+            Self::ManifestTopWithCounters { amount } => match amount {
+                AmountExpr::Fixed(1 | 2) | AmountExpr::Captured(BoundAmountRef::AnnouncedX) => Ok(()),
+                _ => Err(invalid_artifact("unsupported manifest counter amount")),
+            },
             Self::Discover { amount } => amount.validate(),
             Self::ReturnOwnCommanderToHand
             | Self::DrawAndLoseLifeByOwnedCommanderManaValue => Ok(()),
@@ -5069,14 +5915,22 @@ impl Operation {
                 Ok(())
             }
             Self::Populate
+            | Self::LoseLifeForTargetSpellManaValue
+            | Self::ChangeSingleSpellTarget
             | Self::CopyStackItem { .. }
+            | Self::PhaseOutTargets {}
             | Self::PhaseOutPermanent { .. }
             | Self::Goad { .. }
+            | Self::GoadCreatures { .. }
             | Self::Detain { .. }
             | Self::Suspect { .. }
             | Self::ManifestTop
+            | Self::ManifestTopTwo | Self::ManifestHand | Self::CloakTop | Self::CloakTopFiveChooseTwo
             | Self::ManifestDread
+            | Self::ManifestDreadAttachSource
             | Self::ManifestTopAttachSourceAsAura
+            | Self::DistributeCounters { .. }
+            | Self::PlaceSourceDepartureCounters { .. }
             | Self::OfferModularCounterTransfer { .. }
             | Self::OfferGraftCounterMovement
             | Self::ChooseMyriadTokenDestinations
@@ -5086,16 +5940,23 @@ impl Operation {
             | Self::SoulbondChoice
             | Self::UntapTarget { .. }
             | Self::UntapSource
+            | Self::ControllerHexproofUntilEndOfTurn
             | Self::AdditionalLandPlay
             | Self::AddOneMana
             | Self::ReturnToHand { .. }
+            | Self::ReturnSpellToHand { .. }
             | Self::Destroy { .. }
             | Self::Exile { .. }
             | Self::ReanimateSourceTapped
+            | Self::DestroyAttachedSet { .. }
             | Self::UnearthSource
             | Self::Transform { .. }
             | Self::MadnessCastChoice { .. }
             | Self::TapTarget { .. }
+            | Self::ApplyCreatureClause { .. }
+            | Self::SetAnnouncedTargetsTapped { .. }
+            | Self::TapWhileSourceControlled { .. }
+            | Self::ReturnAnnouncedGraveyardTargetsToHand
             | Self::TapTargetWhileSourceRemainsTapped { .. }
             | Self::Regenerate { .. }
             | Self::RegenerateSource
@@ -5104,6 +5965,7 @@ impl Operation {
             | Self::CreaturePowerDamage { .. }
             | Self::Explore
             | Self::ShuffleTargetIntoOwnerLibrary { .. }
+            | Self::CounterAbilityAndDestroySource
             | Self::CounterStackTarget { .. }
             | Self::AttachSource { .. }
             | Self::UnattachSource
@@ -5113,6 +5975,8 @@ impl Operation {
             | Self::ReturnSourceToHand
             | Self::ModifyBoundAttacker { .. }
             | Self::ModifyOtherDeclaredAttackers { .. }
+            | Self::GrantZoneObjectKeyword { .. }
+            | Self::ProhibitRegenerationThisTurn { .. }
             | Self::ModifySourcePerDistinctDefendingPlayer
             | Self::ModifySourceAttachment { .. }
             | Self::UntapSourceAttachment { .. }
@@ -5129,15 +5993,18 @@ impl Operation {
             | Self::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
             | Self::ReanimateGraveyardTargetsWithSelfDamage
             | Self::ExileDiscardedCardForPlay { .. }
+            | Self::AttachTargetEquipment { .. }
             | Self::AttachTargetToEntry { .. }
             | Self::AttachSourceToEntry
             | Self::AttachEntryToTarget { .. }
+            | Self::ReturnCounterlessDeathTapped
             | Self::ReanimateSourceUntapped
             | Self::Exploit
+            | Self::SpellAscend
             | Self::TemptWithTheRing
             | Self::VentureIntoDungeon
             | Self::TakeInitiative
-            | Self::Proliferate => Ok(()),
+            | Self::Proliferate | Self::ProliferateThenPhaseOut => Ok(()),
             Self::ChooseUntapLands { maximum, .. } => {
                 if *maximum == 0 || *maximum > 10 {
                     return Err(invalid_artifact(
@@ -5218,6 +6085,11 @@ impl Operation {
             }
             Self::ModifySelectionCharacteristics {
                 predicate,
+                target_player,
+                until_controller_next_turn,
+                remove_all_abilities,
+                retain_types,
+                retain_creature_subtypes,
                 base_power,
                 base_toughness,
                 card_types,
@@ -5227,6 +6099,31 @@ impl Operation {
                 ..
             } => {
                 predicate.validate()?;
+                if target_player.is_some() || *until_controller_next_turn {
+                    let form_matches = if *until_controller_next_turn {
+                        !*remove_all_abilities && *base_power == Some(1) && *base_toughness == Some(1)
+                            && card_types.is_none() && colors.is_none() && subtypes.is_none()
+                    } else if subtypes.is_some() {
+                        *remove_all_abilities && *base_power == Some(1) && *base_toughness == Some(1)
+                            && card_types.is_none()
+                            && colors.as_deref() == Some(&[ManaColor::Blue][..])
+                            && subtypes.as_ref().is_some_and(|names| names.len() == 1 && names[0] == "frog")
+                    } else {
+                        *remove_all_abilities && *base_power == Some(0) && *base_toughness == Some(2)
+                            && card_types.is_none() && colors.is_none() && subtypes.is_none()
+                    };
+                    if *target_player != Some(0) || !form_matches
+                        || !keywords.is_empty() || *retain_types || *retain_creature_subtypes
+                        || predicate != &(ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: super::object_predicate::ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            ..Default::default()
+                        })
+                    {
+                        return Err(invalid_artifact("invalid targeted creature selection form"));
+                    }
+                }
                 if base_power.is_some() != base_toughness.is_some() {
                     return Err(invalid_artifact(
                         "ModifySelectionCharacteristics requires base_power and base_toughness together",
@@ -5272,6 +6169,13 @@ impl Operation {
                 Ok(())
             }
             Self::ModifyTargetCharacteristics {
+                target,
+                until_controller_next_turn,
+                persistent,
+                retain_types,
+                retain_creature_subtypes,
+                remove_all_abilities,
+                derived_base,
                 base_power,
                 base_toughness,
                 card_types,
@@ -5280,9 +6184,54 @@ impl Operation {
                 keywords,
                 ..
             } => {
-                if base_power.is_some() != base_toughness.is_some() {
+                if *until_controller_next_turn && (*target != 0 || *persistent || !*retain_types
+                    || !*retain_creature_subtypes || *remove_all_abilities || !keywords.is_empty()
+                    || colors.is_some() || subtypes.is_some()
+                    || card_types.as_deref() != Some(&[CardType::Artifact, CardType::Creature][..])
+                    || !matches!(derived_base, Some(AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                        slot: 0, characteristic: super::quantity::PaidObjectCharacteristic::ManaValue
+                    }))))
+                {
+                    return Err(invalid_artifact("invalid controller-turn target animation"));
+                }
+                if let Some(amount) = derived_base {
+                    use super::quantity::{
+                        AmountArithmetic, ObjectRead, PaidObjectCharacteristic, QueryDomain,
+                        QueryReduction,
+                    };
+                    amount.validate()?;
+                    let supported = match amount {
+                        AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+                            slot, characteristic: PaidObjectCharacteristic::ManaValue,
+                        }) => slot == target,
+                        AmountExpr::Adjusted { expr, arithmetic } => {
+                            matches!(expr.as_ref(), AmountExpr::Captured(BoundAmountRef::AnnouncedX))
+                                && *arithmetic == (AmountArithmetic { offset: 1, ..Default::default() })
+                        }
+                        AmountExpr::PublicQuery { quantity, read: ObjectRead::Current } => {
+                            quantity.domain == QueryDomain::Battlefield
+                                && quantity.reduction == QueryReduction::Count
+                                && quantity.predicate == (ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    controller: super::object_predicate::ControllerRelation::ContextController,
+                                    types_all: vec![CardType::Enchantment],
+                                    ..Default::default()
+                                })
+                        }
+                        _ => false,
+                    };
+                    if !supported || base_power.is_some() || base_toughness.is_some() {
+                        return Err(invalid_artifact("unsupported or ambiguous derived target base"));
+                    }
+                }
+                let zero_power_only = *base_power == Some(0) && base_toughness.is_none()
+                    && *target == 0 && !*until_controller_next_turn && !*persistent
+                    && derived_base.is_none() && card_types.is_none() && colors.is_none()
+                    && subtypes.is_none() && keywords.is_empty() && !*retain_types
+                    && !*retain_creature_subtypes && !*remove_all_abilities;
+                if base_power.is_some() != base_toughness.is_some() && !zero_power_only {
                     return Err(invalid_artifact(
-                        "ModifyTargetCharacteristics requires base_power and base_toughness together",
+                        "ModifyTargetCharacteristics requires a paired base or zero power only",
                     ));
                 }
                 if let Some(types) = card_types {
@@ -5548,6 +6497,16 @@ impl Operation {
                 Ok(())
             }
             Self::ReturnContextCardLkiToOwnerHand { .. } => Ok(()),
+            Self::ProhibitDamageGroupBlocking => Ok(()),
+            Self::SetTargetGroupColorUntilEndOfTurn { color } => {
+                validate_unique_colors(std::slice::from_ref(color))
+            }
+            Self::UntapAndModifyAnnouncedCreatures { power, toughness } => {
+                if (*power, *toughness) != (2, 2) {
+                    return Err(invalid_artifact("unsupported shared creature modifier"));
+                }
+                Ok(())
+            }
             Self::ModifyTargets {
                 targets,
                 modifier,
@@ -5662,6 +6621,24 @@ impl Operation {
                 source_predicate.validate()?;
                 outcome.validate()
             }
+            Self::RemoveChosenCounters { target, .. } => {
+                if *target == 0 { Ok(()) } else { Err(invalid_artifact("chosen counter removal requires target zero")) }
+            }
+            Self::RemoveAllTargetCounters { counter, .. } => {
+                if matches!(counter, None | Some(CounterKind::MinusOneMinusOne)) {
+                    Ok(())
+                } else {
+                    Err(invalid_artifact("unsupported targeted counter removal kind"))
+                }
+            }
+            Self::CreateTokenWithTemporaryHaste { token, count, cleanup } => {
+                if token.is_empty() || !(1..=2).contains(count)
+                    || !matches!(cleanup, None | Some(TokenCleanup::SacrificeAtEndStep))
+                {
+                    return Err(invalid_artifact("unsupported temporary haste token batch"));
+                }
+                Ok(())
+            }
             Self::RemoveCounters { count, .. } => {
                 validate_positive_u32(*count, "remove_counters count must be positive")
                     .map_err(invalid_artifact)
@@ -5718,8 +6695,9 @@ impl Operation {
                 }
                 Ok(())
             }
-            Self::DestroyEventObject { .. } => Ok(()),
+            Self::DestroySource | Self::GoadAttackTargets | Self::DestroyBlockingPair | Self::DestroyEventObject { .. } => Ok(()),
             Self::CopyUntilEndOfTurn { scope, .. } => scope.validate(),
+            Self::GrantNextUncounterable { .. } => Ok(()),
             Self::GrantNextSpellCostReduction { grants } => {
                 if grants.is_empty() {
                     return Err(invalid_artifact(
@@ -5790,6 +6768,7 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::LoseOnUnpaidUpkeep => Ok(()),
             Self::WinGame { recipient } => {
                 recipient.validate()?;
                 if !is_player_recipient(recipient) {
@@ -5892,7 +6871,13 @@ impl Operation {
             }
             Self::RequireBlockingThisCombat { .. } => Ok(()),
             Self::NinjutsuEntry => Ok(()),
-            Self::RemoveFromCombat { .. } => Ok(()),
+            Self::BecomeBlocked { .. } => Ok(()),
+            Self::RemoveFromCombat { subject, untap_before, untap_after } => {
+                if *untap_after && (*untap_before || !matches!(subject, RemoveFromCombatSubject::Target { slot:0 })) {
+                    return Err(invalid_artifact("conflicting combat removal untap order or subject"));
+                }
+                Ok(())
+            }
             Self::ChooseGraveyardCardToZone { spec } => spec.validate(),
         }
     }
@@ -5902,9 +6887,16 @@ impl Operation {
             return true;
         }
         match self {
-            Self::SoulbondChoice
+            Self::UnpreventableDamage { .. }
+            | Self::SoulbondChoice
             | Self::UnearthSource
             | Self::AllocatedDamage { .. }
+            | Self::DamageFromOccurrence { .. }
+            | Self::DamageOpponentsByArrivalCount
+            | Self::RepeatCombatDamageToOtherOpponents
+            | Self::AttackerDamageEachOpponent { .. }
+            | Self::DamageBlockCounterpart { .. }
+            | Self::DamageByPlayerCount { .. }
             | Self::DamageToAmount { .. }
             | Self::CounterUnlessPaid { .. }
             | Self::CounterUnlessPaidAmount { .. }
@@ -5913,31 +6905,42 @@ impl Operation {
             | Self::UnattachSource
             | Self::RegenerateSource
             | Self::GrantSelfDeclarationRestriction { .. }
+            | Self::ControllerHexproofUntilEndOfTurn
             | Self::AdditionalLandPlay
             | Self::AddOneMana
             | Self::MovePublicZoneSet { .. }
             | Self::MovePublicZoneSetWithFollowup { .. }
             | Self::ControlledAttachmentSet { .. }
+            | Self::CreateAttachedArmorToken { .. }
+            | Self::CreateAttachedRoleToken { .. }
             | Self::CreateTokenThenAttachSource { .. }
             | Self::CreateTokenFightOpponents { .. }
             | Self::CreateTokenCopy { .. }
             | Self::ChooseCardsApnap { .. }
+            | Self::ExileTopWithTypeRewards { .. }
             | Self::CommittedSacrifice { .. }
             | Self::OfferOptionalManaPayment { .. }
             | Self::ReturnToHandTargets { .. }
+            | Self::ReturnSpellToHand { .. }
             | Self::ReanimateTargets { .. }
             | Self::ModifyTargetSubtypes { .. }
             | Self::ReturnLinkedExiled { .. }
             | Self::Transform { .. }
             | Self::MadnessCastChoice { .. }
             | Self::Explore
+            | Self::RemoveChosenCounters { .. }
+            | Self::RemoveAllTargetCounters { .. }
+            | Self::CreateTokenWithTemporaryHaste { .. }
             | Self::RemoveAllCounters { .. }
             | Self::DrawAmount { .. }
+            | Self::DrawForAmount { .. }
             | Self::DrawEachPlayer { .. }
             | Self::DrawEachPlayerAmount { .. }
             | Self::DrawControllerAndOpponents { .. }
             | Self::ModifySelectionDynamic { .. }
+            | Self::ModifySelectionAsymmetric { .. }
             | Self::SacrificeSource
+            | Self::SacrificeSourceUnlessCastWith { .. }
             | Self::ReturnSourceToHand
             | Self::ModifyBoundAttacker { .. }
             | Self::ModifyOtherDeclaredAttackers { .. }
@@ -5951,16 +6954,25 @@ impl Operation {
             | Self::MoveToOwnerLibrary { .. }
             | Self::PutGraveyardTargetsInLibrary { .. }
             | Self::MoveSourceToOwnerZone { .. }
+            | Self::MoveEnchantedCreature { .. }
             | Self::LinkedExileSetup { .. }
             | Self::ExileTargets { .. }
             | Self::Bolster { .. }
+            | Self::ChooseTurnMana { .. }
+            | Self::OfferManaForOpponentsIslands
+            | Self::BolsterArtifactTokenNames
             | Self::ChooseMana { .. }
+            | Self::DiscardRandomAmount { .. }
+            | Self::ChooseManaAmount { .. }
             | Self::DiscardHands { .. }
             | Self::DiscardDrawUpTo { .. }
+            | Self::ShuffleHandThenDraw { .. }
+            | Self::DiscardHandsDrawGreatest
             | Self::DiscardHandsThenDraw { .. }
             | Self::SearchNamedLibraryOrGraveyard { .. }
             | Self::SearchTargetNamedLibrary { .. }
             | Self::ProhibitNextUntap { .. }
+            | Self::TapWhileSourceControlled { .. }
             | Self::TapTargetWhileSourceRemainsTapped { .. }
             | Self::Exploit
             | Self::TemptWithTheRing
@@ -5968,16 +6980,30 @@ impl Operation {
             | Self::TakeInitiative
             | Self::AcquireMonarch { .. }
             | Self::CumulativeUpkeep { .. }
+            | Self::UntapControlledCreaturesOnAttack
             | Self::ScheduleDelayedTrigger { .. }
             | Self::CounterStackFollowup { .. }
             | Self::PlacePlayerCounters { .. }
+            | Self::PlaceCountersOnTargetPlayerSet { .. }
+            | Self::PlaceCountersThenFollowup { .. }
+            | Self::PlaceCounterGroup { .. }
+            | Self::PlaceCounterGroups { .. }
             | Self::PlaceCountersOnSet { .. }
+            | Self::CounterOtherCreaturesByToughness
+            | Self::CounterCreaturesThatAttacked
+            | Self::DoubleEnchantedPlusCounters
+            | Self::CounterEquippedCreatureBySubtype
+            | Self::CounterEnchantedPermanentByEntryX
+            | Self::CounterSourceByArrivalCount
             | Self::DoubleCountersOnSet { .. }
             | Self::AddCountersAmount { .. }
             | Self::AddSourceCountersAmount { .. }
+            | Self::EntrantPower { .. }
             | Self::AddEventObjectCounters { .. }
             | Self::PlacePlayerCountersAmount { .. }
             | Self::PlaceCountersOnSetAmount { .. }
+            | Self::GrantZoneObjectKeyword { .. }
+            | Self::ProhibitRegenerationThisTurn { .. }
             | Self::ModifyTargetDynamic { .. }
             | Self::ModifySourceDynamic { .. }
             | Self::ModifyBoundAttackerDynamic { .. }
@@ -5989,38 +7015,62 @@ impl Operation {
             | Self::UntapSourceAttachment { .. }
             | Self::RegenerateSourceAttachment { .. }
             | Self::GrantSourceAttachmentDeclarationRestriction { .. }
+            | Self::ReturnCounterlessDeathTapped
             | Self::ReanimateSourceUntapped
             | Self::InspectHandAndAct { .. }
             | Self::InspectTargetLibrary { .. }
             | Self::Proliferate
+            | Self::ProliferateThenPhaseOut
             | Self::ChooseUntapLands { .. }
             | Self::GainControl { .. }
             | Self::ExchangePermanentControl { .. }
+            | Self::RestoreCreatureControlToOwners
             | Self::GainControlSet { .. }
             | Self::GiveControl { .. }
             | Self::AddMana { .. }
+            | Self::ReanimateAfterMill | Self::BounceForPowerCounters
+            | Self::ReanimateAttacking
+            | Self::OfferLifeToCounterCast { .. }
+            | Self::DrawOpponentHandSurplus
+            | Self::SpareBeforeDestruction { .. }
+            | Self::CollectiveSourceDamage { .. }
             | Self::ChooseOption { .. }
             | Self::AddSourceTypesUntilEndOfTurn { .. }
+            | Self::ReanimateDepartedPermanent
             | Self::DeathReturnWithCounter { .. }
             | Self::Amass { .. }
             | Self::Populate
+            | Self::CreatePromisedToken { .. }
             | Self::InvestigateSequential { .. }
+            | Self::CreateAttackingOpponentToken { .. }
+            | Self::CreateTokensForPlayerTotals { .. }
+            | Self::CreateTokensForDepartureCounters { .. }
             | Self::Monstrosity { .. }
             | Self::Renown { .. }
+            | Self::SpellAscend
             | Self::BecomeSaddled
+            | Self::LoseLifeForTargetSpellManaValue
+            | Self::ChangeSingleSpellTarget
             | Self::CopyStackItem { .. }
+            | Self::PhaseOutTargets {}
             | Self::PhaseOutPermanent { .. }
             | Self::Goad { .. }
+            | Self::GoadCreatures { .. }
             | Self::Detain { .. }
             | Self::Suspect { .. }
+            | Self::ManifestTopWithCounters { .. }
             | Self::ManifestTop
+            | Self::ManifestTopTwo | Self::ManifestHand | Self::CloakTop | Self::CloakTopFiveChooseTwo
             | Self::ManifestDread
+            | Self::ManifestDreadAttachSource
             | Self::ManifestTopAttachSourceAsAura
             | Self::KinshipReveal { .. }
             | Self::RevealColoredHandThenEffect { .. }
             | Self::Discover { .. }
             | Self::ReturnOwnCommanderToHand
             | Self::DrawAndLoseLifeByOwnedCommanderManaValue
+            | Self::DistributeCounters { .. }
+            | Self::PlaceSourceDepartureCounters { .. }
             | Self::OfferModularCounterTransfer { .. }
             | Self::OfferGraftCounterMovement
             | Self::ChooseMyriadTokenDestinations
@@ -6046,6 +7096,10 @@ impl Operation {
             | Self::ReturnContextCardLkiToOwnerHand { .. }
             | Self::ReanimateAttachmentDeparture { .. }
             | Self::ModifyTargets { .. }
+            | Self::ModifyControllerCreaturesThenUntap { .. }
+            | Self::ProhibitDamageGroupBlocking
+            | Self::ProhibitPreventionUntilEndOfTurn
+            | Self::SetTargetGroupColorUntilEndOfTurn { .. }
             | Self::ChooseAttackingTokenDestinations { .. }
             | Self::ExileSourceAttachment { .. }
             | Self::DestroySourceAttachment { .. }
@@ -6056,6 +7110,8 @@ impl Operation {
             | Self::ApplyDelayedReferredObject { .. }
             | Self::MoveEventCardToOwnerZone { .. }
             | Self::ExileDeathArrivals
+            | Self::ExileDeathForReflexive { .. }
+            | Self::ExileDistinctControllerTargets
             | Self::ExileDeathArrivalsThenReturnTargetToHand { .. }
             | Self::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
             | Self::ReanimateGraveyardTargetsWithSelfDamage
@@ -6066,6 +7122,7 @@ impl Operation {
             | Self::GrantCastPermission { .. }
             | Self::GrantSetDeclarationRestriction { .. }
             | Self::DestroyAllWithFollowup { .. }
+            | Self::AttachTargetEquipment { .. }
             | Self::AttachTargetToEntry { .. }
             | Self::AttachSourceToEntry
             | Self::AttachEntryToTarget { .. }
@@ -6078,12 +7135,24 @@ impl Operation {
             | Self::ChooseDamageSource { .. }
             | Self::RemoveCounters { .. }
             | Self::DoubleCountersOnTargets { .. }
+            | Self::DestroyByManaValue { .. }
+            | Self::DestroyAttachedSet { .. }
+            | Self::ApplyCreatureClause { .. }
+            | Self::UntapAndModifyAnnouncedCreatures { .. }
+            | Self::SetAnnouncedTargetsTapped { .. }
+            | Self::DestroyForControllerTokens { .. }
+            | Self::ReturnAnnouncedGraveyardTargetsToHand
             | Self::DestroyTargets { .. }
             | Self::MoveCounters { .. }
+            | Self::DestroySource
+            | Self::GoadAttackTargets
+            | Self::DestroyBlockingPair
             | Self::DestroyEventObject { .. }
             | Self::CopyUntilEndOfTurn { .. }
+            | Self::GrantNextUncounterable { .. }
             | Self::GrantNextSpellCostReduction { .. }
             | Self::ReflexiveTrigger { .. }
+            | Self::LoseOnUnpaidUpkeep
             | Self::WinGame { .. }
             | Self::SetLifeTotal { .. }
             | Self::ExchangeLifeTotals { .. }
@@ -6092,6 +7161,7 @@ impl Operation {
             | Self::MultiplyStats { .. }
             | Self::RequireBlockingThisCombat { .. }
             | Self::NinjutsuEntry
+            | Self::BecomeBlocked { .. }
             | Self::RemoveFromCombat { .. }
             | Self::ChooseGraveyardCardToZone { .. }
             | Self::CreateTokenDynamicPT { .. } => true,
@@ -6118,6 +7188,7 @@ impl Operation {
                 .requires_v6()
                     || recipient.as_ref().is_some_and(RecipientRef::requires_v6)
             }
+            Self::CounterAbilityAndDestroySource | Self::CounterSpellIfColor { .. } => true,
             Self::CounterStackTarget { destination, .. } => {
                 *destination != CounterTargetDestination::Graveyard
             }
@@ -6278,7 +7349,11 @@ impl Operation {
                 instruction,
                 LibraryInstruction::Selection { .. }
                     | LibraryInstruction::Shuffle
+                    | LibraryInstruction::PlayAttackerTopWhileExiled
+                    | LibraryInstruction::PlayOpponentTopThisTurn
+                    | LibraryInstruction::ShuffleTargetPlayer
                     | LibraryInstruction::ExileTopAndPermit { .. }
+                    | LibraryInstruction::ExileAmountAndPermit { .. }
                     | LibraryInstruction::ExileTop { .. }
             ),
             Self::OptionalControlled { optional } => !optional.has_legacy_closed_body(),
@@ -6290,10 +7365,45 @@ impl Operation {
         }
     }
 
+    pub(crate) fn is_upkeep_loss_payment(&self) -> bool {
+        matches!(self, Self::OfferOptionalManaPayment {
+            payer: RecipientRef::Controller, then_body, else_body, ..
+        } if then_body.is_empty() && matches!(else_body.as_slice(), [Self::LoseOnUnpaidUpkeep]))
+    }
+
+    pub(crate) fn is_counter_library_choice(&self) -> bool {
+        matches!(self, Self::ChooseOption {
+            player: RecipientRef::Controller, target: Some(0), options,
+        } if matches!(options.as_slice(), [top, bottom]
+            if matches!(top.as_slice(), [Self::CounterStackTarget {
+                target: 0, destination: CounterTargetDestination::OwnerLibraryTop
+            }]) && matches!(bottom.as_slice(), [Self::CounterStackTarget {
+                target: 0, destination: CounterTargetDestination::OwnerLibraryBottom
+            }])))
+    }
+
+    pub(crate) fn is_retarget_payment(&self) -> bool {
+        matches!(self, Self::OfferOptionalManaPayment {
+            payer: RecipientRef::TargetController { slot: 0 }, price, then_body, else_body,
+        } if price.generic == 2 && price.colored == [0; 6] && then_body.is_empty()
+            && matches!(else_body.as_slice(), [Self::ChangeSingleSpellTarget]))
+    }
+
     pub fn target_slot(&self) -> Option<usize> {
         match self {
-            Self::Damage { target, .. }
+            Self::GoadCreatures { scope } => (*scope == GoadCreatureScope::TargetPlayer).then_some(0),
+            Self::EntrantPower { effect: EntrantPowerEffect::OpponentLosesStatDifference } => Some(0),
+            Self::ReanimateAttacking => Some(0),
+            Self::DamageBatch { batch } if batch.targets_player_and_permanents() => Some(0),
+            Self::DestroyAttachedSet { scope } =>
+                (*scope != AttachedDestructionScope::CreaturesAndAttached).then_some(0),
+            Self::UnpreventableDamage { target, .. }
+            | Self::Damage { target, .. }
+            | Self::CreateAttachedArmorToken { target, .. }
+            | Self::CreateAttachedRoleToken { target, .. }
+            | Self::DamageFromOccurrence { target, .. }
             | Self::DamageAmount { target, .. }
+            | Self::DrawForAmount { target, .. }
             | Self::ReturnToHand { target }
             | Self::Destroy { target }
             | Self::Exile { target }
@@ -6304,10 +7414,13 @@ impl Operation {
             | Self::UntapTarget { target }
             | Self::CounterUnlessPaid { target, .. }
             | Self::CounterUnlessPaidAmount { target, .. }
+            | Self::GrantZoneObjectKeyword { target, .. }
+            | Self::ProhibitRegenerationThisTurn { target }
             | Self::Regenerate { target }
             | Self::GrantDeclarationRestriction { target, .. }
             | Self::AddCounters { target, .. }
             | Self::AddCountersAmount { target, .. }
+            | Self::CounterSpellIfColor { target, .. }
             | Self::CounterStackTarget { target, .. }
             | Self::AttachSource { target }
             | Self::ControlledAttachmentSet { target }
@@ -6322,6 +7435,7 @@ impl Operation {
             | Self::InspectTargetLibrary { target, .. }
             | Self::MoveToOwnerLibrary { target, .. }
             | Self::ProhibitNextUntap { target, .. }
+            | Self::PlaceCountersOnTargetPlayerSet { target, .. }
             | Self::CounterStackFollowup { target, .. }
             | Self::GainControl { target, .. }
             | Self::GiveControl {
@@ -6332,6 +7446,7 @@ impl Operation {
             | Self::Goad { target, .. }
             | Self::Detain { target }
             | Self::Suspect { target }
+            | Self::PlaceSourceDepartureCounters { target, .. }
             | Self::OfferModularCounterTransfer { target }
             | Self::AttachTargetToEntry { target }
             | Self::AttachEntryToTarget { target }
@@ -6347,7 +7462,9 @@ impl Operation {
                     Some(usize::from(*target))
                 }
             },
+            Self::CounterAbilityAndDestroySource => Some(0),
             Self::SearchTargetNamedLibrary { slot, .. } => Some(usize::from(*slot)),
+            Self::OfferManaForOpponentsIslands => Some(0),
             Self::CommittedSacrifice { spec } => spec.followup.damage_target_slot(),
             Self::RevealColoredHandThenEffect { followup, .. } => match followup {
                 ColoredHandFollowup::ModifyTargetStatsUntilEndOfTurn { target, .. }
@@ -6359,6 +7476,7 @@ impl Operation {
                 | ColoredHandFollowup::MatchingManaValueTreasures { .. }
                 | ColoredHandFollowup::BeholdSubtypeTreasure { .. } => None,
             },
+            Self::ChangeSingleSpellTarget | Self::LoseLifeForTargetSpellManaValue => Some(0),
             Self::CopyStackItem {
                 source: StackCopySource::Target { slot },
                 ..
@@ -6433,9 +7551,16 @@ impl Operation {
                 },
                 PublicZoneSelection::SameName { target, .. } => Some(usize::from(*target)),
                 PublicZoneSelection::BattlefieldCreaturesToHand
+                | PublicZoneSelection::CurrentTurnGraveyard { .. }
                 | PublicZoneSelection::OpponentsGraveyardsToExile => None,
             },
             Self::Transform { target, .. } => target.map(usize::from),
+            Self::Library {
+                instruction: super::library::LibraryInstruction::ShuffleTargetPlayer,
+            } => Some(0),
+            Self::Library {
+                instruction: super::library::LibraryInstruction::PlayOpponentTopThisTurn,
+            } => Some(0),
             Self::Library {
                 instruction: super::library::LibraryInstruction::Explore { target },
             } => target.map(usize::from),
@@ -6463,6 +7588,7 @@ impl Operation {
             Self::ChooseCardsApnap { selection } => selection.players.announced_slot(),
             Self::OfferOptionalManaPayment { payer, .. }
             | Self::OfferOptionalPayment { payer, .. } => payer.announced_slot(),
+            Self::ReturnSpellToHand { .. } | Self::DiscardRandomAmount { .. } => Some(0),
             Self::DiscardHands { players, .. }
             | Self::DiscardHandsThenDraw { players, .. }
             | Self::RecycleGraveyardsIntoLibraries { players, .. } => players.announced_slot(),
@@ -6493,6 +7619,7 @@ impl Operation {
             Self::OptionalControlled { optional } => {
                 optional.body.first().and_then(Self::target_slot)
             }
+            Self::ModifySelectionCharacteristics { target_player, .. } => target_player.map(usize::from),
             Self::ChooseBasicLandType {
                 targets: BasicLandTypeTargetSet::Target0,
                 ..
@@ -6526,6 +7653,8 @@ impl Operation {
                 } => Some(usize::from(*slot)),
                 _ => None,
             },
+            Self::RemoveChosenCounters { target, .. }
+            | Self::RemoveAllTargetCounters { target, .. } => Some(usize::from(*target)),
             Self::RemoveCounters { target, .. } => target.map(usize::from),
             Self::DoubleCountersOnTargets { targets, .. }
             | Self::DestroyTargets { targets, .. } => {
@@ -6548,6 +7677,7 @@ impl Operation {
                 ..
             } => Some(usize::from(*slot)),
             Self::RequireBlockingThisCombat { blocker, .. } => Some(usize::from(*blocker)),
+            Self::BecomeBlocked { target } => Some(usize::from(*target)),
             Self::RemoveFromCombat {
                 subject: RemoveFromCombatSubject::Target { slot },
                 ..
@@ -6562,8 +7692,17 @@ impl Operation {
 
     pub fn token_definition(&self) -> Option<&CardId> {
         match self {
-            Self::CreateToken { token, .. }
+            Self::CommittedSacrifice { spec: super::private_selection::CommittedSacrificeSpec {
+                followup: super::private_selection::SacrificeFollowup::TokenPerSacrifice { token }, ..
+            }} => Some(token),
+            Self::SelectFromHand { instruction: HandSelection::RecruitDiscard { token } }
+            | Self::CreateToken { token, .. }
             | Self::InvestigateSequential { clue_token: token, .. }
+            | Self::CreateAttackingOpponentToken { token }
+            | Self::CreateTokensForPlayerTotals { token, .. }
+            | Self::CreateTokensForDepartureCounters { token }
+            | Self::CreatePromisedToken { token }
+            | Self::DestroyForControllerTokens { token, .. }
             | Self::RevealColoredHandThenEffect {
                 followup:
                     ColoredHandFollowup::MatchingManaValueTreasures {
@@ -6578,7 +7717,10 @@ impl Operation {
             }
             | Self::CreateTokenAmount { token, .. }
             | Self::CreateTokenDynamicPT { token, .. }
+            | Self::CreateTokenWithTemporaryHaste { token, .. }
             | Self::CreateTokenAttackThisCombat { token }
+            | Self::CreateAttachedArmorToken { token, .. }
+            | Self::CreateAttachedRoleToken { token, .. }
             | Self::CreateTokenThenAttachSource { token }
             | Self::CreateTokenFightOpponents { token }
             | Self::ChooseAttackingTokenDestinations {
@@ -6606,14 +7748,35 @@ impl Operation {
         }
     }
 
+    pub(crate) fn uses_source_power_damage(&self) -> bool {
+        matches!(self, Self::CreaturePowerDamageBy {
+            source: PowerDamageParticipantRef::Source,
+            recipient: PowerDamageParticipantRef::Target { slot: 0 },
+            mode: CreatureDamageMode::OneSided,
+        })
+    }
+
     pub fn uses_damage_source(&self) -> bool {
+        if self.uses_source_power_damage() {
+            return true;
+        }
         match self {
-            Self::Damage { .. }
+            Self::UnpreventableDamage { .. }
+            | Self::Damage { .. }
             | Self::DamageAmount { .. }
             | Self::DamageTo { .. }
+            | Self::DamageFromOccurrence { .. }
+            | Self::DamageOpponentsByArrivalCount
+            | Self::RepeatCombatDamageToOtherOpponents
+            | Self::AttackerDamageEachOpponent { .. }
+            | Self::DamageBlockCounterpart { .. }
+            | Self::DamageByPlayerCount { .. }
             | Self::DamageToAmount { .. }
             | Self::DamageBatch { .. }
+            | Self::CollectiveSourceDamage { .. }
             | Self::DamageWithDeathExile { .. } => true,
+            Self::CounterUnlessPaidAmount { result: Some(result), .. } =>
+                result.effect().is_some_and(Self::uses_damage_source),
             Self::OptionalControlled { optional } => {
                 optional.body.iter().any(Self::uses_damage_source)
             }
@@ -6661,10 +7824,15 @@ impl Operation {
                 .flatten();
         }
         let (first, second) = match self {
-            Self::CounterUnlessPaidAmount { amount, .. }
+            Self::DiscardRandomAmount { amount }
+            | Self::CounterUnlessPaidAmount { amount, .. }
+            | Self::DamageFromOccurrence { amount, .. }
             | Self::DamageAmount { amount, .. }
             | Self::DamageToAmount { amount, .. }
+            | Self::ManifestTopWithCounters { amount }
             | Self::DrawAmount { amount }
+            | Self::ChooseManaAmount { amount, .. }
+            | Self::DrawForAmount { amount, .. }
             | Self::DrawEachPlayerAmount { amount }
             | Self::CreateTokenAmount { amount, .. }
             | Self::CreateTokenCopy { amount, .. }
@@ -6697,7 +7865,18 @@ impl Operation {
                     },
                 ..
             } => (Some(amount), None),
-            Self::ModifyTargetDynamic {
+            // Include the X binding so ordinary spell-price admission also validates it.
+            Self::ModifyTargetCharacteristics { derived_base: Some(amount), .. } => {
+                let binding = match amount {
+                    AmountExpr::Adjusted { expr, .. } => Some(expr.as_ref()),
+                    _ => None,
+                };
+                (Some(amount), binding)
+            }
+            Self::ModifySelectionAsymmetric {
+                power, toughness, ..
+            }
+            | Self::ModifyTargetDynamic {
                 power, toughness, ..
             }
             | Self::ModifySourceDynamic {
@@ -6711,6 +7890,10 @@ impl Operation {
             {
                 (allocation.amount_operand(), None)
             }
+            Self::Library {
+                instruction: super::library::LibraryInstruction::ExileAmountAndPermit { amount },
+            } => (Some(amount), None),
+            Self::ChooseTurnMana { amount } => (Some(amount), None),
             Self::ChooseCardsApnap { selection } => (selection.count_expr.as_ref(), None),
             Self::Library {
                 instruction: super::library::LibraryInstruction::RevealUntil { stop_count_expr, .. },
@@ -6839,6 +8022,9 @@ impl Operation {
 
     pub fn target_slots(&self) -> Vec<usize> {
         match self {
+            Self::TapWhileSourceControlled { .. } => vec![0],
+            Self::AttachTargetEquipment { to_source: true } => vec![0],
+            Self::AttachTargetEquipment { to_source: false } => vec![0, 1],
             Self::ReturnToHandTargets { targets }
             | Self::ReanimateTargets { targets, .. }
             | Self::ExileTargets { targets }
@@ -7003,6 +8189,7 @@ impl Operation {
             self,
             Self::AttachSource { .. }
                 | Self::UnattachSource
+                | Self::AttachTargetEquipment { .. }
                 | Self::ControlledAttachmentSet { .. }
                 | Self::AttachSourceToEntry
                 | Self::AttachEntryToTarget { .. }
@@ -7018,6 +8205,22 @@ fn requires_v4_recipient(recipient: &RecipientRef) -> bool {
 mod tests {
     use super::*;
     use crate::game::combat::declaration_rules::DeclarationRestriction;
+
+    #[test]
+    fn temporary_haste_and_counter_removal_preserve_bindings() {
+        let haste = Operation::CreateTokenWithTemporaryHaste {
+            token: "fixture".into(), count: 2, cleanup: Some(TokenCleanup::SacrificeAtEndStep),
+        };
+        let remove = Operation::RemoveAllTargetCounters {
+            target: 0, counter: Some(CounterKind::MinusOneMinusOne),
+        };
+        assert_eq!(remove.target_slot(), Some(0));
+        assert_eq!(haste.token_definition().map(String::as_str), Some("fixture"));
+        for op in [haste, remove] {
+            assert!(op.requires_v6());
+            assert_eq!(serde_json::from_value::<Operation>(serde_json::to_value(&op).unwrap()).unwrap(), op);
+        }
+    }
 
     #[test]
     fn r19_operations_serde_and_v6_gating() {
@@ -7727,6 +8930,7 @@ mod tests {
                 modifier: modifier.clone(),
             },
             Operation::ModifyBoundAttackerDynamic {
+                per: None,
                 power: AmountExpr::Fixed(2),
                 toughness: AmountExpr::Fixed(0),
                 keywords: vec![Keyword::Trample],
@@ -7835,6 +9039,8 @@ mod tests {
                 },
             },
             Operation::CounterStackFollowup {
+                guard: None,
+                follow_if_uncounterable: false,
                 target: 0,
                 body: vec![Operation::Damage {
                     amount: 2,
@@ -8019,6 +9225,8 @@ mod tests {
         .validate()
         .is_err());
         assert!(Operation::CounterStackFollowup {
+            guard: None,
+            follow_if_uncounterable: false,
             target: 0,
             body: vec![Operation::Damage {
                 amount: 1,
@@ -9507,7 +10715,7 @@ mod tests {
                 required_card_type: Some(CardType::Creature),
             },
             Operation::TapSourceAttachment {
-                relation: SourceAttachmentRelation::EquippedObject,
+                relation: SourceAttachmentRelation::EnchantedObject,
                 unattach_equipment: true,
             },
             Operation::TapEventObject {
@@ -10834,14 +12042,17 @@ mod tests {
         let target_only = Operation::RemoveFromCombat {
             subject: RemoveFromCombatSubject::Target { slot: 0 },
             untap_before: false,
+            untap_after: false,
         };
         let target_untap = Operation::RemoveFromCombat {
             subject: RemoveFromCombatSubject::Target { slot: 1 },
             untap_before: true,
+            untap_after: false,
         };
         let event_untap = Operation::RemoveFromCombat {
             subject: RemoveFromCombatSubject::EventBlockedAttacker,
             untap_before: true,
+            untap_after: false,
         };
 
         for op in [&target_only, &target_untap, &event_untap] {

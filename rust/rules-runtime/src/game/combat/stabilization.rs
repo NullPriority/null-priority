@@ -392,6 +392,30 @@ mod tests {
     }
 
     #[test]
+    fn effect_block_preserves_attack_and_does_not_invent_blockers() {
+        let (catalog, mut state, attacker, _, _, _, _) = setup_three_player();
+        begin_combat(&mut state);
+        state.combat.attackers_declared = true;
+        state.combat.had_attackers = true;
+        state.combat.attacks = vec![Attack {
+            assignment: AttackAssignment { attacker, defender: B, permanent: None },
+            was_blocked: false, recipient_removed: false, entry_receipt: None,
+        }];
+        let resolve = |state: &mut State|
+            crate::game::combat::become_blocked_by_effect(state, &catalog, attacker, None).unwrap();
+        assert!(!resolve(&mut state));
+        state.combat.blockers_declared.insert(B);
+        assert!(resolve(&mut state));
+        assert!(state.combat.is_blocked_attacker(attacker));
+        assert!(state.combat.is_attacking(attacker));
+        assert!(state.combat.blocks().next().is_none());
+        assert!(!resolve(&mut state));
+        let wire = serde_json::to_vec(&state.combat).unwrap();
+        let restored: crate::game::combat::CombatState = serde_json::from_slice(&wire).unwrap();
+        assert!(restored.is_blocked_attacker(attacker));
+    }
+
+    #[test]
     fn defender_elimination_cleans_player_attacks_blockers_and_marks_removed_pw_aim() {
         let (catalog, mut state, atk_b, atk_pw, atk_c, blk_b, pw_b) = setup_three_player();
         begin_combat(&mut state);

@@ -105,6 +105,8 @@ pub enum TriggerEvent {
     /// CR 207.2c: Whenever an enchantment enters the battlefield under your control.
     Constellation,
     /// CR 702.35: When this card is discarded.
+    /// A public incarnation discarded by an opponent-controlled effect, never a price.
+    SelfDiscardedByOpponentEffect,
     SelfCardDiscarded,
     /// CR 714.2: When the given chapter number is reached on this Saga.
     SagaChapter {
@@ -205,6 +207,39 @@ impl TriggerEvent {
         }
     }
 
+    pub(crate) fn is_small_owned_death(&self) -> bool {
+        use super::CardType;
+        use super::object_predicate::{PowerBound, SeatRelation};
+        use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming};
+        use crate::game::state::Zone;
+
+        let Self::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::PutIntoGraveyard,
+                subject: SubjectRelation::Any,
+                predicate,
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        }) = self else {
+            return false;
+        };
+        let qualified_death = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            power: Some(PowerBound::AtMost(1)),
+            owner: Some(SeatRelation::ContextController),
+            ..Default::default()
+        };
+        // The normal subscription lowerer canonicalizes this singleton union.
+        *predicate == (ObjectPredicate { types_all: vec![CardType::Creature], ..qualified_death.clone() })
+            || *predicate == (ObjectPredicate { types_any: vec![CardType::Creature], ..qualified_death })
+    }
+
     pub fn requires_v5(&self) -> bool {
         matches!(self, Self::Subscriptions(_))
             || self
@@ -236,6 +271,7 @@ impl TriggerEvent {
             | Self::DamageDealtFiltered { .. }
             | Self::DiesObserverFiltered { .. }
             | Self::SpellCastObserved { .. }
+            | Self::SelfDiscardedByOpponentEffect
             | Self::SelfCardDiscarded
             | Self::SagaChapter { .. }
             | Self::DelayedBoundary
@@ -339,6 +375,8 @@ impl TriggerEvent {
                             Timing::RoomFullyUnlocked { .. } => (7, 0),
                             Timing::BecameTarget { .. } => (8, 0),
                             Timing::CommittedCrime { .. } => (8, 1),
+                            // Increment needs a single unambiguous cast receipt at resolution.
+                            Timing::SpellCast { increment_paid_mana_exceeds_source_size: true, .. } => return false,
                             Timing::SpellCast { .. } => (9, 0),
                             Timing::Life { .. } => (10, 0),
                             Timing::Step { step, .. } => (11, step.phase_index()),

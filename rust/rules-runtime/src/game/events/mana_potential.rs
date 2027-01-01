@@ -71,6 +71,81 @@ fn mark_bundle_colors(mask: &mut [bool; 6], bundle: ManaBundle) {
     }
 }
 
+/// CR 106.7 and production share exactly the same current color set.
+/// Every admitted query is public. Rebuild the complete predicate to reject
+/// filters that this evaluator does not implement.
+pub(super) fn live_mana_colors(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    domain: &ManaColorDomain,
+) -> Result<Vec<ManaColor>, Error> {
+    use crate::game::artifacts::object_predicate::SeatRelation;
+    let unsupported = || Error::unsupported(
+        "mana.color_domain.query_colors",
+        "live_mana_colors",
+        "unsupported live mana color predicate",
+    );
+    let ManaColorDomain::QueryColors {
+        relation: SeatRelation::ContextController,
+        predicate,
+    } = domain else {
+        return Err(unsupported());
+    };
+    let mut expected = ObjectPredicate::default();
+    let legendary = !predicate.supertypes_all.is_empty();
+    if legendary {
+        expected.supertypes_all.push("legendary".into());
+    }
+    let zone = match predicate.zones.as_slice() {
+        [Zone::Battlefield] => {
+            expected.controller = ControllerRelation::ContextController;
+            if legendary {
+                expected.types_any = vec![CardType::Creature, CardType::Planeswalker];
+            }
+            Zone::Battlefield
+        }
+        [Zone::Graveyard] => {
+            expected.owner = Some(SeatRelation::ContextController);
+            if legendary {
+                expected.types_all.push(CardType::Creature);
+            }
+            Zone::Graveyard
+        }
+        _ => return Err(unsupported()),
+    };
+    expected.zones.push(zone);
+    if &expected != predicate {
+        return Err(unsupported());
+    }
+
+    let mut mask = [false; 6];
+    for &id in state.objects_in(actor, zone) {
+        let card = state.card(id).ok_or_else(|| {
+            Error::new(ErrorCode::InvalidState, "live mana color query lost an object")
+        })?;
+        if card.zone != zone || (zone == Zone::Graveyard && card.owner != actor) {
+            return Err(Error::new(ErrorCode::InvalidState, "inconsistent mana query zone"));
+        }
+        let Some(facts) = current_characteristics(state, catalog, card.reference())? else {
+            continue;
+        };
+        if zone == Zone::Battlefield && facts.controller != actor {
+            continue;
+        }
+        if legendary && (!facts.legendary || !(facts.has_type(CardType::Creature)
+            || (zone == Zone::Battlefield && facts.has_type(CardType::Planeswalker)))) {
+            continue;
+        }
+        for color in facts.colors {
+            mask[color.index()] = true;
+        }
+    }
+    Ok(ManaColor::ALL.into_iter()
+        .filter(|c| *c != ManaColor::Colorless && mask[c.index()])
+        .collect())
+}
+
 fn mark_domain_colors(
     state: &State,
     catalog: &Catalog,
@@ -89,7 +164,11 @@ fn mark_domain_colors(
                 mask[color.index()] = true;
             }
         }
-        ManaColorDomain::QueryColors { .. } => {}
+        ManaColorDomain::QueryColors { .. } => {
+            for color in live_mana_colors(state, catalog, controller, domain)? {
+                mask[color.index()] = true;
+            }
+        }
     }
     Ok(())
 }
@@ -512,6 +591,122 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn live_color_mana_tracks_control_graveyards_and_land_potential() {
+        use crate::game::artifacts::object_predicate::SeatRelation;
+        use crate::game::events::mana_production::mana_modes;
+        let domain = |predicate| ManaColorDomain::QueryColors {
+            relation: SeatRelation::ContextController,
+            predicate,
+        };
+        let board = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            ..Default::default()
+        };
+        let grave = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            owner: Some(SeatRelation::ContextController),
+            ..Default::default()
+        };
+        let source_id = "00000000-0000-0000-0000-000000002021";
+        let blue_id = "00000000-0000-0000-0000-000000002022";
+        let red_id = "00000000-0000-0000-0000-000000002023";
+        let source = mana_permanent(source_id, "Colors", vec![CardType::Land], false,
+            vec![], 0, ManaOutput::OneFrom(domain(board.clone())));
+        let creature = |id: &str, color: ManaColor, legendary: bool| {
+            let mut def = mana_permanent(id, id, vec![CardType::Creature], false, vec![], 0,
+                ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]));
+            def.colors = vec![color];
+            def.color_identity = vec![color];
+            def.legendary = legendary;
+            def
+        };
+        let catalog = fixture_catalog_v6(vec![source,
+            creature(blue_id, ManaColor::Blue, false),
+            creature(red_id, ManaColor::Red, true)]).unwrap();
+        let card = |id: &str, seat, zone| FixtureCard {
+            definition: id.into(), owner: SeatId(seat), controller: SeatId(seat),
+            zone, tapped: false, commander: false,
+        };
+        let state = make_state(&catalog, vec![
+            card(source_id, 0, Zone::Battlefield),
+            card(blue_id, 0, Zone::Battlefield),
+            card(blue_id, 0, Zone::Battlefield),
+            card(red_id, 1, Zone::Battlefield),
+            card(red_id, 0, Zone::Graveyard),
+            card(blue_id, 0, Zone::Graveyard),
+        ]);
+        let actor = SeatId(0);
+        let source = state.card(state.objects_in(actor, Zone::Battlefield)[0]).unwrap().reference();
+        let modes = |output| mana_modes(&state, &catalog, actor, source, &output);
+        let blue = [0, 1, 0, 0, 0, 0];
+        let red = [0, 0, 0, 1, 0, 0];
+        assert_eq!(modes(ManaOutput::OneEachFromDomain { domain: domain(board.clone()) }).unwrap(),
+            vec![(ManaModeId::Fixed, blue)]);
+        let mut mask = [false; 6];
+        mark_domain_colors(&state, &catalog, actor, &domain(board.clone()), &mut mask).unwrap();
+        assert_eq!(mask, [false, true, false, false, false, false]);
+        let mut legendary = board.clone();
+        legendary.supertypes_all.push("legendary".into());
+        legendary.types_any = vec![CardType::Creature, CardType::Planeswalker];
+        assert_eq!(modes(ManaOutput::OneFrom(domain(legendary))).unwrap(),
+            vec![(ManaModeId::Zero, [0; 6])]);
+        assert_eq!(modes(ManaOutput::OneFrom(domain(grave.clone()))).unwrap(),
+            vec![(ManaModeId::Color(ManaColor::Blue), blue), (ManaModeId::Color(ManaColor::Red), red)]);
+        let mut filtered = grave;
+        filtered.supertypes_all.push("legendary".into());
+        filtered.types_all.push(CardType::Creature);
+        assert_eq!(modes(ManaOutput::OneFrom(domain(filtered))).unwrap(),
+            vec![(ManaModeId::Color(ManaColor::Red), red)]);
+        let mut bad = board;
+        bad.include_phased_out = true;
+        assert!(modes(ManaOutput::OneFrom(domain(bad))).is_err());
+    }
+
+    #[test]
+    fn mana_life_gain_commits_once_rejects_stale_quote_and_blocks_undo() {
+        use crate::game::artifacts::activation_requirements::ManaLifeGain;
+        use crate::game::events::mana_production::{
+            ManaProductionProposal, prepare_mana_production, commit_mana_production,
+        };
+        use std::collections::BTreeSet;
+        for (gain, bundle, expected) in [
+            (ManaLifeGain::One, [0,0,0,0,0,1], 1),
+            (ManaLifeGain::Two, [0,0,0,0,2,0], 2),
+            (ManaLifeGain::AnotherMutant, [0,0,0,0,1,0], 0),
+        ] {
+            let id = "00000000-0000-0000-0000-000000002024";
+            let mut def = mana_permanent(id, "Mana source", vec![CardType::Artifact], false,
+                vec![], 0, ManaOutput::FixedBundle(bundle));
+            let AbilityKind::Activated { activation } = &mut def.abilities.last_mut().unwrap().kind
+                else { unreachable!() };
+            activation.requirements.mana_life_gain = Some(gain);
+            assert!(activation.validate_for_version(None, 5).is_err());
+            let mut wrong = activation.clone();
+            wrong.requirements.skip_actor_untap = true;
+            assert!(wrong.validate_for_version(None, 6).is_err());
+            let catalog = fixture_catalog_v6(vec![def]).unwrap();
+            let actor = SeatId(0);
+            let mut state = make_state(&catalog, vec![FixtureCard {
+                definition:id.into(), owner:actor, controller:actor,
+                zone:Zone::Battlefield, tapped:false, commander:false,
+            }]);
+            let source = state.card(state.objects_in(actor, Zone::Battlefield)[0]).unwrap().reference();
+            let proposal = ManaProductionProposal {
+                actor, source, ability:format!("{id}:mana"), paid_tap:true,
+                replaced_bundle:bundle, input_spent:None, restriction:None,
+            };
+            let prepared = prepare_mana_production(&state,&catalog,&proposal,&BTreeSet::new()).unwrap();
+            assert!(!prepared.can_ignore_in_priority());
+            let receipt = commit_mana_production(&mut state,&catalog,prepared.clone()).unwrap();
+            assert!(!receipt.preserves_ordinary_undo());
+            assert!(commit_mana_production(&mut state,&catalog,prepared).is_err());
+            assert_eq!(state.player(actor).unwrap().life, 40 + expected);
+            assert_eq!(state.player(SeatId(1)).unwrap().life, 40);
+        }
     }
 
     #[test]

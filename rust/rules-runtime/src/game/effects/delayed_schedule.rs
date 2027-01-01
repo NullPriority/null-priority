@@ -53,6 +53,14 @@ fn resolve_clock_and_expiry(
         .checked_add(1)
         .ok_or_else(|| invalid_state("delayed trigger turn sequence overflow"))?;
     match timing {
+        // The registration boundary must be later than creation. An extra
+        // upkeep in this same turn is still the next applicable upkeep.
+        DelayedScheduleTiming::NextOwnUpkeep => Ok((
+            DelayClock::Upkeep { turn: created_turn, active: controller }, created_turn,
+        )),
+        DelayedScheduleTiming::SameTurnNextAttack => Ok((
+            DelayClock::SameTurnAttack { turn: created_turn, attacker: controller }, created_turn,
+        )),
         DelayedScheduleTiming::NextAnyUpkeep => {
             Ok((DelayClock::AnyUpkeep { turn: next_turn }, next_turn))
         }
@@ -139,6 +147,69 @@ fn resolve_delayed_object_binding(
     binding: DelayedObjectBinding,
 ) -> Option<ObjectRef> {
     let raw = match binding {
+        DelayedObjectBinding::SmallOwnedDeathArrival => {
+            let TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+                return None;
+            };
+            if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+                || !entry.object.source.is_some_and(|source|
+                    state.object(source).is_ok_and(|card| card.zone == Zone::Battlefield))
+            {
+                return None;
+            }
+            let EventKind::ZoneChanged {
+                from: Some(prior), to: Some(arrival), origin: Zone::Battlefield,
+                destination: Zone::Graveyard, details: Some(details), ..
+            } = &events::event_at(state, event)?.kind else { return None; };
+            if *prior != subject || arrival.id != subject.id
+                || subject.incarnation.checked_add(1) != Some(arrival.incarnation)
+                || details.token || state.object(*arrival).ok()?.owner != entry.object.controller
+                || !details.before.as_ref().is_some_and(|facts| facts.reference == subject
+                    && facts.has_type(crate::game::artifacts::CardType::Creature)
+                    && facts.power.is_some_and(|power| power <= 1))
+            {
+                return None;
+            }
+            Some(*arrival)
+        }
+        DelayedObjectBinding::SourceDeathArrival => {
+            let TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+                return None;
+            };
+            if entry.object.source != Some(subject)
+                || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+            {
+                return None;
+            }
+            let EventKind::ZoneChanged {
+                from: Some(prior), to: Some(arrival), origin: Zone::Battlefield,
+                destination: Zone::Graveyard, ..
+            } = &events::event_at(state, event)?.kind else { return None; };
+            if *prior != subject || arrival.id != subject.id
+                || subject.incarnation.checked_add(1) != Some(arrival.incarnation)
+            {
+                return None;
+            }
+            Some(*arrival)
+        }
+        DelayedObjectBinding::PaidSacrificeArrival => {
+            let paid = entry.paid_cost.as_ref()?;
+            let [choice] = paid.objects.as_slice() else { return None; };
+            if choice.tap_paid || choice.occurrence != 0 || paid.payer != entry.object.controller
+                || Some(paid.announced_source) != entry.object.source
+                || paid.announced_source.id == choice.object.id
+                || entry.object.program.ability.as_deref() != Some(paid.ability.as_str())
+                || !matches!(paid.declaration.objects.as_slice(), [item] if item.slot == choice.slot
+                    && item.object == choice.object && item.occurrence == 0)
+            {
+                return None;
+            }
+            let receipt = events::paid_selected_departure(
+                state, choice.object, choice.departure_event, paid.payer, &paid.ability,
+                choice.slot, choice.occurrence, events::PaidDepartureKind::Sacrifice,
+            ).ok()?;
+            receipt.left_battlefield_to_graveyard().then_some(receipt.arrival)
+        }
         DelayedObjectBinding::Source => entry.object.source,
         DelayedObjectBinding::EventBlockCounterpart => {
             match (&entry.trigger_context, entry.object.source) {
@@ -181,9 +252,12 @@ fn resolve_delayed_object_binding(
         },
     };
     raw.filter(|&obj| {
-        state
-            .object(obj)
-            .is_ok_and(|card| card.zone == Zone::Battlefield && !card.face_down && !card.phased_out)
+        state.object(obj).is_ok_and(|card| !card.face_down && !card.phased_out && match binding {
+            DelayedObjectBinding::SourceDeathArrival | DelayedObjectBinding::PaidSacrificeArrival
+            | DelayedObjectBinding::SmallOwnedDeathArrival =>
+                card.zone == Zone::Graveyard && card.physical.is_some(),
+            _ => card.zone == Zone::Battlefield,
+        })
     })
 }
 
@@ -243,6 +317,12 @@ pub(crate) fn execute_schedule_delayed_trigger(
     {
         return Ok(false);
     }
+    if timing == DelayedScheduleTiming::SameTurnNextAttack
+        && (bind_source || object_binding.is_some() || scheduler::turn(state).active != entry.object.controller
+            || !matches!(scheduler::turn(state).step, Step::PrecombatMain | Step::PostcombatMain))
+    {
+        return Err(invalid_state("next-attack registration requires controller's main phase and no object"));
+    }
     if matches!(timing, DelayedScheduleTiming::SameTurnNextSpellCast { .. })
         && object_binding.is_some()
     {
@@ -276,7 +356,8 @@ pub(crate) fn execute_schedule_delayed_trigger(
         cause_event,
         DelayedRegistration {
             repetition: DelayRepetition::Once,
-            expires_turn: Some(expires_turn),
+            // Opponents' turns and skipped upkeeps cannot expire this obligation.
+            expires_turn: (timing != DelayedScheduleTiming::NextOwnUpkeep).then_some(expires_turn),
             referred,
         },
     )
@@ -327,6 +408,10 @@ pub(crate) fn execute_delayed_referred_object_action(
     }
     let controller = card.controller;
     match action {
+        DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand
+        | DelayedFixedObjectAction::ReturnWhileSourcePresent
+        | DelayedFixedObjectAction::ReturnSacrificeArrivalToOwnerBattlefield =>
+            Err(invalid_state("graveyard return requires the ordinary zone transaction")),
         DelayedFixedObjectAction::Destroy { regeneration } => {
             let proposal = events::DestructionProposal {
                 subject: object,
@@ -640,6 +725,33 @@ mod tests {
         reopened.events.validate().unwrap();
         reopened.events.validate_catalog(catalog).unwrap();
         reopened
+    }
+
+    #[test]
+    fn own_upkeep_skips_foreign_and_missing_upkeeps_then_fires_once_after_restore() {
+        use crate::game::artifacts::RecipientRef;
+        let timing = DelayedScheduleTiming::NextOwnUpkeep;
+        let catalog = fixture_catalog(timing, vec![Operation::OfferOptionalManaPayment {
+            payer: RecipientRef::Controller,
+            price: ManaCost { generic: 2, colored: [0, 0, 1, 0, 0, 0] },
+            then_body: vec![],
+            else_body: vec![Operation::LoseOnUnpaidUpkeep],
+        }]);
+        let (mut state, entry, created) = setup_state(&catalog, Step::PrecombatMain);
+        assert!(execute_schedule_delayed_trigger(
+            &mut state, &catalog, &entry, timing, &DELAYED_ABILITY.into(), false, None,
+        ).unwrap());
+        advance_step(&mut state, &catalog, 2, OPPONENT, Step::Upkeep);
+        advance_step(&mut state, &catalog, 3, CASTER, Step::Cleanup);
+        assert!(fired_events(&state).is_empty());
+        let mut state = round_trip(&state, &catalog);
+        advance_step(&mut state, &catalog, 4, OPPONENT, Step::Upkeep);
+        let due = advance_step(&mut state, &catalog, 5, CASTER, Step::Upkeep);
+        assert_eq!(fired_events(&state), vec![(
+            CASTER, DelayClock::Upkeep { turn: 5, active: CASTER }, Some(due), Some(created)
+        )]);
+        advance_step(&mut state, &catalog, 6, CASTER, Step::Upkeep);
+        assert_eq!(fired_events(&state).len(), 1);
     }
 
     #[test]
@@ -1102,6 +1214,88 @@ mod tests {
         resolved.trigger_context = TriggerContext::Delayed { event: fired_event };
         resolved.object.program.ability = Some(DELAYED_ABILITY.into());
         resolved
+    }
+
+    #[test]
+    fn delayed_source_bound_return_checks_the_original_source_at_end_step() {
+        use crate::game::artifacts::recipient::OptionalControlled;
+        use crate::game::artifacts::RecipientRef;
+        let catalog = fixture_catalog(DelayedScheduleTiming::NextEndStep, vec![
+            Operation::OptionalControlled {
+                optional: OptionalControlled {
+                    actor: RecipientRef::Controller,
+                    body: vec![Operation::ApplyDelayedReferredObject {
+                        action: DelayedFixedObjectAction::ReturnWhileSourcePresent,
+                    }],
+                },
+            },
+        ]);
+        for removed in [false, true] {
+            let (mut state, _, created, source, other) =
+                setup_battlefield_pair(&catalog, Step::PrecombatMain, CASTER);
+            let graveyard = state.move_object(other, Zone::Graveyard, None).unwrap();
+            events::schedule_registered_trigger(
+                &mut state, &catalog, DelayClock::EndStep { turn: 1 },
+                TriggerSpec { source: Some(source), controller: CASTER,
+                    card: SPELL.into(), ability: DELAYED_ABILITY.into() },
+                created, DelayedRegistration {
+                    repetition: DelayRepetition::Once, expires_turn: Some(2), referred: vec![graveyard],
+                },
+            ).unwrap();
+            if removed {
+                let exiled = state.move_object(source, Zone::Exile, None).unwrap();
+                state.move_object(exiled, Zone::Battlefield, Some(CASTER)).unwrap();
+            }
+            advance_step(&mut state, &catalog, 1, CASTER, Step::End);
+            assert_eq!(fired_events(&state).len(), usize::from(!removed));
+        }
+    }
+
+    #[test]
+    fn delayed_death_return_seals_graveyard_incarnation_and_stale_reentry() {
+        let action = DelayedFixedObjectAction::ReturnDeathArrivalToOwnerHand;
+        let catalog = fixture_catalog(
+            DelayedScheduleTiming::NextEndStep,
+            vec![Operation::ApplyDelayedReferredObject { action }],
+        );
+        for stale in [false, true] {
+            let (mut state, mut entry, _, source, _) =
+                setup_battlefield_pair(&catalog, Step::PrecombatMain, OPPONENT);
+            let move_to = |state: &mut State, object, zone| {
+                let proposal = events::ZoneProposal::for_object(state, object, zone, None).unwrap();
+                events::move_zone(state, &catalog, proposal).unwrap()
+            };
+            let death = move_to(&mut state, source, Zone::Graveyard);
+            entry.trigger_context = TriggerContext::SubscribedZone { subject: source, event: death.event };
+            entry.trigger_occurrence = Some(events::TriggerReceiptId {
+                id: events::TriggerId(1), cause: death.event, discovery: None,
+            });
+            assert_eq!(resolve_delayed_object_binding(&state, &entry, DelayedObjectBinding::SourceDeathArrival), Some(death.object));
+            assert!(execute_schedule_delayed_trigger(
+                &mut state, &catalog, &entry, DelayedScheduleTiming::NextEndStep,
+                &DELAYED_ABILITY.into(), false, Some(DelayedObjectBinding::SourceDeathArrival),
+            ).unwrap());
+            if stale {
+                let exiled = move_to(&mut state, death.object, Zone::Exile);
+                move_to(&mut state, exiled.object, Zone::Graveyard);
+            }
+            advance_step(&mut state, &catalog, 1, CASTER, Step::End);
+            let fired = last_fired_event_id(&state);
+            let mut frame = delayed_resolution_entry(&entry, fired);
+            frame.trigger_occurrence = Some(events::TriggerReceiptId {
+                id: events::TriggerId(2), cause: fired, discovery: None,
+            });
+            let proposals = super::super::movement_proposals(
+                &state, &catalog, &frame, &Operation::ApplyDelayedReferredObject { action }, None,
+            ).unwrap();
+            if stale {
+                assert!(proposals.is_empty());
+            } else {
+                assert_eq!(proposals.len(), 1);
+                assert_eq!(proposals[0].object, death.object);
+                assert_eq!(proposals[0].destination, Zone::Hand);
+            }
+        }
     }
 
     #[test]

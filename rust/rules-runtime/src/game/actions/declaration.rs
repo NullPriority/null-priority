@@ -230,7 +230,7 @@ impl Terms {
         selection: &Selection,
         complete: bool,
     ) -> Result<Self, Error> {
-        let x_allowed = spec.is_some_and(|cost| cost.x_units != 0 || cost.has_announced_x_life());
+        let x_allowed = spec.is_some_and(|cost| cost.x_units != 0 || cost.loyalty_x || cost.has_announced_x_life() || cost.announced_x_objects);
         let x_min = spec.map_or(0, |cost| cost.x_min);
         let kicker_allowed = spec.is_some_and(|cost| cost.kicker.is_some());
         let entwine_allowed = spec.is_some_and(|cost| cost.entwine.is_some());
@@ -527,7 +527,20 @@ pub(super) fn offer(
             .price(quote)?;
             Ok(for_price(price)?.payable())
         })?;
-        declaration.push(numeric_slot(X_SLOT.into(), low));
+        // With one printed X, each available Delve card can pay exactly
+        // one more generic unit. The unmodified mana range still covers
+        // every legal residual after the selected exiles are committed.
+        let maximum = if spec.x_units == 1 && quote.path.method == CastMethod::Printed
+            && matches!(spec.payment_modifiers.as_slice(),
+                [crate::game::artifacts::cost::CostPaymentModifier::Delve])
+        {
+            low.saturating_add(u32::try_from(modifier_generic_capacity)
+                .map_err(|_| invalid_selection("Delve capacity exceeds the announced X range"))?)
+                .min(limit_cap)
+        } else {
+            low
+        };
+        declaration.push(numeric_slot(X_SLOT.into(), maximum));
         let highest = Terms {
             announced_x: Some(low),
             kicker_paid: false,
@@ -1287,7 +1300,7 @@ mod tests {
         };
         let catalog = crate::game::artifacts::fixture_catalog_v6(vec![spell_def, land_def]).unwrap();
         let quote = CastQuote {
-            ability: &ability,
+            ability: std::borrow::Cow::Borrowed(&ability),
             price: Price::new(&base_mana, 0),
             before_reduction: Price::new(&base_mana, 0),
             reduction: 0,

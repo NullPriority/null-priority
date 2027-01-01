@@ -16,7 +16,8 @@ use crate::lowering::context::{LoweringContext, LoweringResult, err};
 /// - `Standard { reduction: WheelReduction::Own, offset }` maps to
 ///   `Operation::DiscardHandsThenDraw { players, draw_offset: offset }` (e.g. `Heartwarming Redemption`,
 ///   `Tolarian Winds`, `Incendiary Command`, `Robber Fly`, `Shocker`, `Barbed Shocker`).
-/// - `reduction: WheelReduction::Greatest`, non-zero offsets with `reduction: None`,
+/// - Greatest captures the greatest committed discard count for all players.
+/// - Non-zero offsets with `reduction: None`,
 ///   prompted-count variants, and unsupported player selectors fail closed.
 pub(crate) fn lower_discard_hands_then_draw_none(
     ctx: &LoweringContext<'_>,
@@ -72,6 +73,14 @@ pub(crate) fn lower_discard_hands_then_draw_none(
                 random_count: None,
             })
         }
+        WheelReduction::Greatest if matches!(players_spec, WheelPlayers::All)
+            && offset == 0 && targets.is_empty() && map["schema_version"] == 1
+            && ctx.current_ability.is_some_and(|ability| {
+                matches!((ability.event.as_str(), ability.active_zone.as_str()),
+                    ("resolve", "stack") | ("activate", "battlefield"))
+                    && ability.has_capability("zone.discard.whole_hand_result")
+                    && ability.target_schema.is_none() && ability.effects.len() == 1
+            }) => Ok(Operation::DiscardHandsDrawGreatest),
         WheelReduction::Own => {
             let players = match players_spec {
                 WheelPlayers::Opponents => RecipientRef::Opponents,
@@ -253,23 +262,26 @@ mod tests {
             .is_err()
         );
 
-        // Reject: non-none reduction (Windfall / Heartwarming Redemption).
-        assert!(
-            lower_discard_hands_then_draw_none(
-                &ctx,
-                &obj(json!({
-                    "op": "discard_hands_then_draw",
-                    "actor": "$controller",
-                    "players": "all",
-                    "reduction": "greatest",
-                    "offset": 0,
-                    "schema_version": 1
-                })),
-                &[],
-                &mut derivs,
-            )
-            .is_err()
-        );
+        let wheel = json!({
+            "op":"discard_hands_then_draw", "actor":"$controller", "players":"all",
+            "reduction":"greatest", "offset":0, "schema_version":1
+        });
+        let mut whole = ab.clone();
+        whole.effects = vec![wheel.clone()];
+        whole.capability_dependencies.push("zone.discard.whole_hand_result".into());
+        let mut wheel_ctx = ctx;
+        wheel_ctx.current_ability = Some(&whole);
+        assert_eq!(lower_discard_hands_then_draw_none(
+            &wheel_ctx, &obj(wheel.clone()), &[], &mut derivs,
+        ).unwrap(), Operation::DiscardHandsDrawGreatest);
+        for (key, value) in [("offset", json!(1)), ("players", json!("opponents")),
+                             ("schema_version", json!(2)), ("extra", json!(true))] {
+            let mut wrong = wheel.clone();
+            wrong[key] = value;
+            assert!(lower_discard_hands_then_draw_none(
+                &wheel_ctx, &obj(wrong), &[], &mut derivs,
+            ).is_err());
+        }
 
         // Reject: non-zero offset.
         assert!(

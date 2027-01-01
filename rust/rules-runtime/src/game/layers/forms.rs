@@ -8,7 +8,7 @@ use super::definition;
 use super::modifiers::Duration;
 use super::predicates::{MatchContext, PredicateFacts};
 use crate::game::artifacts::continuous::{
-    AttachedFormChange, QualifiedContinuousModifier, RecipientBinding,
+    AttachedFormChange, CrossZoneTypeAddition, QualifiedContinuousModifier, RecipientBinding,
 };
 use crate::game::artifacts::object_predicate::ObjectPredicate;
 use crate::game::artifacts::instruction::{CounterKind, TokenCopyException};
@@ -156,6 +156,14 @@ pub(super) fn is_land_subtype(subtype: &str) -> bool {
             | "town"
             | "planet"
     )
+}
+
+/// A type-set effect grants precisely the pinned creature subtypes.
+/// Unknown subtypes must not match by omission from a noncreature list.
+pub(super) fn is_creature_subtype(subtype: &str) -> bool {
+    crate::game::effects::CREATURE_SUBTYPES
+        .binary_search(&subtype.to_ascii_lowercase().as_str())
+        .is_ok()
 }
 
 /// True for closed CR 205.3 non-creature subtypes that Changeling never grants.
@@ -573,7 +581,9 @@ pub fn apply_color_remove(colors: &mut Vec<ManaColor>, removed: &[ManaColor]) {
 
 #[derive(Clone, Copy)]
 enum FormEdit<'a> {
+    Timed(usize),
     Attached(&'a AttachedFormChange),
+    ControllerLife(SeatId),
     GlobalForm {
         controller: SeatId,
         source: ObjectRef,
@@ -581,12 +591,94 @@ enum FormEdit<'a> {
         changes: &'a [AttachedFormChange],
     },
     RemoveCreature,
+    AnimateEnchantment,
+}
+
+fn apply_cross_zone_type(
+    state: &State,
+    source: ObjectRef,
+    target: &Card,
+    battlefield: bool,
+    facts: &mut EarlyFacts<'_>,
+    addition: CrossZoneTypeAddition,
+) -> Result<(), Error> {
+    use CrossZoneTypeAddition::*;
+    let creature = facts.has_type(CardType::Creature);
+    match addition {
+        ArtifactOnNonlandPermanents if !facts.has_type(CardType::Land)
+            && (battlefield || facts.types.iter().any(|ty| matches!(ty,
+                CardType::Artifact | CardType::Creature | CardType::Enchantment
+                | CardType::Planeswalker | CardType::Battle))) =>
+        {
+            apply_type_add(facts.types.to_mut(), &[CardType::Artifact]);
+        }
+        ArtifactOnCreatures if creature => apply_type_add(facts.types.to_mut(), &[CardType::Artifact]),
+        AllCreatureTypes if creature => facts.all_creature_types = true,
+        ChosenCreatureType | ChosenTypeOnSliversOrNontokenCreatures => {
+            let eligible = if battlefield && addition == ChosenTypeOnSliversOrNontokenCreatures {
+                (creature && !target.kind.is_token()) || facts.matches_creature_type("sliver", true)
+            } else { creature };
+            if eligible {
+                let Some(chosen) = state.chosen_creature_type(source) else {
+                    return Err(Error::new(ErrorCode::InvalidState, "missing cross-zone entry creature type"));
+                };
+                apply_subtype_add(facts.subtypes.to_mut(), &[chosen.to_owned()]);
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Off the battlefield, use ownership for cards and the spell's controller
+/// for stack objects. A copy of a spell is not an owned card.
+pub(super) fn apply_nonbattlefield_types(
+    state: &State,
+    catalog: &Catalog,
+    card: &Card,
+    spell_controller: Option<SeatId>,
+    facts: &mut EarlyFacts<'_>,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 || card.zone == Zone::Outside { return Ok(()) }
+    for source in state.battlefield() {
+        if source.phased_out || source.face_down
+            || !(spell_controller == Some(source.controller)
+                || (card.kind.is_card() && card.owner == source.controller))
+        {
+            continue;
+        }
+        let Some(owner) = catalog.card(&source.definition) else {
+            if state.synthetic_token_form(source.reference()).is_some() { continue; }
+            return Err(Error::new(ErrorCode::InvalidState, "cross-zone source lacks definition"));
+        };
+        for ability in &owner.abilities {
+            let modifiers = match &ability.kind {
+                AbilityKind::QualifiedContinuous { modifier } => std::slice::from_ref(modifier),
+                AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.as_slice(),
+                _ => continue,
+            };
+            for modifier in modifiers {
+                let Some(addition) = modifier.cross_zone_addition() else { continue };
+                if !super::modifiers::leveler_ability_active(source, owner, &ability.id)
+                    || !super::modifiers::station_ability_active(source, owner, &ability.id)
+                    || !super::modifiers::class_level_ability_active(source, owner, &ability.id)
+                    || (!source.attachments.is_empty()
+                        && early_facts_inner(state, catalog, source, false)?.ability_loss_at.is_some())
+                {
+                    continue;
+                }
+                apply_cross_zone_type(state, source.reference(), card, false, facts, addition)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn is_global_form_change(change: &AttachedFormChange) -> bool {
     matches!(
         change,
         AttachedFormChange::AddCardType { .. }
+            | AttachedFormChange::CrossZoneType { .. }
             | AttachedFormChange::SetCardTypes { .. }
             | AttachedFormChange::AddColor { .. }
             | AttachedFormChange::SetColors { .. }
@@ -604,13 +696,17 @@ fn is_global_form_change(change: &AttachedFormChange) -> bool {
 
 fn form_change_applies_in_layer(change: &AttachedFormChange, layer: u8) -> bool {
     match (layer, change) {
+        (3, AttachedFormChange::SetName { .. }) => true,
+        (4, AttachedFormChange::RemoveAllCreatureSubtypes) => true,
         (
             4,
             AttachedFormChange::CreatureForm { .. }
             | AttachedFormChange::AddCreatureSubtype { .. }
             | AttachedFormChange::AddCardType { .. }
+            | AttachedFormChange::CrossZoneType { .. }
             | AttachedFormChange::SetCardTypes { .. }
             | AttachedFormChange::RemoveCreature
+            | AttachedFormChange::SetTreasureArtifact
             | AttachedFormChange::AllCreatureTypes
             | AttachedFormChange::AddBasicLandTypes { .. }
             | AttachedFormChange::SetBasicLandTypes { .. }
@@ -647,6 +743,13 @@ fn apply_attached_form_change_in_layer<'a>(
     layer: u8,
 ) -> Result<(), Error> {
     match (layer, change) {
+        (3, AttachedFormChange::SetName { name }) => {
+            facts.synthetic_name = Some(name.clone());
+        }
+        (4, AttachedFormChange::RemoveAllCreatureSubtypes) => {
+            facts.all_creature_types = false;
+            facts.subtypes.to_mut().retain(|subtype| is_non_creature_subtype(subtype));
+        }
         (4, AttachedFormChange::CreatureForm { subtype, .. }) => {
             facts.types = Cow::Borrowed(&[CardType::Creature]);
             facts.subtypes = Cow::Borrowed(std::slice::from_ref(subtype));
@@ -662,8 +765,21 @@ fn apply_attached_form_change_in_layer<'a>(
         (4, AttachedFormChange::AddCardType { card_type }) => {
             apply_type_add(facts.types.to_mut(), std::slice::from_ref(card_type));
         }
+        (4, AttachedFormChange::SetTreasureArtifact) => {
+            facts.types = Cow::Owned(vec![CardType::Artifact]);
+            facts.subtypes = Cow::Owned(vec!["treasure".into()]);
+            facts.all_creature_types = false;
+        }
         (4, AttachedFormChange::SetCardTypes { card_types }) => {
             apply_type_set(facts.types.to_mut(), card_types);
+            // CR 205.1a: subtypes of lost card types do not survive.
+            if card_types.as_slice() == [CardType::Land] {
+                facts.subtypes.to_mut().retain(|subtype| is_land_subtype(subtype));
+            } else if card_types.as_slice() == [CardType::Enchantment] {
+                facts.subtypes.to_mut().retain(|subtype| matches!(subtype.to_ascii_lowercase().as_str(),
+                    "aura" | "background" | "cartouche" | "case" | "class" | "curse"
+                    | "role" | "room" | "rune" | "saga" | "shard" | "shrine"));
+            }
             if !facts.types.contains(&CardType::Creature)
                 && !facts.types.contains(&CardType::Kindred)
             {
@@ -986,9 +1102,23 @@ fn early_facts_inner<'a>(
     card: &Card,
     apply_global_forms: bool,
 ) -> Result<EarlyFacts<'a>, Error> {
+    early_facts_with_animation(state, catalog, card, apply_global_forms, true)
+}
+
+fn early_facts_with_animation<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    card: &Card,
+    apply_global_forms: bool,
+    animate: bool,
+) -> Result<EarlyFacts<'a>, Error> {
     let reference = card.reference();
     let mut facts = copiable_facts(state, catalog, card)?;
     if card.zone != Zone::Battlefield || catalog.schema_version() < 6 {
+        if apply_global_forms && card.zone != Zone::Battlefield {
+            apply_nonbattlefield_types(state, catalog, card,
+                (card.zone == Zone::Stack).then_some(card.controller), &mut facts)?;
+        }
         return Ok(facts);
     }
 
@@ -1075,6 +1205,39 @@ fn early_facts_inner<'a>(
         facts.all_creature_types = true;
     }
 
+    // Only the latest still-linked creature supplies these base stats
+    // and creature subtypes. Earlier exiled cards do not contribute a sum.
+    if !card.face_down && facts.printed.is_some_and(|owner| owner.abilities.iter()
+        .any(|ability| matches!(ability.kind, AbilityKind::LastLinkedCreature)))
+    {
+        let links = state.return_linked_exiled_links(
+            reference, crate::game::state::ExileLinkLifetime::LinkedSourceEffect,
+        )?;
+        let mut latest = None;
+        for (link, _) in links {
+            let subject = state.object(link.subject)?;
+            let def = definition(catalog, subject)?;
+            if def.has_type(CardType::Creature)
+                && latest.is_none_or(|(previous, _)| link.arrival_event > previous)
+            {
+                latest = Some((link.arrival_event, def));
+            }
+        }
+        if let Some((_, def)) = latest {
+            let (Some(power), Some(toughness)) = (def.power, def.toughness) else {
+                return Err(Error::new(ErrorCode::UnsupportedCapability, "linked creature requires nonprinted stats"));
+            };
+            facts.base_override = Some((power, toughness));
+            facts.all_creature_types = has_all_creature_types_cda(def, false);
+            let subtypes = facts.subtypes.to_mut();
+            subtypes.retain(|subtype| is_non_creature_subtype(subtype));
+            for subtype in &def.subtypes {
+                if !is_non_creature_subtype(subtype) {
+                    apply_subtype_add(subtypes, std::slice::from_ref(subtype));
+                }
+            }
+        }
+    }
     let mut edits = Vec::new();
     if card.attachment_effect == Some(AttachmentEffect::RemoveCreatureType)
         && let Some(link) = current_object_attachment(state, reference)?
@@ -1107,11 +1270,13 @@ fn early_facts_inner<'a>(
                 ) {
                     return;
                 }
-                if let Some(form) = &modifier.form {
-                    edits.push((timestamp, FormEdit::Attached(form)));
-                }
-                for form in &modifier.form_changes {
-                    edits.push((timestamp, FormEdit::Attached(form)));
+                for form in modifier.form.iter().chain(&modifier.form_changes) {
+                    let edit = if matches!(form, AttachedFormChange::SetBaseToControllerLife) {
+                        FormEdit::ControllerLife(source.controller)
+                    } else {
+                        FormEdit::Attached(form)
+                    };
+                    edits.push((timestamp, edit));
                 }
             };
         for ability in &definition(catalog, source)?.abilities {
@@ -1133,7 +1298,9 @@ fn early_facts_inner<'a>(
             .battlefield()
             .filter(|source| !source.phased_out && !source.face_down)
         {
-            if !source.attachments.is_empty()
+            if (!source.attachments.is_empty() || state.continuous_effects.iter().any(|effect|
+                effect.target == source.reference()
+                    && (effect.remove_all_abilities || effect.replaced_basic_land_type.is_some())))
                 && early_facts_inner(state, catalog, source, false)?
                     .ability_loss_at
                     .is_some()
@@ -1144,8 +1311,46 @@ fn early_facts_inner<'a>(
             let timestamp = source.timestamp;
             let controller = source.controller;
             let source_ref = source.reference();
+            // A controlled Aura must still be attached to this exact host.
+            let mut controlled_aura = false;
+            if source_ref != reference && card.controller == controller
+                && owner.abilities.iter().any(|ab| matches!(&ab.kind,
+                    AbilityKind::QualifiedContinuous { modifier } if matches!(
+                        modifier.base.recipients, RecipientBinding::SourceControlledAuraRecipient { .. })))
+            {
+                for &aura_ref in &card.attachments {
+                    if !current_object_attachment(state, aura_ref)?.is_some_and(|link| link.recipient == reference) { continue; }
+                    let aura = state.object(aura_ref)?;
+                    if aura.controller != controller { continue; }
+                    let form = early_facts_inner(state, catalog, aura, false)?;
+                    if form.has_type(CardType::Enchantment) && form.has_subtype("aura") {
+                        controlled_aura = true;
+                        break;
+                    }
+                }
+            }
             let push_global = |edits: &mut Vec<(u64, FormEdit<'a>)>,
                                modifier: &'a QualifiedContinuousModifier| {
+                if let RecipientBinding::EnchantedPlayerCreatures { predicate } = &modifier.base.recipients {
+                    if let Some(crate::game::state::AttachmentTarget::Player(seat)) = source.attached_to
+                        && seat == card.controller && state.player(seat).is_ok_and(|p|
+                            p.in_game && p.attachments().contains(&source_ref))
+                        && !modifier.form_changes.is_empty()
+                    {
+                        edits.push((source.attachment_timestamp.unwrap_or(timestamp), FormEdit::GlobalForm {
+                            controller, source: source_ref, predicate, changes: &modifier.form_changes,
+                        }));
+                    }
+                    return;
+                }
+                if let RecipientBinding::SourceControlledAuraRecipient { predicate } = &modifier.base.recipients {
+                    if controlled_aura {
+                        edits.push((timestamp, FormEdit::GlobalForm {
+                            controller, source: source_ref, predicate, changes: &modifier.form_changes,
+                        }));
+                    }
+                    return;
+                }
                 let RecipientBinding::Battlefield { predicate } = &modifier.base.recipients else {
                     return;
                 };
@@ -1175,6 +1380,24 @@ fn early_facts_inner<'a>(
                     continue;
                 }
                 match &ability.kind {
+                    AbilityKind::ControlledEnchantmentAnimation
+                        if animate && reference != source_ref && card.controller == controller =>
+                    {
+                        let mut count = 0usize;
+                        for candidate in state.battlefield()
+                            .filter(|candidate| !candidate.phased_out && candidate.controller == controller)
+                        {
+                            // This effect does not change enchantment membership.
+                            // Read all other Layer 4 edits without recursive animation.
+                            if early_facts_with_animation(state, catalog, candidate, true, false)?
+                                .has_type(CardType::Enchantment)
+                            {
+                                count += 1;
+                                if count == 5 { break; }
+                            }
+                        }
+                        if count == 5 { edits.push((timestamp, FormEdit::AnimateEnchantment)); }
+                    }
                     AbilityKind::QualifiedContinuous { modifier } => {
                         push_global(&mut edits, modifier);
                     }
@@ -1188,13 +1411,48 @@ fn early_facts_inner<'a>(
             }
         }
     }
+    for (index, effect) in state.continuous_effects.iter().enumerate() {
+        if effect.target == reference && (effect.set_colors.is_some()
+            || effect.remove_all_abilities || effect.replaced_basic_land_type.is_some())
+        {
+            // Older color-only and land-type journals had no explicit timestamp.
+            edits.push((effect.keyword_timestamp.unwrap_or(card.timestamp), FormEdit::Timed(index)));
+        }
+    }
     edits.sort_by_key(|(timestamp, _)| *timestamp);
-    // Apply Layer 4 -> Layer 5 -> Layer 6 -> Layer 7b in timestamp order within each layer,
+    // Apply Layers 3 through 7b in timestamp order within each layer,
     // persisting matches across layers per CR 613.6 when an earlier layer modifies the object.
     let mut global_matched = vec![false; edits.len()];
-    for layer in [4u8, 5u8, 6u8, 7u8] {
+    for layer in [3u8, 4u8, 5u8, 6u8, 7u8] {
         for (idx, &(timestamp, edit)) in edits.iter().enumerate() {
             match edit {
+                FormEdit::Timed(index) => {
+                    let effect = &state.continuous_effects[index];
+                    if layer == 4 && facts.types.contains(&CardType::Land)
+                        && let Some(basic) = effect.replaced_basic_land_type
+                    {
+                        crate::game::artifacts::land_type_override::replace_land_subtypes_with_basic(
+                            facts.subtypes.to_mut(), &[basic],
+                        );
+                        // CR 305.7 suppresses printed abilities in layer 4, before
+                        // all layer 6 grants. An actual ability-loss effect wins.
+                        facts.ability_loss_at.get_or_insert(0);
+                        facts.basic_land_type_override_at.get_or_insert(0);
+                    }
+                    if layer == 5 && let Some(colors) = &effect.set_colors {
+                        apply_color_set(facts.colors.to_mut(), colors)?;
+                    }
+                    if layer == 6 && effect.remove_all_abilities {
+                        facts.ability_loss_at = Some(facts.ability_loss_at
+                            .map_or(timestamp, |prior| prior.max(timestamp)));
+                    }
+                }
+                FormEdit::ControllerLife(controller) => {
+                    if layer == 7 {
+                        let life = state.player(controller)?.life;
+                        facts.base_override = Some((life, life));
+                    }
+                }
                 FormEdit::Attached(change) => {
                     if form_change_applies_in_layer(change, layer) {
                         apply_attached_form_change_in_layer(&mut facts, timestamp, change, layer)?;
@@ -1223,12 +1481,26 @@ fn early_facts_inner<'a>(
                     if matches {
                         global_matched[idx] = true;
                         for change in changes {
-                            if form_change_applies_in_layer(change, layer) {
+                            if let AttachedFormChange::CrossZoneType { addition } = change {
+                                if layer == 4 {
+                                    apply_cross_zone_type(state, source, card, true, &mut facts, *addition)?;
+                                }
+                            } else if form_change_applies_in_layer(change, layer) {
                                 apply_attached_form_change_in_layer(
                                     &mut facts, timestamp, change, layer,
                                 )?;
                             }
                         }
+                    }
+                }
+                FormEdit::AnimateEnchantment => {
+                    if layer == 4 && facts.has_type(CardType::Enchantment) && !facts.has_subtype("aura") {
+                        global_matched[idx] = true;
+                        apply_type_add(facts.types.to_mut(), &[CardType::Creature]);
+                    } else if layer == 7 && global_matched[idx] {
+                        let value = i32::try_from(facts.mana_value())
+                            .map_err(|_| Error::new(ErrorCode::InvalidState, "animation mana value overflow"))?;
+                        facts.base_override = Some((value, value));
                     }
                 }
                 FormEdit::RemoveCreature => {
@@ -1325,17 +1597,6 @@ fn early_facts_inner<'a>(
             subtypes.retain(|subtype| is_non_creature_subtype(subtype));
             facts.all_creature_types = false;
             apply_subtype_add(subtypes, std::slice::from_ref(replacement));
-        }
-        if effect.target == reference
-            && let Some(basic_type) = effect.replaced_basic_land_type
-            && facts.types.contains(&CardType::Land)
-        {
-            // CR 305.7: replacing a land's subtype with a basic land type removes
-            // its prior land subtypes while keeping non-land subtypes (e.g., Dryad).
-            let subtypes = facts.subtypes.to_mut();
-            subtypes.retain(|subtype| !is_land_subtype(subtype));
-            let replacement = basic_type.as_str().to_string();
-            apply_subtype_add(subtypes, std::slice::from_ref(&replacement));
         }
     }
     Ok(facts)
@@ -2687,6 +2948,296 @@ mod tests {
     }
 
     #[test]
+    fn aura_all_types_reach_and_stats_move_together_on_reattachment() {
+        use crate::game::artifacts::{AuraEnchant, fixture_catalog_v6};
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::GameConfig;
+        let creature = copy_test_def(
+            "94000000-0000-0000-0000-000000000096", "Host", vec![CardType::Creature],
+            false, vec!["elf"], vec![], Some(1), Some(2),
+        );
+        let mut aura = copy_test_def(
+            "94000000-0000-0000-0000-000000000097", "Test Aura", vec![CardType::Enchantment],
+            false, vec!["aura"], vec![], None, None,
+        );
+        let enchant = AuraEnchant {
+            ability: format!("{}:static:front:n1", aura.id),
+            predicate: Some(ObjectPredicate { exclude_source: true, ..test_creature_predicate() }),
+            player: None,
+        };
+        aura.abilities[0].targets = vec![enchant.target_requirement()];
+        aura.aura_enchant = Some(enchant);
+        let mut bonus = test_global_form_ability(
+            &format!("{}:static:front:n2", aura.id), test_creature_predicate(), vec![], None,
+        );
+        let AbilityKind::QualifiedContinuous { modifier } = &mut bonus.kind else { unreachable!() };
+        modifier.base.recipients = RecipientBinding::AttachedObject { predicate: test_creature_predicate() };
+        modifier.form = Some(AttachedFormChange::AllCreatureTypes);
+        modifier.base.modifier.power = 2;
+        modifier.base.modifier.toughness = 2;
+        modifier.base.modifier.keywords.push(Keyword::Reach);
+        aura.abilities.push(bonus);
+        let catalog = fixture_catalog_v6(vec![creature.clone(), aura.clone()]).unwrap();
+        let mut state = State::empty(
+            "reattach-all-types".into(), 1, SeatId(0), GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        ).unwrap();
+        let source = insert_bf_card(&mut state, &aura.id, SeatId(0));
+        let first = insert_bf_card(&mut state, &creature.id, SeatId(0));
+        let second = insert_bf_card(&mut state, &creature.id, SeatId(1));
+        for (host, other) in [(first, second), (second, first)] {
+            state.attach_to_object(source, host).unwrap();
+            let active = current_characteristics(&state, &catalog, host).unwrap().unwrap();
+            assert!(active.all_creature_types && active.has_keyword(Keyword::Reach));
+            assert_eq!((active.power, active.toughness), (Some(3), Some(4)));
+            let inactive = current_characteristics(&state, &catalog, other).unwrap().unwrap();
+            assert!(!inactive.all_creature_types && !inactive.has_keyword(Keyword::Reach));
+            assert_eq!((inactive.power, inactive.toughness), (Some(1), Some(2)));
+        }
+    }
+
+    #[test]
+    fn attached_base_reads_source_controller_life_and_restores_on_detach() {
+        use crate::game::artifacts::{AuraEnchant, fixture_catalog_v6};
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::GameConfig;
+        let mut aura = copy_test_def(
+            "94000000-0000-0000-0000-000000000074", "Life Aura", vec![CardType::Enchantment],
+            false, vec!["aura"], vec![], None, None,
+        );
+        let enchant = AuraEnchant {
+            ability: format!("{}:static:front:n1", aura.id),
+            predicate: Some(ObjectPredicate { exclude_source:true, ..test_creature_predicate() }),
+            player: None,
+        };
+        aura.abilities[0].targets = vec![enchant.target_requirement()];
+        aura.aura_enchant = Some(enchant);
+        let mut effect = test_global_form_ability(
+            &format!("{}:static:front:n2", aura.id), test_creature_predicate(),
+            vec![AttachedFormChange::SetBaseToControllerLife], None,
+        );
+        let AbilityKind::QualifiedContinuous { modifier } = &mut effect.kind else { unreachable!() };
+        modifier.base.recipients = RecipientBinding::AttachedObject { predicate: test_creature_predicate() };
+        aura.abilities.push(effect);
+        let creature = copy_test_def(
+            "94000000-0000-0000-0000-000000000075", "Host", vec![CardType::Creature],
+            false, vec![], vec![], Some(1), Some(2),
+        );
+        let catalog = fixture_catalog_v6(vec![aura.clone(),creature.clone()]).unwrap();
+        let mut state = State::empty("life-base".into(), 1, SeatId(0), GameConfig::default(),
+            [(String::from("A"), 37), (String::from("B"), 22)]).unwrap();
+        let source = insert_bf_card(&mut state,&aura.id,SeatId(0));
+        let host = insert_bf_card(&mut state,&creature.id,SeatId(1));
+        state.attach_to_object(source,host).unwrap();
+        let stats = |state: &State| {
+            let facts = current_characteristics(state,&catalog,host).unwrap().unwrap();
+            (facts.power,facts.toughness)
+        };
+        assert_eq!(stats(&state),(Some(37),Some(37)));
+        state.player_mut(SeatId(0)).unwrap().life = 9;
+        assert_eq!(stats(&state),(Some(9),Some(9)));
+        state.detach(source).unwrap();
+        assert_eq!(stats(&state),(Some(1),Some(2)));
+    }
+
+    #[test]
+    fn named_creature_form_replaces_name_colors_types_and_abilities_together() {
+        let mut card = copy_test_def(
+            "94000000-0000-0000-0000-000000000073", "Test creature",
+            vec![CardType::Artifact,CardType::Creature], false, vec!["elf"],
+            vec![ManaColor::Black], Some(4), Some(5),
+        );
+        card.keywords.push(Keyword::Flying);
+        let changes = [
+            AttachedFormChange::SetName { name: "Replacement".into() },
+            AttachedFormChange::CreatureForm {
+                subtype:"citizen".into(), color:None, base_power:1, base_toughness:1,
+            },
+            AttachedFormChange::SetColors { colors:vec![ManaColor::Green,ManaColor::White] },
+        ];
+        let mut facts = EarlyFacts::printed(&card);
+        for layer in 3..=7 {
+            for change in &changes {
+                if form_change_applies_in_layer(change, layer) {
+                    apply_attached_form_change_in_layer(&mut facts, 9, change, layer).unwrap();
+                }
+            }
+        }
+        assert_eq!(facts.name(),"Replacement");
+        assert_eq!(facts.types.as_ref(), &[CardType::Creature]);
+        assert!(facts.has_subtype("citizen") && !facts.has_subtype("elf"));
+        assert_eq!(facts.colors.as_ref(), &[ManaColor::Green,ManaColor::White]);
+        assert_eq!(facts.ability_loss_at,Some(9));
+        assert_eq!(facts.base_override,Some((1,1)));
+        assert!(AttachedFormChange::SetName { name: " ".into() }.validate().is_err());
+    }
+
+    #[test]
+    fn enchanted_player_scopes_form_and_attack_rule_by_live_controller() {
+        use crate::game::artifacts::{AuraEnchant, attachment::PlayerEnchant, fixture_catalog_v6};
+        use crate::game::combat::declaration_rules::DeclarationRestriction;
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+        let mut aura = copy_test_def(
+            "94000000-0000-0000-0000-000000000071", "Test Curse", vec![CardType::Enchantment],
+            false, vec!["aura","curse"], vec![], None, None,
+        );
+        let enchant = AuraEnchant {
+            ability: format!("{}:static:front:n1", aura.id), predicate: None,
+            player: Some(PlayerEnchant::Any),
+        };
+        aura.abilities[0].targets = vec![enchant.target_requirement()];
+        aura.aura_enchant = Some(enchant);
+        let mut effect = test_global_form_ability(
+            &format!("{}:static:front:n2", aura.id), test_creature_predicate(),
+            vec![AttachedFormChange::RemoveAllCreatureSubtypes,
+                AttachedFormChange::SetBasePowerToughness { base_power: 3, base_toughness: 3 }], None,
+        );
+        let AbilityKind::QualifiedContinuous { modifier } = &mut effect.kind else { unreachable!() };
+        modifier.base.recipients = RecipientBinding::EnchantedPlayerCreatures {
+            predicate: ObjectPredicate { legendary: Some(false), ..test_creature_predicate() },
+        };
+        aura.abilities.push(effect);
+        let mut attack = test_global_form_ability(
+            &format!("{}:static:front:n3", aura.id), test_creature_predicate(), vec![], None,
+        );
+        let AbilityKind::QualifiedContinuous { modifier } = &mut attack.kind else { unreachable!() };
+        modifier.base.recipients = RecipientBinding::EnchantedPlayerCreatures {
+            predicate: test_creature_predicate(),
+        };
+        modifier.declaration_rules.push(DeclarationRestriction::AttackEachCombatIfAble);
+        aura.abilities.push(attack);
+        let elf = copy_test_def(
+            "94000000-0000-0000-0000-000000000072", "Test Elf", vec![CardType::Creature],
+            false, vec!["elf"], vec![], Some(1), Some(1),
+        );
+        let catalog = fixture_catalog_v6(vec![aura.clone(), elf.clone()]).unwrap();
+        let (a,b) = (SeatId(0),SeatId(1));
+        let row = |definition: &str, owner| FixtureCard {
+            definition: definition.into(), owner, controller: owner, zone: Zone::Battlefield,
+            tapped: false, commander: false,
+        };
+        let mut state = State::from_fixture(&catalog, Fixture {
+            game_id: "enchanted-seat".into(), seed: 8, first_player: a, config: GameConfig::default(),
+            players: ["A","B"].into_iter().map(|label| FixturePlayer{label:label.into(),life:40}).collect(),
+            cards: vec![row(&aura.id,a), row(&elf.id,a), row(&elf.id,b)],
+        }).unwrap();
+        let refs = state.battlefield().map(|c| c.reference()).collect::<Vec<_>>();
+        for (seat, active, other) in [(b, refs[2], refs[1]), (a, refs[1], refs[2])] {
+            state.attach_to_player(&catalog, refs[0], seat).unwrap();
+            let changed = current_characteristics(&state,&catalog,active).unwrap().unwrap();
+            assert_eq!((changed.power, changed.toughness), (Some(3),Some(3)));
+            assert!(changed.subtypes.is_empty());
+            assert!(changed.declaration_rules.contains(&DeclarationRestriction::AttackEachCombatIfAble));
+            let unaffected = current_characteristics(&state,&catalog,other).unwrap().unwrap();
+            assert_eq!(unaffected.power, Some(1));
+            assert_eq!(unaffected.subtypes, ["elf"]);
+            assert!(unaffected.declaration_rules.is_empty());
+        }
+    }
+
+    #[test]
+    fn controlled_aura_sets_base_and_grants_flying_only_on_its_exact_other_host() {
+        use crate::game::artifacts::{ControllerRelation, fixture_catalog_v6};
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::GameConfig;
+        let id = "94000000-0000-0000-0000-000000000071";
+        let other = "94000000-0000-0000-0000-000000000072";
+        let aura = "94000000-0000-0000-0000-000000000073";
+        let mut source = copy_test_def(id, "Grantor", vec![CardType::Creature],
+            false, vec![], vec![], Some(1), Some(1));
+        let predicate = ObjectPredicate {
+            controller: ControllerRelation::ContextController,
+            exclude_source: true, ..test_creature_predicate()
+        };
+        let mut effect = test_global_form_ability(&format!("{id}:static"), predicate.clone(),
+            vec![AttachedFormChange::SetBasePowerToughness {base_power:4,base_toughness:4}], None);
+        let AbilityKind::QualifiedContinuous { modifier } = &mut effect.kind else { unreachable!() };
+        modifier.base.recipients = RecipientBinding::SourceControlledAuraRecipient { predicate };
+        modifier.base.modifier.keywords = vec![Keyword::Flying];
+        modifier.validate(6).unwrap();
+        let mut invalid = modifier.clone();
+        invalid.base.modifier.power = 1;
+        assert!(invalid.validate(6).is_err());
+        source.abilities.push(effect);
+        let plain = copy_test_def(other, "Body", vec![CardType::Creature],
+            false, vec![], vec![], Some(2), Some(2));
+        let mut attached = copy_test_def(aura, "Aura", vec![CardType::Enchantment],
+            false, vec!["aura"], vec![], None, None);
+        let enchant = crate::game::artifacts::AuraEnchant {
+            ability: format!("{aura}:static:front:n1"),
+            predicate: Some(ObjectPredicate { zones: vec![Zone::Battlefield], exclude_source:true, ..Default::default() }),
+            player: None,
+        };
+        attached.abilities[0].targets = vec![enchant.target_requirement()];
+        attached.aura_enchant = Some(enchant);
+        let catalog = fixture_catalog_v6(vec![source,plain,attached]).unwrap();
+        let seat = SeatId(0);
+        let mut state = State::empty("aura-base".into(), 3, seat, GameConfig::default(),
+            [("A".into(),40),("B".into(),40)]).unwrap();
+        let provider = insert_bf_card(&mut state,id,seat);
+        let creature = insert_bf_card(&mut state,other,seat);
+        let enchantment = insert_bf_card(&mut state,aura,seat);
+        let check = |state: &State, object, power, flying| {
+            let facts = current_characteristics(state,&catalog,object).unwrap().unwrap();
+            assert_eq!((facts.power,facts.toughness),(Some(power),Some(power)));
+            assert_eq!(facts.has_keyword(Keyword::Flying), flying);
+        };
+        state.attach_to_object(enchantment, creature).unwrap();
+        check(&state,creature,4,true);
+        state.change_control(enchantment, SeatId(1)).unwrap();
+        check(&state,creature,2,false);
+        state.change_control(enchantment, seat).unwrap();
+        state.attach_to_object(enchantment, provider).unwrap();
+        check(&state,provider,1,false);
+        check(&state,creature,2,false);
+    }
+
+    #[test]
+    fn enchantment_animation_counts_live_sources_and_excludes_self_and_auras() {
+        use crate::game::artifacts::{fixture_ability, fixture_catalog_v6};
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::GameConfig;
+        let id = "94000000-0000-0000-0000-000000000081";
+        let other = "94000000-0000-0000-0000-000000000082";
+        let aura = "94000000-0000-0000-0000-000000000083";
+        let mut source = copy_test_def(id, "Animation", vec![CardType::Enchantment],
+            false, vec![], vec![], None, None);
+        source.abilities.push(fixture_ability(format!("{id}:animation"),
+            AbilityKind::ControlledEnchantmentAnimation, vec![], vec![]));
+        let plain = copy_test_def(other, "Other", vec![CardType::Enchantment],
+            false, vec![], vec![], None, None);
+        let mut attached = copy_test_def(aura, "Aura", vec![CardType::Enchantment],
+            false, vec!["aura"], vec![], None, None);
+        let enchant = crate::game::artifacts::AuraEnchant {
+            ability: format!("{aura}:static:front:n1"),
+            predicate: Some(ObjectPredicate { zones: vec![Zone::Battlefield], exclude_source:true, ..Default::default() }),
+            player: None,
+        };
+        attached.abilities[0].targets = vec![enchant.target_requirement()];
+        attached.aura_enchant = Some(enchant);
+        let catalog = fixture_catalog_v6(vec![source,plain,attached]).unwrap();
+        let seat = SeatId(0);
+        let mut state = State::empty("animation".into(), 3, seat, GameConfig::default(),
+            [("A".into(),40),("B".into(),40)]).unwrap();
+        let provider = insert_bf_card(&mut state,id,seat);
+        let creature = insert_bf_card(&mut state,other,seat);
+        let _ = insert_bf_card(&mut state,other,seat);
+        let _ = insert_bf_card(&mut state,other,seat);
+        let get = |state: &State, object| current_characteristics(state,&catalog,object).unwrap().unwrap();
+        assert!(!get(&state,creature).has_type(CardType::Creature));
+        let fifth = insert_bf_card(&mut state,aura,seat);
+        state.attach_to_object(fifth, creature).unwrap();
+        assert!(!get(&state,provider).has_type(CardType::Creature));
+        assert!(!get(&state,fifth).has_type(CardType::Creature));
+        let facts = get(&state,creature);
+        assert!(facts.has_type(CardType::Creature) && facts.has_type(CardType::Enchantment));
+        assert_eq!((facts.power,facts.toughness),(Some(2),Some(2)));
+        state.change_control(fifth, SeatId(1)).unwrap();
+        assert!(!get(&state,creature).has_type(CardType::Creature));
+    }
+
+    #[test]
     fn global_form_changes_apply_layer_4_5_6_and_cr_613_6() {
         use crate::game::artifacts::object_predicate::ControllerRelation;
         use crate::game::artifacts::fixture_catalog_v6;
@@ -3000,6 +3551,119 @@ mod tests {
     }
 
     #[test]
+    fn cross_zone_types_track_controller_owner_cast_and_source_lifetime() {
+        use crate::game::artifacts::{ControllerRelation, EntryRule, fixture_ability, fixture_catalog_v6};
+        use crate::game::events::{self, DepartureDemand, ZoneProgress, ZoneProposal};
+        use crate::game::layers::{CastingSubject, casting_characteristics, current_characteristics};
+        use crate::game::rules_profile::RulesProfile;
+        use crate::game::state::{GameConfig, SeatId};
+        use std::collections::BTreeMap;
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let source_id = "92000000-0000-0000-0000-000000000091";
+        let body_id = "92000000-0000-0000-0000-000000000092";
+        for addition in [
+            CrossZoneTypeAddition::ArtifactOnCreatures,
+            CrossZoneTypeAddition::ArtifactOnNonlandPermanents,
+            CrossZoneTypeAddition::AllCreatureTypes,
+            CrossZoneTypeAddition::ChosenCreatureType,
+            CrossZoneTypeAddition::ChosenTypeOnSliversOrNontokenCreatures,
+        ] {
+            let mut source = copy_test_def(source_id, "Source", vec![CardType::Enchantment],
+                false, vec![], vec![], None, None);
+            let body = copy_test_def(body_id, "Subject", vec![CardType::Creature],
+                false, vec!["elf"], vec![], Some(1), Some(1));
+            source.abilities.push(test_global_form_ability(
+                &format!("{source_id}:static:front:n1"),
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield], controller: ControllerRelation::ContextController,
+                    ..Default::default()
+                },
+                vec![AttachedFormChange::CrossZoneType { addition }], None,
+            ));
+            let chosen = matches!(addition, CrossZoneTypeAddition::ChosenCreatureType
+                | CrossZoneTypeAddition::ChosenTypeOnSliversOrNontokenCreatures);
+            if chosen {
+                assert!(fixture_catalog_v6(vec![source.clone(), body.clone()]).is_err());
+                source.abilities.push(fixture_ability(
+                    format!("{source_id}:entry"),
+                    AbilityKind::Entry { rule: EntryRule::ChooseCreatureType {
+                        options: vec![], counter_per_controlled: None,
+                    }}, vec![], vec![],
+                ));
+            }
+            let catalog = fixture_catalog_v6(vec![source, body]).unwrap();
+            let mut state = State::empty("type-grants".into(), 1, a, GameConfig {
+                rules_profile: RulesProfile::for_catalog_schema(catalog.schema_version()),
+                ..GameConfig::default()
+            }, [("A".into(), 40), ("B".into(), 40)]).unwrap();
+            events::enable_event_time(&mut state).unwrap();
+            state.scheduler.turn.number = 1;
+            state.scheduler.turn.step = crate::game::scheduler::Step::PrecombatMain;
+            state.begin_player_turn(a).unwrap();
+
+            let src = insert_bf_card(&mut state, source_id, a);
+            let hand_src = state.move_object(src, Zone::Hand, None).unwrap();
+            let src = state.move_object(hand_src, Zone::Battlefield, Some(a)).unwrap();
+            if chosen { state.install_entry_creature_type(src, "wizard").unwrap(); }
+            let own = insert_bf_card(&mut state, body_id, a);
+            let foreign = insert_bf_card(&mut state, body_id, b);
+            let has_bonus = |facts: &crate::game::layers::CharacteristicFacts| match addition {
+                CrossZoneTypeAddition::ArtifactOnCreatures
+                | CrossZoneTypeAddition::ArtifactOnNonlandPermanents => facts.has_type(CardType::Artifact),
+                CrossZoneTypeAddition::AllCreatureTypes => facts.all_creature_types,
+                _ => facts.subtypes.iter().any(|t| t == "wizard"),
+            };
+            let read = |state: &State, target| has_bonus(&current_characteristics(state, &catalog, target).unwrap().unwrap());
+            assert!(read(&state, own));
+            assert!(!read(&state, foreign));
+            state.change_control(own, b).unwrap();
+            assert!(!read(&state, own));
+            let graveyard = state.move_object(own, Zone::Graveyard, None).unwrap();
+            assert!(read(&state, graveyard));
+            let foreign_hand = state.move_object(foreign, Zone::Hand, None).unwrap();
+            assert!(!read(&state, foreign_hand));
+            let prospective = casting_characteristics(&state, &catalog, CastingSubject {
+                source: foreign_hand, actor: a, origin: Zone::Hand,
+            }).unwrap();
+            assert!(has_bonus(&prospective));
+            assert!(state.move_object(foreign_hand, Zone::Stack, Some(a)).is_err());
+
+            let library = state.move_object(foreign_hand, Zone::Library, None).unwrap();
+            let exile = ZoneProposal::for_object(&state, library, Zone::Exile, None).unwrap();
+            let ZoneProgress::Complete(draft) =
+                events::prepare_zone_change(&state, &catalog, vec![exile]).unwrap()
+            else {
+                panic!("expected the opponent's top card to go to exile");
+            };
+            let arrivals = events::commit_zone_change_with_demands(
+                &mut state, &catalog, draft, BTreeMap::from([(library, DepartureDemand::default())]),
+            ).unwrap();
+            let exiled = arrivals[0].object;
+            assert!(!read(&state, exiled));
+            let proof = events::publish_opponent_top_for_turn(&mut state, a, b, &arrivals, None).unwrap();
+            let permissions = state.bank_play_permissions(&proof).unwrap();
+            let [permission] = permissions.as_slice() else {
+                panic!("expected one permission for the exact exiled card");
+            };
+            let cast = ZoneProposal::for_object(&state, exiled, Zone::Stack, Some(a)).unwrap();
+            let ZoneProgress::Complete(draft) =
+                events::prepare_zone_change(&state, &catalog, vec![cast]).unwrap()
+            else {
+                panic!("expected a single permitted stack arrival");
+            };
+            let prepared = state.prepare_play_permission(a, exiled, *permission).unwrap();
+            let consumed = state.consume_play_permission(prepared).unwrap();
+            let spell = events::commit_permitted_zone_change(&mut state, &catalog, draft, consumed)
+                .unwrap()[0].object;
+            assert!(read(&state, spell));
+            state.object_mut(src).unwrap().phased_out = true;
+            assert!(!read(&state, spell));
+            assert!(!read(&state, graveyard));
+        }
+    }
+
+    #[test]
     fn global_form_changes_reject_unsupported_shapes_and_non_creature_subtypes() {
         use crate::game::artifacts::quantity::{ConditionSubject, PublicCondition};
         use crate::game::artifacts::fixture_catalog_v6;
@@ -3137,6 +3801,84 @@ mod tests {
         assert!(!bear_early.has_type(CardType::Artifact));
         assert!(!bear_early.has_type(CardType::Enchantment));
         assert_eq!(bear_early.base_override, None);
+    }
+
+    #[test]
+    fn attached_replacement_mana_rechecks_link_before_payment() {
+        use crate::game::artifacts::{AuraEnchant, fixture_catalog_v6};
+        use crate::game::artifacts::continuous::GrantedAbility;
+        use crate::game::actions::activation::synthesized_intrinsic_mana_abilities;
+        use crate::game::events::{ManaProductionProposal, prepare_mana_production, commit_mana_production};
+        use crate::game::layers::CharacteristicRead;
+        use crate::game::state::GameConfig;
+        use std::collections::BTreeSet;
+        let source_id = "94000000-0000-0000-0000-000000000094";
+        let host_id = "94000000-0000-0000-0000-000000000095";
+        for treasure in [false, true] {
+            let mut source = copy_test_def(source_id, "Form Aura", vec![CardType::Enchantment],
+                false, vec!["aura"], vec![], None, None);
+            let predicate = ObjectPredicate { zones: vec![Zone::Battlefield], ..Default::default() };
+            let enchant = AuraEnchant {
+                ability: format!("{source_id}:static:front:n1"),
+                predicate: Some(ObjectPredicate { exclude_source: true, ..predicate.clone() }),
+                player: None,
+            };
+            source.abilities[0].targets = vec![enchant.target_requirement()];
+            source.aura_enchant = Some(enchant);
+            let (forms, grant, bundle) = if treasure {
+                (vec![AttachedFormChange::SetTreasureArtifact, AttachedFormChange::RemoveAllAbilities],
+                    GrantedAbility::TreasureManaTap, [0,1,0,0,0,0])
+            } else {
+                (vec![AttachedFormChange::SetCardTypes { card_types: vec![CardType::Land] },
+                    AttachedFormChange::SetColors { colors: vec![] }, AttachedFormChange::RemoveAllAbilities],
+                    GrantedAbility::ColorlessLandManaTap, [0,0,0,0,0,1])
+            };
+            let mut ability = test_global_form_ability(
+                &format!("{source_id}:static:front:n2"), predicate.clone(), forms, None,
+            );
+            let AbilityKind::QualifiedContinuous { modifier } = &mut ability.kind else { unreachable!() };
+            modifier.base.recipients = RecipientBinding::AttachedObject { predicate };
+            modifier.granted_abilities.push(grant);
+            modifier.validate(6).unwrap();
+            let mut bad = modifier.clone();
+            bad.form_changes.pop();
+            assert!(bad.validate(6).is_err());
+            source.abilities.push(ability);
+            let host = copy_test_def(host_id, "Subject", vec![CardType::Creature],
+                false, vec!["elf"], vec![], Some(2), Some(2));
+            let catalog = fixture_catalog_v6(vec![source, host]).unwrap();
+            let mut state = State::empty("attached-replacement".into(), 4, SeatId(0), GameConfig::default(),
+                [("A".into(), 40), ("B".into(), 40)]).unwrap();
+            let aura = insert_bf_card(&mut state, source_id, SeatId(1));
+            let target = insert_bf_card(&mut state, host_id, SeatId(0));
+            state.attach_to_object(aura, target).unwrap();
+            let frame = CharacteristicRead::new(&state, &catalog);
+            let facts = frame.current(target).unwrap().unwrap();
+            assert!(!facts.has_type(CardType::Creature));
+            assert!(facts.has_type(if treasure { CardType::Artifact } else { CardType::Land }));
+            assert!(!facts.subtypes.iter().any(|subtype| subtype == "elf"));
+            let grants = synthesized_intrinsic_mana_abilities(&frame, state.object(target).unwrap()).unwrap();
+            assert_eq!(grants.len(), 1);
+            let proposal = ManaProductionProposal {
+                actor: SeatId(0), source: target, ability: grants[0].id.clone(),
+                paid_tap: true, replaced_bundle: bundle, input_spent: None, restriction: None,
+            };
+            let prepare = |state: &State| prepare_mana_production(state, &catalog, &proposal, &BTreeSet::new());
+            let mut removed = state.clone();
+            removed.move_object(aura, Zone::Graveyard, None).unwrap();
+            assert!(prepare(&removed).is_err());
+            let before = removed.clone();
+            assert!(commit_mana_production(&mut removed, &catalog, prepare(&state).unwrap()).is_err());
+            assert_eq!(removed, before);
+            let ready = prepare(&state).unwrap();
+            commit_mana_production(&mut state, &catalog, ready).unwrap();
+            assert_eq!(state.player(SeatId(0)).unwrap().mana, bundle);
+            if treasure {
+                assert_eq!(state.card(target.id).unwrap().zone, Zone::Graveyard);
+            } else {
+                assert!(state.object(target).unwrap().tapped);
+            }
+        }
     }
 
     #[test]
@@ -3623,6 +4365,53 @@ mod tests {
     }
 
     #[test]
+    fn resolution_forms_apply_colors_ability_loss_and_controller_expiry() {
+        use crate::game::layers::{self, Duration};
+        let (mut state, catalog) = copy_test_state_and_catalog();
+        let subject = insert_bf_card(&mut state, "92000000-0000-0000-0000-000000000001", SeatId(1));
+        let facts = |state: &State| layers::current_characteristics(state, &catalog, subject).unwrap().unwrap();
+        layers::set_source_characteristics_for_duration(
+            &mut state, &catalog, subject, Some(2), Some(2), Some(vec![CardType::Creature]),
+            Some(vec![ManaColor::Green]), None, vec![Keyword::Flying], true, true, false, Duration::ZoneObject,
+        ).unwrap();
+        assert_eq!(facts(&state).colors, vec![ManaColor::Green]);
+        assert!(facts(&state).has_keyword(Keyword::Flying));
+        layers::set_creature_type_until_end_of_turn(&mut state, &catalog, &[subject], "frog".into()).unwrap();
+        layers::set_source_characteristics_until_end_of_turn(
+            &mut state, &catalog, subject, Some(1), Some(1), None,
+            Some(vec![ManaColor::Blue]), None, vec![], false, false, true,
+        ).unwrap();
+        let frog = facts(&state);
+        assert_eq!(frog.colors, vec![ManaColor::Blue]);
+        assert!(frog.subtypes.iter().any(|s| s == "frog"));
+        assert!(!frog.has_keyword(Keyword::Flying));
+        assert_eq!((frog.power, frog.toughness), (Some(1), Some(1)));
+        layers::validate_journal(&state, &catalog).unwrap();
+        layers::expire_end_of_turn(&mut state);
+        assert_eq!(facts(&state).colors, vec![ManaColor::Green]);
+        assert!(facts(&state).has_keyword(Keyword::Flying));
+
+        let player = SeatId(0);
+        let turns_begun = state.player(player).unwrap().turns_begun;
+        let until = Duration::UntilPlayersNextTurn { player, turns_begun };
+        layers::set_source_characteristics_for_duration(
+            &mut state, &catalog, subject, Some(1), Some(1), None, None, None,
+            vec![], false, false, false, until,
+        ).unwrap();
+        let encoded = serde_json::to_string(&state.continuous_effects).unwrap();
+        state.continuous_effects = serde_json::from_str(&encoded).unwrap();
+        layers::validate_journal(&state, &catalog).unwrap();
+        for active in [SeatId(1), SeatId(1), player] {
+            state.scheduler.turn.number += 1;
+            state.scheduler.turn.active = active;
+            let _ = state.begin_player_turn(active).unwrap();
+            layers::expire_on_turn_advance(&mut state);
+            layers::validate_journal(&state, &catalog).unwrap();
+            assert_eq!(facts(&state).power, Some(if active == player { 2 } else { 1 }));
+        }
+    }
+
+    #[test]
     fn replaced_basic_land_type_replaces_land_subtypes_and_preserves_nonland_subtypes() {
         use crate::game::artifacts::entry::BasicLandType;
         use crate::game::artifacts::fixture_catalog_v6;
@@ -3736,6 +4525,13 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(dual_facts.subtypes, vec!["island".to_owned()]);
+        let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        assert!(crate::game::layers::active_source_abilities(&read, dual).unwrap().is_none());
+        let (_, printed) = crate::game::layers::active_source_abilities_for_intrinsic_mana(
+            &read, dual,
+        ).unwrap().unwrap();
+        assert!(printed.is_empty());
+        crate::game::layers::validate_journal(&state, &catalog).unwrap();
         // Positive: preserves non-land subtypes (Dryad) on a Land Creature.
         let dryad_facts = current_characteristics(&state, &catalog, dryad)
             .unwrap()
@@ -3758,5 +4554,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(bear_facts.subtypes, vec!["Bear".to_owned()]);
+        crate::game::layers::expire_end_of_turn(&mut state);
+        let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        assert!(crate::game::layers::active_source_abilities(&read, dual).unwrap().is_some());
+        let original = current_characteristics(&state, &catalog, dual).unwrap().unwrap();
+        assert!(original.subtypes.iter().any(|s| s.eq_ignore_ascii_case("forest")));
     }
 }

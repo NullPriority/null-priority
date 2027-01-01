@@ -693,6 +693,37 @@ pub(crate) fn lower_alternative_additional_cost(
     parse_alternative_additional_cost(schema_version, map)?.to_object_cost(schema_version)
 }
 
+#[cfg(test)]
+#[test]
+fn legendary_sacrifice_or_mana_keeps_the_supertype_and_price() {
+    let mut raw = serde_json::json!({
+        "kind":"alternative_additional_cost","schema_version":1,
+        "options":[
+            {"kind":"zone_change","schema_version":1,"operation":"sacrifice_one",
+             "choice_field":"sacrifice_cards","count":1,
+             "predicate":{"zones":["battlefield"],"controller":"$actor","owner":null,
+                 "exclude_ref":null,"include_phased_out":false,"known_to_actor":true,
+                 "types_any":[],"types_all":["creature"],"excluded_types":[],
+                 "supertypes_all":["legendary"],"subtypes_all":[],"colors_all":[],
+                 "colors_any":[],"keywords_all":[],"token":null,"tapped":null}},
+            {"kind":"fixed_mana_payment","schema_version":1,
+             "requirements":{"GENERIC":2,"R":0,"C":0,"G":0,"W":0,"U":0,"B":0}}
+        ]
+    });
+    assert!(lower_alternative_additional_cost(5, raw.as_object().unwrap()).is_err());
+    let cost = lower_alternative_additional_cost(6, raw.as_object().unwrap()).unwrap();
+    let [AlternativeCostOption::Object(ObjectCost::Selected { term }), AlternativeCostOption::Mana(mana)] =
+        cost.alternative_options().unwrap() else { panic!("expected sacrifice or mana") };
+    assert_eq!(term.operation, SelectedOperation::Sacrifice);
+    assert_eq!(term.access, PayerAccess::ControlledBattlefield);
+    let pred = term.predicate.as_ref().unwrap();
+    assert_eq!(pred.types_all, [CardType::Creature]);
+    assert_eq!(pred.legendary, Some(true));
+    assert_eq!(mana.generic, 2);
+    raw["options"][0]["predicate"]["controller"] = serde_json::json!("$opponent");
+    assert!(lower_alternative_additional_cost(6, raw.as_object().unwrap()).is_err());
+}
+
 pub(crate) fn parse_alternative_additional_cost(
     schema_version: u16,
     map: &Map<String, Value>,

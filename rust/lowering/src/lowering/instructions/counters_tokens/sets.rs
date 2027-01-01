@@ -26,6 +26,103 @@ use super::support::{
     is_permanent_target_req, req_field, req_str, require_ability, require_exact_keys,
 };
 
+/// Keep mandatory spell/player slots separate from optional creature clauses.
+pub(crate) fn counter_clause_groups(
+    ctx: &LoweringContext<'_>,
+    schema: &Value,
+) -> LoweringResult<Vec<TargetGroup>> {
+    use serde_json::json;
+    let ability = require_ability(ctx)?;
+    require_v6(ctx, "counter clauses")?;
+    if !crate::lowering::context::is_spell_source(ctx) || ability.target_schema.as_ref() != Some(schema) {
+        return Err(err("counter clauses require the resolving spell declaration"));
+    }
+    let mut groups = crate::lowering::targets::lower_target_groups(ctx, schema)?;
+    let [first, second] = groups.as_mut_slice() else {
+        return Err(err("counter clauses require exactly two groups"));
+    };
+    let raw = schema.get("groups").and_then(Value::as_array).ok_or_else(|| err("missing counter clauses"))?;
+    if raw[0].get("id").and_then(Value::as_str) != Some("clause_0")
+        || raw[1].get("id").and_then(Value::as_str) != Some("clause_1")
+        || schema.as_object().is_none_or(|obj| obj.len() != 1)
+        || first.division.is_some() || first.division_spec.is_some()
+        || second.division.is_some() || second.division_spec.is_some()
+    {
+        return Err(err("expected two undivided ordered counter clauses"));
+    }
+    match ability.effects.as_slice() {
+        [lead, counters] if counters.get("cards").and_then(Value::as_str) == Some("$target_group.clause_1")
+            && first.count == (TargetCount::Range { minimum: 1, maximum: 1 })
+            && second.count == (TargetCount::Range { minimum: 0, maximum: 1 })
+            && second.requirement.is_battlefield_object()
+            && raw[1].get("support_source_context").is_none()
+            && ((lead == &json!({"op":"counter_stack_target","stack":"$target_group.clause_0.0"})
+                && matches!(first.requirement, TargetRequirement::StackSpell { exclude_self: true, .. }))
+                || (lead.get("op").and_then(Value::as_str) == Some("fixed_hand_inspection")
+                    && lead.get("target").and_then(Value::as_str) == Some("$target_group.clause_0.0")
+                    && first.requirement == TargetRequirement::OpponentPlayer)) => {
+            // The leading group always binds exactly slot zero.
+            first.count = TargetCount::Fixed(1);
+        }
+        [support, control, untap, haste] if first.count == (TargetCount::Range { minimum: 0, maximum: 2 })
+            && second.count == (TargetCount::Range { minimum: 1, maximum: 1 })
+            && raw[0].get("support_source_context").and_then(Value::as_str) == Some("spell")
+            && support.get("cards").and_then(Value::as_str) == Some("$target_group.clause_0")
+            && control == &json!({"op":"gain_control","card":"$target_group.clause_1.0",
+                "controller":"$controller","duration":"until_end_of_turn","source":"$source"})
+            && untap == &json!({"op":"untap","card":"$target_group.clause_1.0"})
+            && haste == &json!({"op":"grant_keyword_until_end_of_turn",
+                "card":"$target_group.clause_1.0","keyword":"Haste"}) => {
+            second.count = TargetCount::Fixed(1);
+        }
+        _ => return Err(err("unsupported counter clause order or cardinality")),
+    }
+    Ok(groups)
+}
+
+pub(crate) fn lower_counter_clause(
+    ctx: &LoweringContext<'_>,
+    effect: &Value,
+    targets: &[TargetRequirement],
+    groups: &[TargetGroup],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::CreatureClauseAction;
+    let ab = require_ability(ctx)?;
+    let schema = ab.target_schema.as_ref().ok_or_else(|| err("missing grouped counter targets"))?;
+    if !targets.is_empty() || groups != counter_clause_groups(ctx, schema)?.as_slice()
+        || !ab.effects.contains(effect)
+    {
+        return Err(err("counter clause differs from its declaration"));
+    }
+    let map = effect.as_object().ok_or_else(|| err("invalid counter clause"))?;
+    let (group, action) = match req_str(map, "op")? {
+        "place_counters_on_targets" => {
+            require_exact_keys(map, &["op", "source", "cards", "amount", "counter", "maximum_targets"])?;
+            let amount = as_positive_u32(&map["amount"]).ok_or_else(|| err("invalid clause amount"))?;
+            let group = match (str_field(map, "cards"), as_u16(&map["maximum_targets"]), amount) {
+                (Some("$target_group.clause_0"), Some(2), 1) => 0,
+                (Some("$target_group.clause_1"), Some(1), 1 | 2) => 1,
+                _ => return Err(err("invalid grouped counter amount or capacity")),
+            };
+            if str_field(map, "counter") != Some("+1/+1") || str_field(map, "source") != Some("$source") {
+                return Err(err("unsupported grouped counter kind or source"));
+            }
+            (group, CreatureClauseAction::PlacePlusOneCounters { amount })
+        }
+        "gain_control" => (1, CreatureClauseAction::GainControlUntilEndOfTurn),
+        "untap" => (1, CreatureClauseAction::Untap),
+        "grant_keyword_until_end_of_turn" => (1, CreatureClauseAction::HasteUntilEndOfTurn),
+        "counter_stack_target" | "fixed_hand_inspection" => {
+            return crate::lowering::instructions::lower_instruction_with_derivatives(
+                ctx, effect, std::slice::from_ref(&groups[0].requirement), derivatives,
+            );
+        }
+        _ => return Err(err("unsupported grouped counter companion")),
+    };
+    Ok(Operation::ApplyCreatureClause { group, action })
+}
+
 /// Lower CR 702.54a `offer_graft_counter_movement` into
 /// [`Operation::OfferGraftCounterMovement`].
 ///
@@ -89,19 +186,9 @@ pub(crate) fn lower_offer_graft_counter_movement(
 
 /// Lower `place_counters_on_set` into [`Operation::PlaceCountersOnSet`].
 ///
-/// Supports the 180/202 corpus nodes with exact keys
-/// `["op", "source", "set", "counter", "amount"]`, fixed positive integer `amount`,
-/// `controller_relation` in `{"actor", "any", "opponents"}`, `target_controller: null`,
-/// boolean `exclude_source`, battlefield `query`, and any `CounterKind` admitted by
-/// `lower_counter_kind`.
+/// Target-player sets bind the controller at resolution. Fixed controller
+/// relations retain the ordinary untargeted operation.
 ///
-/// Fails closed with exact minimal artifact additions needed:
-/// - Non-integer `amount` (10 nodes: `existing_named_counter_count`,
-///   `scalar_effect_amount`, `cast_x_effect_amount`, `controller_hand_count_after_draw`):
-///   widen `Operation::PlaceCountersOnSet { count: AmountExpr }`.
-/// - `controller_relation == "target_player"` / non-null `target_controller` (4 nodes):
-///   add `target_player: Option<u8>` to `Operation::PlaceCountersOnSet` (matching
-///   `SetPublicTapState`) or `ControllerRelation::TargetPlayer(u8)`.
 /// - `paired_other_planeswalker_loyalty_version` (4/4 nodes):
 ///   lowers faithfully to `Operation::Sequence` of two `Operation::PlaceCountersOnSet`
 ///   (`version == 1` => "each other planeswalker", `exclude_source: true`;
@@ -115,7 +202,7 @@ pub(crate) fn lower_offer_graft_counter_movement(
 pub(crate) fn lower_place_counters_on_set(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "place_counters_on_set")?;
@@ -234,23 +321,40 @@ pub(crate) fn lower_place_counters_on_set(
             "target_controller",
         ],
     )?;
-    if !set["target_controller"].is_null() {
-        return Err(err(
-            "place_counters_on_set non-null `target_controller` is unrepresented; \
-             minimal artifact addition: add `target_player: Option<u8>` to `Operation::PlaceCountersOnSet`",
-        ));
-    }
+    let target_player = if req_str(set, "controller_relation")? == "target_player" {
+        if has_paired_pw || has_source_and_subtype {
+            return Err(err("target-player sets cannot combine counter placement extensions"));
+        }
+        let raw = req_str(set, "target_controller")?;
+        let slot = match raw {
+            "$target.0" if targets.len() == 1 => 0,
+            "$target_group.clause_0.0" | "$target_group.clause_1.0" if targets.len() == 2 => {
+                crate::lowering::instructions::modifiers_keywords::parse_target_group_slot_ref(
+                    raw, require_ability(ctx)?, targets,
+                )
+                .ok_or_else(|| err("target controller must name a fixed player clause"))?
+            }
+            _ => return Err(err("unsupported place_counters_on_set target controller")),
+        };
+        if !matches!(
+            targets.get(usize::from(slot)),
+            Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+        ) {
+            return Err(err("place_counters_on_set requires a player target"));
+        }
+        Some(slot)
+    } else {
+        if !set["target_controller"].is_null() {
+            return Err(err("only target_player sets accept a target controller"));
+        }
+        None
+    };
 
     let controller = match req_str(set, "controller_relation")? {
         "actor" => ControllerRelation::ContextController,
         "any" => ControllerRelation::Any,
         "opponents" => ControllerRelation::Opponent,
-        "target_player" => {
-            return Err(err(
-                "place_counters_on_set controller_relation `target_player` is unrepresented; \
-                 minimal artifact addition: add `target_player: Option<u8>` to `Operation::PlaceCountersOnSet`",
-            ));
-        }
+        "target_player" => ControllerRelation::Any,
         other => {
             return Err(err(format!(
                 "place_counters_on_set has unsupported controller_relation `{other}`"
@@ -273,6 +377,15 @@ pub(crate) fn lower_place_counters_on_set(
         true,
         false,
     )?;
+
+    if let Some(target) = target_player {
+        return Ok(Operation::PlaceCountersOnTargetPlayerSet {
+            target,
+            predicate,
+            kind,
+            count,
+        });
+    }
 
     let primary = Operation::PlaceCountersOnSet {
         predicate,
@@ -591,17 +704,6 @@ fn check_player_counter_keys(
 ///   (currently gated separately on `exile_source` from graveyard).
 ///
 /// Fails closed on all remaining specialized corpus extensions:
-/// - `source_death_counter_placement` (9 nodes / 8 distinct cards; 7 in wave6 `results.jsonl`:
-///   `Essence Channeler`, `Star Pupil`, `Spiteful Squad`, `Dockworker Drone`,
-///   `Enduring Bondwarden` ×2, `Iron Apprentice`, `Parish-Blade Trainee`, `Graft Surgeon`):
-///   all share exact JSON shape
-///   `{"op": "place_counter_batch", "source": "$stack", "card": "$target.0", "placements": "$context.death_counter_placements", "source_death_counter_placement": 1}`.
-///   Minimal LKI delta: add `Operation::TransferLkiDeathCounters { target: u8 }` reading the
-///   source permanent's last-known-information counter multiset `(CounterKind, u32)` from the
-///   `creature.dies.self` trigger snapshot on the stack's `EventContext` and placing the exact
-///   same counts onto `target` at resolution. (`Enduring Bondwarden` also needs
-///   `$source.zone_object` modifier support; `Iron Apprentice` needs `creature.dies.self`
-///   envelope admission.)
 /// - `source_death_counter_shuffle` (1 node): needs LKI death counter transfer + shuffle op.
 /// - `departure_counter_copy_snapshot` (2 nodes, The Ozolith): needs LKI departure copy op.
 /// - `copy_committed_counters` (1 node): needs event-committed counter copy op.
@@ -615,11 +717,62 @@ pub(crate) fn lower_place_counter_batch(
     require_v6(ctx, "place_counter_batch")?;
     let ab = require_ability(ctx)?;
 
+    let leave = str_field(map, "op") == Some("place_departure_counters");
+    if leave || map.contains_key("source_death_counter_placement") {
+        let guarded = if leave {
+            require_exact_keys(map, &["op", "player", "counters", "card"])?;
+            if ab.event != "permanent.leave"
+                || ab.event_condition.as_ref() != Some(&serde_json::json!({"all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "departure_counter_snapshot", "op": "truthy"}
+                ]}))
+                || str_field(map, "player") != Some("$controller")
+                || str_field(map, "counters") != Some("$context.departure_counter_snapshot")
+            {
+                return Err(err("invalid leave counter placement frame or binding"));
+            }
+            true
+        } else {
+            require_exact_keys(
+                map,
+                &["op", "source", "placements", "card", "source_death_counter_placement"],
+            )?;
+            if ab.event != "creature.dies.self"
+                || ab.event_condition.as_ref().is_some_and(|condition| {
+                    condition != &serde_json::json!({"field": "counter_names", "op": "truthy"})
+                })
+                || str_field(map, "op") != Some("place_counter_batch")
+                || str_field(map, "source") != Some("$stack")
+                || str_field(map, "placements") != Some("$context.death_counter_placements")
+                || as_u16(&map["source_death_counter_placement"]) != Some(1)
+            {
+                return Err(err("invalid source death counter placement frame or binding"));
+            }
+            ab.event_condition.is_some()
+        };
+        let Some(schema) = ab.target_schema.as_ref() else {
+            return Err(err("departure counters require a controlled creature"));
+        };
+        let optional = schema.get("up_to").is_some();
+        let mut expected = serde_json::json!({
+            "categories": ["permanent"], "zones": ["battlefield"],
+            "types_any": ["creature"], "controller_relation": "you"
+        });
+        expected[if optional { "up_to" } else { "count" }] = Value::from(1);
+        if ab.active_zone != "battlefield"
+            || ab.effects.len() != 1
+            || str_field(map, "card") != Some("$target.0")
+            || schema != &expected
+            || (guarded && optional)
+            || targets.len() != 1
+            || crate::lowering::targets::lower_targets(ctx, schema)?.as_slice() != targets
+        {
+            return Err(err("departure counters require a single controlled creature slot"));
+        }
+        return Ok(Operation::PlaceSourceDepartureCounters { target: 0, death_only: !leave });
+    }
+
     for (field, needed) in [
-        (
-            "source_death_counter_placement",
-            "LKI source-death counter-transfer `Operation` variant",
-        ),
         (
             "source_death_counter_shuffle",
             "LKI source-death counter-transfer + shuffle `Operation` variant",
@@ -776,6 +929,50 @@ pub(crate) fn lower_place_counter_batch(
     }
 }
 
+/// Routing only. The existing payment and conditional parsers validate
+/// their bodies, including cost, predicate, query and operation keys.
+pub(crate) fn nested_counter_target_group(schema: &Value, effects: &[Value]) -> bool {
+    let creature_set = serde_json::json!({
+        "categories": ["permanent"], "types_any": ["creature"],
+        "up_to": 2, "zones": ["battlefield"]
+    });
+    match effects {
+        [payment] if payment.get("op").and_then(Value::as_str) == Some("offer_optional_mana_payment") => {
+            let mut support = creature_set;
+            support["source_exclusion"] = Value::Bool(true);
+            support["support_source_context"] = Value::from("permanent");
+            schema == &support
+                && payment.as_object().is_some_and(|map| map.len() == 4 && map.contains_key("cost"))
+                && payment.get("player").and_then(Value::as_str) == Some("$controller")
+                && payment.get("effects") == Some(&serde_json::json!([{
+                    "op": "place_counters_on_targets", "amount": 1, "cards": "$targets",
+                    "counter": "+1/+1", "maximum_targets": 2, "source": "$source"
+                }]))
+        }
+        [allocation, followup] if schema == &creature_set => {
+            allocation == &serde_json::json!({
+                "op": "place_counters_on_targets", "cards": "$targets", "source": "$source",
+                "counter": "+1/+1", "maximum_targets": 2, "schema_version": 2,
+                "amount": {"kind": "split_two_counter_target_amount", "schema_version": 2}
+            }) && followup.get("op").and_then(Value::as_str) == Some("apply_if_public_condition")
+                && followup.get("player").and_then(Value::as_str) == Some("$controller")
+                && followup.get("schema_version").and_then(Value::as_u64) == Some(34)
+                && followup.get("condition") == Some(&serde_json::json!({
+                    "kind": "controller_is_monarch", "schema_version": 1,
+                    "counter_name": null, "amount": null
+                }))
+                && followup.as_object().is_some_and(|map| map.len() == 7
+                    && map.contains_key("mechanic_ids") && map.contains_key("prefix_mechanic_ids"))
+                && matches!(followup.get("effects").and_then(Value::as_array).map(Vec::as_slice),
+                    Some([child]) if child.get("op").and_then(Value::as_str) == Some("place_counters_on_set")
+                        && child.get("amount") == Some(&serde_json::json!({
+                            "kind": "existing_named_counter_count", "schema_version": 1
+                        })))
+        }
+        _ => false,
+    }
+}
+
 /// Lower exact single-target `place_counters_on_targets` into [`Operation::AddCounters`].
 ///
 /// Strict zero-fake-lowering gate:
@@ -796,51 +993,27 @@ pub(crate) fn lower_place_counter_batch(
 ///   `up_to`, `count_parameter`, or `support_source_context` fields and `targets` is
 ///   a single permanent target (`is_permanent_target_list`).
 ///
-///   - `target_counter_allocation` (5 cards audited in Wave 7AA — all fail closed, zero dropped clauses):
-///     - `announced_three_counter_target_allocation` (4 cards: *Ajani, Mentor of Heroes*,
-///       *Armament Dragon*, *Jade Seedstones // Jadeheart Attendant*, *Revival of the Ancestors*):
-///       `targets` already lowers in `lowering/targets.rs` to `TargetGroup` with
-///       `division_spec: Some(TargetDivision::fixed_counters(3))` (`TargetDivisionKind::Counters`),
-///       but `artifacts/instruction.rs` has no `Operation` variant referencing a `TargetGroupId`
-///       for divided counter placement (only single-target `Operation::AddCounters { target: u8, kind, count: u32 }`).
-///     - `life_gained_counter_shares` (1 card: *Lathiel, the Bounteous Dawn*,
-///       `target_counter_allocation: { schema_version: 3, total: null, up_to: true }`,
-///       `maximum_targets: 0`): additionally needs `TargetDivision { up_to: bool }` +
-///       `TargetDivisionTotal::LifeGainedThisTurn` (currently only `Fixed(u32)` and `AnnouncedX`)
-///       and unbounded `TargetCount` for "any number of other target creatures".
-///
-/// Minimal artifact addition needed for full corpus coverage (do not fake multi/optional
-/// targeting as mandatory single-target `AddCounters`):
-/// ```ignore
-/// // Reuse existing TargetGroup.division_spec (TargetDivisionKind::Counters):
-/// Operation::DistributeCounters {
-///     group: TargetGroupId,
-///     kind: CounterKind,
-/// }
-/// // For Lathiel, also extend TargetDivision / TargetDivisionTotal:
-/// //   TargetDivision { ..., up_to: bool }
-/// //   TargetDivisionTotal::LifeGainedThisTurn
-/// //
-/// // And for non-divided multi/optional target sets (e.g. up_to: N, support N):
-/// Operation::AddCountersToTargets {
-///     /// Target slots on the enclosing spell/ability (`0..=max_targets-1`).
-///     /// For `up_to: N` / `support N`, slots are optional (`min_targets: 0, max_targets: N`);
-///     /// for `support_source_context: "permanent"`, each slot carries `exclude_source: true`.
-///     targets: Vec<u8>,
-///     kind: CounterKind,
-///     count: AmountExpr,
-/// }
-/// ```
-/// (Plus `TargetGroupId` / `selected_target_count` support and matching validation /
-/// admission / execution arms in `artifacts/instruction.rs` and `effects/`.)
+/// The grouped handler consumes fixed three-counter allocations from
+/// the declaration. The flat route must never infer missing shares.
+/// Unbounded life-gained allocations remain unsupported.
 pub(crate) fn lower_place_counters_on_targets(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "place_counters_on_targets")?;
     let ab = require_ability(ctx)?;
+
+    if targets.is_empty()
+        && let Some(schema) = ab.target_schema.as_ref()
+        && let [payment] = ab.effects.as_slice()
+        && nested_counter_target_group(schema, &ab.effects)
+        && payment.pointer("/effects/0").and_then(Value::as_object) == Some(map)
+    {
+        let group = crate::lowering::targets::lower_target_group(ctx, schema)?;
+        return lower_place_counters_on_targets_with_group(ctx, map, &[], &[group], derivatives);
+    }
 
     if map.get("announced_target_count").and_then(Value::as_bool) == Some(true)
         && str_field(map, "counter") == Some("decayed")
@@ -1370,9 +1543,28 @@ pub(crate) fn lower_place_counters_on_targets_with_group(
         )));
     };
     if group.division.is_some() || group.division_spec.is_some() {
-        return Err(err(
-            "place_counters_on_targets divided target groups require Operation::DistributeCounters",
-        ));
+        use _np_rules_native::game::artifacts::action_targets::{TargetDivision, TargetGroupId};
+        let expected = serde_json::json!({
+            "op": "place_counters_on_targets", "cards": "$targets", "source": "$source",
+            "counter": "+1/+1", "maximum_targets": 3, "schema_version": 2,
+            "amount": { "kind": "announced_three_counter_target_allocation", "schema_version": 1 }
+        });
+        if expected.as_object() != Some(map)
+            || ab.effects.as_slice() != std::slice::from_ref(&expected)
+            || ab.active_zone != "battlefield"
+            || !matches!(ab.event.as_str(), "activate" | "permanent.enter.self" | "saga.chapter.2")
+            || group.id != TargetGroupId(0)
+            || group.count != (TargetCount::Range { minimum: 1, maximum: 3 })
+            || group.division.is_some()
+            || group.division_spec != Some(TargetDivision::fixed_counters(3))
+            || !matches!(&group.requirement, TargetRequirement::Object { predicate }
+                if predicate.zones == [Zone::Battlefield]
+                    && predicate.controller == ControllerRelation::ContextController
+                    && predicate.types_any == [CardType::Creature])
+        {
+            return Err(err("unsupported divided counter allocation"));
+        }
+        return Ok(Operation::DistributeCounters { kind: CounterKind::PlusOnePlusOne });
     }
     if map.contains_key("multikicker_target_spell_version") {
         if !crate::lowering::context::is_spell_source(ctx) || ab.effects.len() != 1 {
@@ -1611,6 +1803,241 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn grouped_counter_clauses_preserve_optional_members_and_followup_order() {
+        for (schema, effects) in [
+            (json!({
+    "groups": [
+        {
+            "categories": [
+                "spell"
+            ],
+            "id": "clause_0",
+            "max": 1,
+            "min": 1,
+            "source_exclusion": true,
+            "types_any": [
+                "creature"
+            ],
+            "zones": [
+                "stack"
+            ]
+        },
+        {
+            "categories": [
+                "permanent"
+            ],
+            "controller_relation": "you",
+            "id": "clause_1",
+            "max": 1,
+            "min": 0,
+            "types_any": [
+                "creature"
+            ],
+            "zones": [
+                "battlefield"
+            ]
+        }
+    ]
+}), vec![json!({
+    "op": "counter_stack_target",
+    "stack": "$target_group.clause_0.0"
+}), json!({
+    "amount": 1,
+    "cards": "$target_group.clause_1",
+    "counter": "+1/+1",
+    "maximum_targets": 1,
+    "op": "place_counters_on_targets",
+    "source": "$source"
+})]),
+            (json!({
+    "groups": [
+        {
+            "categories": [
+                "player"
+            ],
+            "id": "clause_0",
+            "max": 1,
+            "min": 1,
+            "player_relation": "opponent",
+            "zones": [
+                "player"
+            ]
+        },
+        {
+            "categories": [
+                "permanent"
+            ],
+            "id": "clause_1",
+            "max": 1,
+            "min": 0,
+            "types_any": [
+                "creature"
+            ],
+            "zones": [
+                "battlefield"
+            ]
+        }
+    ]
+}), vec![json!({
+    "action": "discard",
+    "inspection": "reveal",
+    "op": "fixed_hand_inspection",
+    "player": "$controller",
+    "predicate": {
+        "excluded_supertypes": [],
+        "mana_value_max": null,
+        "mana_value_min": null,
+        "query": {
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_types": [
+                "land"
+            ],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": [],
+            "zones": [
+                "hand"
+            ]
+        }
+    },
+    "target": "$target_group.clause_0.0"
+}), json!({
+    "amount": 2,
+    "cards": "$target_group.clause_1",
+    "counter": "+1/+1",
+    "maximum_targets": 1,
+    "op": "place_counters_on_targets",
+    "source": "$source"
+})]),
+            (json!({
+    "groups": [
+        {
+            "categories": [
+                "permanent"
+            ],
+            "id": "clause_0",
+            "max": 2,
+            "min": 0,
+            "support_source_context": "spell",
+            "types_any": [
+                "creature"
+            ],
+            "zones": [
+                "battlefield"
+            ]
+        },
+        {
+            "categories": [
+                "permanent"
+            ],
+            "id": "clause_1",
+            "max": 1,
+            "min": 1,
+            "types_any": [
+                "creature"
+            ],
+            "zones": [
+                "battlefield"
+            ]
+        }
+    ]
+}), vec![json!({
+    "amount": 1,
+    "cards": "$target_group.clause_0",
+    "counter": "+1/+1",
+    "maximum_targets": 2,
+    "op": "place_counters_on_targets",
+    "source": "$source"
+}), json!({
+    "card": "$target_group.clause_1.0",
+    "controller": "$controller",
+    "duration": "until_end_of_turn",
+    "op": "gain_control",
+    "source": "$source"
+}), json!({
+    "card": "$target_group.clause_1.0",
+    "op": "untap"
+}), json!({
+    "card": "$target_group.clause_1.0",
+    "keyword": "Haste",
+    "op": "grant_keyword_until_end_of_turn"
+})]),
+            (json!({
+    "groups": [
+        {
+            "categories": [
+                "spell"
+            ],
+            "id": "clause_0",
+            "max": 1,
+            "min": 1,
+            "source_exclusion": true,
+            "types_any": [
+                "creature"
+            ],
+            "zones": [
+                "stack"
+            ]
+        },
+        {
+            "categories": [
+                "permanent"
+            ],
+            "id": "clause_1",
+            "max": 1,
+            "min": 0,
+            "types_any": [
+                "creature"
+            ],
+            "zones": [
+                "battlefield"
+            ]
+        }
+    ]
+}), vec![json!({
+    "op": "counter_stack_target",
+    "stack": "$target_group.clause_0.0"
+}), json!({
+    "amount": 2,
+    "cards": "$target_group.clause_1",
+    "counter": "+1/+1",
+    "maximum_targets": 1,
+    "op": "place_counters_on_targets",
+    "source": "$source"
+})])
+        ] {
+            let (rec, prog) = make_ctx_data("resolve", "stack", Some(schema.clone()), effects.clone());
+            let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+            let groups = counter_clause_groups(&ctx, &schema).unwrap();
+            let mut body = Vec::new();
+            for (index, effect) in effects.iter().enumerate() {
+                body.push(crate::lowering::instructions::lower_instruction_with_groups(
+                    &ctx.for_instruction(index), effect, &[], &groups, &mut vec![],
+                ).unwrap());
+            }
+            assert_eq!(body.len(), effects.len());
+            assert!(body.iter().any(|op| matches!(op, Operation::ApplyCreatureClause {
+                action: _np_rules_native::game::artifacts::instruction::CreatureClauseAction::PlacePlusOneCounters { .. }, ..
+            })));
+            let mut malformed = schema.clone();
+            malformed["groups"][1]["id"] = json!("swapped");
+            let (rec, prog) = make_ctx_data("resolve", "stack", Some(malformed.clone()), effects);
+            let ctx = LoweringContext::new(&rec, &prog, 6).for_ability(&prog.abilities[0]).unwrap();
+            assert!(counter_clause_groups(&ctx, &malformed).is_err());
+        }
+    }
+
+    #[test]
     fn place_counters_on_set_lowers_fixed_and_fails_closed_on_extensions() {
         let ok_payload = json!({
             "op": "place_counters_on_set",
@@ -1656,11 +2083,26 @@ mod tests {
             lower_place_counters_on_set(&ctx, as_map(&dyn_amt), &[], &mut derivs).unwrap_err();
         assert!(err.message.contains("AmountExpr"), "got: {}", err.message);
 
-        // target_player controller_relation fails closed.
+        // A target_player binding requires an actual player slot.
         let mut tp_rel = ok_payload.clone();
         tp_rel["set"]["controller_relation"] = json!("target_player");
         tp_rel["set"]["target_controller"] = json!("$target.0");
         assert!(lower_place_counters_on_set(&ctx, as_map(&tp_rel), &[], &mut derivs).is_err());
+
+        let player = [TargetRequirement::Player];
+        let lowered = lower_place_counters_on_set(&ctx, as_map(&tp_rel), &player, &mut derivs).unwrap();
+        assert_eq!(lowered.target_slot(), Some(0));
+        assert!(matches!(lowered, Operation::PlaceCountersOnTargetPlayerSet {
+            target: 0, kind: CounterKind::PlusOnePlusOne, count: 1, predicate,
+        } if predicate.controller == ControllerRelation::Any && predicate.types_all == [CardType::Creature]));
+        assert!(lower_place_counters_on_set(
+            &ctx, as_map(&tp_rel), &[TargetRequirement::Creature], &mut derivs
+        ).is_err());
+        for bad in [json!(null), json!("$target.1"), json!("$target_group.clause_1.0")] {
+            let mut malformed = tp_rel.clone();
+            malformed["set"]["target_controller"] = bad;
+            assert!(lower_place_counters_on_set(&ctx, as_map(&malformed), &player, &mut derivs).is_err());
+        }
 
         // Paired planeswalker loyalty extension lowers faithfully:
         // version 1 => "each other planeswalker" (exclude_source: true),
@@ -1989,6 +2431,63 @@ mod tests {
                 amount: AmountExpr::PublicQuery { .. },
             } if counter == PlayerCounterName::energy()
         ));
+    }
+
+    #[test]
+    fn source_death_counters_require_exact_trigger_and_placement_bindings() {
+        let payload = json!({"card": "$target.0", "op": "place_counter_batch", "placements": "$context.death_counter_placements", "source": "$stack", "source_death_counter_placement": 1});
+        let schema = json!({"categories": ["permanent"], "controller_relation": "you", "count": 1, "types_any": ["creature"], "zones": ["battlefield"]});
+        for event in ["creature.dies.self", "creature.dies", "permanent.leave.self"] {
+            let (rec, prog) = make_ctx_data(event, "battlefield", Some(schema.clone()), vec![payload.clone()]);
+            let ctx = LoweringContext::new(&rec, &prog, 6)
+                .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let targets = crate::lowering::targets::lower_targets(&ctx, &schema).unwrap();
+            let lower = |body: &Value| lower_place_counter_batch(&ctx, as_map(body), &targets, &mut Vec::new());
+            if event != "creature.dies.self" {
+                assert!(lower(&payload).is_err());
+                continue;
+            }
+            assert_eq!(lower(&payload).unwrap(), Operation::PlaceSourceDepartureCounters { target: 0, death_only: true });
+            for (field, value) in [
+                ("source", json!("$source")),
+                ("placements", json!("$context.counters")),
+                ("card", json!("$target.1")),
+                ("source_death_counter_placement", json!(true)),
+                ("source_death_counter_shuffle", json!(1)),
+            ] {
+                let mut malformed = payload.clone();
+                malformed[field] = value;
+                assert!(lower(&malformed).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn leave_counters_bind_to_the_source_departure_snapshot() {
+        let payload = json!({
+            "op": "place_departure_counters", "player": "$controller",
+            "card": "$target.0", "counters": "$context.departure_counter_snapshot"
+        });
+        let schema = json!({
+            "categories": ["permanent"], "zones": ["battlefield"],
+            "types_any": ["creature"], "controller_relation": "you", "count": 1
+        });
+        let (rec, mut prog) = make_ctx_data("permanent.leave", "battlefield", Some(schema.clone()), vec![payload.clone()]);
+        for guarded in [false, true] {
+            prog.abilities[0].event_condition = guarded.then(|| json!({"all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "departure_counter_snapshot", "op": "truthy"}
+            ]}));
+            let ctx = LoweringContext::new(&rec, &prog, 6)
+                .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+            let targets = crate::lowering::targets::lower_targets(&ctx, &schema).unwrap();
+            let result = lower_place_counter_batch(&ctx, as_map(&payload), &targets, &mut Vec::new());
+            if guarded {
+                assert_eq!(result.unwrap(), Operation::PlaceSourceDepartureCounters { target: 0, death_only: false });
+            } else {
+                assert!(result.is_err());
+            }
+        }
     }
 
     #[test]
@@ -2407,7 +2906,7 @@ mod tests {
     }
 
     #[test]
-    fn place_counters_on_targets_fails_closed_for_target_counter_allocation_cards() {
+    fn divided_counter_targets_require_the_exact_announced_group() {
         let mut derivs = Vec::new();
         let alloc_three = json!({
             "op": "place_counters_on_targets",
@@ -2447,6 +2946,22 @@ mod tests {
                 .for_ability(&prog.abilities[0])
                 .unwrap()
                 .for_instruction(0);
+            let mut groups = crate::lowering::targets::lower_target_groups(
+                &ctx, alloc_three_schema.as_ref().unwrap(),
+            ).unwrap();
+            let lower = |raw: &Value, groups: &[TargetGroup]| lower_place_counters_on_targets_with_group(
+                &ctx, as_map(raw), &[], groups, &mut Vec::new(),
+            );
+            assert_eq!(lower(&alloc_three, &groups).unwrap(),
+                Operation::DistributeCounters { kind: CounterKind::PlusOnePlusOne });
+            let mut malformed = alloc_three.clone();
+            malformed["amount"]["schema_version"] = json!(2);
+            assert!(lower(&malformed, &groups).is_err());
+            groups[0].division_spec = Some(
+                _np_rules_native::game::artifacts::action_targets::TargetDivision::fixed_damage(3)
+            );
+            assert!(lower(&alloc_three, &groups).is_err());
+            // The flat-target route must still reject a divided allocation.
             let err = lower_place_counters_on_targets(
                 &ctx,
                 as_map(&alloc_three),
@@ -2505,6 +3020,32 @@ mod tests {
             "got: {}",
             err_l.message
         );
+    }
+
+    #[test]
+    fn support_after_optional_payment_keeps_the_declared_group() {
+        let schema = json!({
+            "categories": ["permanent"], "source_exclusion": true,
+            "support_source_context": "permanent", "types_any": ["creature"],
+            "up_to": 2, "zones": ["battlefield"]
+        });
+        let mut payment = json!({
+            "op": "offer_optional_mana_payment", "player": "$controller",
+            "cost": {"B":0,"C":0,"G":0,"GENERIC":3,"R":0,"U":0,"W":1},
+            "effects": [{"op":"place_counters_on_targets", "amount":1, "cards":"$targets",
+                         "counter":"+1/+1", "maximum_targets":2, "source":"$source"}]
+        });
+        let (rec, prog) = make_ctx_data("step.begin", "battlefield", Some(schema.clone()), vec![payment.clone()]);
+        let ctx = LoweringContext::new(&rec, &prog, 6)
+            .for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let op = lower_place_counters_on_targets(
+            &ctx, as_map(&payment["effects"][0]), &[], &mut Vec::new(),
+        ).unwrap();
+        assert!(matches!(op, Operation::AddCountersToTargets {
+            targets, up_to: Some(2), support_source_context: Some(SupportSourceContext::Permanent), ..
+        } if targets == [0, 1]));
+        payment["effects"][0]["maximum_targets"] = json!(1);
+        assert!(!nested_counter_target_group(&schema, &[payment]));
     }
 
     #[test]

@@ -23,6 +23,45 @@ use super::{COVERAGE_BATCH, COVERAGE_FRAGMENT, COVERAGE_INTERVENING, COVERAGE_MU
 use super::predicates::{PredicateAccumulator, PredicateFields, lower_spell_cast_clauses, lower_spell_cast_predicate, lower_zone_any_of_clause};
 use super::spell_cast::{lower_spell_cast_or_copy_subscription, lower_spell_cast_subscription};
 
+pub(super) fn lower_discard_action(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    if schema_version < 6 || !ability.modes.is_empty()
+        || !ability.has_capability("trigger.event.normalized_zone_change")
+        || !ability.has_capability("trigger.placement.apnap")
+    {
+        return Err(LoweringError::native("discard action requires a normalized v6 trigger"));
+    }
+    match ability.event.as_str() {
+        "card.discarded.batch"
+            if eligible_shell(ability, &["battlefield"], true, false, false, false, false, true)
+                && ability.has_capability("trigger.event.normalized_discard_batch")
+                && condition_opt(ability).is_some_and(|condition| json_exact_eq(
+                    condition,
+                    &json!({"field":"previous_controller","op":"eq","value":"$source.controller"}),
+                )) =>
+        {
+            build_subscription(
+                SourceRoster::Battlefield,
+                Timing::Discard { player: PlayerRelation::Controller },
+                true,
+                None,
+                None,
+            )
+        }
+        "card.discarded.opponent_effect.self"
+            if eligible_shell(ability, &["public_discard_destination"], true, true, false, false, false, true)
+                && ability.has_capability("trigger.source.opponent_effect_discard")
+                && ability.has_capability("zone.discard.typed_cause")
+                && condition_opt(ability).is_none() =>
+        {
+            Ok(AbilityKind::Triggered { event: TriggerEvent::SelfDiscardedByOpponentEffect })
+        }
+        _ => Err(LoweringError::native("unsupported discard trigger condition, source or scope")),
+    }
+}
+
 fn lower_discard_subscription(
     schema_version: u16,
     ability: &AbilityIR,
@@ -361,9 +400,13 @@ fn lower_counter_placed_subscription(
     let Some(per_counter) = counter_put_is_per_counter(ability.event.as_str()) else {
         return Ok(None);
     };
-    if ability.has_coverage(COVERAGE_BATCH) || per_counter {
-        // Until Timing::CounterPlaced carries `per_counter` (staged in trig_counter_v2.patch),
-        // fail closed on `counter.single_put` so per-counter multiplicity is never collapsed.
+    if ability.has_coverage(COVERAGE_BATCH)
+        || (per_counter && (schema_version < 6
+            || !ability.has_capability("trigger.event.normalized_counter_placement")
+            || !ability.has_capability("trigger.placement.apnap")
+            || !ability.has_coverage(COVERAGE_FRAGMENT)
+            || !ability.modes.is_empty()))
+    {
         return Ok(None);
     }
     let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit)) else {
@@ -378,13 +421,15 @@ fn lower_counter_placed_subscription(
         return Ok(None);
     };
     if qualifier.any_counter_kind
-        || (qualifier.placing_controller && ability.event != "counter.put")
-        || (qualifier.amount_gte_one && ability.event != "counter.put")
+        || (per_counter && (!qualifier.amount_gte_one
+            || (limit.is_some() && !ability.has_capability("trigger.usage.once_per_turn"))))
+        || (!per_counter && ability.event != "counter.put"
+            && (qualifier.placing_controller || qualifier.amount_gte_one))
     {
         // `counter_kind_index == 1` requires batch-level first-kind deduplication
         // across simultaneous multi-kind placements (CR 122.6); fail closed rather
         // than over-triggering. `placing_player` lowers to `actor_controller: true`
-        // only on `counter.put`, where EventKind::CounterPlaced carries `actor`.
+        // only on normalized placement envelopes that carry a committed actor.
         return Ok(None);
     }
     let fields = PredicateFields {
@@ -440,7 +485,7 @@ fn lower_counter_placed_subscription(
             subject,
             predicate: acc.predicate,
             counter,
-            per_counter: false,
+            per_counter,
             threshold: None,
             actor_controller: qualifier.placing_controller,
         },
@@ -1038,6 +1083,10 @@ pub(super) fn lower_v6_event_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event == "combat.player_or_planeswalker_attacked" {
+        return super::combat::player_attacked::lower_defended_attack_draw(schema_version, ability)
+            .map(Some);
+    }
     if ability.event == "creature.exploits.self" {
         return lower_exploit_subscription(schema_version, ability);
     }
@@ -1782,6 +1831,115 @@ mod tests {
             event_condition,
             ..AbilityIR::default()
         }
+    }
+
+    #[test]
+    fn single_counter_placement_keeps_actor_subject_amount_and_live_limit() {
+        let mut ability = make_event_ability(
+            "counter.single_put", "battlefield", Some(json!({"all":[
+                {"field":"placing_player","op":"eq","value":"$source.controller"},
+                {"field":"counter","op":"eq","value":"+1/+1"},
+                {"all":[
+                    {"field":"types","op":"contains_any","value":["creature"]},
+                    {"field":"card","op":"ne","value":"$source.ref"}
+                ]},
+                {"field":"amount","op":"gte","value":1}
+            ]})), &[COVERAGE_FRAGMENT],
+        );
+        ability.capability_dependencies = vec![
+            "trigger.placement.apnap".into(),
+            "trigger.event.normalized_counter_placement".into(),
+            "trigger.usage.once_per_turn".into(),
+        ];
+        ability.trigger_limit = Some(json!({"kind":"once_per_turn","schema_version":1}));
+        assert!(matches!(lower_counter_placed_subscription(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::CounterPlaced {
+                    per_counter: true, actor_controller: true, subject: SubjectRelation::Other,
+                    counter: Some(ref kind), threshold: None, ..
+                },
+                limit: Some(UsageLimit::OncePerTurnLiveIncarnation), ..
+            }) }) if kind == "+1/+1"));
+        assert!(lower_counter_placed_subscription(5, &ability).unwrap().is_none());
+        ability.event_condition.as_mut().unwrap()["all"][3]["value"] = json!(2);
+        assert!(lower_counter_placed_subscription(6, &ability).unwrap().is_none());
+        ability.event_condition = Some(json!({"all":[
+            {"field":"counter","op":"eq","value":"+1/+1"},
+            {"field":"card","op":"eq","value":"$source.ref"},
+            {"field":"amount","op":"gte","value":1}
+        ]}));
+        ability.trigger_limit = None;
+        assert!(matches!(lower_counter_placed_subscription(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::CounterPlaced { per_counter: true,
+                    actor_controller: false, subject: SubjectRelation::Source, .. }, ..
+            }) })));
+        ability.capability_dependencies.clear();
+        assert!(lower_counter_placed_subscription(6, &ability).unwrap().is_none());
+    }
+
+    #[test]
+    fn ordinary_discard_never_substitutes_for_batch_or_opponent_effect() {
+        let condition = json!({"field":"previous_controller","op":"eq","value":"$source.controller"});
+        let mut ability = make_event_ability(
+            "card.discarded", "battlefield", Some(condition.clone()), &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            lower_discard_subscription(6, &ability).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Discard { player: PlayerRelation::Controller },
+                    cardinality: Cardinality::EachMember,
+                    ..
+                })
+            })
+        ));
+        ability.event = "card.discarded.batch".into();
+        assert!(lower_discard_subscription(6, &ability).unwrap().is_none());
+        ability.event_condition = Some(json!({"all":[
+            condition, {"field":"discarded_land","op":"eq","value":true}
+        ]}));
+        assert!(lower_discard_subscription(6, &ability).unwrap().is_none());
+        let caused = make_event_ability(
+            "card.discarded.opponent_effect.self", "public_discard_destination",
+            None, &[COVERAGE_FRAGMENT],
+        );
+        assert!(lower_discard_subscription(6, &caused).unwrap().is_none());
+    }
+
+    #[test]
+    fn discard_action_requires_typed_cause_or_one_controller_batch() {
+        let mut ability = make_event_ability(
+            "card.discarded.batch",
+            "battlefield",
+            Some(json!({"field":"previous_controller","op":"eq","value":"$source.controller"})),
+            &[COVERAGE_FRAGMENT],
+        );
+        ability.capability_dependencies = vec![
+            "trigger.event.normalized_zone_change".into(), "trigger.placement.apnap".into(),
+            "trigger.event.normalized_discard_batch".into(),
+        ];
+        assert!(matches!(
+            lower_discard_action(6, &ability).unwrap(),
+            AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                timing: Timing::Discard { player: PlayerRelation::Controller },
+                cardinality: Cardinality::OneOrMore, ..
+            }) }
+        ));
+        assert!(lower_discard_action(5, &ability).is_err());
+        ability.event_condition.as_mut().unwrap()["extra"] = json!(true);
+        assert!(lower_discard_action(6, &ability).is_err());
+        ability.event = "card.discarded.opponent_effect.self".into();
+        ability.active_zone = "public_discard_destination".into();
+        ability.event_condition = None;
+        ability.capability_dependencies.pop();
+        ability.capability_dependencies.push("trigger.source.opponent_effect_discard".into());
+        assert!(lower_discard_action(6, &ability).is_err());
+        ability.capability_dependencies.push("zone.discard.typed_cause".into());
+        assert!(matches!(lower_discard_action(6, &ability).unwrap(),
+            AbilityKind::Triggered { event: TriggerEvent::SelfDiscardedByOpponentEffect }));
+        ability.active_zone = "hand".into();
+        assert!(lower_discard_action(6, &ability).is_err());
     }
 
     #[test]

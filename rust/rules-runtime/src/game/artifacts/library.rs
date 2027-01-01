@@ -77,6 +77,7 @@ impl MillPlayer {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MillFollowup {
+    ReturnOneOrSourceCounter { card_type: super::CardType },
     /// Choose between `minimum` and `maximum` cards matching `predicate` from
     /// the cards committed to the graveyard by this mill and return them to hand.
     FilteredMilledToHand {
@@ -153,6 +154,12 @@ impl MillFollowup {
                     return Err(invalid_artifact("mill followup minimum exceeds maximum"));
                 }
                 validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)
+            }
+            Self::ReturnOneOrSourceCounter { card_type } => {
+                if !matches!(card_type, super::CardType::Creature | super::CardType::Land | super::CardType::Artifact) {
+                    return Err(invalid_artifact("unsupported entry mill type"));
+                }
+                Ok(())
             }
             Self::PlayMilledThisTurn | Self::AllAdventureMilledToHand => Ok(()),
             Self::TokenPerMilledCreature { token } => {
@@ -249,14 +256,29 @@ pub enum LibraryInstruction {
         selection: LibrarySelection,
     },
     Shuffle,
-    SearchTargetControllerBasic { slot: u8 },
+    PlayOpponentTopThisTurn,
+    /// The defending trigger controller may play the declaring opponent's
+    /// top card while exiled, with any color of mana for the cast.
+    PlayAttackerTopWhileExiled,
+    ShuffleTargetPlayer,
+    SearchTargetControllerBasic {
+        slot: u8,
+        // Legacy searches explicitly enter tapped. Preserve their wire representation.
+        #[serde(default, skip_serializing_if = "is_false")]
+        normal_entry: bool,
+    },
     RevealLandOrHand,
+    RevealCreatureOrGraveyard,
     ExileTopAndPermit {
         count: u16,
         #[serde(default, skip_serializing_if = "is_false")]
         graveyard_free: bool,
         #[serde(default, skip_serializing_if = "ImpulseDuration::is_default")]
         duration: ImpulseDuration,
+    },
+    /// Permit play through the end of the controller's next turn.
+    ExileAmountAndPermit {
+        amount: AmountExpr,
     },
     /// Exile the top `count` cards of the selected player's library without
     /// granting a play permission. Reuses [`MillPlayer`] for target resolution.
@@ -269,6 +291,8 @@ pub enum LibraryInstruction {
     },
     /// Look at the top `count` cards of your library, put any number into your
     /// graveyard, and put the rest back on top in any order (CR 701.42).
+    SurveilControlledArtifacts,
+    SurveilAttackedOpponents,
     Surveil {
         count: u16,
     },
@@ -339,6 +363,8 @@ pub enum LibraryInstruction {
         #[serde(default)]
         remainder_order: RemainderOrder,
     },
+    /// Reveal through one land for each opponent, or four for the damaged player.
+    RevealThroughLand { damaged_player: bool },
     /// Reveal cards from the top of the controller's library until `stop_count`
     /// cards match `predicate_groups` (or the library runs out). Publicly reveal
     /// every card exposed, move selected cards (`Matching` or `AllRevealed`) to
@@ -388,17 +414,25 @@ impl LibraryInstruction {
             Self::Scry { count } | Self::Surveil { count } => count != 0,
             Self::Mill { count, player } => count != 0 && !player.requires_v6(),
             Self::MillAndFollowup { .. }
+            | Self::ExileAmountAndPermit { .. }
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
+            | Self::SurveilControlledArtifacts
+            | Self::SurveilAttackedOpponents
             | Self::MillTargetGroupEachGraveyard { .. }
             | Self::VariableSelection { .. }
+            | Self::RevealThroughLand { .. }
             | Self::RevealUntil { .. }
+            | Self::ShuffleTargetPlayer
+            | Self::PlayAttackerTopWhileExiled
+            | Self::PlayOpponentTopThisTurn
             | Self::ExileTop { .. } => false,
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::RevealLandOrHand
+            | Self::RevealCreatureOrGraveyard
             | Self::Explore { .. } => true,
-            Self::SearchTargetControllerBasic { slot } => slot == 0,
+            Self::SearchTargetControllerBasic { slot, .. } => slot == 0,
             Self::Selection { selection } => selection.is_closed(),
             Self::ExileTopAndPermit {
                 count,
@@ -416,12 +450,20 @@ impl LibraryInstruction {
         match self {
             Self::SearchTargetControllerBasic { .. }
             | Self::RevealLandOrHand
+            | Self::RevealCreatureOrGraveyard
             | Self::MillAndFollowup { .. }
+            | Self::ExileAmountAndPermit { .. }
             | Self::MillAmount { .. }
             | Self::MillAmountAndFollowup { .. }
+            | Self::SurveilControlledArtifacts
+            | Self::SurveilAttackedOpponents
             | Self::MillTargetGroupEachGraveyard { .. }
             | Self::VariableSelection { .. }
+            | Self::RevealThroughLand { .. }
             | Self::RevealUntil { .. }
+            | Self::ShuffleTargetPlayer
+            | Self::PlayAttackerTopWhileExiled
+            | Self::PlayOpponentTopThisTurn
             | Self::ExileTop { .. } => true,
             Self::Selection { selection } => {
                 matches!(selection, LibrarySelection::TopToHand { look: 3 })
@@ -435,8 +477,10 @@ impl LibraryInstruction {
 
     pub fn validate(self) -> Result<(), Error> {
         match self {
+            Self::RevealThroughLand { .. } => Ok(()),
             Self::Scry { count } => validate_positive_u16(count, "scry count must be positive")
                 .map_err(invalid_artifact),
+            Self::SurveilControlledArtifacts | Self::SurveilAttackedOpponents => Ok(()),
             Self::Surveil { count } => {
                 validate_positive_u16(count, "surveil count must be positive")
                     .map_err(invalid_artifact)
@@ -444,8 +488,13 @@ impl LibraryInstruction {
             Self::Mill { count, .. } => validate_positive_u16(count, "mill count must be positive")
                 .map_err(invalid_artifact),
             Self::MillAndFollowup {
-                count, followup, ..
+                count, player, followup,
             } => {
+                if matches!(followup, MillFollowup::ReturnOneOrSourceCounter { .. })
+                    && (count != 3 || player != MillPlayer::Controller)
+                {
+                    return Err(invalid_artifact("entry mill requires three from controller"));
+                }
                 validate_positive_u16(count, "mill count must be positive")
                     .map_err(invalid_artifact)?;
                 match &followup {
@@ -466,10 +515,19 @@ impl LibraryInstruction {
                 }
                 followup.validate()
             }
+            Self::ExileAmountAndPermit { amount } => {
+                if !matches!(amount, AmountExpr::Captured(super::quantity::BoundAmountRef::AnnouncedX)) {
+                    return Err(invalid_artifact("impulse amount requires the announced spell X"));
+                }
+                amount.validate()
+            }
             Self::MillAmount { amount, .. } => amount.validate(),
             Self::MillAmountAndFollowup {
                 amount, followup, ..
             } => {
+                if matches!(followup, MillFollowup::ReturnOneOrSourceCounter { .. }) {
+                    return Err(invalid_artifact("entry mill cannot use a dynamic count"));
+                }
                 amount.validate()?;
                 followup.validate()
             }
@@ -574,6 +632,10 @@ impl LibraryInstruction {
             | Self::Shuffle
             | Self::SearchTargetControllerBasic { .. }
             | Self::RevealLandOrHand
+            | Self::RevealCreatureOrGraveyard
+            | Self::ShuffleTargetPlayer
+            | Self::PlayAttackerTopWhileExiled
+            | Self::PlayOpponentTopThisTurn
             | Self::Explore { .. } => Ok(()),
         }
     }
@@ -585,7 +647,9 @@ impl LibraryInstruction {
             | Self::MillAmount { player, .. }
             | Self::MillAmountAndFollowup { player, .. }
             | Self::ExileTop { player, .. } => player.target_slot(),
-            Self::SearchTargetControllerBasic { slot } => Some(usize::from(slot)),
+            Self::ShuffleTargetPlayer => Some(0),
+            Self::PlayOpponentTopThisTurn => Some(0),
+            Self::SearchTargetControllerBasic { slot, .. } => Some(usize::from(slot)),
             Self::Explore { target } => target.map(usize::from),
             Self::Selection {
                 selection:
@@ -611,9 +675,13 @@ impl LibraryInstruction {
                 selector: LandSelector::Basic,
                 placement: destination.to_land_placement(),
             }),
-            Self::SearchTargetControllerBasic { .. } => Some(LandSearch {
+            Self::SearchTargetControllerBasic { normal_entry, .. } => Some(LandSearch {
                 selector: LandSelector::Basic,
-                placement: LandPlacement::BattlefieldTapped,
+                placement: if normal_entry {
+                    LandPlacement::Battlefield
+                } else {
+                    LandPlacement::BattlefieldTapped
+                },
             }),
             _ => None,
         }
@@ -626,12 +694,8 @@ impl LibraryInstruction {
             Self::SearchBasicLand {
                 destination: BasicLandDestination::BattlefieldTapped,
             }
-            | Self::SearchTargetControllerBasic { .. } => Some(LibrarySelection::SearchLand {
-                search: LandSearch {
-                    selector: LandSelector::Basic,
-                    placement: LandPlacement::BattlefieldTapped,
-                },
-            }),
+            | Self::SearchTargetControllerBasic { .. } => self.land_search()
+                .map(|search| LibrarySelection::SearchLand { search }),
             // HandRevealed uses its dedicated reveal-to-hand resume path.
             _ => None,
         }
@@ -641,6 +705,23 @@ impl LibraryInstruction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn target_controller_basic_search_preserves_legacy_entry_and_normal_entry() {
+        let legacy = serde_json::json!({"kind":"search_target_controller_basic","slot":0});
+        let old: LibraryInstruction = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&old).unwrap(), legacy);
+        for (instruction, expected) in [
+            (old, LandPlacement::BattlefieldTapped),
+            (LibraryInstruction::SearchTargetControllerBasic {
+                slot: 0, normal_entry: true,
+            }, LandPlacement::Battlefield),
+        ] {
+            let search = instruction.clone().land_search().unwrap();
+            assert_eq!(search.placement, expected);
+            assert_eq!(instruction.selection(), Some(LibrarySelection::SearchLand { search }));
+        }
+    }
 
     #[test]
     fn exile_top_and_permit_defaults_and_this_turn_v6_gating() {
@@ -911,6 +992,23 @@ mod tests {
             }
         }))
         .is_err());
+    }
+
+    #[test]
+    fn impulse_amount_requires_v6_announced_x() {
+        use crate::game::artifacts::quantity::BoundAmountRef;
+        let impulse = LibraryInstruction::ExileAmountAndPermit {
+            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+        };
+        assert!(!impulse.clone().is_closed());
+        assert!(impulse.clone().requires_v6());
+        assert!(impulse.clone().validate().is_ok());
+        assert_eq!(impulse.clone().target_slot(), None);
+        let wire = serde_json::to_value(&impulse).unwrap();
+        assert_eq!(serde_json::from_value::<LibraryInstruction>(wire).unwrap(), impulse);
+        assert!(LibraryInstruction::ExileAmountAndPermit {
+            amount: AmountExpr::Fixed(1),
+        }.validate().is_err());
     }
 
     #[test]

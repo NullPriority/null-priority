@@ -701,8 +701,22 @@ mod tests {
             Some(own_creature)
         );
 
+        use crate::game::artifacts::quantity::PublicCondition;
+        use crate::game::layers::{public_condition_holds, MatchContext};
+        let lacks = |state: &State, controller| {
+            public_condition_holds(
+                state, &catalog, &PublicCondition::ControllerLacksRingBearer,
+                MatchContext { controller, source: None }, None,
+            ).unwrap()
+        };
+        assert!(lacks(&state, CONTROLLER));
+        state.set_ring_state(CONTROLLER, ring.clone());
+        assert!(!lacks(&state, CONTROLLER));
+        assert!(lacks(&state, OPPONENT));
+
         // Move the Ring-bearer off the battlefield; emblem level persists.
         state.object_mut(own_creature).unwrap().zone = Zone::Graveyard;
+        assert!(lacks(&state, CONTROLLER));
         assert_eq!(ring.current_ring_bearer(&state, CONTROLLER), None);
         assert_eq!(ring.temptation_count, 1);
         assert_eq!(ring.emblem_level(), 1);

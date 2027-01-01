@@ -465,6 +465,14 @@ pub fn is_bound_granted_activation_catalog(
 /// Enforces exact keys `["ability_id", "event", "label", "schema_version", "semantic_key"]`
 /// so extensions like `granting_attachment_payment` fail closed.
 pub fn lower_granted_triggered_fragment(val: &Value) -> LoweringResult<GrantedAbility> {
+    if val["schema_version"].as_u64() == Some(3)
+        && val["event"].as_str() == Some("creature.attacks")
+        && val["granting_attachment_payment"] == serde_json::json!({"kind":"sacrifice"})
+    {
+        return Err(LoweringError::native(
+            "granted attack sacrifice requires a bound granting attachment incarnation",
+        ));
+    }
     let obj = has_exact_keys(val, GRANTED_TRIGGERED_EXACT_KEYS, "granted_triggered")?;
     let version = exact_u64(&obj["schema_version"], "granted_triggered.schema_version")?;
     if version < 1 {
@@ -847,6 +855,15 @@ mod tests {
             "semantic_key": "sunfire:trigger:front:n2:granted"
         });
         assert!(lower_granted_triggered_fragment(&sunfire_torch).is_err());
+        let mut attachment_sacrifice = sunfire_torch;
+        attachment_sacrifice["event"] = json!("creature.attacks");
+        attachment_sacrifice["schema_version"] = json!(3);
+        attachment_sacrifice["granting_attachment_payment"] = json!({"kind":"sacrifice"});
+        assert!(lower_granted_triggered_fragment(&attachment_sacrifice).unwrap_err().to_string()
+            .contains("bound granting attachment incarnation"));
+        attachment_sacrifice["granting_attachment_payment"]["kind"] = json!("discard");
+        assert!(lower_granted_triggered_fragment(&attachment_sacrifice).unwrap_err().to_string()
+            .contains("unexpected key"));
 
         let non_trigger_id = json!({
             "ability_id": "static:front:n2",

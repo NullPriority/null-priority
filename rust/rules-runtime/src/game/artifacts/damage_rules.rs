@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DamageRule {
+    PreventLinked { scope: LinkedPrevention },
     /// Additive damage replacement (e.g. Torbran, Ojer Axonil, City/Solphim-style
     /// flat bonuses across any color, type, controller, recipient, or combat scope).
     AddAmount {
@@ -304,9 +305,77 @@ impl DamageRecipientPredicate {
     }
 }
 
+/// One static effect per ability. In particular, a to-and-by clause must
+/// never generate two applications when a source deals damage to itself.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LinkedPrevention {
+    ByAttached { combat_only: bool },
+    ToOrByAttached { combat_only: bool },
+    CombatToOrBySelf,
+    CombatToOrByControlledCreature,
+    NoncombatToControllerOrCreatures,
+    NoncombatToControllerOrOtherPermanents,
+    BySelfToSnowCreature,
+    ToControlledAttacker { combat_only: bool },
+    CombatToControlledArtifactAttacker,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct LinkedDamageFacts {
+    pub source_is_attached: bool,
+    pub source_is_controlled_creature: bool,
+    pub target_is_attached: bool,
+    pub target_is_self: bool,
+    pub target_is_snow: bool,
+    pub target_is_attacking: bool,
+}
+
+impl LinkedPrevention {
+    pub const fn requires_attacking_recipient(self) -> bool {
+        matches!(self, Self::ToControlledAttacker { .. } | Self::CombatToControlledArtifactAttacker)
+    }
+
+    pub fn matches(self, ctx: DamageRuleContext<'_>) -> bool {
+        let controlled = ctx.target_controller == ctx.rule_controller;
+        let creature = !ctx.target_is_player && ctx.target_types.contains(&CardType::Creature);
+        let facts = ctx.linked;
+        match self {
+            Self::ByAttached { combat_only } => {
+                (!combat_only || ctx.is_combat) && facts.source_is_attached
+            }
+            Self::ToOrByAttached { combat_only } => {
+                (!combat_only || ctx.is_combat)
+                    && (facts.source_is_attached || (!ctx.target_is_player && facts.target_is_attached))
+            }
+            Self::CombatToOrBySelf => {
+                ctx.is_combat && (ctx.source_is_self || (!ctx.target_is_player && facts.target_is_self))
+            }
+            Self::CombatToOrByControlledCreature => {
+                ctx.is_combat && (facts.source_is_controlled_creature || (controlled && creature))
+            }
+            Self::NoncombatToControllerOrCreatures => {
+                !ctx.is_combat && controlled && (ctx.target_is_player || creature)
+            }
+            Self::NoncombatToControllerOrOtherPermanents => {
+                !ctx.is_combat && controlled && (ctx.target_is_player || !facts.target_is_self)
+            }
+            Self::BySelfToSnowCreature => ctx.source_is_self && creature && facts.target_is_snow,
+            Self::ToControlledAttacker { combat_only } => {
+                controlled && creature && facts.target_is_attacking && (!combat_only || ctx.is_combat)
+            }
+            Self::CombatToControlledArtifactAttacker => {
+                controlled && creature && facts.target_is_attacking && ctx.is_combat
+                    && ctx.target_types.contains(&CardType::Artifact)
+            }
+        }
+    }
+}
+
 /// Caller-evaluated event facts used by `DamageRule::applies_to` and `eval_*`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DamageRuleContext<'a> {
+    pub linked: LinkedDamageFacts,
     pub rule_controller: SeatId,
     pub target_controller: SeatId,
     pub target_is_player: bool,
@@ -370,6 +439,7 @@ impl DamageRule {
             Self::AddAmount { .. } => self.closed_addition().is_none(),
             Self::Multiply { .. }
             | Self::PreventAmount { .. }
+            | Self::PreventLinked { .. }
             | Self::PreventAll { .. }
             | Self::PreventHalfRoundedUp { .. }
             | Self::PreventAndRemoveCounter { .. }
@@ -386,6 +456,7 @@ impl DamageRule {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
+            Self::PreventLinked { .. } => Ok(()),
             Self::AddAmount {
                 source, amount, ..
             } => {
@@ -622,6 +693,7 @@ impl DamageRule {
             Self::AddAmount { .. }
             | Self::Multiply { .. }
             | Self::PreventAmount { .. }
+            | Self::PreventLinked { .. }
             | Self::PreventAll { .. }
             | Self::PreventHalfRoundedUp { .. }
             | Self::PreventAndRemoveCounter { .. }
@@ -661,7 +733,7 @@ impl DamageRule {
             | Self::PreventAllBut { source, .. }
             | Self::PreventIfAtMost { source, .. }
             | Self::PreventAllWithAftermath { source, .. } => Some(source),
-            Self::ReplaceWithCountersAndMill { .. } => None,
+            Self::PreventLinked { .. } | Self::ReplaceWithCountersAndMill { .. } => None,
             Self::ProhibitPrevention(rule) => Some(&rule.source),
             Self::ProhibitPreventionScoped { source, .. } => source.as_ref(),
         }
@@ -681,7 +753,7 @@ impl DamageRule {
             | Self::PreventIfAtMost { recipient, .. }
             | Self::PreventAllWithAftermath { recipient, .. }
             | Self::ReplaceWithCountersAndMill { recipient, .. } => Some(*recipient),
-            Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. } => None,
+            Self::PreventLinked { .. } | Self::ProhibitPrevention(_) | Self::ProhibitPreventionScoped { .. } => None,
         }
     }
 
@@ -697,6 +769,7 @@ impl DamageRule {
         let combat_matches =
             |combat: Option<bool>| combat.is_none_or(|expected| expected == ctx.is_combat);
         match self {
+            Self::PreventLinked { scope } => scope.matches(ctx),
             Self::AddAmount {
                 recipient, combat, ..
             }
@@ -797,7 +870,7 @@ impl DamageRule {
             Self::PreventAmount {
                 amount: prevented, ..
             } => amount.saturating_sub(*prevented),
-            Self::PreventAll { .. } | Self::PreventAllWithAftermath { .. } => 0,
+            Self::PreventLinked { .. } | Self::PreventAll { .. } | Self::PreventAllWithAftermath { .. } => 0,
             Self::PreventAllBut { remaining, .. } => amount.min(*remaining),
             Self::PreventIfAtMost { max_amount, .. } => {
                 if amount <= *max_amount {
@@ -1192,6 +1265,7 @@ mod tests {
             target_is_player: true,
             target_types: &[],
             is_combat: true,
+            linked: Default::default(),
             source_matches_predicate: true,
             source_is_self: false,
             source_untapped: true,
@@ -1312,6 +1386,7 @@ mod tests {
             target_is_player: true,
             target_types: &[],
             is_combat: true,
+            linked: Default::default(),
             source_matches_predicate: true,
             source_is_self: false,
             source_untapped: true,
@@ -1447,6 +1522,7 @@ mod tests {
             target_is_player: false,
             target_types: &[CardType::Creature],
             is_combat: true,
+            linked: Default::default(),
             source_matches_predicate: true,
             source_is_self: false,
             source_untapped: true,
@@ -1516,6 +1592,7 @@ mod tests {
             target_is_player: true,
             target_types: &[],
             is_combat: true,
+            linked: Default::default(),
             source_matches_predicate: true,
             source_is_self: false,
             source_untapped: true,
@@ -1533,6 +1610,7 @@ mod tests {
             target_is_player: true,
             target_types: &[],
             is_combat: false,
+            linked: Default::default(),
             source_matches_predicate: true,
             source_is_self: false,
             source_untapped: true,

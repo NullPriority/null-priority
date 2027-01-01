@@ -25,6 +25,8 @@ pub enum DrawProgress {
 /// never contains an exact hidden predecessor or newly drawn hand object.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DrawResult {
+    /// One attempt consumed without a draw, even when no cards remained.
+    ExiledForTurn,
     Empty,
     Drawn {
         card: ObjectRef,
@@ -69,12 +71,86 @@ fn requested_draw(state: &State, seat: SeatId) -> Result<Option<ZoneProposal>, E
     Ok(Some(proposal))
 }
 
+/// A mandatory draw replacement is checked before preparing any hand move.
+/// An unresolved competing replacement requires affected-player ordering.
+fn exile_turn_draw(
+    state: &State, catalog: &Catalog, seat: SeatId,
+) -> Result<bool, EventError> {
+    if catalog.schema_version() < 6 || state.turn_sequence() == 0 {
+        return Ok(false);
+    }
+    if !active_battlefield_draw_rules(state, catalog, seat)
+        .any(|rule| rule == DrawReplacementRule::ExileTopTwoForTurnPlay)
+    {
+        return Ok(false);
+    }
+    if !super::has_event_time(state) {
+        return Err(EventError::Invalid("draw exile needs event time"));
+    }
+    if !available_dredge_options(state, catalog, seat).is_empty()
+        || !active_draw_multipliers(state, catalog, seat).is_empty()
+        || (state.top_of_library(seat).is_none() && has_win_empty_library(state, catalog, seat))
+    {
+        return Err(EventError::Unsupported("competing draw replacements need a live ordering choice"));
+    }
+    Ok(true)
+}
+
+fn draw_exile_proposals(state: &State, seat: SeatId) -> Result<Vec<ZoneProposal>, EventError> {
+    state.scry_candidates(seat, 2)?.into_iter()
+        .map(|card| ZoneProposal::for_object(state, card, Zone::Exile, None))
+        .collect()
+}
+
+fn commit_turn_exile(
+    state: &mut State, catalog: &Catalog, seat: SeatId, draft: Option<ZoneDraft>,
+) -> Result<DrawResult, EventError> {
+    use crate::game::state::{PermittedPlayPrice, PlayPermissionDuration};
+    let proposals = draw_exile_proposals(state, seat)?;
+    let Some(draft) = draft else {
+        return if proposals.is_empty() {
+            Ok(DrawResult::ExiledForTurn)
+        } else {
+            Err(EventError::Invalid("draw exile lost its prepared library cards"))
+        };
+    };
+    let cause = draft.options().cause;
+    if proposals.is_empty() || draft.proposals() != proposals.as_slice()
+        || draft.options() != &(ZoneOptions { cause, ..Default::default() })
+    {
+        return Err(EventError::Invalid("draw exile needs the exact current library prefix"));
+    }
+    let demands = proposals.iter()
+        .map(|proposal| (proposal.object, DepartureDemand::default())).collect();
+    let arrivals = commit_zone_change_with_demands(state, catalog, draft, demands)?;
+    let proof = super::publish_face_up_exile_with_duration(
+        state, seat, &arrivals, cause, PermittedPlayPrice::Printed, PlayPermissionDuration::ThisTurn,
+    )?;
+    if !proof.arrivals().is_empty() {
+        state.bank_play_permissions(&proof)?;
+    }
+    Ok(DrawResult::ExiledForTurn)
+}
+
 pub fn prepare_draw_one(
     state: &State,
     catalog: &Catalog,
     seat: SeatId,
     cause: Option<EventId>,
 ) -> Result<DrawProgress, EventError> {
+    if exile_turn_draw(state, catalog, seat)? {
+        let proposals = draw_exile_proposals(state, seat)?;
+        if proposals.is_empty() {
+            return Ok(DrawProgress::Empty);
+        }
+        let progress = prepare_zone_with_options(state, catalog, proposals, ZoneOptions {
+            cause, ..Default::default()
+        })?;
+        if matches!(progress, ZoneProgress::Awaiting(_)) {
+            return Err(EventError::Unsupported("draw exile needs a multi-card move choice"));
+        }
+        return Ok(DrawProgress::Zone(progress));
+    }
     let Some(proposal) = requested_draw(state, seat)? else {
         return Ok(DrawProgress::Empty);
     };
@@ -96,6 +172,9 @@ pub fn validate_draw_continuation(
     cause: Option<EventId>,
     saved: &ZoneContinuation,
 ) -> Result<(), EventError> {
+    if exile_turn_draw(state, catalog, seat)? {
+        return Err(EventError::Invalid("ordinary held draw now requires exile"));
+    }
     let Some(proposal) = requested_draw(state, seat)? else {
         return Err(EventError::Invalid("held draw has no actual library top"));
     };
@@ -151,6 +230,9 @@ pub fn commit_draw_one(
     mode: DrawMode,
     draft: Option<ZoneDraft>,
 ) -> Result<DrawResult, EventError> {
+    if mode == DrawMode::DuringPlay && exile_turn_draw(state, catalog, seat)? {
+        return commit_turn_exile(state, catalog, seat, draft);
+    }
     let current = requested_draw(state, seat)?;
     let Some(draft) = draft else {
         if current.is_some() {
@@ -350,6 +432,7 @@ pub enum DrawReplacementSpec {
     /// Instead of drawing from an empty library, the drawing player wins the
     /// game (e.g. Laboratory Maniac / Jace, Wielder of Mysteries).
     WinEmptyLibrary,
+    ExileTopTwoForTurnPlay,
 }
 
 impl DrawReplacementSpec {
@@ -367,20 +450,20 @@ impl DrawReplacementSpec {
                 }
                 Ok(())
             }
-            Self::WinEmptyLibrary => Ok(()),
+            Self::WinEmptyLibrary | Self::ExileTopTwoForTurnPlay => Ok(()),
         }
     }
 
     /// True when this spec replaces a draw attempt with a non-draw event
     /// (suppressing `EventKind::CardDrawn`).
     pub fn replaces_draw(self) -> bool {
-        matches!(self, Self::Dredge { .. } | Self::WinEmptyLibrary)
+        matches!(self, Self::Dredge { .. } | Self::WinEmptyLibrary | Self::ExileTopTwoForTurnPlay)
     }
 
     pub fn replacement_kind(self) -> Option<DrawReplacementKind> {
         match self {
             Self::Dredge { .. } => Some(DrawReplacementKind::DredgeMill),
-            Self::MultiplyDraws { .. } | Self::WinEmptyLibrary => None,
+            Self::MultiplyDraws { .. } | Self::WinEmptyLibrary | Self::ExileTopTwoForTurnPlay => None,
         }
     }
 }
@@ -396,6 +479,8 @@ pub enum DrawReplacementOutcome {
     /// Empty-library win replaced the draw without emitting `CardDrawn` or
     /// setting `attempted_empty_draw`.
     WonEmptyLibrary { winner: SeatId, event: EventId },
+    /// The draw was replaced, but a static rule prohibited the win.
+    WinProhibited,
 }
 
 /// Trusted result of committing one draw attempt with live
@@ -525,6 +610,12 @@ pub fn commit_draw_one_with_replacements(
     cause: Option<EventId>,
     dredge_source: Option<ObjectRef>,
 ) -> Result<DrawWithReplacementResult, EventError> {
+    if mode == DrawMode::DuringPlay && exile_turn_draw(state, catalog, seat)? {
+        if dredge_source.is_some() || draft.as_ref().is_some_and(|d| d.options().cause != cause) {
+            return Err(EventError::Invalid("draw exile has an unrelated payment or cause"));
+        }
+        return commit_turn_exile(state, catalog, seat, draft).map(DrawWithReplacementResult::Draw);
+    }
     let current = requested_draw(state, seat)?;
     if draft.is_none() && current.is_some() {
         return Err(EventError::Invalid(
@@ -549,7 +640,7 @@ pub fn commit_draw_one_with_replacements(
             .map(DrawWithReplacementResult::Replaced);
     }
     if draft.is_none() && has_win_empty_library(state, catalog, seat) {
-        return commit_win_empty_library(state, seat, cause)
+        return commit_win_empty_library(state, catalog, seat, cause)
             .map(DrawWithReplacementResult::Replaced);
     }
     commit_draw_one(state, catalog, seat, mode, draft).map(DrawWithReplacementResult::Draw)
@@ -586,6 +677,30 @@ pub fn own_draw_step_draws_this_turn(state: &State, seat: SeatId) -> u32 {
         .unwrap_or(0)
 }
 
+/// A second draw step in the same turn has its own first-draw exemption.
+/// Keep the saved turn-wide ordinal unchanged; use the actual step stamp.
+fn first_draw_in_current_draw_step(state: &State, seat: SeatId) -> bool {
+    first_draw_before_attempts(state, seat, 0)
+}
+
+/// Only successful draws from the current leg may be discounted on restore.
+/// The turn-wide ordinal includes prior draw steps, so use it only on legacy journals.
+fn first_draw_before_attempts(state: &State, seat: SeatId, drawn: usize) -> bool {
+    if !is_own_draw_step(state, seat) {
+        return false;
+    }
+    if !super::has_event_time(state) {
+        return own_draw_step_draws_this_turn(state, seat) as usize == drawn;
+    }
+    super::journal(state).iter().rev().filter(|row| {
+        matches!(row.kind, EventKind::CardDrawn { seat: drawer, facts: Some(facts) }
+            if drawer == seat && facts.turn == state.turn_sequence()
+                && facts.own_step_ordinal.is_some())
+            && super::event_time(state, row.id).is_some_and(|stamp|
+                stamp.step_occurrence == state.scheduler.step_occurrence)
+    }).take(drawn.saturating_add(1)).count() == drawn
+}
+
 /// Applies all `DrawReplacementSpec::MultiplyDraws` entries in order to
 /// `base_amount`, honoring `after_first_in_own_draw_step` against the live turn
 /// and committed `CardDrawn` history.
@@ -595,7 +710,7 @@ pub fn multiply_draw_amount(
     base_amount: u32,
     specs: &[DrawReplacementSpec],
 ) -> Result<u32, EventError> {
-    let skip_first = is_own_draw_step(state, seat) && own_draw_step_draws_this_turn(state, seat) == 0;
+    let skip_first = first_draw_in_current_draw_step(state, seat);
     multiply_from_first_draw(base_amount, specs, skip_first)
 }
 
@@ -605,8 +720,7 @@ pub(crate) fn effective_draw_amount_before_attempts(
     state: &State, catalog: &Catalog, seat: SeatId, base_amount: u32, drawn: usize,
 ) -> Result<u32, EventError> {
     let specs = active_draw_multipliers(state, catalog, seat);
-    let skip_first = is_own_draw_step(state, seat)
-        && own_draw_step_draws_this_turn(state, seat) as usize == drawn;
+    let skip_first = first_draw_before_attempts(state, seat, drawn);
     multiply_from_first_draw(base_amount, &specs, skip_first)
 }
 
@@ -739,6 +853,7 @@ pub fn commit_dredge_draw(
 /// marking `attempted_empty_draw` or emitting `EventKind::CardDrawn`.
 pub fn commit_win_empty_library(
     state: &mut State,
+    catalog: &Catalog,
     seat: SeatId,
     cause: Option<EventId>,
 ) -> Result<DrawReplacementOutcome, EventError> {
@@ -753,6 +868,12 @@ pub fn commit_win_empty_library(
         return Err(EventError::Invalid(
             "empty-library win requires an empty library",
         ));
+    }
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    if crate::game::layers::match_outcome_prohibited(&read, seat, true)
+        .map_err(EventError::Dependency)?
+    {
+        return Ok(DrawReplacementOutcome::WinProhibited);
     }
     let result = GameResult::Winner(seat);
     state.set_result(result);
@@ -1375,6 +1496,51 @@ mod tests {
     }
 
     #[test]
+    fn first_draw_exemption_restarts_for_a_second_draw_step() {
+        let id = "00000000-0000-0000-0000-000000000720";
+        let seat = SeatId(0);
+        let multiplier = "00000000-0000-0000-0000-000000000721";
+        let card = |definition: &str, zone| crate::game::state::FixtureCard {
+            definition: definition.into(), owner: seat, controller: seat, zone,
+            tapped: false, commander: false,
+        };
+        let (catalog, mut state) = fixture_multi_state(
+            vec![
+                fixture_creature_def(id),
+                fixture_draw_rule_def(multiplier, DrawReplacementRule::MultiplyDraws {
+                    factor: 2, after_first_in_own_draw_step: true,
+                }),
+            ],
+            vec![card(multiplier, Zone::Battlefield), card(id, Zone::Library), card(id, Zone::Library)],
+        );
+        if !super::super::has_event_time(&state) {
+            super::super::enable_event_time(&mut state).unwrap();
+        }
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = seat;
+        state.scheduler.turn.step = Step::Draw;
+        state.scheduler.step_occurrence = 2;
+        assert!(first_draw_in_current_draw_step(&state, seat));
+        assert!(!first_draw_in_current_draw_step(&state, SeatId(1)));
+        let DrawProgress::Zone(ZoneProgress::Complete(draft)) =
+            prepare_draw_one(&state, &catalog, seat, None).unwrap() else { panic!("missing draw") };
+        commit_draw_one(&mut state, &catalog, seat, DrawMode::DuringPlay, Some(draft)).unwrap();
+        assert!(!first_draw_in_current_draw_step(&state, seat));
+        state.scheduler.step_occurrence = 3;
+        assert!(first_draw_in_current_draw_step(&state, seat));
+        assert_eq!(own_draw_step_draws_this_turn(&state, seat), 1);
+        assert_eq!(effective_draw_amount(&state, &catalog, seat, 2).unwrap(), 3);
+        let DrawProgress::Zone(ZoneProgress::Complete(draft)) =
+            prepare_draw_one(&state, &catalog, seat, None).unwrap() else { panic!("missing second draw") };
+        commit_draw_one(&mut state, &catalog, seat, DrawMode::DuringPlay, Some(draft)).unwrap();
+        assert_eq!(own_draw_step_draws_this_turn(&state, seat), 2);
+        assert_eq!(effective_draw_amount(&state, &catalog, seat, 2).unwrap(), 4);
+        // Resuming after the first actual draw must recover the original 3 attempts.
+        assert_eq!(effective_draw_amount_before_attempts(&state, &catalog, seat, 2, 1).unwrap(), 3);
+        assert_eq!(effective_draw_amount_before_attempts(&state, &catalog, seat, 2, 0).unwrap(), 4);
+    }
+
+    #[test]
     fn win_empty_library_records_winner_and_rejects_non_empty() {
         let [alice] = [SeatId(0)];
         let card_id = "00000000-0000-0000-0000-000000000703";
@@ -1389,11 +1555,11 @@ mod tests {
                 commander: false,
             }],
         );
-        assert!(commit_win_empty_library(&mut non_empty, alice, None).is_err());
+        assert!(commit_win_empty_library(&mut non_empty, &catalog, alice, None).is_err());
         assert_eq!(non_empty.result(), None);
 
         let (_empty_catalog, mut state) = fixture_draw_state(card_id, Vec::new());
-        let outcome = commit_win_empty_library(&mut state, alice, None).unwrap();
+        let outcome = commit_win_empty_library(&mut state, &_empty_catalog, alice, None).unwrap();
         let event = match outcome {
             DrawReplacementOutcome::WonEmptyLibrary { winner, event } => {
                 assert_eq!(winner, alice);
@@ -1417,7 +1583,7 @@ mod tests {
         state.validate(&catalog).unwrap();
 
         // A second empty-library win fails closed once the game has ended.
-        assert!(commit_win_empty_library(&mut state, alice, None).is_err());
+        assert!(commit_win_empty_library(&mut state, &_empty_catalog, alice, None).is_err());
     }
 
     fn fixture_draw_rule_def(
@@ -1463,6 +1629,86 @@ mod tests {
         )
         .unwrap();
         (catalog, state)
+    }
+
+    #[test]
+    fn draw_exile_is_one_attempt_and_grants_only_current_turn_play() {
+        use crate::game::state::FixtureCard;
+        let seat = SeatId(0);
+        let id = "00000000-0000-0000-0000-000000000719";
+        let mk = |zone| FixtureCard {
+            definition: id.into(), owner: seat, controller: seat, zone, tapped: false, commander: false,
+        };
+        for size in 0..=3 {
+            let cards = std::iter::once(mk(Zone::Battlefield))
+                .chain((0..size).map(|_| mk(Zone::Library))).collect();
+            let (catalog, mut state) = fixture_multi_state(
+                vec![fixture_draw_rule_def(id, DrawReplacementRule::ExileTopTwoForTurnPlay)], cards,
+            );
+            if !super::super::has_event_time(&state) {
+                super::super::enable_event_time(&mut state).unwrap();
+            }
+            state.scheduler.turn.number = 1;
+            state.scheduler.turn.active = seat;
+            state.scheduler.turn.step = Step::Draw;
+            let draft = match prepare_draw_one(&state, &catalog, seat, None).unwrap() {
+                DrawProgress::Empty => None,
+                DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
+                _ => panic!("unexpected exile hold"),
+            };
+            if size > 0 {
+                assert!(commit_draw_one(&mut state, &catalog, seat, DrawMode::DuringPlay, None).is_err());
+                assert_eq!(state.objects_in(seat, Zone::Library).len(), size);
+            }
+            assert!(matches!(commit_draw_one_with_replacements(
+                &mut state, &catalog, seat, DrawMode::DuringPlay, draft, None, None,
+            ).unwrap(), DrawWithReplacementResult::Draw(DrawResult::ExiledForTurn)));
+            assert!(!state.player(seat).unwrap().attempted_empty_draw);
+            assert!(state.objects_in(seat, Zone::Hand).is_empty());
+            assert_eq!(state.objects_in(seat, Zone::Exile).len(), size.min(2));
+            assert_eq!(state.play_permission_sources(seat).count(), size.min(2));
+            assert_eq!(state.play_permission_sources(SeatId(1)).count(), 0);
+            assert_eq!(own_draw_step_draws_this_turn(&state, seat), 0);
+            state.expire_play_permissions_at_cleanup(seat, 0);
+            assert_eq!(state.play_permission_sources(seat).count(), 0);
+        }
+    }
+
+    #[test]
+    fn draw_exile_rejects_competing_replacement_and_stale_provider_before_movement() {
+        let seat = SeatId(0);
+        let id = "00000000-0000-0000-0000-000000000721";
+        let other = "00000000-0000-0000-0000-000000000722";
+        let card = |name: &str, zone| crate::game::state::FixtureCard {
+            definition: name.to_owned(), owner: seat, controller: seat, zone,
+            tapped: false, commander: false,
+        };
+        let (catalog, mut state) = fixture_multi_state(
+            vec![
+                fixture_draw_rule_def(id, DrawReplacementRule::ExileTopTwoForTurnPlay),
+                fixture_draw_rule_def(other, DrawReplacementRule::MultiplyDraws {
+                    factor: 2, after_first_in_own_draw_step: false,
+                }),
+            ],
+            vec![card(id, Zone::Battlefield), card(other, Zone::Battlefield), card(id, Zone::Library)],
+        );
+        if !super::super::has_event_time(&state) {
+            super::super::enable_event_time(&mut state).unwrap();
+        }
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = seat;
+        state.scheduler.turn.step = Step::Draw;
+        assert!(matches!(prepare_draw_one(&state, &catalog, seat, None), Err(EventError::Unsupported(_))));
+        let multiplier = state.battlefield().find(|card| card.definition == other).unwrap().reference();
+        state.object_mut(multiplier).unwrap().phased_out = true;
+        let DrawProgress::Zone(ZoneProgress::Complete(draft)) =
+            prepare_draw_one(&state, &catalog, seat, None).unwrap() else { panic!("missing exile") };
+        let provider = state.battlefield().find(|card| card.definition == id).unwrap().reference();
+        state.object_mut(provider).unwrap().phased_out = true;
+        assert!(commit_draw_one(&mut state, &catalog, seat, DrawMode::DuringPlay, Some(draft)).is_err());
+        assert_eq!(state.objects_in(seat, Zone::Library).len(), 1);
+        assert!(state.objects_in(seat, Zone::Exile).is_empty());
+        assert!(state.objects_in(seat, Zone::Hand).is_empty());
     }
 
     #[test]

@@ -30,6 +30,8 @@ pub(super) struct ChooseManaRequest {
     amount: u32,
     combination: bool,
     colors: [bool; 5],
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    optional: bool,
 }
 
 impl ChooseManaRequest {
@@ -45,6 +47,7 @@ impl ChooseManaRequest {
             amount,
             combination,
             colors,
+            optional: false,
         })
     }
 
@@ -67,7 +70,7 @@ impl ChooseManaRequest {
     /// Builds the closed offer slot for this request.
     pub(super) fn slot(&self) -> Result<ChoiceSlot, Error> {
         validate_operand(self.amount, self.combination, self.colors)?;
-        let options = if !self.combination {
+        let mut options: Vec<ChoiceValue> = if !self.combination {
             COLOR_SYMBOLS
                 .iter()
                 .enumerate()
@@ -84,6 +87,9 @@ impl ChooseManaRequest {
                 })
                 .collect()
         };
+        if self.optional {
+            options.push(ChoiceValue::Option { id: "decline".into() });
+        }
         Ok(ChoiceSlot {
             id: SLOT_ID.to_owned(),
             min: 1,
@@ -110,6 +116,9 @@ impl ChooseManaRequest {
                 "Select exactly one offered mana color or combination",
             ));
         };
+        if self.optional && id == "decline" {
+            return Ok([0; 6]);
+        }
         let bundle = if !self.combination {
             let color_idx = COLOR_SYMBOLS
                 .iter()
@@ -131,6 +140,37 @@ impl ChooseManaRequest {
         validate_bundle(bundle, self.amount, self.combination, self.colors)?;
         Ok(bundle)
     }
+}
+
+pub(super) fn optional_islands_request(
+    state: &State, catalog: &Catalog, entry: &StackEntry,
+) -> Result<Option<ChooseManaRequest>, Error> {
+    use crate::game::artifacts::{CardType, ControllerRelation, ObjectPredicate};
+    use crate::game::layers::{MatchContext, select_battlefield};
+    use crate::game::state::Zone;
+    use crate::game::wire::Target;
+    let actor = entry.object.controller;
+    let (Some(source), Some(ability)) = (entry.object.source, entry.object.program.ability.as_deref())
+        else { return Err(invalid_state("targeted mana requires a trigger source and ability")); };
+    let [Target::Player { seat }] = entry.object.targets.as_slice()
+        else { return Err(invalid_state("targeted mana needs one opponent")); };
+    if actor == *seat || !state.player(*seat).is_ok_and(|p| p.in_game)
+        || !state.player(actor).is_ok_and(|p| p.in_game)
+        || events::mana_added_by_ability_this_turn(state, actor, source, ability)
+            .map_err(|error| effect_error(entry, error))?
+    {
+        return Ok(None);
+    }
+    let islands = select_battlefield(state, catalog, &ObjectPredicate {
+        zones: vec![Zone::Battlefield], types_all: vec![CardType::Land],
+        subtypes_all: vec!["island".to_string()], controller: ControllerRelation::ContextController,
+        ..Default::default()
+    }, MatchContext { source: Some(source), controller: *seat })?;
+    let amount = u32::try_from(islands.len()).map_err(|_| invalid_state("Island count overflow"))?;
+    if amount == 0 { return Ok(None); }
+    let mut request = ChooseManaRequest::new(actor, amount, false, [true; 5])?;
+    request.optional = true;
+    Ok(Some(request))
 }
 
 pub(super) fn begin(
@@ -166,7 +206,7 @@ pub(super) fn validate(
         ));
     }
     ensure_actor_in_game(state, request.actor)?;
-    if request.amount != amount
+    if request.optional || request.amount != amount
         || request.combination != combination
         || request.colors != colors
     {
@@ -190,7 +230,34 @@ pub(super) fn resume(
         ));
     }
     ensure_actor_in_game(state, request.actor)?;
+    if request.optional {
+        let current = super::current_instruction(catalog, entry)?
+            .ok_or_else(|| invalid_state("optional mana lacks its active instruction"))?;
+        if !matches!(current.operation, crate::game::artifacts::Operation::OfferManaForOpponentsIslands)
+            || optional_islands_request(state, catalog, entry)?.as_ref() != Some(&request)
+        {
+            return Err(invalid_state("optional mana lost its target, result limit or amount"));
+        }
+    }
     let bundle = request.decode_selection(selection)?;
+    // Retention comes from the admitted operation, never from client data.
+    if let Some(current) = super::current_instruction(catalog, entry)?
+        && let crate::game::artifacts::Operation::ChooseTurnMana { amount } = current.operation
+    {
+        let count = super::amounts::magnitude(state, catalog, entry, amount)?;
+        validate(state, catalog, entry, &request, count, false, [true; 5])?;
+        if crate::game::scheduler::stack(state).last() != Some(entry) {
+            return Err(invalid_state("retained mana lost its resolving frame"));
+        }
+        events::produce_fixed_effect_mana(
+            state, catalog, entry, request.actor, bundle,
+            crate::game::artifacts::ManaRetention::EndOfTurn, None,
+        ).map_err(|error| effect_error(entry, error))?;
+        return Ok(completed(true));
+    }
+    if request.optional && bundle == [0; 6] {
+        return Ok(completed(false));
+    }
     events::produce_chosen_effect_mana(
         state,
         catalog,
@@ -615,6 +682,21 @@ mod tests {
         assert!(combo_req.decode_selection(&option_selection("1R1R")).is_err());
         assert!(combo_req.decode_selection(&option_selection("1G1R")).is_err());
         assert!(combo_req.decode_selection(&option_selection("0R2G")).is_err());
+    }
+
+    #[test]
+    fn optional_mana_decline_is_explicit_and_cannot_forge_mandatory_choices() {
+        let (state, catalog, entry) = fixture_setup(2, false, ALL_WUBRG);
+        let mut request = ChooseManaRequest::new(CONTROLLER, 2, false, ALL_WUBRG).unwrap();
+        assert!(request.decode_selection(&option_selection("decline")).is_err());
+        request.optional = true;
+        assert_eq!(request.slot().unwrap().options.len(), 6);
+        assert_eq!(request.decode_selection(&option_selection("decline")).unwrap(), [0; 6]);
+        assert_eq!(request.decode_selection(&option_selection("U")).unwrap(), [0, 2, 0, 0, 0, 0]);
+        assert!(validate(&state, &catalog, &entry, &request, 2, false, ALL_WUBRG).is_err());
+        assert!(optional_islands_request(&state, &catalog, &entry).is_err());
+        let encoded = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<ChooseManaRequest>(&encoded).unwrap(), request);
     }
 
     #[test]

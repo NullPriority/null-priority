@@ -71,7 +71,14 @@ pub(crate) fn commit_land_play(
     if state.player(current.actor)?.land_plays_remaining == 0 {
         return Err(reject("No land plays remain for this turn"));
     }
+    let destination = ready.failed_land_destination(current.source).unwrap_or(Zone::Battlefield);
     state.clear_mana_reversibility(current.actor)?;
+    if destination == Zone::Graveyard && state.object(current.source)?.zone == Zone::Graveyard {
+        // The replacement leaves the object where it already was, but the
+        // player has used the land play.
+        state.spend_land_play(current.actor)?;
+        return Ok(EventKind::LandPlayed { seat: current.actor, land: current.source });
+    }
     let (arrival, _) = commit_permitted_draft(
         state,
         catalog,
@@ -79,7 +86,7 @@ pub(crate) fn commit_land_play(
         current.source,
         current.permission,
         ready,
-        Zone::Battlefield,
+        destination,
         "Land play did not produce one exact entry receipt",
         "Committed entry does not match its land announcement",
     )?;
@@ -321,7 +328,8 @@ pub(super) fn eligible_land_play_with_catalog(
     let source = card.reference();
     if card.zone == Zone::Graveyard && card.owner == actor {
         let static_permissions = collect_own_graveyard_land_permissions(state, catalog, actor)?;
-        if can_play_land_from_own_graveyard(state, catalog, actor, source, &static_permissions)
+        if (catalog.schema_version() >= 6 && state.can_play_from_graveyard_this_turn(actor, source, printed))
+            || can_play_land_from_own_graveyard(state, catalog, actor, source, &static_permissions)
             || can_play_forest_from_own_graveyard(state, catalog, actor, source)?
             || state
                 .resolution_graveyard_cast(actor, source)
@@ -466,6 +474,52 @@ mod tests {
             is_active_player: true,
             in_main_phase: true,
             stack_is_empty: true,
+        }
+    }
+
+    #[test]
+    fn sacrifice_land_entry_requires_untapped_subtype_and_consumes_failed_play() {
+        use crate::game::artifacts::entry::{BasicLandType, EntryRule};
+        use crate::game::events::{resume_zone_change, ZoneChoiceKind, ZoneSelection, ZoneContinuation};
+        let mut island = card_def(LAND, "Island fixture", vec![CardType::Land], vec![mana_ability(LAND)]);
+        island.subtypes.push("island".into());
+        let entering = card_def(GY_LAND, "Conditional land", vec![CardType::Land], vec![
+            mana_ability(GY_LAND), fixture_ability(format!("{GY_LAND}:entry"),
+                AbilityKind::Entry { rule: EntryRule::SacrificeLandAsEntry {
+                    subtype: BasicLandType::Island, untapped: true,
+                } }, vec![], vec![]),
+        ]);
+        let catalog = fixture_catalog_v6(vec![island, entering]).unwrap();
+        let actor = SeatId(0);
+        for tapped in [true,false] {
+            let card = |id: &str, owner, zone, tapped| FixtureCard {
+                definition: id.into(), owner, controller: owner, zone, tapped, commander: false,
+            };
+            let mut state = State::from_fixture(&catalog, Fixture {
+                game_id: "land-sacrifice".into(), seed: 1, first_player: actor, config: GameConfig::default(),
+                players: vec![FixturePlayer { label: "A".into(), life: 40 }, FixturePlayer { label: "B".into(), life: 40 }],
+                cards: vec![card(LAND,actor,Zone::Battlefield,tapped),
+                    card(LAND,SeatId(1),Zone::Battlefield,false), card(GY_LAND,actor,Zone::Hand,false)],
+            }).unwrap();
+            let source = state.card(state.objects_in(actor, Zone::Hand)[0]).unwrap().reference();
+            let payment = state.card(state.objects_in(actor, Zone::Battlefield)[0]).unwrap().reference();
+            let (announcement, progress) = prepare_land_play(&state,&catalog,actor,sorcery_ctx(),source).unwrap();
+            let ready = match progress {
+                ZoneProgress::Complete(ready) if tapped => ready,
+                ZoneProgress::Awaiting(held) if !tapped => {
+                    assert_eq!(held.choice().kind, ZoneChoiceKind::EntryLandSacrifice { candidates: vec![payment] });
+                    let saved: ZoneContinuation = serde_json::from_slice(&serde_json::to_vec(&held).unwrap()).unwrap();
+                    assert!(resume_zone_change(&state,&catalog,held,ZoneSelection::SacrificeLand { object: source }).is_err());
+                    let ZoneProgress::Complete(ready) = resume_zone_change(&state,&catalog,saved,
+                        ZoneSelection::SacrificeLand { object: payment }).unwrap() else { panic!("expected final entry") };
+                    ready
+                }
+                _ => panic!("wrong land choice"),
+            };
+            commit_land_play(&mut state, &catalog, sorcery_ctx(), announcement, ready).unwrap();
+            assert_eq!(state.player(actor).unwrap().land_plays_remaining, 0);
+            assert_eq!(state.card(source.id).unwrap().zone, if tapped { Zone::Graveyard } else { Zone::Battlefield });
+            assert_eq!(state.card(payment.id).unwrap().zone, if tapped { Zone::Battlefield } else { Zone::Graveyard });
         }
     }
 
@@ -932,6 +986,16 @@ mod tests {
             );
         }
         assert!(prepare_land_play(&state, &catalog, SeatId(0), ctx, first_gy_ref).is_err());
+
+        let mut temporary = state.clone();
+        temporary.scheduler.turn.number = 1;
+        temporary.scheduler.turn.active = SeatId(0);
+        temporary.scheduler.turn.step = crate::game::scheduler::Step::PrecombatMain;
+        temporary.grant_graveyard_play_with_exile(SeatId(0)).unwrap();
+        assert!(prepare_land_play(&temporary, &catalog, SeatId(0), ctx, first_gy_ref).is_ok());
+        assert!(prepare_land_play(&temporary, &catalog, SeatId(0), ctx, p1_gy_ref).is_err());
+        temporary.player_mut(SeatId(0)).unwrap().land_plays_remaining = 0;
+        assert!(prepare_land_play(&temporary, &catalog, SeatId(0), ctx, second_gy_ref).is_err());
 
         // Phasing back in restores prepare + commit and moves the card from graveyard.
         state.object_mut(crucible_ref).unwrap().phased_out = false;

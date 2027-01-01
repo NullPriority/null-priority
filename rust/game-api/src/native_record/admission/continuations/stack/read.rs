@@ -209,6 +209,8 @@ pub(crate) fn classify_cast_method(
         "plot" => Ok(Some(CastMethod::Plot)),
         "warp" => Ok(Some(CastMethod::Warp)),
         "alternative_fixed_mana" => Ok(Some(CastMethod::AlternativeFixedMana)),
+        "web_slinging" => Ok(Some(CastMethod::WebSlinging)),
+        "graveyard_discard" => Ok(Some(CastMethod::GraveyardDiscard)),
         "without_mana_cost" => Ok(Some(CastMethod::WithoutManaCost)),
         "kicker" | "multikicker" => Ok(None),
         _ => Err(malformed(path)),
@@ -254,7 +256,10 @@ pub(crate) fn validate_cast_route_invariants(
             ));
         }
         match (method, cast_origin) {
-            (CastMethod::Flashback | CastMethod::Escape, Some(origin))
+            (CastMethod::WebSlinging, Some(origin)) if origin != Zone::Hand => {
+                return Err(malformed("web_slinging stack item must originate from hand"));
+            }
+            (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard, Some(origin))
                 if origin != Zone::Graveyard =>
             {
                 return Err(malformed(

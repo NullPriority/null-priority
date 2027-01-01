@@ -27,9 +27,57 @@ pub(crate) struct CopyRetargetRequest {
     stack: StackId,
     actor: SeatId,
     original: StackId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    change_from: Option<Target>,
 }
 
 impl CopyRetargetRequest {
+    pub(super) fn is_mandatory(&self) -> bool { self.change_from.is_some() }
+
+    pub(super) fn mandatory(
+        state: &State, catalog: &Catalog, entry: &StackEntry, original: StackId,
+    ) -> Result<Option<Self>, Error> {
+        let Some(spell) = scheduler::stack(state).iter().find(|item| item.id == original) else {
+            return Ok(None);
+        };
+        let [old] = spell.object.targets.as_slice() else { return Ok(None) };
+        let request = Self {
+            stack: entry.id, actor: entry.object.controller,
+            original, change_from: Some(*old),
+        };
+        if request.mandatory_options(state, catalog, entry)?.is_empty() { return Ok(None); }
+        Ok(Some(request))
+    }
+
+    fn mandatory_options(
+        &self, state: &State, catalog: &Catalog, entry: &StackEntry,
+    ) -> Result<Vec<Target>, Error> {
+        let old = self.change_from.ok_or_else(|| invalid_state("Missing prior target"))?;
+        let spell = scheduler::stack(state).iter().find(|e| e.id == self.original)
+            .ok_or_else(|| invalid_state("Retargeted spell left the stack"))?;
+        if !entry.targets_checked || entry.id != self.stack || entry.id == self.original
+            || entry.object.controller != self.actor || !state.player(self.actor)?.in_game
+            || entry.object.targets != [Target::Stack { stack: self.original }]
+            || spell.object.kind != scheduler::StackKind::Spell
+            || spell.targets_checked || spell.object.targets != [old]
+        {
+            return Err(invalid_state("Single-target spell changed before reply"));
+        }
+        if entry.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+            .is_some_and(|ability| matches!(ability.instructions.as_slice(),
+                [payment] if payment.is_retarget_payment()))
+            && !super::optional::retarget_declined(state, entry)?
+        {
+            return Err(invalid_state("Retargeting cannot bypass the original controller's payment"));
+        }
+        let requirement = single_requirement(catalog, spell)?;
+        let mut choices = actions::legal_target_candidates(
+            state, catalog, super::bindings::target_context(spell), requirement,
+        )?;
+        choices.retain(|choice| *choice != old);
+        Ok(choices)
+    }
+
     /// Prepare a CR 707.10c retargeting prompt for `original`.
     ///
     /// Returns `Ok(None)` when `original` is no longer on the stack, has no
@@ -72,6 +120,7 @@ impl CopyRetargetRequest {
             stack: entry.id,
             actor,
             original,
+            change_from: None,
         }))
     }
 
@@ -105,6 +154,12 @@ impl CopyRetargetRequest {
                 "copy retarget prompt lost its original stack item",
             ));
         };
+        if self.is_mandatory() {
+            if self.mandatory_options(state, catalog, entry)?.is_empty() {
+                return Err(invalid_state("Mandatory change lost every legal alternative"));
+            }
+            return Ok(());
+        }
         let _ = resolve_requirements(catalog, orig)?;
         Ok(())
     }
@@ -116,6 +171,11 @@ impl CopyRetargetRequest {
         entry: &StackEntry,
     ) -> Result<Vec<ChoiceSlot>, Error> {
         self.validate(state, catalog, entry)?;
+        if self.is_mandatory() {
+            let options = self.mandatory_options(state, catalog, entry)?.into_iter()
+                .map(|target| ChoiceValue::Target { target }).collect();
+            return Ok(vec![ChoiceSlot { id: CHANGE_SLOT.into(), min: 1, max: 1, options }]);
+        }
         let orig = scheduler::stack(state)
             .iter()
             .find(|e| e.id == self.original)
@@ -172,6 +232,12 @@ impl CopyRetargetRequest {
             .iter()
             .find(|e| e.id == self.original)
             .ok_or_else(|| invalid_state("copy retarget prompt lost its original stack item"))?;
+        if let Some(old) = self.change_from {
+            let choices = self.mandatory_options(state, catalog, entry)?;
+            let new = decode_change(selection, &choices)?;
+            scheduler::change_spell_target(state, catalog, entry, self.original, old, new)?;
+            return Ok(true);
+        }
         let reqs = resolve_requirements(catalog, orig)?;
         let orig_targets = orig.object.targets.clone();
         let orig_source = orig.object.source;
@@ -249,6 +315,72 @@ impl CopyRetargetRequest {
             scheduler::copy_stack_item(catalog, state, self.original, self.actor, Some(chosen))?;
         Ok(copied.is_some())
     }
+}
+
+const CHANGE_SLOT: &str = "change_spell_target";
+
+fn decode_change(selection: &Selection, choices: &[Target]) -> Result<Target, Error> {
+    if let [input] = selection.choices.as_slice()
+        && input.slot == CHANGE_SLOT
+        && let [ChoiceValue::Target { target }] = input.values.as_slice()
+        && choices.contains(target)
+    {
+        return Ok(*target);
+    }
+    Err(slot_error(CHANGE_SLOT, "Expected exactly one different legal target"))
+}
+
+pub(crate) fn legal_single_change(
+    state: &State, catalog: &Catalog, spell: &StackEntry, replacement: &Target,
+) -> Result<bool, Error> {
+    actions::target_is_legal(state, catalog, super::bindings::target_context(spell),
+        single_requirement(catalog, spell)?, replacement)
+}
+
+fn single_requirement<'a>(
+    catalog: &'a Catalog, spell: &StackEntry,
+) -> Result<&'a TargetRequirement, Error> {
+    let ability = spell.object.program.ability.as_deref().and_then(|id| catalog.ability(id))
+        .ok_or_else(|| invalid_state("Retargeted spell lacks an authored ability"))?;
+    actions::validate_stack_declaration(catalog, spell, ability)?;
+    let parts = actions::bound_mode_parts_for_entry(ability, spell)?;
+    let mut declarations = super::bindings::declared_target_groups(spell)?.iter();
+    let mut selected = None;
+    for part in parts {
+        for requirement in part.targets {
+            if selected.replace(requirement).is_some() {
+                return Err(invalid_state("Spell has more than one target"));
+            }
+        }
+        for group in part.target_groups {
+            let declared = declarations.next().ok_or_else(|| invalid_state("Missing target group"))?;
+            if declared.count == 0 { continue; }
+            if declared.count != 1 || !declared.controllers.is_empty()
+                || group.distinct_controllers || group.same_player_group.is_some()
+                || group.shared_permanent_type_group.is_some()
+                || group.activation_opponent_comparison.is_some()
+                || selected.replace(&group.requirement).is_some()
+            {
+                return Err(invalid_state("Change would invalidate a locked target group"));
+            }
+        }
+    }
+    selected.ok_or_else(|| invalid_state("Mandatory target change lacks a bound requirement"))
+}
+
+#[test]
+fn mandatory_change_rejects_missing_old_and_duplicate_targets() {
+    use crate::game::wire::ChoiceInput;
+    let old = Target::Player { seat: SeatId(1) };
+    let new = Target::Player { seat: SeatId(2) };
+    let mut reply = Selection::default();
+    assert!(decode_change(&reply, &[new]).is_err());
+    reply.choices.push(ChoiceInput { slot: CHANGE_SLOT.into(), values: vec![ChoiceValue::Target { target: old }] });
+    assert!(decode_change(&reply, &[new]).is_err());
+    reply.choices[0].values = vec![ChoiceValue::Target { target: new }];
+    assert_eq!(decode_change(&reply, &[new]).unwrap(), new);
+    reply.choices.push(reply.choices[0].clone());
+    assert!(decode_change(&reply, &[new]).is_err());
 }
 
 fn copy_target_slot_id(index: usize) -> String {

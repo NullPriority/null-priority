@@ -210,6 +210,32 @@ pub(crate) fn apply_gain_control(
     )
 }
 
+/// Determine the winner again at resolution, before detaching the control
+/// journal. The trigger's original leader may have changed or tied.
+pub(super) fn give_source_to_unique_maximum(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    metric: &crate::game::artifacts::quantity::PlayerMaximumMetric,
+) -> Result<bool, Error> {
+    let Some(source) = entry.object.source else { return Ok(false) };
+    let Ok(card) = state.object(source) else { return Ok(false) };
+    if card.reference() != source || card.zone != Zone::Battlefield || card.phased_out {
+        return Ok(false);
+    }
+    let previous = card.controller;
+    let Some(controller) = layers::unique_player_maximum(state, catalog, metric)? else {
+        return Ok(false);
+    };
+    let mut journal = std::mem::take(&mut state.control_effects);
+    let result = commit_control_effect(
+        state, &mut journal, entry, source, previous, controller,
+        Duration::ZoneObject, None, None, None,
+    );
+    state.control_effects = journal;
+    result
+}
+
 /// Resolve and commit one `Operation::GiveControl` instruction.
 ///
 /// Reuses the shared Layer 2 `ControlEffect` journal (CR 613.1b, CR 613.7),
@@ -2761,6 +2787,28 @@ mod tests {
             reflexive_body: Vec::new(),
             reflexive_paid_x: None,
         }
+    }
+
+    #[test]
+    fn unique_maximum_control_rechecks_ties_and_changed_leader() {
+        use crate::game::artifacts::quantity::PlayerMaximumMetric;
+        let catalog = v6_catalog(vec![]);
+        let mut state = state_with(&catalog, A, 3,
+            vec![fixture_card(SOURCE, A, A, Zone::Battlefield)]);
+        let source = card_ref(&state, A, Zone::Battlefield, SOURCE);
+        let entry = give_control_entry(1, A, StackKind::TriggeredAbility, Some(source), vec![]);
+        let metric = PlayerMaximumMetric::Life;
+        state.player_mut(A).unwrap().life = 10;
+        state.player_mut(B).unwrap().life = 15;
+        state.player_mut(C).unwrap().life = 12;
+        assert_eq!(layers::unique_player_maximum(&state, &catalog, &metric).unwrap(), Some(B));
+        state.player_mut(C).unwrap().life = 15;
+        assert!(!give_source_to_unique_maximum(&mut state, &catalog, &entry, &metric).unwrap());
+        assert_eq!(state.object(source).unwrap().controller, A);
+        state.player_mut(C).unwrap().life = 16;
+        assert!(give_source_to_unique_maximum(&mut state, &catalog, &entry, &metric).unwrap());
+        assert_eq!(state.object(source).unwrap().controller, C);
+        validate_control_journal(&state, &catalog, &state.control_effects).unwrap();
     }
 
     #[test]

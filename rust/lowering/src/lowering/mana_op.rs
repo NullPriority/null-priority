@@ -82,7 +82,33 @@ pub(super) fn lower_mana(
     validate_source(map.get("source"))?;
 
     let color = parse_mana_color(&map["color"])?;
-    let amount = lower_mana_amount(ctx, &map["amount"])?;
+    let amount = if map["amount"].as_str() == Some("original_attacker_power") {
+        use _np_rules_native::game::artifacts::quantity::{ObjectRead, PaidObjectCharacteristic};
+        use _np_rules_native::game::artifacts::{AbilityKind, TriggerEvent};
+        use _np_rules_native::game::events::{AttackSubject, Subscription, Timing};
+
+        let invalid = || LoweringError::native("retained attacker mana requires a bound attacking source or host");
+        let ability = ctx.current_ability.ok_or_else(invalid)?;
+        if !_targets.is_empty() || map.len() != 6
+            || map["player"].as_str() != Some("$controller")
+            || map.get("source").and_then(Value::as_str) != Some("$source")
+            || map.get("retain_until").and_then(Value::as_str) != Some("end_of_turn")
+            || !ability.has_capability("mana.production.retained_attacker_power")
+            || !ability.has_capability("mana.production.fixed_resolution")
+            || !matches!(super::triggers::lower_trigger(ctx, ability)?,
+                Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Attack { subject: AttackSubject::SourceOrAttachedCreature }, ..
+                }) }))
+        {
+            return Err(invalid());
+        }
+        AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+            characteristic: PaidObjectCharacteristic::Power,
+            read: ObjectRead::CurrentOrDeparture,
+        })
+    } else {
+        lower_mana_amount(ctx, &map["amount"])?
+    };
     let retain_until = parse_retention(map.get("retain_until"))?;
     let spend_restriction = parse_spend_restriction(map.get("spend_restriction"))?;
 
@@ -399,6 +425,38 @@ mod tests {
         let map = effect.as_object().expect("effect must be object");
         let mut derivatives = Vec::new();
         lower_mana(&ctx, map, &[], &mut derivatives)
+    }
+
+    #[test]
+    fn retained_attacker_mana_uses_combat_member_and_departure_power() {
+        let effect = json!({
+            "op": "mana", "player": "$controller", "source": "$source", "color": "G",
+            "amount": "original_attacker_power", "retain_until": "end_of_turn",
+        });
+        let (record, mut program) = make_ctx_data(
+            "creature.attacks", "battlefield",
+            vec!["mana.production.retained_attacker_power", "mana.production.fixed_resolution"],
+            effect.clone(),
+        );
+        let ability = &mut program.abilities[0];
+        ability.coverage.push("current_ability_fragment_required".into());
+        ability.event_condition = Some(json!({"any": [
+            {"field": "card", "op": "eq", "value": "$source.ref"},
+            {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
+        ]}));
+        let ctx = LoweringContext::new(&record, &program, 6).for_ability(&program.abilities[0]).unwrap();
+        let lower = |value: &Value| lower_mana(&ctx, value.as_object().unwrap(), &[], &mut vec![]);
+        assert!(matches!(lower(&effect).unwrap(), Operation::AddMana {
+            amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                characteristic: _np_rules_native::game::artifacts::quantity::PaidObjectCharacteristic::Power,
+                read: _np_rules_native::game::artifacts::quantity::ObjectRead::CurrentOrDeparture,
+            }),
+            retain_until: ManaRetention::EndOfTurn, ..
+        }));
+        let mut bad = effect.clone();
+        bad["retain_until"] = json!("end_of_step");
+        assert!(lower(&bad).is_err());
+        assert!(run_lower("resolve", "stack", 6, effect).is_err());
     }
 
     #[test]

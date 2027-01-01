@@ -576,6 +576,54 @@ fn mana_self_damage_result(
     Ok((output, amount))
 }
 
+/// The condition gates the result, never the activation itself.
+pub(super) fn fixed_life_gain(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<(ManaOutput, _np_rules_native::game::artifacts::activation_requirements::ManaLifeGain)> {
+    use _np_rules_native::game::artifacts::activation_requirements::ManaLifeGain;
+    let (version, amount, rider) = match meta.effect_text.as_str() {
+        "Add {C}. You gain 1 life." => (3, 1, ManaLifeGain::One),
+        "Add {G}{G}. You gain 2 life." => (3, 2, ManaLifeGain::Two),
+        "Add {G}. If you control another Mutant, you gain 1 life." =>
+            (14, 1, ManaLifeGain::AnotherMutant),
+        "Add {G} or {U}. If you control a Nissa planeswalker, you gain 2 life." =>
+            (15, 2, ManaLifeGain::NissaPlaneswalker),
+        _ => return Err(LoweringError::native("unsupported life-gain mana clause")),
+    };
+    let result = json!({"kind":"gain_controller_life", "amount":amount, "schema_version":version});
+    let modes = raw.get("fixed_mana_outputs")
+        .ok_or_else(|| LoweringError::native("life-gain mana requires declared outputs"))?;
+    let output = lower_fixed_modes(modes)?;
+    let expected = json!({
+        "handler_id":FIXED_RESULT, "schema_version":2, "event":"activate",
+        "ability":{
+            "ability_id":meta.ability_id, "line_index":meta.line_index,
+            "cost_text":"{T}", "effect_text":meta.effect_text,
+            "oracle_line":meta.oracle_line, "mana_cost":mana_cost_to_json(mana),
+            "tap_source":true, "sacrifice_source":false, "life_payment":0,
+            "modes":modes, "result":result
+        }
+    });
+    if ctx.schema_version < 6 || mana_is_nonzero(mana) || meta.cost_text != "{T}"
+        || ![FIXED_MANA_RESULT_CAPABILITY, FIXED_MANA_OUTPUT_CAPABILITY,
+             "mana.activated.fixed_life_gain", "mana.activated.restricted_fixed_output"]
+            .iter().all(|cap| ability.has_capability(cap))
+        || descriptor != &expected || raw.get("fixed_mana_result") != Some(&result)
+        || raw.get("mana_spend_restriction") != Some(&Value::Null)
+        || raw.get("dynamic_mana_output") != Some(&Value::Null)
+        || raw.get("color_set_mana_output") != Some(&Value::Null)
+        || !rider.matches_output(&output)
+    {
+        return Err(LoweringError::native("fixed life-gain mana and catalog must agree"));
+    }
+    Ok((output, rider))
+}
+
 pub(super) fn is_skip_actor_untap_fixed_result(descriptor: &Value) -> bool {
     descriptor
         .get("handler_id")
@@ -805,6 +853,88 @@ pub(super) fn lower_mana_result(
                     "fixed output and activation catalog must agree",
                 ));
             }
+            Ok((output, None))
+        }
+
+        Some("ability.activated.mana.color-set.v1") => {
+            use _np_rules_native::game::artifacts::ObjectPredicate;
+            use _np_rules_native::game::artifacts::object_predicate::SeatRelation;
+
+            if ctx.schema_version < 6
+                || !ability.has_capability("mana.activated.color_set")
+                || !tap_source
+                || sacrifice_source
+                || mana_is_nonzero(mana)
+                || life_payment != 0
+                || meta.cost_text != "{T}"
+                || raw.get("fixed_mana_outputs") != Some(&json!([]))
+                || raw.get("dynamic_mana_output") != Some(&Value::Null)
+                || raw.get("mana_spend_restriction") != Some(&Value::Null)
+            {
+                return Err(LoweringError::native("live color mana requires v6 and a plain tap"));
+            }
+            let mut query = json!({
+                "zones":["battlefield"], "controller":null, "owner":null,
+                "types_all":[], "types_any":[], "excluded_types":[],
+                "supertypes_all":[], "subtypes_all":[], "keywords_all":[],
+                "colors_all":[], "colors_any":[], "tapped":null, "token":null,
+                "exclude_ref":null, "include_phased_out":false, "known_to_actor":true
+            });
+            let mut predicate = ObjectPredicate::default();
+            let (zone, each) = match meta.effect_text.as_str() {
+                "For each color among permanents you control, add one mana of that color." => {
+                    (Zone::Battlefield, true)
+                }
+                "Choose a color of a card in your graveyard. Add one mana of that color." => {
+                    (Zone::Graveyard, false)
+                }
+                "Add one mana of any color among legendary creatures and planeswalkers you control." => {
+                    query["types_any"] = json!(["creature", "planeswalker"]);
+                    predicate.types_any = vec![CardType::Creature, CardType::Planeswalker];
+                    predicate.supertypes_all.push("legendary".into());
+                    (Zone::Battlefield, false)
+                }
+                "Add one mana of any color among legendary creature cards in your graveyard." => {
+                    query["types_all"] = json!(["creature"]);
+                    predicate.types_all.push(CardType::Creature);
+                    predicate.supertypes_all.push("legendary".into());
+                    (Zone::Graveyard, false)
+                }
+                "Choose a color of a permanent you control. Add one mana of that color." => {
+                    (Zone::Battlefield, false)
+                }
+                _ => return Err(LoweringError::native("unknown live color mana clause")),
+            };
+            predicate.zones.push(zone);
+            query["supertypes_all"] = json!(predicate.supertypes_all);
+            let relation = if zone == Zone::Graveyard {
+                query["zones"] = json!(["graveyard"]);
+                predicate.owner = Some(SeatRelation::ContextController);
+                "owner"
+            } else {
+                predicate.controller = ControllerRelation::ContextController;
+                "controller"
+            };
+            body.insert("query".into(), query);
+            body.insert("relation".into(), json!(relation));
+            body.insert("selection".into(), json!(if each { "one_each" } else { "choose_one" }));
+            let expected = json!({
+                "handler_id": "ability.activated.mana.color-set.v1",
+                "schema_version": 1, "event": "activate", "ability": body,
+            });
+            if descriptor != &expected || raw.get("color_set_mana_output") != Some(&expected["ability"]) {
+                return Err(LoweringError::native("live color query must match the activation catalog and source"));
+            }
+            let domain = ManaColorDomain::QueryColors {
+                relation: SeatRelation::ContextController,
+                predicate,
+            };
+            let output = if each {
+                ManaOutput::OneEachFromDomain { domain }
+            } else {
+                ManaOutput::OneFrom(domain)
+            };
+            output.validate().map_err(LoweringError::native)?;
             Ok((output, None))
         }
         Some(IDENTITY) => {
@@ -1124,9 +1254,46 @@ pub(super) fn public_quantity_mana(
         )?;
     }
     if output.get("selection").and_then(Value::as_str) == Some("combination") {
-        return Err(LoweringError::native(
-            "dynamic mana selection \"combination\" has no ManaOutput::Combination variant",
-        ));
+        use _np_rules_native::game::artifacts::activation::ScalarManaAmount;
+        // Domain is inherently bounded by the five basic land types. Other
+        // live combinations cannot be enumerated within the fixed mode bound.
+        let expected = json!({
+            "handler_id":PUBLIC_QUANTITY, "event":"activate", "schema_version":1,
+            "ability": {
+                "costs": {
+                    "ability_id":meta.ability_id,"line_index":meta.line_index,
+                    "cost_text":"{T}","oracle_line":meta.oracle_line,
+                    "effect_text":"Add X mana in any combination of colors, where X is the number of basic land types among lands you control.",
+                    "mana_cost":mana_cost_to_json(mana),"tap_source":true,
+                    "sacrifice_source":false,"life_payment":0,
+                    "modes":[{"bundle":{"B":0,"C":0,"G":1,"R":0,"U":0,"W":0}}]
+                },
+                "output":{
+                    "kind":"public_quantity_mana","schema_version":1,
+                    "colors":["B","G","R","U","W"],"selection":"combination","restriction":null,
+                    "amount":{
+                        "schema_version":2,"scope":"controller_zone","counter_name":null,
+                        "exclude_attached_object":false,"exclude_source":false,"mana_colors":[],
+                        "multiplier":1,"offset":0,"reduction":"distinct_basic_land_types",
+                        "query":{
+                            "colors_all":[],"colors_any":[],"controller":null,"exclude_ref":null,
+                            "excluded_types":[],"include_phased_out":false,"keywords_all":[],
+                            "known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],
+                            "tapped":null,"token":null,"types_all":["land"],
+                            "types_any":[],"zones":["battlefield"]
+                        }
+                    }
+                }
+            }
+        });
+        if descriptor != &expected || mana_is_nonzero(mana) {
+            return Err(LoweringError::native("dynamic mana selection requires exact basic-land domain"));
+        }
+        return Ok(ManaOutput::Scalar {
+            amount: ScalarManaAmount::BasicLandTypeCombination,
+            domain: ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
+            per_unit: 1,
+        });
     }
 
     let amount = output
@@ -1324,6 +1491,8 @@ fn check_selected_cost_payment_reuse(
                         ));
                     }
                 }
+                SelectedOperation::Discard if choices.len() == 1 && term.is_discard()
+                    && term.count == 1 && term.source_relation == SourceRelation::Eligible => {}
                 SelectedOperation::Discard
                 | SelectedOperation::Exile
                 | SelectedOperation::ReturnToOwnerHand => {
@@ -1774,6 +1943,95 @@ mod selected_cost_v3_tests {
             event_condition: None,
             trigger_limit: None,
             provenance: json!({}),
+        }
+    }
+
+
+    #[test]
+    fn live_color_mana_binds_zone_selection_and_source() {
+        let record = crate::lowering::input::CardRecord::default();
+        let program = crate::lowering::input::CardProgram::default();
+        let prices = ManaCost { generic: 0, colored: [0; 6] };
+        let ability = test_ability(&["mana.activated.color_set"]);
+        for (effect, zone, types_all, types_any, selection) in [
+            ("For each color among permanents you control, add one mana of that color.", "battlefield", json!([]), json!([]), "one_each"),
+            ("Choose a color of a card in your graveyard. Add one mana of that color.", "graveyard", json!([]), json!([]), "choose_one"),
+            ("Add one mana of any color among legendary creatures and planeswalkers you control.", "battlefield", json!([]), json!(["creature", "planeswalker"]), "choose_one"),
+            ("Add one mana of any color among legendary creature cards in your graveyard.", "graveyard", json!(["creature"]), json!([]), "choose_one"),
+            ("Choose a color of a permanent you control. Add one mana of that color.", "battlefield", json!([]), json!([]), "choose_one"),
+        ] {
+            let meta = test_meta("{T}", effect, &format!("{{T}}: {effect}"));
+            let query = json!({
+                "zones":[zone], "controller":null, "owner":null, "types_all":types_all,
+                "types_any":types_any, "excluded_types":[], "subtypes_all":[],
+                "supertypes_all": if effect.contains("legendary") { json!(["legendary"]) } else { json!([]) },
+                "colors_all":[], "colors_any":[], "keywords_all":[], "known_to_actor":true,
+                "exclude_ref":null, "include_phased_out":false, "tapped":null, "token":null
+            });
+            let desc = json!({
+                "handler_id":"ability.activated.mana.color-set.v1", "event":"activate", "schema_version":1,
+                "ability": {
+                    "ability_id":"ab1", "line_index":0, "oracle_line":meta.oracle_line,
+                    "cost_text":"{T}", "life_payment":0, "tap_source":true, "sacrifice_source":false,
+                    "effect_text":effect, "mana_cost":zero_mana_json(), "selection":selection,
+                    "relation": if zone=="graveyard" { "owner" } else { "controller" }, "query":query
+                }
+            });
+            let raw = json!({"fixed_mana_outputs":[], "dynamic_mana_output":null,
+                "mana_spend_restriction":null, "color_set_mana_output":desc["ability"]});
+            let run = |version, a: &AbilityIR, descriptor: &Value, catalog: &Value| {
+                lower_mana_result(&LoweringContext::new(&record, &program, version), a,
+                    descriptor, catalog.as_object().unwrap(), &meta, prices, true, false, 0)
+            };
+            let (out, damage) = run(6, &ability, &desc, &raw).unwrap();
+            assert_eq!(damage, None);
+            assert_eq!(matches!(out, ManaOutput::OneEachFromDomain { .. }), selection == "one_each");
+            assert!(run(5, &ability, &desc, &raw).is_err());
+            assert!(run(6, &test_ability(&[]), &desc, &raw).is_err());
+            let mut bad = desc.clone();
+            bad["ability"]["query"]["include_phased_out"] = json!(true);
+            let mut changed = raw.clone();
+            changed["color_set_mana_output"] = bad["ability"].clone();
+            assert!(run(6, &ability, &bad, &changed).is_err());
+            assert!(run(6, &ability, &desc, &changed).is_err());
+            changed = raw.clone();
+            changed["mana_spend_restriction"] = json!("creature_spell");
+            assert!(run(6, &ability, &desc, &changed).is_err());
+        }
+    }
+
+    #[test]
+    fn mana_life_gain_requires_exact_modes_and_result() {
+        let record = crate::lowering::input::CardRecord::default();
+        let program = crate::lowering::input::CardProgram::default();
+        let full = test_ability(&[FIXED_MANA_RESULT_CAPABILITY, FIXED_MANA_OUTPUT_CAPABILITY,
+            "mana.activated.fixed_life_gain", "mana.activated.restricted_fixed_output"]);
+        for (text, modes, version, amount) in [
+            ("Add {C}. You gain 1 life.", json!([{"bundle": {"B": 0, "C": 1, "G": 0, "R": 0, "U": 0, "W": 0}}]), 3, 1),
+            ("Add {G}{G}. You gain 2 life.", json!([{"bundle": {"B": 0, "C": 0, "G": 2, "R": 0, "U": 0, "W": 0}}]), 3, 2),
+            ("Add {G} or {U}. If you control a Nissa planeswalker, you gain 2 life.", json!([{"bundle": {"B": 0, "C": 0, "G": 1, "R": 0, "U": 0, "W": 0}}, {"bundle": {"B": 0, "C": 0, "G": 0, "R": 0, "U": 1, "W": 0}}]), 15, 2),
+            ("Add {G}. If you control another Mutant, you gain 1 life.", json!([{"bundle": {"B": 0, "C": 0, "G": 1, "R": 0, "U": 0, "W": 0}}]), 14, 1),
+        ] {
+            let mana = ManaCost { generic: 0, colored: [0; 6] };
+            let meta = test_meta("{T}", text, &format!("{{T}}: {text}"));
+            let result = json!({"kind":"gain_controller_life","schema_version":version,"amount":amount});
+            let mut raw = json!({"fixed_mana_outputs":modes, "fixed_mana_result":result,
+                "dynamic_mana_output":null, "color_set_mana_output":null, "mana_spend_restriction":null});
+            let mut desc = json!({"event":"activate","handler_id":FIXED_RESULT,"schema_version":2,
+                "ability":{"ability_id":"ab1","line_index":0,"cost_text":"{T}","effect_text":text,
+                "oracle_line":meta.oracle_line, "tap_source":true, "sacrifice_source":false,
+                "mana_cost":zero_mana_json(),"life_payment":0,"modes":modes,"result":result}});
+            let run = |v, a: &AbilityIR, d: &Value, r: &Value| {
+                fixed_life_gain(&LoweringContext::new(&record, &program, v), a, d,
+                    r.as_object().unwrap(), &meta, mana)
+            };
+            assert!(run(6, &full, &desc, &raw).is_ok());
+            assert!(run(5, &full, &desc, &raw).is_err());
+            assert!(run(6, &test_ability(&[]), &desc, &raw).is_err());
+            raw["fixed_mana_result"]["amount"] = json!(9);
+            assert!(run(6, &full, &desc, &raw).is_err());
+            desc["ability"]["result"]["amount"] = json!(9);
+            assert!(run(6, &full, &desc, &raw).is_err());
         }
     }
 
@@ -2787,7 +3045,7 @@ mod selected_cost_v3_tests {
         )
         .is_err());
 
-        // 3. Unadmitted discard operation (Skirge Familiar) fails closed in lower_mana_result.
+        // 3. A selected hand discard has a distinct receipt from source sacrifice.
         let discard_meta = test_meta("Discard a card", "Add {B}.", "Discard a card: Add {B}.");
         let discard_choices = json!([{
             "another": false,
@@ -2843,7 +3101,12 @@ mod selected_cost_v3_tests {
             false,
             false,
         )
-        .is_err());
+        .is_ok());
+        let mut wrong = discard_desc.clone();
+        wrong["ability"]["choices"][0]["predicate"]["owner"] = json!("opponent");
+        assert!(call_lower_selected(
+            6, &ability, &wrong, &discard_raw, &discard_meta, zero, false, false,
+        ).is_err());
 
         // 4. Extra rider on catalog (activation_limit, energy_payment, or non-empty effects) fails closed.
         let ok_meta = test_meta(

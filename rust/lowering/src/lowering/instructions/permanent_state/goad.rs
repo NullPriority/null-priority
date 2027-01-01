@@ -5,19 +5,63 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
-use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::instruction::{GoadCreatureScope, Operation};
 use _np_rules_native::game::artifacts::TokenDefinition;
 
 use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
 use crate::lowering::targets::is_creature_target_list;
+
+fn lower_creature_set(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    use serde_json::json;
+    let ab = ctx.current_ability.ok_or_else(|| err("set goad needs its resolving ability"))?;
+    if ctx.schema_version != 6 || map.len() != 3 || str_field(map, "op") != Some("goad")
+        || map.get("schema_version").and_then(Value::as_u64) != Some(2)
+        || !ab.has_capability("combat.goad.fixed_instruction")
+        || ab.effects.len() != 1 || !ab.modes.is_empty()
+    {
+        return Err(err("set goad requires the complete schema-v6 fixed goad instruction"));
+    }
+    let (scope, controller) = match (ab.event.as_str(), ab.active_zone.as_str()) {
+        ("resolve", "stack") if targets.is_empty() => (GoadCreatureScope::Opponents, Value::Null),
+        ("land.enter", "battlefield") if targets == [TargetRequirement::Player]
+            && ab.has_capability("target.revalidate_resolution") =>
+            (GoadCreatureScope::TargetPlayer, json!("$target.0")),
+        ("damage.dealt", "battlefield") if targets.is_empty()
+            && ab.has_capability("combat.goad.combat_damage_recipient_creatures") =>
+            (GoadCreatureScope::CombatDamageRecipient, json!("$context.target")),
+        _ => return Err(err("set goad requires a matching player binding")),
+    };
+    let mut expected = json!({
+        "colors_all": [], "colors_any": [], "controller": controller, "exclude_ref": null,
+        "excluded_types": [], "include_phased_out": false, "keywords_all": [], "known_to_actor": null,
+        "owner": null, "subtypes_all": [], "supertypes_all": [], "tapped": null, "token": null,
+        "types_all": ["creature"], "types_any": [], "zones": ["battlefield"]
+    });
+    if scope == GoadCreatureScope::Opponents {
+        expected["excluded_controllers"] = json!(["$controller"]);
+        expected["excluded_subtypes"] = json!([]);
+        expected["subtypes_any"] = json!([]);
+        expected["colorless"] = Value::Null;
+        expected["minimum_color_count"] = Value::Null;
+        expected["state_predicate"] = Value::Null;
+    }
+    if map.get("predicate") != Some(&expected) {
+        return Err(err("set goad predicate differs from its closed controller scope"));
+    }
+    Ok(Operation::GoadCreatures { scope })
+}
 
 /// Lower plain `goad` (CR 701.38) into [`Operation::Goad`].
 ///
 /// Admits schema v6+, single creature target bound as `card: "$target.0"`,
 /// with optional boolean `rest_of_game` (default `false`) and optional
 /// `schema_version: 2`. Keeps `following_declaration_rule`,
-/// `watched_combat_draw_version`, `attack_history_targets`, and `predicate`
-/// riders failing closed.
+/// `watched_combat_draw_version` and `attack_history_targets` fail closed.
+/// Exact player-scoped sets have a separate typed instruction.
 pub(crate) fn lower_goad(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -40,9 +84,7 @@ pub(crate) fn lower_goad(
         ));
     }
     if map.contains_key("predicate") {
-        return Err(err(
-            "predicate-scoped goad is outside the closed Operation::Goad contract (CR 701.38)",
-        ));
+        return lower_creature_set(ctx, map, targets);
     }
     if ctx.schema_version < 6 {
         return Err(err("goad requires schema version 6+"));
@@ -175,6 +217,54 @@ mod tests {
     use crate::lowering::instructions::library_hand::manifest::lower_manifest;
     use crate::lowering::instructions::permanent_state::detain::lower_detain;
     use crate::lowering::instructions::permanent_state::suspect::lower_suspect;
+
+    #[test]
+    fn creature_set_goad_matches_only_closed_player_bindings() {
+        let make = |controller: &str| json!({
+            "op":"goad", "schema_version":2, "predicate":{
+                "colors_all":[], "colors_any":[], "controller":controller, "exclude_ref":null,
+                "excluded_types":[], "include_phased_out":false, "keywords_all":[], "known_to_actor":null,
+                "owner":null, "subtypes_all":[], "supertypes_all":[], "tapped":null, "token":null,
+                "types_all":["creature"], "types_any":[], "zones":["battlefield"]
+            }
+        });
+        let opponents = json!({
+            "op":"goad", "schema_version":2, "predicate":{
+                "colorless":null, "colors_all":[], "colors_any":[], "controller":null, "exclude_ref":null,
+                "excluded_controllers":["$controller"], "excluded_subtypes":[], "excluded_types":[],
+                "include_phased_out":false, "keywords_all":[], "known_to_actor":null, "minimum_color_count":null,
+                "owner":null, "state_predicate":null, "subtypes_all":[], "subtypes_any":[],
+                "supertypes_all":[], "tapped":null, "token":null, "types_all":["creature"],
+                "types_any":[], "zones":["battlefield"]
+            }
+        });
+        for (event, zone, raw, targets, scope) in [
+            ("resolve", "stack", opponents, vec![], GoadCreatureScope::Opponents),
+            ("land.enter", "battlefield", make("$target.0"), vec![TargetRequirement::Player], GoadCreatureScope::TargetPlayer),
+            ("damage.dealt", "battlefield", make("$context.target"), vec![], GoadCreatureScope::CombatDamageRecipient),
+        ] {
+            let (record, mut program) = make_ctx_data(event, zone, vec![raw.clone()]);
+            program.abilities[0].capability_dependencies = vec![
+                "combat.goad.fixed_instruction".into(), "target.revalidate_resolution".into(),
+                "combat.goad.combat_damage_recipient_creatures".into(),
+            ];
+            let check = |wire: &Value, version, targets: &[TargetRequirement]| {
+                let ctx = LoweringContext::new(&record, &program, version);
+                let ctx = ctx.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
+                lower_goad(&ctx, wire.as_object().unwrap(), targets, &mut Vec::new())
+            };
+            assert_eq!(check(&raw, 6, &targets).unwrap(), Operation::GoadCreatures { scope });
+            assert!(check(&raw, 5, &targets).is_err());
+            assert!(check(&raw, 6, &[TargetRequirement::Creature]).is_err());
+            let mut wrong = raw.clone();
+            wrong["predicate"]["include_phased_out"] = json!(true);
+            assert!(check(&wrong, 6, &targets).is_err());
+            let mut rider = raw.clone();
+            rider["rest_of_game"] = json!(true);
+            assert!(check(&rider, 6, &targets).is_err());
+            assert!(run_handler(lower_goad, 6, event, zone, raw, &targets).is_err());
+        }
+    }
 
     #[test]
     fn lowers_goad_detain_suspect_manifest_top_plain_shapes() {

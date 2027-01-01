@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 pub struct ActivationRequirements {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<PublicCondition>,
+    /// Completed source power is checked only when proposing a stack activation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_source_power: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_counter: Option<SourceCounterCost>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -22,6 +25,8 @@ pub struct ActivationRequirements {
     pub price_options: Vec<ActivationPriceOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment: Option<AttachmentActivation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_life_gain: Option<ManaLifeGain>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mana_self_damage: Option<u32>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -34,6 +39,64 @@ pub struct ActivationRequirements {
     pub forecast: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saddle_threshold: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_payment: Option<ActivationSourcePayment>,
+    /// Generic portion payable by tapping controlled creatures and artifacts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waterbend: Option<u16>,
+}
+
+/// Tap-mana life gains with a closed amount, condition and output pairing.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManaLifeGain {
+    One,
+    Two,
+    AnotherMutant,
+    NissaPlaneswalker,
+}
+
+impl ManaLifeGain {
+    pub fn matches_output(self, output: &super::activation::ManaOutput) -> bool {
+        use super::activation::{ManaColorDomain, ManaOutput};
+        use super::ManaColor;
+        match (self, output) {
+            (Self::One, ManaOutput::FixedBundle([0,0,0,0,0,1]))
+            | (Self::Two, ManaOutput::FixedBundle([0,0,0,0,2,0]))
+            | (Self::AnotherMutant, ManaOutput::FixedBundle([0,0,0,0,1,0])) => true,
+            (Self::NissaPlaneswalker, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))) =>
+                colors.as_slice() == [ManaColor::Blue, ManaColor::Green],
+            _ => false,
+        }
+    }
+}
+
+/// Additional mandatory price of an ordinary battlefield stack activation.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationSourcePayment {
+    ReturnToOwnerHand,
+    Exert,
+    /// Place exactly one -1/-1 counter on this source as an activation cost.
+    PlaceMinusOneMinusOne,
+    DiscardHand,
+    MillOne,
+    HalfLifeUp,
+}
+
+impl ActivationSourcePayment {
+    pub fn half_life_up(life: i32) -> u32 {
+        life.max(0).unsigned_abs().div_ceil(2)
+    }
+}
+
+/// Retain only journal references and public amounts, never hidden card identities.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PayerCostReceipt {
+    DiscardHand { count: u16, batch: Option<EventId> },
+    MillOne { action: EventId },
+    HalfLifeUp { basis: i32, paid: Option<EventId> },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -52,6 +115,8 @@ pub enum ActivationManaScaling {
     DistinctBasicLandTypes,
     DistinctPublicNames,
     MaxCreaturePower,
+    ControllerModifiedCreatures,
+    ControllerRadCounters,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -76,7 +141,9 @@ impl ActivationManaAdjustment {
             ActivationManaScaling::SourceCounter { .. }
             | ActivationManaScaling::DistinctBasicLandTypes
             | ActivationManaScaling::DistinctPublicNames
-            | ActivationManaScaling::MaxCreaturePower => {}
+            | ActivationManaScaling::MaxCreaturePower
+            | ActivationManaScaling::ControllerModifiedCreatures
+            | ActivationManaScaling::ControllerRadCounters => {}
         }
         Ok(())
     }
@@ -260,21 +327,55 @@ pub struct PaidCounterCost {
 }
 
 impl ActivationRequirements {
+    /// Activation legality is evaluated outside the characteristic layers.
+    /// Reuse the serialized threshold without admitting completed reads in
+    /// continuous conditions, static mana multipliers or nested conditions.
+    pub fn activation_flyer_query(condition: &PublicCondition) -> Option<&QueryQuantity> {
+        use super::quantity::{ConditionSubject, QueryDomain, QueryReduction};
+        use super::{CardType, ControllerRelation, Keyword, ObjectPredicate};
+        use crate::game::state::Zone;
+        let PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity,
+            minimum: 1,
+        } = condition else { return None; };
+        if quantity.domain != QueryDomain::Battlefield
+            || quantity.reduction != QueryReduction::Count
+            || !matches!(quantity.predicate.controller,
+                ControllerRelation::Opponent | ControllerRelation::ContextController)
+            || quantity.predicate != (ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: quantity.predicate.controller,
+                types_all: vec![CardType::Creature],
+                keywords_all: vec![Keyword::Flying],
+                ..ObjectPredicate::default()
+            })
+        {
+            return None;
+        }
+        Some(quantity)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.condition.is_none() && self.source_counter.is_none() && !self.requires_v6()
     }
 
     pub fn requires_v6(&self) -> bool {
-        self.limit.is_some()
+        self.minimum_source_power.is_some()
+            || self.limit.is_some()
             || !self.extra_limits.is_empty()
             || !self.price_options.is_empty()
             || self.attachment.is_some()
             || self.mana_self_damage.is_some()
+            || self.mana_life_gain.is_some()
             || self.skip_actor_untap
             || self.class_level_equals.is_some()
             || self.local_mana_adjustment.is_some()
             || self.forecast
             || self.saddle_threshold.is_some()
+            || self.source_payment.is_some()
+            || self.waterbend.is_some()
+            || self.condition.as_ref().and_then(Self::activation_flyer_query).is_some()
             || self
                 .condition
                 .as_ref()
@@ -325,6 +426,7 @@ impl ActivationRequirements {
         self.mana_self_damage
             .is_some_and(|amount| amount > 0 && amount <= MAX_MANA_SELF_DAMAGE)
             && self.condition.is_none()
+            && self.minimum_source_power.is_none()
             && self.source_counter.is_none()
             && !self.has_limits()
             && self.price_options.is_empty()
@@ -334,6 +436,8 @@ impl ActivationRequirements {
             && self.local_mana_adjustment.is_none()
             && !self.forecast
             && self.saddle_threshold.is_none()
+            && self.source_payment.is_none()
+            && self.waterbend.is_none()
     }
 
     /// True when the sole requirement is `skip_actor_untap: true`.
@@ -341,6 +445,7 @@ impl ActivationRequirements {
         self.skip_actor_untap
             && self.mana_self_damage.is_none()
             && self.condition.is_none()
+            && self.minimum_source_power.is_none()
             && self.source_counter.is_none()
             && !self.has_limits()
             && self.price_options.is_empty()
@@ -349,6 +454,8 @@ impl ActivationRequirements {
             && self.local_mana_adjustment.is_none()
             && !self.forecast
             && self.saddle_threshold.is_none()
+            && self.source_payment.is_none()
+            && self.waterbend.is_none()
     }
 
     pub fn validate_source_counter(&self) -> Result<(), Error> {
@@ -457,7 +564,25 @@ impl ActivationRequirements {
 
     pub fn validate(&self) -> Result<(), Error> {
         if let Some(condition) = &self.condition {
-            condition.validate()?;
+            if let Some(query) = Self::activation_flyer_query(condition) {
+                query.validate()?;
+            } else {
+                condition.validate()?;
+            }
+        }
+        if let Some(minimum) = self.minimum_source_power
+            && (!matches!(minimum, 3 | 4)
+                || self != &(Self { minimum_source_power: Some(minimum), ..Self::default() }))
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Source power requires one isolated activation threshold",
+            ));
+        }
+        if self.mana_life_gain.is_some()
+            && self != &(Self { mana_life_gain: self.mana_life_gain, ..Self::default() })
+        {
+            return Err(Error::new(ErrorCode::InvalidArtifact, "mana life gain cannot combine with other riders"));
         }
         self.validate_source_counter()?;
         self.validate_mana_self_damage()?;
@@ -800,6 +925,8 @@ mod tests {
             ActivationManaScaling::DistinctBasicLandTypes,
             ActivationManaScaling::DistinctPublicNames,
             ActivationManaScaling::MaxCreaturePower,
+            ActivationManaScaling::ControllerModifiedCreatures,
+            ActivationManaScaling::ControllerRadCounters,
         ] {
             let req = ActivationRequirements {
                 local_mana_adjustment: Some(ActivationManaAdjustment {

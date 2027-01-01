@@ -322,6 +322,113 @@ fn previous_turn_spell_transform_step(
     Some(guard)
 }
 
+// These owner steps use the same committed history at occurrence and resolution.
+// Require the full semantic clause and reject any unconsumed conjunction.
+fn graveyard_owner_step(
+    ability: &AbilityIR,
+    condition: Option<&Value>,
+) -> Option<(Step, InterveningCondition)> {
+    use _np_rules_native::game::artifacts::quantity::{
+        ConditionSubject, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
+    };
+    if !ability.has_coverage(COVERAGE_INTERVENING)
+        || !ability.has_capability("trigger.condition.fixed_public_state")
+    {
+        return None;
+    }
+    let clauses = conjuncts(condition);
+    let [owner, step, semantic] = clauses.as_slice() else { return None };
+    if is_atom(owner, "player", "eq")?.as_str()? != "$source.owner" {
+        return None;
+    }
+    let step = parse_step_name(is_atom(step, "step", "eq")?.as_str()?)?;
+    let fact = |name: &str, amount: i32| json!({
+        "kind":"public_fact_at_least","schema_version":4,"counter_name":null,
+        "predicate":null,"quantity":null,"fact_parameter":null,"fact":name,"amount":amount
+    });
+    let matches_guard = |condition: Value| json_exact_eq(semantic, &json!({
+        "field":"fixed_public_state_condition","op":"truthy","value":true,"condition":condition
+    }));
+    let history = |metric: TurnMetric, minimum: i32| InterveningCondition::Public {
+        condition: PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity: QueryQuantity {
+                domain: QueryDomain::TurnHistory(metric),
+                predicate: Default::default(),
+                reduction: QueryReduction::Count,
+            },
+            minimum,
+        },
+    };
+    let guard = match step {
+        Step::Upkeep if matches_guard(fact("controller_hand_advantage", 1)) => {
+            InterveningCondition::ControllerHasMoreCardsThanEachOpponent
+        }
+        Step::Upkeep if matches_guard(fact("opponent_hand_empty", 1)) => {
+            InterveningCondition::AnyOpponentHasEmptyHand
+        }
+        Step::End if matches_guard(fact("controller_life_gained_this_turn", 3)) => {
+            history(TurnMetric::LifeGained { scope: ZoneScope::Controller }, 3)
+        }
+        Step::BeginningCombat if matches_guard(json!({
+            "kind":"history_count_at_least","amount":2,"counter_name":null,"schema_version":8,
+            "history_query":{"schema_version":1,"event":"creature_died","reduction":"count",
+                "relation":"any_player","types_all":[],"types_any":[],"excluded_types":[]}
+        })) => history(TurnMetric::CreaturesDied { scope: ZoneScope::AllPlayers }, 2),
+        _ => return None,
+    };
+    Some((step, guard))
+}
+
+fn lower_scoped_draw(
+    ability: &AbilityIR,
+    source: SourceRoster,
+    condition: Option<&Value>,
+    schema_version: u16,
+) -> LoweringResult<Option<AbilityKind>> {
+    let Some(node) = condition else { return Ok(None) };
+    if source == SourceRoster::Graveyard
+        && !ability.has_coverage(COVERAGE_INTERVENING)
+        && ability.has_capability("zone.return.triggered_self_graveyard_battlefield")
+        && json_exact_eq(node, &json!({"all":[
+            {"field":"player","op":"eq","value":"$source.owner"},
+            {"field":"draw_ordinal","op":"eq","value":3}
+        ]}))
+        && ability.effects.as_slice() == [json!({
+            "op":"self_zone_move", "source_form":"card", "origin":"graveyard",
+            "destination":"battlefield","tapped":true,"triggered_graveyard_battlefield_version":1
+        })]
+    {
+        return build_subscription(source, Timing::Draw {
+            player: PlayerRelation::Controller, ordinal: Some(3),
+        }, false, None, None).map(Some);
+    }
+    if source != SourceRoster::Battlefield {
+        return Ok(None);
+    }
+    if !ability.has_coverage(COVERAGE_INTERVENING)
+        && ability.has_capability("attachment.reference.current_or_lki")
+        && json_exact_eq(node, &json!({
+            "field":"source_attached_player","op":"eq","value":"$context.player"
+        }))
+    {
+        return build_subscription(source, Timing::AttachedPlayerDraw, false, None, None).map(Some);
+    }
+    if ability.has_coverage(COVERAGE_INTERVENING)
+        && ability.has_capability("trigger.condition.fixed_public_state")
+        && let [player, semantic] = conjuncts(condition).as_slice()
+        && parse_player_relation(player, "player") == Some(PlayerRelation::Opponent)
+        && let Some(raw) = fixed_public_condition(semantic, QUERY_CONDITION_KEYS)
+        && let Some(guard @ InterveningCondition::BattlefieldCountAtLeast { minimum: 1, .. })
+            = parse_battlefield_count_intervening(schema_version, raw)?
+    {
+        return build_subscription(source, Timing::Draw {
+            player: PlayerRelation::Opponent, ordinal: None,
+        }, false, None, Some(guard)).map(Some);
+    }
+    Ok(None)
+}
+
 pub(super) fn lower_step_or_draw_subscription(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -333,6 +440,20 @@ pub(super) fn lower_step_or_draw_subscription(
     let Some(source) = source_roster(&ability.active_zone) else {
         return Ok(None);
     };
+    if schema_version >= 6 && crate::lowering::batch_ops::optional_main_phase_land_mana(ability) {
+        use _np_rules_native::game::artifacts::TriggerEvent;
+        use _np_rules_native::game::events::{Cardinality, Subscription};
+        let subscriptions = [Step::PrecombatMain, Step::PostcombatMain].map(|step| Subscription {
+            source, timing: Timing::Step {
+                step, player: StepPlayer::Controller(PlayerRelation::Controller),
+                only_first_postcombat_main: false,
+            },
+            cardinality: Cardinality::EachMember, limit: None, intervening: None,
+        });
+        let event = TriggerEvent::Subscriptions(subscriptions.into());
+        if !event.is_closed() { return Ok(None); }
+        return Ok(Some(AbilityKind::Triggered { event }));
+    }
     let raw_limit = non_null_opt(&ability.trigger_limit);
     let Some(limit) = parse_live_limit(raw_limit) else {
         return Ok(None);
@@ -343,6 +464,62 @@ pub(super) fn lower_step_or_draw_subscription(
     let condition = condition_opt(ability);
 
     if ability.event == "step.begin" {
+        // The event actor must be the controller. The subject's controller
+        // is deliberately unrestricted, and the step is any player's end step.
+        if schema_version >= 6 && source == SourceRoster::Battlefield && limit.is_none()
+            && ability.has_coverage(COVERAGE_INTERVENING)
+            && ability.has_capability("condition.history.creature_counter_placement")
+            && ability.target_schema.as_ref().is_none_or(Value::is_null)
+            && let [step, guard] = conjuncts(condition).as_slice()
+            && is_atom(step, "step", "eq").and_then(Value::as_str) == Some("end_step")
+            && json_exact_eq(guard, &json!({
+                "field":"fixed_public_state_condition","op":"truthy","value":true,
+                "condition":{
+                    "kind":"history_count_at_least","amount":1,"counter_name":null,"schema_version":8,
+                    "history_query":{"event":"creature_counters_placed","relation":"controller",
+                        "excluded_types":[],"reduction":"count","schema_version":10,
+                        "types_all":["creature"],"types_any":[]}
+                }
+            }))
+        {
+            return build_subscription(source, Timing::Step {
+                step: Step::End, player: StepPlayer::Controller(PlayerRelation::Any),
+                only_first_postcombat_main: false,
+            }, false, None, Some(InterveningCondition::ControllerPutCounterOnCreatureThisTurn))
+                .map(Some);
+        }
+        if schema_version >= 6 && source == SourceRoster::Battlefield && limit.is_none()
+            && ability.has_coverage(COVERAGE_INTERVENING)
+            && ability.has_capability("effect.player.game_win")
+            && ability.has_capability("trigger.condition.fixed_public_state")
+            && ability.target_schema.as_ref().is_none_or(Value::is_null)
+            && ability.modes.is_empty()
+            && ability.effects.as_slice() == [json!({"op":"win_game","player":"$controller"})]
+            && let [first, second, semantic] = conjuncts(condition).as_slice()
+            && step_relation_clauses(schema_version, &[*first, *second])
+                == Some((StepPlayer::Controller(PlayerRelation::Controller), Step::Upkeep))
+            && let Some(raw) = fixed_source_counter_shape(semantic)
+            && raw.get("kind").and_then(Value::as_str) == Some("controller_life_at_least")
+            && raw.get("counter_name").is_some_and(Value::is_null)
+            && let Some(minimum) = raw.get("amount").and_then(exact_i32_value).filter(|n| *n > 0)
+        {
+            return build_subscription(source, Timing::Step {
+                step: Step::Upkeep, player: StepPlayer::Controller(PlayerRelation::Controller),
+                only_first_postcombat_main: false,
+            }, false, None, Some(InterveningCondition::Public {
+                condition: PublicCondition::ControllerLifeAtLeast { minimum },
+            })).map(Some);
+        }
+
+        if source == SourceRoster::Graveyard && schema_version >= 6
+            && let Some((step, guard)) = graveyard_owner_step(ability, condition)
+        {
+            return build_subscription(
+                source,
+                Timing::Step { step, player: StepPlayer::Owner, only_first_postcombat_main: false },
+                false, None, Some(guard),
+            ).map(Some);
+        }
         let (stage, intervening) = match step_relation(schema_version, condition) {
             Some(stage) => (stage, None),
             None => match intervening_step(schema_version, condition)? {
@@ -382,6 +559,16 @@ pub(super) fn lower_step_or_draw_subscription(
         .map(Some);
     }
 
+    if schema_version >= 6 && ability.event == "card.drawn"
+        && ability.has_capability("trigger.event.normalized_card_draw")
+        && ability.target_schema.as_ref().is_none_or(Value::is_null)
+        && ability.modes.is_empty() && limit.is_none()
+    {
+        if let Some(kind) = lower_scoped_draw(ability, source, condition, schema_version)? {
+            return Ok(Some(kind));
+        }
+    }
+
     if !matches!(ability.event.as_str(), "card.drawn" | "card.second_draw")
         || source != SourceRoster::Battlefield
     {
@@ -392,6 +579,11 @@ pub(super) fn lower_step_or_draw_subscription(
         return Ok(None);
     }
     let mut player: Option<PlayerRelation> = None;
+    if ability.event == "card.second_draw" && condition.is_none()
+        && ability.has_capability("trigger.seek_out.plus_one_counter_and_two_charge_counters_spacecraft")
+    {
+        player = Some(PlayerRelation::Controller);
+    }
     let mut ordinal: Option<u32> = (ability.event == "card.second_draw").then_some(2);
     let mut saw_ordinal = false;
     for clause in clauses {
@@ -606,6 +798,28 @@ mod tests {
     }
 
     #[test]
+    fn controller_life_win_is_a_rechecked_upkeep_condition() {
+        for minimum in [40, 50] {
+            let mut ab = step_with_fpsc("upkeep", json!({
+                "kind":"controller_life_at_least","amount":minimum,
+                "counter_name":null,"schema_version":1
+            }));
+            ab.effects = vec![json!({"op":"win_game","player":"$controller"})];
+            ab.capability_dependencies = vec![
+                "effect.player.game_win".into(), "trigger.condition.fixed_public_state".into(),
+            ];
+            let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+                run_lower(6, &ab).unwrap() else { panic!("missing life guard") };
+            assert_eq!(sub.intervening, Some(InterveningCondition::Public {
+                condition: PublicCondition::ControllerLifeAtLeast { minimum },
+            }));
+            assert!(run_lower(5, &ab).ok().flatten().is_none());
+            ab.event_condition.as_mut().unwrap()["all"][1]["condition"]["extra"] = json!(true);
+            assert!(run_lower(6, &ab).ok().flatten().is_none());
+        }
+    }
+
+    #[test]
     fn preserves_controller_life_at_least_error_for_existing_trigger_tests() {
         let life_at_least = step_with_fpsc(
             "upkeep",
@@ -622,6 +836,76 @@ mod tests {
             "unexpected error message: {}",
             err.message
         );
+    }
+
+    #[test]
+    fn graveyard_owner_guards_are_exact_and_versioned() {
+        macro_rules! check {
+            ($step:expr, $raw:expr, $guard:pat) => {{
+                let mut ability = make_ability("step.begin", "graveyard", Some(json!({
+                    "all":[{"all":[
+                        {"field":"player","op":"eq","value":"$source.owner"},
+                        {"field":"step","op":"eq","value":$step}
+                    ]},{"field":"fixed_public_state_condition","op":"truthy","value":true,
+                        "condition":$raw}]
+                })), &[COVERAGE_INTERVENING]);
+                ability.capability_dependencies.push("trigger.condition.fixed_public_state".into());
+                assert!(matches!(run_lower(6, &ability).unwrap(), Some(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(Subscription {
+                        source: SourceRoster::Graveyard,
+                        timing: Timing::Step { player: StepPlayer::Owner, .. },
+                        intervening: Some($guard), ..
+                    })
+                })));
+                assert!(run_lower(5, &ability).unwrap().is_none());
+                ability.event_condition.as_mut().unwrap()["all"][1]["condition"]["extra"] = json!(true);
+                assert!(graveyard_owner_step(&ability, condition_opt(&ability)).is_none());
+            }}
+        }
+        check!("upkeep", json!({"amount": 1, "counter_name": null, "fact": "controller_hand_advantage", "fact_parameter": null, "kind": "public_fact_at_least", "predicate": null, "quantity": null, "schema_version": 4}), InterveningCondition::ControllerHasMoreCardsThanEachOpponent);
+        check!("upkeep", json!({"amount": 1, "counter_name": null, "fact": "opponent_hand_empty", "fact_parameter": null, "kind": "public_fact_at_least", "predicate": null, "quantity": null, "schema_version": 4}), InterveningCondition::AnyOpponentHasEmptyHand);
+        check!("end_step", json!({"amount": 3, "counter_name": null, "fact": "controller_life_gained_this_turn", "fact_parameter": null, "kind": "public_fact_at_least", "predicate": null, "quantity": null, "schema_version": 4}), InterveningCondition::Public { condition: PublicCondition::QuantityAtLeast { minimum: 3, .. } });
+        check!("beginning_combat", json!({"amount": 2, "counter_name": null, "history_query": {"event": "creature_died", "excluded_types": [], "reduction": "count", "relation": "any_player", "schema_version": 1, "types_all": [], "types_any": []}, "kind": "history_count_at_least", "schema_version": 8}), InterveningCondition::Public { condition: PublicCondition::QuantityAtLeast { minimum: 2, .. } });
+    }
+
+    #[test]
+    fn scoped_draws_preserve_owner_attachment_and_intervening_guards() {
+        {
+            let mut ab = make_ability("card.drawn", "battlefield", Some(json!({"field":"source_attached_player","op":"eq","value":"$context.player"})), &[]);
+            ab.effects = vec![json!({"amount":2,"op":"lose_life","player":"$context.player"}),json!({"delta":2,"op":"life","player":"$controller"})];
+            ab.capability_dependencies = vec!["attachment.reference.current_or_lki".into(),"trigger.event.normalized_card_draw".into()];
+            let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+                run_lower(6, &ab).unwrap() else { panic!("missing draw subscription") };
+            assert!(matches!(sub.timing, Timing::AttachedPlayerDraw));
+            assert_eq!(sub.intervening.is_some(), false);
+            assert!(run_lower(5, &ab).unwrap().is_none());
+            ab.event_condition.as_mut().unwrap()["extra"] = json!(true);
+            assert!(run_lower(6, &ab).unwrap().is_none());
+        }
+        {
+            let mut ab = make_ability("card.drawn", "graveyard", Some(json!({"all":[{"field":"player","op":"eq","value":"$source.owner"},{"field":"draw_ordinal","op":"eq","value":3}]})), &[]);
+            ab.effects = vec![json!({"destination":"battlefield","op":"self_zone_move","origin":"graveyard","source_form":"card","tapped":true,"triggered_graveyard_battlefield_version":1})];
+            ab.capability_dependencies = vec!["trigger.event.normalized_card_draw".into(),"zone.return.triggered_self_graveyard_battlefield".into()];
+            let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+                run_lower(6, &ab).unwrap() else { panic!("missing draw subscription") };
+            assert!(matches!(sub.timing, Timing::Draw { player: PlayerRelation::Controller, ordinal: Some(3) }));
+            assert_eq!(sub.intervening.is_some(), false);
+            assert!(run_lower(5, &ab).unwrap().is_none());
+            ab.event_condition.as_mut().unwrap()["extra"] = json!(true);
+            assert!(run_lower(6, &ab).unwrap().is_none());
+        }
+        {
+            let mut ab = make_ability("card.drawn", "battlefield", Some(json!({"all":[{"field":"player","op":"ne","value":"$source.controller"},{"condition":{"amount":1,"counter_name":null,"kind":"query_count_at_least","predicate":null,"quantity":{"counter_name":null,"exclude_attached_object":false,"exclude_source":false,"query":{"colors_all":["R"],"colors_any":[],"controller":null,"exclude_ref":null,"excluded_types":[],"include_phased_out":false,"keywords_all":[],"known_to_actor":null,"owner":null,"subtypes_all":[],"supertypes_all":[],"tapped":null,"token":null,"types_all":[],"types_any":[],"zones":["battlefield"]},"schema_version":1,"scope":"controller_zone"},"schema_version":2},"field":"fixed_public_state_condition","op":"truthy","value":true}]})), &[COVERAGE_INTERVENING]);
+            ab.effects = vec![json!({"effects":[{"amount":1,"op":"damage","source":"$source","target":"$context.player"}],"op":"offer_optional_effect","player":"$controller"})];
+            ab.capability_dependencies = vec!["trigger.condition.fixed_public_state".into(),"trigger.event.normalized_card_draw".into()];
+            let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+                run_lower(6, &ab).unwrap() else { panic!("missing draw subscription") };
+            assert!(matches!(sub.timing, Timing::Draw { player: PlayerRelation::Opponent, ordinal: None }));
+            assert_eq!(sub.intervening.is_some(), true);
+            assert!(run_lower(5, &ab).unwrap().is_none());
+            ab.event_condition.as_mut().unwrap()["extra"] = json!(true);
+            assert!(run_lower(6, &ab).unwrap().is_none());
+        }
     }
 
     #[test]
@@ -935,6 +1219,25 @@ mod tests {
             lower_step_or_draw_subscription(&mismatched_ctx, &ability).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn every_end_step_creature_counter_guard_requires_exact_actor_history() {
+        let mut ability = make_ability("step.begin", "battlefield", Some(json!({"all":[{"all":[{"field":"step","op":"eq","value":"end_step"}]},{"condition":{"amount":1,"counter_name":null,"history_query":{"event":"creature_counters_placed","excluded_types":[],"reduction":"count","relation":"controller","schema_version":10,"types_all":["creature"],"types_any":[]},"kind":"history_count_at_least","schema_version":8},"field":"fixed_public_state_condition","op":"truthy","value":true}]})),
+            &[COVERAGE_INTERVENING]);
+        ability.capability_dependencies.push("condition.history.creature_counter_placement".into());
+        let Some(AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) }) =
+            run_lower(6, &ability).unwrap() else { panic!("missing history trigger") };
+        assert_eq!(sub.intervening, Some(InterveningCondition::ControllerPutCounterOnCreatureThisTurn));
+        assert!(matches!(sub.timing, Timing::Step { step: Step::End,
+            player: StepPlayer::Controller(PlayerRelation::Any), .. }));
+        assert!(run_lower(5, &ability).unwrap().is_none());
+        for (key, value) in [("relation", json!("opponent")), ("schema_version", json!(9)),
+            ("types_any", json!(["artifact"])), ("unexpected", json!(true))] {
+            let mut bad = ability.clone();
+            bad.event_condition.as_mut().unwrap()["all"][1]["condition"]["history_query"][key] = value;
+            assert!(run_lower(6, &bad).unwrap().is_none());
+        }
     }
 
     #[test]

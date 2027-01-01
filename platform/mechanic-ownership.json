@@ -180,7 +180,7 @@
         "fail_missing",
         "lower_exile_until_instant_or_sorcery",
         "lower_exile_until_nonland_then_cast",
-        "require_allowed_keys",
+        "parse_nonland_scan",
         "u64_field"
       ],
       "ownership": {
@@ -403,7 +403,7 @@
       "mechanism": "inst modifiers pump (restrictions)",
       "current_path": "rust/lowering/src/lowering/cast_permissions/restrictions.rs",
       "current_symbols": [
-        "lower_prohibit_casting_until_end_of_turn_fail_closed"
+        "lower_prohibit_casting_until_end_of_turn"
       ],
       "ownership": {
         "schema": "rust/rules-runtime/src/generated_wire.rs",

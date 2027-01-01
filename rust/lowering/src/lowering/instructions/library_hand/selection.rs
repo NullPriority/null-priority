@@ -770,6 +770,14 @@ pub(crate) fn lower_exile_each_opponent_library_top(
         .ok_or_else(|| {
             err("exile_each_opponent_library_top requires an integer `schema_version` field")
         })?;
+    if schema_version == 4 && _targets.is_empty() && ctx.current_instruction_index == Some(0)
+        && ctx.instruction_child_depth == 0 && ctx.current_ability.is_some_and(|ability| {
+            crate::lowering::triggers::combat::player_attacked::attacking_opponent_exile(ctx.schema_version, ability)
+                && ability.effects[0].as_object() == Some(map)
+        })
+    {
+        return Ok(Operation::Library { instruction: LibraryInstruction::PlayAttackerTopWhileExiled });
+    }
     if schema_version != 1 {
         return Err(err(format!(
             "opcode `exile_each_opponent_library_top` schema_version {schema_version} is unrepresented: no opponent-library exile play-permission/filter variant"

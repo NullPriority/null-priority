@@ -480,6 +480,7 @@ fn changes_stack(kind: &EventKind) -> bool {
                 | SchedulerEvent::StackResolved { .. }
                 | SchedulerEvent::StackFizzled { .. }
                 | SchedulerEvent::StackCountered { .. }
+                | SchedulerEvent::StackRemovedByEffect { .. }
                 | SchedulerEvent::StackTriggerConditionFailed { .. }
         )
     )
@@ -503,10 +504,19 @@ fn refreshes_public_epoch(kind: &EventKind) -> bool {
                 | SchedulerEvent::BeginningPhaseAdvanced { .. }
                 | SchedulerEvent::ExtraCombatAdvanced { .. }
                 | SchedulerEvent::TriggerDeclared { .. }
+            | SchedulerEvent::TriggerCopyDeclared { .. }
                 | SchedulerEvent::StackConcluded { .. }
-                | SchedulerEvent::SpellPlaced { .. }
+                | SchedulerEvent::RetargetPaymentDeclined { .. } | SchedulerEvent::SpellTargetChanged { .. } | SchedulerEvent::SpellPlaced { .. }
                 | SchedulerEvent::StackNoteAuthored { .. }
                 | SchedulerEvent::LandEntryAccepted { .. }
+
+                | SchedulerEvent::EnergyChoicePaid { .. }
+                | SchedulerEvent::CastLifeReply { .. }
+                | SchedulerEvent::PublicCardChosen { .. }
+                | SchedulerEvent::PermanentSpared { .. }
+                | SchedulerEvent::EnteringAttackChosen { .. }
+                | SchedulerEvent::HandSurplusChosen { .. }
+                | SchedulerEvent::CollectiveDamageReply { .. }
                 | SchedulerEvent::EffectChoiceAccepted { .. }
                 | SchedulerEvent::EffectObjectsAccepted { .. }
         )
@@ -796,7 +806,7 @@ pub(super) fn open_priority(
     if outcome == PriorityWindowOutcome::Concede {
         return super::execution::concede_at_priority(catalog, state, actor);
     }
-    super::execution::pass(state, actor, true, None)
+    super::execution::pass(catalog, state, actor, true, None)
 }
 
 pub(super) fn append_pass_choices(

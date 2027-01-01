@@ -260,9 +260,40 @@ pub enum DevourMultiplier {
     DevouredCount,
 }
 
+/// Closed measurements taken immediately before this permanent enters.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryCounterMeasure {
+    ControllerLife,
+    ManaSpent,
+    TwicePaidColors,
+    PaidColors,
+    GreatestControlledOrGraveyardPower,
+    GreatestOpponentDrawCount,
+    GreatestControlledPower,
+    GreatestCreatureCount,
+    RedAndGreenCreatures,
+    ControlledPlusOneCounters,
+    ControlledToughness,
+}
+
+impl EntryCounterMeasure {
+    pub fn counter(self) -> CounterKind {
+        match self {
+            Self::ControllerLife => CounterKind::Charge,
+            Self::PaidColors => CounterKind::Crystal,
+            Self::GreatestCreatureCount => CounterKind::Suspect,
+            _ => CounterKind::PlusOnePlusOne,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThresholdEntrySource {
+    ManaWasSpent,
+    ManaColorsSpent,
+    ManaOfColorSpent(ManaColor),
     ControllerAttacked,
     CreaturesDied,
     ControllerPermanentsLeft,
@@ -352,6 +383,7 @@ pub enum DrawReplacementRule {
     /// Instead of drawing from an empty library, the drawing player wins the
     /// game (e.g. Laboratory Maniac / Jace, Wielder of Mysteries).
     WinEmptyLibrary,
+    ExileTopTwoForTurnPlay,
 }
 
 impl DrawReplacementRule {
@@ -373,7 +405,7 @@ impl DrawReplacementRule {
                 }
                 Ok(())
             }
-            Self::WinEmptyLibrary => Ok(()),
+            Self::WinEmptyLibrary | Self::ExileTopTwoForTurnPlay => Ok(()),
         }
     }
 
@@ -390,6 +422,7 @@ impl DrawReplacementRule {
                 after_first_in_own_draw_step,
             },
             Self::WinEmptyLibrary => crate::game::events::DrawReplacementSpec::WinEmptyLibrary,
+            Self::ExileTopTwoForTurnPlay => crate::game::events::DrawReplacementSpec::ExileTopTwoForTurnPlay,
         }
     }
 }
@@ -411,6 +444,7 @@ pub enum EntryRule {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         required_type: Option<IntrinsicCounterType>,
     },
+    MeasuredCounters { measure: EntryCounterMeasure },
     DynamicCounters {
         counter: CounterKind,
         amount: AmountExpr,
@@ -437,6 +471,9 @@ pub enum EntryRule {
     },
     IfMultikickedCounters {
         counter: CounterKind,
+    },
+    KeywordCounterChoice {
+        options: [super::instruction::CounterKeyword; 2],
     },
     OptionalCounters {
         counter: CounterKind,
@@ -565,9 +602,12 @@ pub enum EntryRule {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         nontoken_only: bool,
     },
+    SelfGraveyardShuffle,
     GraveyardExileReplacement {
         scope: GraveyardExileScope,
     },
+    SacrificeLandAsEntry { subtype: BasicLandType, untapped: bool },
+    SelfDeathToLibrary { bottom: bool },
     NoncastCreatureEntryExile {
         nontoken_only: bool,
     },
@@ -638,12 +678,14 @@ impl EntryRule {
             | Self::EntersPrepared => EntryAxis::Tapped,
             Self::PlusOneCounters { .. }
             | Self::Counters { .. }
+            | Self::MeasuredCounters { .. }
             | Self::DynamicCounters { .. }
             | Self::ThresholdCounters { .. }
             | Self::IfKickedCounters { .. }
             | Self::Bloodthirst { .. }
             | Self::Sunburst { .. }
             | Self::IfMultikickedCounters { .. }
+            | Self::KeywordCounterChoice { .. }
             | Self::OptionalCounters { .. }
             | Self::Riot { .. }
             | Self::Tribute { .. }
@@ -651,8 +693,11 @@ impl EntryRule {
             | Self::Amplify { .. } => EntryAxis::Counters,
             Self::IntrinsicCounter { .. } => EntryAxis::IntrinsicCounters,
             Self::ReadAhead { .. } => EntryAxis::ReadAhead,
-            Self::OpponentDiscardToBattlefield { .. }
+            Self::SacrificeLandAsEntry { .. }
+            | Self::OpponentDiscardToBattlefield { .. }
             | Self::MadnessDiscard { .. }
+            | Self::SelfGraveyardShuffle
+            | Self::SelfDeathToLibrary { .. }
             | Self::NoncastCreatureEntryExile { .. } => {
                 EntryAxis::ZoneDestination
             }
@@ -678,17 +723,20 @@ impl EntryRule {
                 !matches!(counter, CounterKind::PlusOnePlusOne | CounterKind::Page)
             }
             Self::IntrinsicCounter { .. }
+            | Self::MeasuredCounters { .. }
             | Self::DynamicCounters { .. }
             | Self::ThresholdCounters { .. }
             | Self::IfKickedCounters { .. }
             | Self::Bloodthirst { .. }
             | Self::Sunburst { .. }
             | Self::IfMultikickedCounters { .. }
+            | Self::KeywordCounterChoice { .. }
             | Self::OptionalCounters { .. }
             | Self::Riot { .. }
             | Self::Tribute { .. }
             | Self::Devour { .. }
             | Self::Amplify { .. }
+            | Self::SacrificeLandAsEntry { .. }
             | Self::OpponentDiscardToBattlefield { .. }
             | Self::MadnessDiscard { .. }
             | Self::TappedUnlessControlledBasicTypes { .. }
@@ -706,7 +754,9 @@ impl EntryRule {
             | Self::EntersPrepared
             | Self::ReadAhead { .. }
             | Self::ExternalEntryCounters { .. }
+            | Self::SelfGraveyardShuffle
             | Self::GraveyardExileReplacement { .. }
+            | Self::SelfDeathToLibrary { .. }
             | Self::NoncastCreatureEntryExile { .. }
             | Self::DrawReplacement { .. } => true,
             Self::Tapped
@@ -796,6 +846,13 @@ impl EntryRule {
     /// before runtime entry execution.
     pub fn validate_for_definition(&self, definition: &CardDefinition) -> Result<(), Error> {
         match self {
+            Self::KeywordCounterChoice { .. } if !definition.has_type(CardType::Creature) => {
+                return Err(invalid_artifact("keyword counter choice requires a creature"));
+            }
+            Self::MeasuredCounters { .. } if definition.has_type(CardType::Instant)
+                || definition.has_type(CardType::Sorcery) => {
+                return Err(invalid_artifact("entry counter measurement requires a permanent"));
+            }
             Self::IntrinsicCounter {
                 required_type: Some(req),
                 ..
@@ -804,7 +861,8 @@ impl EntryRule {
                     "intrinsic entry counter disagrees with the card's printed types or subtypes",
                 ));
             }
-            Self::TappedUnlessLifePaid { .. }
+            Self::SacrificeLandAsEntry { .. }
+            | Self::TappedUnlessLifePaid { .. }
             | Self::TappedUnlessControlledBasicType { .. }
             | Self::TappedUnlessControlledBasicTypes { .. }
             | Self::TappedUnlessRevealFromHand { .. }
@@ -852,10 +910,12 @@ impl EntryRule {
             | Self::ReadAhead { .. }
             | Self::ExternalEntryCounters { .. }
             | Self::GraveyardExileReplacement { .. }
+            | Self::SelfDeathToLibrary { .. }
             | Self::NoncastCreatureEntryExile { .. }
             | Self::Bloodthirst { .. }
             | Self::Sunburst { .. }
             | Self::IfMultikickedCounters { .. }
+            | Self::KeywordCounterChoice { .. }
             | Self::OptionalCounters { .. }
             | Self::Riot { .. }
             | Self::Tribute { .. }
@@ -875,7 +935,14 @@ impl EntryRule {
 
     pub fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::Tapped | Self::ChooseColor => Ok(()),
+            Self::MeasuredCounters { .. } => Ok(()),
+            Self::KeywordCounterChoice { options } => {
+                if options[0] == options[1] {
+                    return Err(invalid_artifact("keyword counter entry choices must be distinct"));
+                }
+                Ok(())
+            }
+            Self::SacrificeLandAsEntry { .. } | Self::Tapped | Self::ChooseColor => Ok(()),
             Self::ChooseColorExcluding { excluded } => {
                 if *excluded == ManaColor::Colorless {
                     return Err(invalid_artifact(
@@ -973,12 +1040,25 @@ impl EntryRule {
             }
             Self::IfKickedCounters { spec } => spec.validate(),
             Self::ThresholdCounters {
+                counter,
                 amount,
                 source,
                 minimum,
                 comparison,
-                ..
             } => {
+                if matches!(source, ThresholdEntrySource::ManaWasSpent | ThresholdEntrySource::ManaColorsSpent)
+                    && (*counter != CounterKind::PlusOnePlusOne || *amount != 2
+                        || *comparison != ThresholdEntryComparison::Below
+                        || *minimum != if *source == ThresholdEntrySource::ManaWasSpent { 1 } else { 2 })
+                {
+                    return Err(invalid_artifact("unsupported paid mana entry threshold"));
+                }
+                if let ThresholdEntrySource::ManaOfColorSpent(color) = source
+                    && (*color == ManaColor::Colorless || *counter != CounterKind::PlusOnePlusOne
+                        || *amount != 1 || *minimum != 3 || *comparison != ThresholdEntryComparison::AtLeast)
+                {
+                    return Err(invalid_artifact("invalid paid-color entry threshold"));
+                }
                 if !is_bounded_positive(*amount) {
                     return Err(invalid_artifact(
                         "threshold entry counter amount must be positive and bounded",
@@ -1343,7 +1423,9 @@ impl EntryRule {
                 }
                 Ok(())
             }
-            Self::GraveyardExileReplacement { .. }
+            Self::SelfGraveyardShuffle
+            | Self::GraveyardExileReplacement { .. }
+            | Self::SelfDeathToLibrary { .. }
             | Self::NoncastCreatureEntryExile { .. }
             | Self::ControlledLandsEnterUntapped
             | Self::EntersPrepared => Ok(()),
@@ -1795,6 +1877,22 @@ mod tests {
             type_directed_counters: false,
         };
         assert!(bad_copy_kw.validate().is_err());
+    }
+
+    #[test]
+    fn paid_color_threshold_validates_and_roundtrips() {
+        let rule = |color, minimum| EntryRule::ThresholdCounters {
+            counter: CounterKind::PlusOnePlusOne,
+            amount: 1,
+            source: ThresholdEntrySource::ManaOfColorSpent(color),
+            minimum,
+            comparison: ThresholdEntryComparison::AtLeast,
+        };
+        let blue = rule(ManaColor::Blue, 3);
+        blue.validate().unwrap();
+        assert_eq!(serde_json::from_value::<EntryRule>(serde_json::to_value(&blue).unwrap()).unwrap(), blue);
+        assert!(rule(ManaColor::Colorless, 3).validate().is_err());
+        assert!(rule(ManaColor::Red, 2).validate().is_err());
     }
 
     #[test]

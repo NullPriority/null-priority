@@ -215,7 +215,20 @@ pub(crate) fn lower_allocated_damage_w7(
     let group = groups[0]
         .as_object()
         .ok_or_else(|| err("divided damage group must be an object"))?;
-    if !is_damageable_or_creature_group_w7(group) {
+    let combat_x = is_spell && ctx.has_capability("state_query.permanent.public_state_predicate")
+        && ctx.has_capability("damage.batch.announced_variable_allocation")
+        && alloc.get("schema_version").and_then(as_u16) == Some(2)
+        && map.get("amount") == schema.get("damage_allocation")
+        && alloc.len() == 2
+        && (groups[0] == serde_json::json!({
+            "categories":["permanent"],"combat_state":"attacking","min":0,"max":0,
+            "types_any":["creature"],"zones":["battlefield"]
+        }) || groups[0] == serde_json::json!({
+            "categories":["permanent"],"combat_state":"attacking_or_blocking",
+            "keywords_none":["flying"],"min":0,"max":0,
+            "types_all":["creature"],"zones":["battlefield"]
+        }));
+    if !combat_x && !is_damageable_or_creature_group_w7(group) {
         return Err(err(
             "divided damage group is outside admitted damageable/creature TargetRequirement domain",
         ));

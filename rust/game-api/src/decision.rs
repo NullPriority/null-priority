@@ -1487,6 +1487,8 @@ pub(crate) mod domains {
             "plot" => Ok(Some(CastMethod::Plot)),
             "warp" => Ok(Some(CastMethod::Warp)),
             "alternative_fixed_mana" => Ok(Some(CastMethod::AlternativeFixedMana)),
+            "web_slinging" => Ok(Some(CastMethod::WebSlinging)),
+            "graveyard_discard" => Ok(Some(CastMethod::GraveyardDiscard)),
             "without_mana_cost" => Ok(Some(CastMethod::WithoutManaCost)),
             "kicker" | "multikicker" => Ok(None),
             _ => Err(DomainValidationError::OutOfDomain(
@@ -1519,7 +1521,12 @@ pub(crate) mod domains {
                 ));
             }
             match (m, cast_origin) {
-                (CastMethod::Flashback | CastMethod::Escape, Some(origin))
+                (CastMethod::WebSlinging, Some(origin)) if origin != "hand" => {
+                    return Err(DomainValidationError::OutOfDomain(
+                        "Web-slinging must be cast from hand",
+                    ));
+                }
+                (CastMethod::Flashback | CastMethod::Escape | CastMethod::GraveyardDiscard, Some(origin))
                     if origin != "graveyard" =>
                 {
                     return Err(DomainValidationError::OutOfDomain(

@@ -30,8 +30,10 @@ pub enum RecipientRef {
     DeclaredAttack,
     ContextPlayer,
     OccurrenceController,
+    OccurrenceOwner,
     ContextPlayerOpponents,
     BattlefieldControllers { predicate: ObjectPredicate },
+    UniquePlayerMaximum { metric: super::quantity::PlayerMaximumMetric },
     Opponents,
     AllPlayers,
     AnnouncedPlayerSet { group: u16 },
@@ -40,6 +42,7 @@ pub enum RecipientRef {
     HandOfTarget { slot: u8 },
     SharedTargetSet { group: u16 },
     Battlefield { predicate: ObjectPredicate },
+    CursesAttachedToController,
     BattlefieldRelativePower {
         slot: u8,
         scope: RelativePowerScope,
@@ -89,6 +92,7 @@ impl RecipientRef {
             self,
             Self::AnnouncedTarget { .. }
                 | Self::Battlefield { .. }
+                | Self::CursesAttachedToController
                 | Self::BattlefieldRelativePower { .. }
         )
     }
@@ -131,8 +135,11 @@ impl RecipientRef {
                 | Self::TargetControllers { .. }
                 | Self::HandOfTarget { .. }
                 | Self::SharedTargetSet { .. }
+                | Self::CursesAttachedToController
                 | Self::BattlefieldRelativePower { .. }
                 | Self::ContextPlayer
+                | Self::UniquePlayerMaximum { .. }
+                | Self::OccurrenceOwner
                 | Self::OccurrenceController
                 | Self::ContextPlayerOpponents
                 | Self::BattlefieldControllers { .. }
@@ -168,10 +175,30 @@ pub struct DamageBatch {
 }
 
 impl DamageBatch {
+    pub fn targets_player_and_permanents(&self) -> bool {
+        use super::{CardType, object_predicate::ControllerSeatBinding};
+        use crate::game::state::Zone;
+        let [RecipientRef::AnnouncedTarget { slot: 0 }, RecipientRef::Battlefield { predicate }]
+            = self.recipients.as_slice() else { return false };
+        matches!(self.amount, AmountExpr::Fixed(1..))
+            && matches!(predicate.types_any.as_slice(),
+                [CardType::Creature] | [CardType::Creature, CardType::Planeswalker])
+            && predicate == &(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: predicate.types_any.clone(),
+                controller_seat: Some(ControllerSeatBinding::TargetPlayer),
+                ..ObjectPredicate::default()
+            })
+    }
+
     /// A second explicit group is presently closed when one group contains
     /// players (`Opponents` or `AllPlayers`) and the other contains
     /// battlefield objects, in either order.
     pub fn has_closed_groups(&self) -> bool {
+        if self.recipients.iter().any(|r| r.predicate().is_some_and(|p| p.controller_seat ==
+            Some(super::object_predicate::ControllerSeatBinding::TargetPlayer))) {
+            return self.targets_player_and_permanents();
+        }
         match self.recipients.as_slice() {
             [primary] => primary.is_closed_damage_primary(),
             [primary, secondary] => {
@@ -223,6 +250,7 @@ impl LifeBatch {
                     | RecipientRef::TargetController { .. }
                     | RecipientRef::DeclaredAttack
                     | RecipientRef::ContextPlayer
+                    | RecipientRef::OccurrenceOwner
                     | RecipientRef::OccurrenceController
             ))
             && match &self.gain {
@@ -275,12 +303,22 @@ impl OptionalControlled {
             return false;
         }
         match self.body.as_slice() {
+            [Operation::ApplyDelayedReferredObject {
+                action: super::instruction::DelayedFixedObjectAction::ReturnWhileSourcePresent,
+            }] => true,
             [Operation::SelectFromHand {
                 instruction: HandSelection::Discard { count: 1 },
             }] => true,
             [Operation::SetLifeTotal {
                 recipient: RecipientRef::Controller,
-                value: SetLifeTotalValue::ControlledCreatureTotalToughness,
+                value: SetLifeTotalValue::ControlledCreatureTotalToughness
+                    | SetLifeTotalValue::SourceChargeCounters,
+            }] => true,
+            [Operation::GrantDeclarationRestriction {
+                target: 0,
+                restriction: crate::game::combat::declaration_rules::DeclarationRestriction::SourceBlockPair {
+                    required: true,
+                },
             }] => true,
             [
                 Operation::LifeBatch {
@@ -295,6 +333,19 @@ impl OptionalControlled {
                     count: 3,
                 },
             ] => true,
+            [Operation::AddEventObjectCounters {
+                binding: super::instruction::EventCounterBinding::EntryObject, count: 2,
+                kind: CounterKind::PlusOnePlusOne,
+            }] | [Operation::AddEventObjectCounters {
+                binding: super::instruction::EventCounterBinding::CounterObject, count: 1,
+                kind: CounterKind::PlusOnePlusOne,
+            }] => true,
+            [Operation::PlaceCountersOnSet { predicate, kind: CounterKind::PlusOnePlusOne, count: 1 }] =>
+                predicate.zones == [crate::game::state::Zone::Battlefield]
+                    && predicate.types_all == [super::CardType::Creature]
+                    && predicate.controller == super::ControllerRelation::ContextController
+                    && predicate.subtypes_all.len() == 1 && !predicate.exclude_source
+                    && predicate.validate().is_ok(),
             [
                 Operation::GainControl {
                     target: 0,
@@ -317,7 +368,8 @@ impl OptionalControlled {
         };
         use super::library::{LibraryInstruction, MillPlayer};
         use super::private_selection::{ApnapAction, HandSelection};
-        use super::quantity::BoundAmountRef;
+        use super::quantity::{BoundAmountRef, ObjectRead, PaidObjectCharacteristic};
+        use super::CounterKind;
         use crate::game::state::ExileLinkLifetime;
 
         let valid_linked_exile_setup =
@@ -336,12 +388,14 @@ impl OptionalControlled {
 
         self.has_legacy_closed_body()
             || self.has_controller_trigger_body()
+            || (self.actor == RecipientRef::Controller && matches!(self.body.as_slice(),
+                [Operation::RemoveChosenCounters { target: 0, up_to_three: false }]))
             || matches!(
                 (&self.actor, self.body.as_slice()),
                 (
                     RecipientRef::TargetController { slot: 0 },
                     [Operation::Library {
-                        instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0 }
+                        instruction: LibraryInstruction::SearchTargetControllerBasic { slot: 0, .. }
                     }]
                 )
             )
@@ -355,6 +409,20 @@ impl OptionalControlled {
                     }]
                 ) if *amount > 0
             )
+            || self.actor == RecipientRef::Controller
+                && matches!(
+                    self.body.as_slice(),
+                    [Operation::AddSourceCountersAmount {
+                        kind: CounterKind::PlusOnePlusOne,
+                        amount: AmountExpr::Captured(BoundAmountRef::EventObjectCharacteristic {
+                            characteristic: PaidObjectCharacteristic::Power,
+                            read: ObjectRead::CurrentOrDeparture,
+                        }),
+                    }] | [Operation::AddSourceCountersAmount {
+                        kind: CounterKind::Charge,
+                        amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+                    }]
+                )
             || self.actor == RecipientRef::Controller
                 && matches!(
                     self.body.as_slice(),
@@ -477,6 +545,7 @@ impl OptionalControlled {
             || self.actor == RecipientRef::Controller
                 && match self.body.as_slice() {
                     [Operation::Damage { amount, target: 0 }] => *amount > 0,
+                    [Operation::DamageTo { recipient: RecipientRef::ContextPlayer, amount }] => *amount > 0,
                     [Operation::DamageBatch { batch }] => batch.has_closed_groups(),
                     [Operation::GainLifeAmount {
                         amount,
@@ -539,7 +608,8 @@ impl OptionalControlled {
                         first: RecipientRef::AnnouncedTarget { slot: first },
                         second: RecipientRef::AnnouncedTarget { slot: second },
                     }] => first != second,
-                    [Operation::ExileDeathArrivalsThenReturnTargetToHand { target: 0 }] => true,
+                    [Operation::ExileDeathForReflexive { .. }]
+                    | [Operation::ExileDeathArrivalsThenReturnTargetToHand { target: 0 }] => true,
                     [Operation::DrawFor {
                         amount,
                         recipient: RecipientRef::AnnouncedTarget { slot: 0 },
@@ -1026,6 +1096,27 @@ mod tests {
             }],
         };
         assert!(!opponent_reanimate_targets.has_closed_body());
+    }
+
+    #[test]
+    fn optional_dynamic_source_counter_body_is_typed_and_controller_only() {
+        use crate::game::artifacts::{CounterKind, quantity::BoundAmountRef};
+        let mut optional = OptionalControlled {
+            actor: RecipientRef::Controller,
+            body: vec![Operation::AddSourceCountersAmount {
+                kind: CounterKind::Charge,
+                amount: AmountExpr::Captured(BoundAmountRef::CommittedEventAmount),
+            }],
+        };
+        assert!(optional.has_closed_body());
+        optional.actor = RecipientRef::ContextPlayer;
+        assert!(!optional.has_closed_body());
+        optional.actor = RecipientRef::Controller;
+        optional.body[0] = Operation::AddSourceCountersAmount {
+            kind: CounterKind::Charge,
+            amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+        };
+        assert!(!optional.has_closed_body());
     }
 
     #[test]

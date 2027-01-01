@@ -664,9 +664,12 @@ impl State {
     pub(crate) fn clear_mana_at_boundary(
         &mut self,
         boundary: ManaClearBoundary,
+        retained_colors: impl Fn(SeatId) -> [bool; 6],
     ) -> Result<(), StateError> {
         for player in &mut self.players {
-            clear_mana_lots_at_boundary(&mut player.mana, &mut player.mana_lots, boundary)?;
+            clear_mana_lots_with_rules(
+                &mut player.mana, &mut player.mana_lots, boundary, retained_colors(player.id),
+            )?;
         }
         Ok(())
     }
@@ -860,6 +863,44 @@ fn lot_retained_at(lot: &ManaSourceLot, boundary: ManaClearBoundary) -> bool {
     }
 }
 
+fn clear_mana_lots_with_rules(
+    mana: &mut ManaPool,
+    mana_lots: &mut Vec<ManaSourceLot>,
+    boundary: ManaClearBoundary,
+    keep: [bool; 6],
+) -> Result<(), StateError> {
+    if !keep.iter().any(|&retain| retain) {
+        return clear_mana_lots_at_boundary(mana, mana_lots, boundary);
+    }
+    check_total(*mana, mana_lots.iter())?;
+    let mut retained = [0_u32; 6];
+    for lot in mana_lots.iter_mut() {
+        lot.reversible = None;
+        if lot_retained_at(lot, boundary) {
+            retained = checked_add_mana_pool(
+                retained, lot.bundle, StateError::InvalidSnapshot("retained mana total overflow"),
+            )?;
+        } else {
+            // A static rule can preserve mana past its own retention window.
+            lot.retain_until = None;
+            for (amount, retain) in lot.bundle.iter_mut().zip(keep) {
+                if !retain {
+                    *amount = 0;
+                }
+            }
+        }
+    }
+    mana_lots.retain(|lot| lot.bundle != [0; 6]);
+    // Some ordinary mana carries no attribution. Preserve its actual balance
+    // for retained colors, without adding attributed lots a second time.
+    for (i, retain) in keep.into_iter().enumerate() {
+        if !retain {
+            mana[i] = retained[i];
+        }
+    }
+    Ok(())
+}
+
 fn clear_mana_lots_at_boundary(
     mana: &mut ManaPool,
     mana_lots: &mut Vec<ManaSourceLot>,
@@ -961,6 +1002,29 @@ mod tests {
                 serde_json::from_str(&encoded).expect("deserialize retained lot");
             assert_eq!(decoded, lot);
         }
+    }
+
+    #[test]
+    fn static_retention_preserves_partial_lots_and_expires_with_source() {
+        let mut mana = [2, 1, 0, 5, 0, 1];
+        let mut lots = vec![
+            test_lot(1, [2, 0, 0, 3, 0, 0], None),
+            test_lot(2, [0, 1, 0, 1, 0, 0], Some(ManaRetention::EndOfTurn)),
+        ];
+        let red = [false, false, false, true, false, false];
+        clear_mana_lots_with_rules(&mut mana, &mut lots, ManaClearBoundary::StepEnd, [true; 6]).unwrap();
+        assert_eq!(mana, [2, 1, 0, 5, 0, 1]);
+        clear_mana_lots_with_rules(&mut mana, &mut lots, ManaClearBoundary::EndOfCombat, red).unwrap();
+        assert_eq!(mana, [0, 1, 0, 5, 0, 0]);
+        assert_eq!(lots[0].bundle, [0, 0, 0, 3, 0, 0]);
+        assert_eq!(lots[1].retain_until, Some(ManaRetention::EndOfTurn));
+        clear_mana_lots_with_rules(&mut mana, &mut lots, ManaClearBoundary::Cleanup, red).unwrap();
+        assert_eq!(mana, [0, 0, 0, 5, 0, 0]);
+        assert_eq!(lots[1].bundle, [0, 0, 0, 1, 0, 0]);
+        assert_eq!(lots[1].retain_until, None);
+        clear_mana_lots_with_rules(&mut mana, &mut lots, ManaClearBoundary::StepEnd, [false; 6]).unwrap();
+        assert_eq!(mana, [0; 6]);
+        assert!(lots.is_empty());
     }
 
     #[test]

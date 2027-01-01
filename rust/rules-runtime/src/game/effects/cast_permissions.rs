@@ -1276,6 +1276,27 @@ pub(crate) fn execute_grant_cast_permission(
         return Ok(super::completed(false));
     }
     match grant {
+        CastPermissionGrant::ProhibitOpponentSpellsThisTurn
+        | CastPermissionGrant::ProhibitOpponentNoncreatureSpellsThisTurn
+        | CastPermissionGrant::ProhibitAllNoncreatureSpellsThisTurn => {
+            if state.turn_sequence() == 0 {
+                return Err(super::invalid_state("temporary casting prohibition requires an active turn"));
+            }
+            let everyone = matches!(grant, CastPermissionGrant::ProhibitAllNoncreatureSpellsThisTurn);
+            let any_spell = matches!(grant, CastPermissionGrant::ProhibitOpponentSpellsThisTurn);
+            let players: Vec<_> = state.players().iter()
+                .filter(|p| p.in_game && (everyone || p.id != actor))
+                .map(|p| p.id)
+                .collect();
+            for player in players {
+                if any_spell {
+                    state.engage_spell_cast_lock_this_turn(player);
+                } else {
+                    state.engage_noncreature_cast_lock_this_turn(player);
+                }
+            }
+            Ok(super::completed(true))
+        }
         CastPermissionGrant::TemporaryTiming {
             scope,
             until_controller_next_turn,
@@ -1300,6 +1321,16 @@ pub(crate) fn execute_grant_cast_permission(
                 )
                 .map_err(|error| super::effect_error(entry, error))?;
             Ok(super::completed(true))
+        }
+        CastPermissionGrant::OwnedGraveyardTurnWithExile => {
+            state.grant_graveyard_play_with_exile(actor)
+                .map_err(|error| super::effect_error(entry, error))?;
+            Ok(super::completed(true))
+        }
+        CastPermissionGrant::CurrentOwnedLegendaryGraveyardCards => {
+            let changed = state.grant_current_legendary_graveyard_cards(catalog, actor)
+                .map_err(|error| super::effect_error(entry, error))?;
+            Ok(super::completed(changed))
         }
         CastPermissionGrant::OneOwnedGraveyardCreature => {
             let Some(source) = entry.object.source else {

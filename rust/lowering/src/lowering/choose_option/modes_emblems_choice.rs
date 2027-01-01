@@ -385,6 +385,24 @@ mod tests {
     }
 
     #[test]
+    fn monstrosity_action_keeps_trigger_condition_out_of_the_action() {
+        let record = crate::lowering::input::CardRecord::default();
+        let program = crate::lowering::input::CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut node = as_map(json!({
+            "op":"fixed_self_counter_keyword_action", "action":"monstrosity",
+            "source":"$source", "amount":3
+        }));
+        assert!(matches!(
+            lower_monstrosity(&ctx, &node, &[], &mut Vec::new()).unwrap(),
+            Operation::Monstrosity { amount: 3 }
+        ));
+        assert!(lower_monstrosity(&ctx, &node, &[TargetRequirement::Player], &mut Vec::new()).is_err());
+        node.insert("event_condition".into(), json!({"field":"card","op":"eq","value":"$source.ref"}));
+        assert!(lower_monstrosity(&ctx, &node, &[], &mut Vec::new()).is_err());
+    }
+
+    #[test]
     fn test_monstrosity_fixed_and_dynamic_and_rejects() {
         let fixed = as_map(json!({
             "op": "fixed_self_counter_keyword_action",
