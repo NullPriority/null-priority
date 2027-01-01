@@ -978,14 +978,15 @@ fn timing_permits(
 }
 
 fn battlefield_available(
-    state: &State,
-    catalog: &Catalog,
+    frame: &CharacteristicRead<'_>,
     player: &Player,
     card: &Card,
     spec: &ActivationSpec,
     ability: &crate::game::artifacts::AbilityId,
     context: Option<PriorityContext>,
 ) -> Result<bool, Error> {
+    let state = frame.state();
+    let catalog = frame.catalog();
     let loyalty = is_loyalty_ability(spec);
     let temporary_grant = crate::game::effects::temporary_activation::definition(catalog, ability).is_some();
     if card.zone != Zone::Battlefield
@@ -1016,10 +1017,10 @@ fn battlefield_available(
         return Ok(false);
     }
     if catalog.schema_version() >= 6
-        && !crate::game::layers::activation_available(state, catalog, card.reference(), ability)?
+        && !frame.ability_available(card.reference(), ability)?
     {
         let synthesized = synthesized_intrinsic_mana_ability(
-            &CharacteristicRead::new(state, catalog),
+            frame,
             card,
             ability,
         )?
@@ -1027,7 +1028,7 @@ fn battlefield_available(
         if !synthesized
             && (crate::game::effects::temporary_activation::definition(catalog, ability).is_none()
                 || !crate::game::effects::temporary_activation::active(
-                    &CharacteristicRead::new(state, catalog), card.reference(),
+                    frame, card.reference(),
                 )?.iter().any(|candidate| candidate.id == *ability))
         {
             return Ok(false);
@@ -1035,8 +1036,7 @@ fn battlefield_available(
     }
     if catalog.schema_version() >= 6
         && super::activation_requirements::activation_rule_blocks(
-            state,
-            catalog,
+            frame,
             player.id,
             card.reference(),
             matches!(spec.result, ActivationResult::Mana(_)),
@@ -1151,7 +1151,7 @@ fn battlefield_available(
         }
     }
     if (spec.cost.tap_source || spec.cost.untap_source)
-        && crate::game::layers::current_characteristics(state, catalog, card.reference())?
+        && frame.target_facts(card.reference())?
             .is_some_and(|facts| facts.has_type(CardType::Creature))
     {
         let creature = effective_creature(state, catalog, card.reference())?.ok_or_else(|| {
@@ -1180,6 +1180,21 @@ pub(super) fn available(
     ability: &crate::game::artifacts::AbilityId,
     context: Option<PriorityContext>,
 ) -> Result<bool, Error> {
+    available_in(&CharacteristicRead::new(state, catalog), player, card, spec, ability, context)
+}
+
+/// Offer generation and funding may ask about the same source. The read
+/// holds only immutable characteristics, never a permission or payment.
+pub(super) fn available_in(
+    frame: &CharacteristicRead<'_>,
+    player: &Player,
+    card: &Card,
+    spec: &ActivationSpec,
+    ability: &crate::game::artifacts::AbilityId,
+    context: Option<PriorityContext>,
+) -> Result<bool, Error> {
+    let state = frame.state();
+    let catalog = frame.catalog();
     if !matches!(spec.access, ActivationAccess::BattlefieldController | ActivationAccess::BattlefieldAnyPlayer) {
         if !timing_permits(state, catalog, player.id, spec, false, context)? {
             return Ok(false);
@@ -1280,7 +1295,7 @@ pub(super) fn available(
         }
         return Ok(other_zone_available(player, card, spec.access));
     }
-    battlefield_available(state, catalog, player, card, spec, ability, context)
+    battlefield_available(frame, player, card, spec, ability, context)
 }
 
 /// Two integer lanes describe every split without enumerating O(X²) bundles.
@@ -2518,9 +2533,8 @@ pub(super) fn offer_choices(
     let AbilityKind::Activated { activation: spec } = &ability.kind else {
         return Ok(None);
     };
-    if !available(
-        state,
-        catalog,
+    if !available_in(
+        frame,
         player,
         card,
         spec,

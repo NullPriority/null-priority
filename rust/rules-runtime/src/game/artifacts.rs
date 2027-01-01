@@ -1087,7 +1087,7 @@ pub struct Catalog {
     pub(crate) tracks_permanent_activations: bool,
     pub(crate) tracks_expend: bool,
     pub(crate) tracks_player_speed: bool,
-    has_form_sources: bool,
+    form_sources: std::collections::BTreeSet<String>,
 }
 
 pub(crate) mod reanimation_departure;
@@ -1100,8 +1100,8 @@ type EffectIndex = BTreeMap<
 // This is an exclusion test only. A qualifying source anywhere in the
 // catalog still requires the full battlefield walk and per-object predicates.
 // Check the final catalog including materialized derivative tokens.
-fn has_form_sources(cards: &[CardDefinition]) -> bool {
-    cards.iter().flat_map(|card| card.all_face_abilities()).any(|ability| {
+fn form_sources(cards: &[CardDefinition]) -> std::collections::BTreeSet<String> {
+    cards.iter().filter(|card| card.all_face_abilities().any(|ability| {
         match &ability.kind {
             AbilityKind::ControlledEnchantmentAnimation => true,
             AbilityKind::QualifiedContinuous { modifier } => !modifier.form_changes.is_empty(),
@@ -1110,7 +1110,7 @@ fn has_form_sources(cards: &[CardDefinition]) -> bool {
             }
             _ => false,
         }
-    })
+    })).map(|card| card.id.clone()).collect()
 }
 
 impl Catalog {
@@ -1277,7 +1277,7 @@ impl Catalog {
             tracks_permanent_activations: tracks_permanent_activations(&pack.cards),
             tracks_expend: tracks_expend(&pack.cards),
             tracks_player_speed: tracks_player_speed(&pack.cards),
-            has_form_sources: has_form_sources(&pack.cards),
+            form_sources: form_sources(&pack.cards),
             cards: pack.cards,
             pack_len,
             card_index,
@@ -1490,7 +1490,13 @@ impl Catalog {
     }
 
     pub(crate) fn has_form_sources(&self) -> bool {
-        self.has_form_sources
+        !self.form_sources.is_empty()
+    }
+
+    /// Negative prefilter only. Activation, controller, current face and
+    /// recipient matching are still evaluated on the live battlefield.
+    pub(crate) fn may_supply_global_form(&self, definition: &str) -> bool {
+        self.form_sources.contains(definition)
     }
 
     pub fn validate_deck(&self, commanders: &[CardId], library: &[CardId]) -> Result<(), Error> {
@@ -1984,7 +1990,7 @@ fn prepare_synthetic_catalog(
         tracks_permanent_activations: tracks_permanent_activations(&cards),
             tracks_expend: tracks_expend(&cards),
         tracks_player_speed: tracks_player_speed(&cards),
-        has_form_sources: has_form_sources(&cards),
+        form_sources: form_sources(&cards),
         cards,
         pack_len,
         card_index,
