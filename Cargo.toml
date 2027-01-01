@@ -3,6 +3,8 @@ resolver = "3"
 members = [
     "rust/rules-runtime",
     "rust/lowering",
+    "rust/ai",
+    "rust/sim",
     "rust/python",
     "rust/browser-runtime",
     "rust/game-api",

@@ -27,7 +27,10 @@ pub(super) fn is_grouped_or_modal_target_slot(slot: &ChoiceSlot) -> bool {
     {
         return true;
     }
-    if let Some((mode, rest)) = slot.id.strip_prefix("mode_").and_then(|s| s.split_once('_'))
+    if let Some((mode, rest)) = slot
+        .id
+        .strip_prefix("mode_")
+        .and_then(|s| s.split_once('_'))
         && let Ok(parsed) = mode.parse::<u16>()
         && mode == parsed.to_string()
     {
@@ -73,39 +76,81 @@ pub(super) fn targets(
     tactical: bool,
     extended: bool,
     factorized: bool,
+    version: super::PolicyVersion,
+    slot_index: usize,
+    mut details: Option<&mut Vec<super::DecisionDetail>>,
 ) -> Option<Vec<ChoiceValue>> {
     let index = target_index(&slot.id)?;
     if tactical {
         let mandatory = matches!(offer.action, Action::ChooseTriggerTargets { .. });
+        let plan = (version.level() >= 8)
+            .then(|| super::strategy::plan(view, seat, offer, version))
+            .flatten();
         let mut candidates: Vec<_> = slot
             .options
             .iter()
-            .filter_map(|value| {
+            .enumerate()
+            .filter_map(|(candidate, value)| {
                 let ChoiceValue::Target { target } = value else {
                     return None;
                 };
-                let score = priority::target_score(view, seat, offer, index, *target, true)
-                    .or_else(|| {
-                        extended
-                            .then(|| {
-                                priority::extended_target_score(
-                                    view, seat, offer, index, *target, factorized,
-                                )
-                            })
-                            .flatten()
-                    })
-                    .or_else(|| (mandatory && slot.min > 0).then_some(i32::MIN))?;
-                Some((score, *target, value))
+                let (score, reason) = if let Some(plan) = &plan {
+                    plan.evaluate(*target)?
+                } else {
+                    let score = priority::target_score(view, seat, offer, index, *target, true)
+                        .or_else(|| {
+                            extended
+                                .then(|| {
+                                    priority::extended_target_score(
+                                        view, seat, offer, index, *target, factorized,
+                                    )
+                                })
+                                .flatten()
+                        })
+                        .or_else(|| (mandatory && slot.min > 0).then_some(i32::MIN))?;
+                    (
+                        score,
+                        if score == i32::MIN {
+                            "required_target_fallback"
+                        } else {
+                            "tactical_target"
+                        },
+                    )
+                };
+                if let Some(log) = details.as_deref_mut() {
+                    log.push(
+                        super::DecisionDetail::new(
+                            "target",
+                            candidate,
+                            i64::from(score),
+                            false,
+                            reason,
+                        )
+                        .in_slot(slot_index),
+                    );
+                }
+                Some((score, *target, value, candidate))
             })
             .collect();
-        candidates.sort_by_key(|(score, _, _)| std::cmp::Reverse(*score));
+        candidates.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
         let mut distinct = BTreeSet::new();
         let count = usize::from(slot.min.max(1).min(slot.max));
         let selected: Vec<_> = candidates
             .into_iter()
-            .filter(|(_, target, _)| distinct.insert(*target))
+            .filter(|(_, target, ..)| distinct.insert(*target))
             .take(count)
-            .map(|(_, _, value)| value.clone())
+            .map(|(_, _, value, candidate)| {
+                if let Some(log) = details.as_deref_mut()
+                    && let Some(row) = log.iter_mut().rev().find(|r| {
+                        r.slot == Some(slot_index)
+                            && r.candidate == candidate
+                            && r.stage == "target"
+                    })
+                {
+                    row.selected = true;
+                }
+                value.clone()
+            })
             .collect();
         return (selected.len() >= usize::from(slot.min)).then_some(selected);
     }

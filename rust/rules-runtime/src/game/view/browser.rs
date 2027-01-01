@@ -933,6 +933,7 @@ mod tests {
             current_characteristics: true,
             counters: BTreeMap::new(),
             marked_damage: 0,
+            controlled_since_turn_start: false,
         };
         let rendered = project_card(&observation, &disguise);
         assert_eq!(rendered["fd"], json!(1));

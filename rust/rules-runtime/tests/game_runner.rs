@@ -3371,6 +3371,318 @@ mod b03_runtime_integration {
         );
     }
 
+    /// Two equal land offers, then an affordable spell whose mode needs a quote.
+    /// The only variable between the privacy twins is an opposing hand identity.
+    fn scoring_position(hidden: &str) -> Game {
+        use _np_rules_native::game::artifacts::{ModeDefinition, ModeId};
+        const CHARM: &str = "30000000-0000-4000-8000-000000000025";
+        let (mut charm, _) = token_cleanup_spell(CHARM, "Choice", TokenCleanup::SacrificeAtEndStep);
+        let spell = &mut charm.abilities[0];
+        spell.instructions.clear();
+        spell.mode_count = Some(1);
+        spell.modes = [
+            Operation::Draw { amount: 1 },
+            Operation::GainLife { amount: 3 },
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, op)| ModeDefinition {
+            distinct_this_turn: false,
+            id: ModeId(i as u16),
+            targets: vec![],
+            target_groups: vec![],
+            instructions: vec![op],
+        })
+        .collect();
+        let catalog = build_v6_catalog(
+            &[
+                basic_land(PLAINS_ID, "Plains", "plains", ManaColor::White),
+                basic_land(ISLAND_ID, "Island", "island", ManaColor::Blue),
+                basic_land(FOREST_ID, "Forest", "forest", ManaColor::Green),
+                charm,
+            ],
+            &[],
+        );
+        let [a, b] = [SeatId(0), SeatId(1)];
+        scoring_game(
+            catalog,
+            vec![
+                fixture_card(PLAINS_ID, a, Zone::Hand),
+                fixture_card(PLAINS_ID, a, Zone::Hand),
+                fixture_card(CHARM, a, Zone::Hand),
+                fixture_card(PLAINS_ID, a, Zone::Library),
+                fixture_card(PLAINS_ID, a, Zone::Library),
+                fixture_card(hidden, b, Zone::Hand),
+                fixture_card(ISLAND_ID, b, Zone::Library),
+            ],
+        )
+    }
+
+    fn scoring_game(catalog: Arc<Catalog>, cards: Vec<FixtureCard>) -> Game {
+        Game::from_checked_fixture(
+            catalog,
+            Fixture {
+                game_id: "decision-scoring".into(),
+                seed: 17,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .to_vec(),
+                cards,
+            },
+        )
+        .expect("admit scoring position")
+    }
+
+    #[test]
+    fn preview_is_private_and_leaves_memory_unchanged_through_quoted_choices() {
+        let seat = SeatId(0);
+        let mut game = scoring_position(ISLAND_ID);
+        let mut pilot = Policy::with_version(seat, 17, PolicyVersion::V7);
+        let alternate = PolicyVersion::V8;
+        let mut candidate = pilot.fork_for_comparison(alternate).unwrap();
+        candidate.enable_decision_trace();
+        let mut other = scoring_position(ISLAND_ID);
+        for _ in 0..2 {
+            let before = game.snapshot();
+            let memory = serde_json::to_value(pilot.checkpoint(0)).unwrap();
+            assert!(game.preview_ranker(SeatId(1), &pilot, alternate).is_err());
+            let forecast = game.preview_ranker(seat, &pilot, alternate).unwrap().unwrap();
+            let again = game.preview_ranker(seat, &pilot, alternate).unwrap().unwrap();
+            assert_eq!(forecast, again);
+            assert_eq!(game.snapshot(), before);
+            assert_eq!(serde_json::to_value(pilot.checkpoint(0)).unwrap(), memory);
+            assert!(pilot.take_decision_trace().is_none());
+            let (actual, _, issued) = other.submit_pilot_recorded(seat, &mut candidate).unwrap().unwrap();
+            assert_eq!(forecast.0, actual);
+            assert_eq!(forecast.1, issued);
+            assert_eq!(forecast.2, candidate.take_decision_trace().unwrap());
+            let (accepted, _) = game.submit_pilot_with_command(seat, &mut pilot).unwrap().unwrap();
+            assert_eq!(accepted, actual);
+            assert_eq!(game.snapshot(), other.snapshot());
+        }
+    }
+
+    #[test]
+    fn policy_trace_preserves_issued_order_ties_quotes_and_strategy_memory() {
+        use _np_rules_native::game::policy::ExpectedPolicy;
+        for preset in [PolicyVersion::V6, PolicyVersion::V7] {
+            let a = SeatId(0);
+            let (mut plain, mut traced) =
+                (scoring_position(ISLAND_ID), scoring_position(ISLAND_ID));
+            let mut control = Policy::with_version(a, 17, preset);
+            let mut pilot = Policy::with_version(a, 17, preset);
+            pilot.enable_decision_trace();
+            for play_land in [true, false] {
+                let view = pending(&traced);
+                let decision = view.decision.unwrap();
+                let (expected, expected_events) = plain
+                    .submit_pilot_with_command(a, &mut control)
+                    .unwrap()
+                    .unwrap();
+                let (actual, actual_events) = traced
+                    .submit_pilot_with_command(a, &mut pilot)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(expected, actual);
+                assert_eq!(
+                    serde_json::to_value(expected_events).unwrap(),
+                    serde_json::to_value(actual_events).unwrap()
+                );
+                assert_eq!(plain.snapshot(), traced.snapshot());
+                assert_eq!(
+                    serde_json::to_value(control.checkpoint(1)).unwrap(),
+                    serde_json::to_value(pilot.checkpoint(1)).unwrap()
+                );
+                assert!(control.take_decision_trace().is_none());
+                let mut reopened = Policy::restore(
+                    pilot.checkpoint(1),
+                    ExpectedPolicy {
+                        seat: a,
+                        preset,
+                        config_epoch: 1,
+                    },
+                    view.turn.number,
+                )
+                .unwrap();
+                assert!(reopened.take_decision_trace().is_none());
+
+                let trace = pilot
+                    .take_decision_trace()
+                    .expect("accepted command has a trace");
+                assert_eq!(trace.version, 1);
+                assert!(pilot.take_decision_trace().is_none());
+                assert_eq!(trace.offers.len(), decision.offers.len());
+                assert_eq!(
+                    trace
+                        .offers
+                        .iter()
+                        .filter(|row| row.status == "chosen")
+                        .count(),
+                    1
+                );
+                assert_eq!(decision.offers[trace.chosen_index].id, actual.offer_id);
+                assert_eq!(trace.offers[trace.chosen_index].status, "chosen");
+                for (i, row) in trace.offers.iter().enumerate() {
+                    assert_eq!(row.index, i);
+                    assert!(!row.reason.is_empty());
+                    assert_eq!(row.rank.is_none(), row.status == "excluded");
+                    assert_eq!(row.score.is_none(), row.status == "excluded");
+                    if matches!(decision.offers[i].action, Action::Pass) {
+                        assert_eq!(row.score, Some(0));
+                        assert_eq!(row.status, "untried");
+                    }
+                }
+                if play_land {
+                    let lands: Vec<_> = decision
+                        .offers
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, o)| matches!(o.action, Action::PlayLand { .. }))
+                        .map(|(idx, _)| &trace.offers[idx])
+                        .collect();
+                    assert_eq!(lands.len(), 2);
+                    assert_eq!(lands[0].index, trace.chosen_index);
+                    assert_eq!(lands[0].score, Some(90));
+                    assert_eq!(lands[0].score, lands[1].score);
+                    assert_eq!(lands[0].tie_break, lands[1].tie_break);
+                    assert_eq!((lands[0].rank, lands[1].rank), (Some(0), Some(1)));
+                    assert_eq!(trace.quote_calls, 0);
+                } else {
+                    assert!(matches!(
+                        decision.offers[trace.chosen_index].action,
+                        Action::Cast { .. }
+                    ));
+                    assert!(actual.selection.choices.iter().any(|c| c.slot == "mode"
+                        && c.values
+                            == [ChoiceValue::Option {
+                                id: "mode_0".into()
+                            }]));
+                    assert!(trace.quote_calls > 0);
+                    assert_eq!(
+                        trace.quote_calls,
+                        control.decision_counts().unwrap().quote_calls
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn policy_trace_distinguishes_activation_memory_from_legality_after_restore() {
+        use _np_rules_native::game::policy::ExpectedPolicy;
+        let a = SeatId(0);
+        let plains = basic_land(PLAINS_ID, "Plains", "plains", ManaColor::White);
+        let mut reader = creature_def(TROOP_A_ID, "Reader", ManaColor::White, 1, 1, 1);
+        let mut draw = plains.abilities[0].clone();
+        draw.id = format!("{TROOP_A_ID}:draw");
+        let AbilityKind::Activated { activation } = &mut draw.kind else {
+            unreachable!()
+        };
+        activation.cost.tap_source = false;
+        activation.cost.life_payment = 1;
+        activation.result = ActivationResult::Stack;
+        draw.instructions = vec![Operation::Draw { amount: 1 }];
+        reader.abilities.push(draw);
+        let catalog = build_v6_catalog(&[plains, reader], &[]);
+        let mut cards = vec![fixture_card(TROOP_A_ID, a, Zone::Battlefield)];
+        cards.extend((0..4).map(|_| fixture_card(PLAINS_ID, a, Zone::Library)));
+        let mut game = scoring_game(catalog, cards);
+        let mut pilot = Policy::with_version(a, 17, PolicyVersion::V7);
+        pilot.enable_decision_trace();
+        game.submit_pilot(a, &mut pilot).unwrap().unwrap();
+        let trace = pilot.take_decision_trace().unwrap();
+        assert_eq!(
+            trace.offers[trace.chosen_index].reason,
+            "activate_draw_low_hand"
+        );
+        assert_eq!(pending(&game).player(a).unwrap().life, 39);
+
+        let (after, _) = pass_until(&mut game, 5, |view| view.stack.is_empty());
+        assert_eq!(after.player(a).unwrap().hand_count, 1);
+        let offered = after
+            .decision
+            .as_ref()
+            .unwrap()
+            .offers
+            .iter()
+            .position(|o| matches!(o.action, Action::Activate { .. }))
+            .expect("a second payment is legal");
+        let mut reopened = Policy::restore(
+            pilot.checkpoint(1),
+            ExpectedPolicy {
+                seat: a,
+                preset: PolicyVersion::V7,
+                config_epoch: 1,
+            },
+            after.turn.number,
+        )
+        .unwrap();
+        reopened.enable_decision_trace();
+        game.submit_pilot(a, &mut reopened).unwrap().unwrap();
+        let second = reopened.take_decision_trace().unwrap();
+        let excluded = &second.offers[offered];
+        assert_eq!(excluded.status, "excluded");
+        assert_eq!(excluded.reason, "already_activated");
+        assert!(excluded.score.is_none() && excluded.rank.is_none());
+        assert_eq!(pending(&game).player(a).unwrap().life, 39);
+    }
+
+    #[test]
+    fn policy_trace_is_invariant_to_an_opponents_hidden_card() {
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let run = |hidden| {
+            let mut game = scoring_position(hidden);
+            let private = game.observe(Viewer::Seat(b)).unwrap();
+            assert_eq!(
+                private.player(b).unwrap().hand[0].definition.as_deref(),
+                Some(hidden)
+            );
+            let mut pilot = Policy::with_version(a, 17, PolicyVersion::V7);
+            pilot.enable_decision_trace();
+            (0..2)
+                .map(|_| {
+                    let (cmd, _) = game
+                        .submit_pilot_with_command(a, &mut pilot)
+                        .unwrap()
+                        .unwrap();
+                    let trace = serde_json::to_value(pilot.take_decision_trace().unwrap()).unwrap();
+                    (cmd, trace)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(run(ISLAND_ID), run(FOREST_ID));
+    }
+
+    #[test]
+    fn policy_trace_clears_unconsumed_pick_on_unauthorized_attempts() {
+        use _np_rules_native::game::{policy::PilotError, wire::ErrorCode};
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let mut game = scoring_position(ISLAND_ID);
+        let mut pilot = Policy::with_version(a, 17, PolicyVersion::V7);
+        pilot.enable_decision_trace();
+        game.submit_pilot_with_command(a, &mut pilot)
+            .unwrap()
+            .unwrap();
+        let before = game.snapshot();
+        let memory = serde_json::to_value(pilot.checkpoint(1)).unwrap();
+        assert!(matches!(
+            game.submit_pilot_with_command(b, &mut pilot),
+            Err(PilotError::Authority(e)) if e.code == ErrorCode::ForeignPilot
+        ));
+        assert!(pilot.take_decision_trace().is_none());
+        assert_eq!(game.snapshot(), before);
+        assert_eq!(serde_json::to_value(pilot.checkpoint(1)).unwrap(), memory);
+        game.submit_pilot(a, &mut pilot).unwrap().unwrap();
+        let spectator = game.observe(Viewer::Spectator).unwrap();
+        assert!(pilot.choose(&spectator).is_err());
+        assert!(pilot.take_decision_trace().is_none());
+    }
+
     #[test]
     fn timing_phase_separation_preserves_startup_policy_recording_and_execution() {
         let run_phases = || {

@@ -94,6 +94,8 @@ impl Policy {
         }
         Ok(Self {
             seat: checkpoint.seat,
+            trace_enabled: false,
+            last_trace: None,
             version: checkpoint.preset,
             tie_state: checkpoint.tie_state,
             mulligans: checkpoint.mulligans,
@@ -109,7 +111,7 @@ impl Policy {
 
 impl PolicyCheckpoint {
     fn valid_memory(&self) -> bool {
-        if self.mulligans > 1
+        if self.mulligans > 1 + u8::from(self.preset.uses_curve())
             || self.activations.len() > MAX_OPTIONAL_ACTIVATIONS_PER_TURN
             || (!self.activations.is_empty()
                 && matches!(self.preset, PolicyVersion::V1 | PolicyVersion::V1_1))
@@ -156,6 +158,45 @@ mod tests {
             },
             ability: "fixture:ability".into(),
             produces_mana: true,
+        }
+    }
+
+    #[test]
+    fn paid_redraw_memory_is_limited_to_the_curve_preset() {
+        for preset in [
+            PolicyVersion::V13,
+            PolicyVersion::V14,
+            PolicyVersion::V15,
+            PolicyVersion::V16,
+            PolicyVersion::V17,
+            PolicyVersion::V18,
+            PolicyVersion::V19,
+            PolicyVersion::V20,
+            PolicyVersion::V21,
+            PolicyVersion::V22,
+        ] {
+            let mut pilot = Policy::with_version(CONFIG.seat, 17, preset);
+            for redraws in 0..=3 {
+                pilot.mulligans = redraws;
+                let checkpoint = pilot.checkpoint(CONFIG.config_epoch);
+                let expected = ExpectedPolicy { preset, ..CONFIG };
+                let restored = Policy::restore(checkpoint, expected, 0);
+                assert_eq!(
+                    restored.is_ok(),
+                    redraws <= 1
+                        || (matches!(
+                            preset,
+                            PolicyVersion::V15
+                                | PolicyVersion::V16
+                                | PolicyVersion::V17
+                                | PolicyVersion::V18
+                                | PolicyVersion::V19
+                                | PolicyVersion::V20
+                                | PolicyVersion::V21
+                                | PolicyVersion::V22
+                        ) && redraws == 2)
+                );
+            }
         }
     }
 

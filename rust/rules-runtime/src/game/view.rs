@@ -2,6 +2,10 @@
 
 pub mod browser;
 mod decision;
+pub(crate) mod colors;
+pub(crate) mod commander;
+pub(crate) mod initiative;
+pub(crate) mod opening;
 pub mod events;
 mod forms;
 mod library;
@@ -108,6 +112,15 @@ pub struct Observation {
     pub(crate) miracle_reveal_source: Option<ObjectRef>,
     offer_effects: BTreeMap<OfferId, Arc<[Operation]>>,
     offer_advice: BTreeMap<OfferId, ActionAdvice>,
+    pub(crate) commander_remaining: BTreeMap<(ObjectRef, SeatId),u32>,
+    pub(crate) missing_opening_color: bool,
+    pub(crate) funding_lands: Vec<OfferId>,
+    pub(crate) high_mana_demand: Option<u32>,
+    pub(crate) opening_plan: Option<opening::OpeningPlan>,
+    pub(crate) damage_plan: bool,
+    pub(crate) damage_estimates: BTreeMap<OfferId,u32>,
+    pub(crate) initiative: BTreeMap<OfferId, initiative::Initiative>,
+    pub(crate) attack_estimates: BTreeMap<ObjectRef, (i64, i64)>,
     equipment_advice: BTreeMap<OfferId, EquipmentAdvice>,
     stack_target_advice: Vec<StackTargetAdvice>,
     conditional_advice: BTreeMap<(OfferId, usize, Target), bool>,
@@ -218,7 +231,8 @@ pub struct CardView {
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: Vec<Keyword>,
-    pub(crate) attached_to: Option<ObjectRef>,
+    /// Visible attachment recipient in this observation, if any.
+    pub attached_to: Option<ObjectRef>,
     pub(crate) paired_with: Option<ObjectRef>,
     pub(crate) encoded_on: Option<ObjectRef>,
     pub(crate) battle_protector: Option<SeatId>,
@@ -236,7 +250,10 @@ pub struct CardView {
     pub protection: Vec<ProtectionQuality>,
     current_characteristics: bool,
     pub(crate) counters: BTreeMap<String, u32>,
-    pub(crate) marked_damage: u32,
+    /// Visible damage marked on the observed permanent.
+    pub marked_damage: u32,
+    /// Public control history, without haste or attack restrictions applied.
+    pub controlled_since_turn_start: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -536,6 +553,15 @@ pub fn observe(
         miracle_reveal_source: viewer_seat.and_then(|seat| scheduler::miracle_reveal_source(state, seat)),
         offer_effects: BTreeMap::new(),
         offer_advice: BTreeMap::new(),
+        commander_remaining: BTreeMap::new(),
+        missing_opening_color: false,
+        funding_lands: Vec::new(),
+        high_mana_demand: None,
+        opening_plan: None,
+        damage_plan: false,
+        damage_estimates: BTreeMap::new(),
+        initiative: BTreeMap::new(),
+        attack_estimates: BTreeMap::new(),
         equipment_advice: BTreeMap::new(),
         stack_target_advice: Vec::new(),
         conditional_advice: BTreeMap::new(),
@@ -1113,6 +1139,52 @@ pub(crate) fn populate_continuation_advice(
     observation.group_modifiers = modifiers;
 }
 
+/// Advisory bonus for fixed damage from a visible spell to an opponent or
+/// their permanent. Use only the supported closed, controller-relative
+/// single-color replacement. Prevention and final replacement order remain
+/// with the engine. No inferred opponent spells or private library reads.
+pub(crate) fn populate_damage_estimates(
+    catalog: &Catalog, state: &State, observation: &mut Observation,
+) -> Result<(), Error> {
+    let Some(decision) = observation.decision.as_ref() else { return Ok(()) };
+    if observation.viewer != Viewer::Seat(decision.actor) || decision.kind != DecisionKind::Priority {
+        return Ok(());
+    }
+    let casts: Vec<_> = decision.offers.iter().filter_map(|offer| {
+        let Action::Cast { source, .. } = &offer.action else {return None};
+        if !matches!(observation.offer_effects(offer.id), Some([Operation::Damage { .. }])) {
+            return None;
+        }
+        let card = observation.visible_card(*source)?;
+        if card.face_down {return None;}
+        let definition = catalog.card(card.definition.as_ref()?)?;
+        Some((offer.id, &definition.colors))
+    }).collect();
+    if casts.is_empty() {return Ok(());}
+    let Some(actor) = observation.player(decision.actor) else {return Ok(())};
+    let read = CharacteristicRead::new(state, catalog);
+    let mut estimates = BTreeMap::new();
+    for permanent in &actor.battlefield {
+        if permanent.face_down || permanent.phased_out || permanent.controller != decision.actor {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&read, permanent.reference)? else { continue };
+        for ability in active.programs {
+            if let AbilityKind::DamageRule { rule } = &ability.kind
+                && let Some((color,amount)) = rule.closed_addition() {
+                for (id,colors) in &casts {
+                    if colors.contains(&color) {
+                        let entry = estimates.entry(*id).or_insert(0u32);
+                        *entry = entry.saturating_add(amount);
+                    }
+                }
+            }
+        }
+    }
+    observation.damage_estimates = estimates;
+    Ok(())
+}
+
 fn simple_equipment_advice(
     catalog: &Catalog,
     state: &State,
@@ -1355,6 +1427,8 @@ fn card_view(
         } else {
             BTreeMap::new()
         },
+        controlled_since_turn_start: card.zone == Zone::Battlefield
+            && characteristics.state().controlled_since_own_turn_start(card).unwrap_or(false),
         marked_damage: if visible || card.zone == Zone::Battlefield {
             card.marked_damage
         } else {

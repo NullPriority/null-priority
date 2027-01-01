@@ -4,6 +4,8 @@
   "tiers": {
     "np-rules-native": 0,
     "xtask": 0,
+    "np-ai": 1,
+    "np-sim": 3,
     "np-lowering": 1,
     "null-priority-game-api": 1,
     "np-browser-rules": 1,
@@ -14,6 +16,8 @@
   "allowed_edges": {
     "np-rules-native": [],
     "xtask": [],
+    "np-ai": ["np-rules-native"],
+    "np-sim": ["np-ai", "np-rules-native"],
     "np-lowering": [
       "np-rules-native"
     ],

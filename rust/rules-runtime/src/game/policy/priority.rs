@@ -7,28 +7,134 @@ use super::super::state::SeatId;
 use super::super::view::{CardView, Observation};
 use super::super::wire::{Action, ChoiceValue, ManaModeId, Offer, Target};
 use super::{choices, interaction};
+use serde::Serialize;
+
+/// The actual terms used to rank an offer. The benefit is the estimate from the
+/// indicated strategy before choice penalties. All values come from the
+/// acting seat's observation and describe the ranking before resolution.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+pub(super) struct PriorityScore {
+    pub(super) total: i32,
+    pub(super) reason: &'static str,
+    base: i32,
+    benefit: i32,
+    mana_penalty: i32,
+    objects_penalty: i32,
+    source_penalty: i32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Penalties {
+    mana: i32,
+    objects: i32,
+    source: i32,
+}
+
+impl Penalties {
+    fn score(self, reason: &'static str, base: i32, benefit: i32) -> PriorityScore {
+        let price = self
+            .mana
+            .saturating_add(self.objects)
+            .saturating_add(self.source);
+        PriorityScore {
+            total: base + benefit - price,
+            reason,
+            base,
+            benefit,
+            mana_penalty: self.mana,
+            objects_penalty: self.objects,
+            source_penalty: self.source,
+        }
+    }
+}
+
+pub(super) fn strategic_price(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+    reason: &'static str,
+    benefit: i32,
+) -> PriorityScore {
+    choice_penalty(view, seat, offer, true).score(reason, 0, benefit)
+}
+
+/// A spell which improves future actions is most valuable before paying for
+/// those actions. Only refine already-valued development on an empty stack.
+pub(super) fn development(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+    base: Option<PriorityScore>,
+    tempo: bool,
+) -> Option<PriorityScore> {
+    let base = base?;
+    if base.reason != "cast_card_value" || !view.stack.is_empty() || view.turn.active != seat {
+        return Some(base);
+    }
+    let Some(hint) = view.initiative.get(&offer.id) else {
+        return Some(base);
+    };
+    let me = view.player(seat)?;
+    let lands = me
+        .battlefield
+        .iter()
+        .filter(|c| c.card_types.contains(&CardType::Land))
+        .count();
+    // A discount on a future turn cannot rescue the current board. For
+    // the tempo pilot force early ramp only for a positive immediate return.
+    let accelerates = hint.accelerant && (!tempo || hint.immediate_mana > base.mana_penalty as u32);
+    let payoff = hint.recurring && (!tempo || hint.payoff_ready);
+    let (tag, weight) = if accelerates && lands <= 4 && me.hand_count > 1 {
+        ("early_acceleration", 82)
+    } else if payoff && me.hand_count > 0 && me.library_count > 3 {
+        ("establish_cast_or_attack_payoff", 80)
+    } else if hint.amplifier {
+        ("establish_damage_bonus", 79)
+    } else if !tempo && hint.haste && view.turn.step == Step::PrecombatMain {
+        ("immediate_body", 72 + base.benefit.clamp(0, 10))
+    } else if hint.bodies >= 2
+        && (!tempo
+            || me
+                .battlefield
+                .iter()
+                .filter(|card| card.card_types.contains(&CardType::Creature))
+                .count()
+                < 2)
+    {
+        (
+            "develop_multiple_bodies",
+            61 + 3 * hint.bodies.min(5) as i32,
+        )
+    } else {
+        return Some(base);
+    };
+    if weight <= base.base.saturating_add(base.benefit) {
+        return Some(base);
+    }
+    Some(strategic_price(view, seat, offer, tag, weight))
+}
 
 pub(super) fn cast_score(
     view: &Observation,
     seat: SeatId,
     offer: &Offer,
     tactical: bool,
-) -> Option<i32> {
+) -> Option<PriorityScore> {
     let Action::Cast { source, .. } = offer.action else {
         return None;
     };
     let price = choice_penalty(view, seat, offer, tactical);
     if let Some(score) = offered_target_value(view, seat, offer, tactical).ok()? {
-        return Some(score - price);
+        return Some(price.score("cast_target_value", 0, score));
     }
     if tactical && interaction::unvalued_group_modifier(view, offer) {
         return None;
     }
     if !view.stack.is_empty() {
-        return Some(-10);
+        return Some(Penalties::default().score("cast_nonempty_stack", -10, 0));
     }
     let value = view.visible_card(source).map_or(0, card_value);
-    Some(60 + value - price)
+    Some(price.score("cast_card_value", 60, value))
 }
 
 pub(super) fn extended_cast_score(
@@ -36,7 +142,7 @@ pub(super) fn extended_cast_score(
     seat: SeatId,
     offer: &Offer,
     factorized: bool,
-) -> Option<i32> {
+) -> Option<PriorityScore> {
     extended_grant_value(view, seat, offer, factorized)
         .or_else(|| contextual_cast_score(view, seat, offer))
         .or_else(|| {
@@ -79,7 +185,7 @@ pub(super) fn extended_grant_value(
     seat: SeatId,
     offer: &Offer,
     factorized: bool,
-) -> Option<i32> {
+) -> Option<PriorityScore> {
     let ordered = view.offer_effects(offer.id)?;
     if !ordered.iter().any(|effect| {
         matches!(
@@ -90,7 +196,10 @@ pub(super) fn extended_grant_value(
                 | Operation::TapTarget { .. }
                 | Operation::Regenerate { .. }
                 | Operation::CreateTokenCopy { .. }
-                | Operation::Transform { target: Some(_), .. }
+                | Operation::Transform {
+                    target: Some(_),
+                    ..
+                }
                 | Operation::GrantDeclarationRestriction { .. }
                 | Operation::LifeBatch { .. }
                 | Operation::ChooseCardsApnap { .. }
@@ -116,7 +225,7 @@ pub(super) fn extended_grant_value(
             _ => None,
         })
         .max()?;
-    Some(value - choice_penalty(view, seat, offer, true))
+    Some(choice_penalty(view, seat, offer, true).score("extended_target_value", 0, value))
 }
 
 pub(super) fn extended_target_score(
@@ -267,7 +376,9 @@ pub(super) fn score_extended_effect(
             let card = friendly_object(view, seat, target)?;
             Some(40 + card_value(card))
         }
-        Operation::Transform { target: Some(_), .. } => {
+        Operation::Transform {
+            target: Some(_), ..
+        } => {
             let card = friendly_object(view, seat, target)?;
             Some(20 + card_value(card))
         }
@@ -337,14 +448,56 @@ pub(super) fn contextual_cast_score(
     view: &Observation,
     seat: SeatId,
     offer: &Offer,
-) -> Option<i32> {
+) -> Option<PriorityScore> {
     if let Some(group) = interaction::group_modifier_score(view, seat, offer) {
-        return group.map(|value| value - choice_penalty(view, seat, offer, true));
+        return group.map(|value| {
+            choice_penalty(view, seat, offer, true).score("cast_group_modifier", 0, value)
+        });
     }
     if let Some(price_adjusted) = super::paid_intent::strategic_score(view, seat, offer) {
-        return price_adjusted.map(|value| value - choice_penalty(view, seat, offer, true));
+        return price_adjusted.map(|value| {
+            choice_penalty(view, seat, offer, true).score("cast_paid_branch", 0, value)
+        });
     }
     cast_score(view, seat, offer, true)
+}
+
+/// A draw activation can permanently remove a current mana source. Keep
+/// it through the draw step and while it bridges a visible funding gap.
+/// Restrict this estimate to an independent mana ability actually offered.
+pub(super) fn retain_mana_source(
+    view: &Observation,
+    seat: SeatId,
+    offer: &Offer,
+) -> Option<&'static str> {
+    let demand = view.high_mana_demand?;
+    let Action::Activate { source, .. } = offer.action else {
+        return None;
+    };
+    if !view.offer_advice(offer.id)?.sacrifice_source
+        || !matches!(view.offer_effects(offer.id),Some([Operation::Draw{amount}]) if *amount>0)
+        || !view.decision.as_ref()?.offers.iter().any(|o| {
+            matches!(o.action,Action::Activate{source:s,..} if s==source)
+                && view
+                    .offer_advice(o.id)
+                    .is_some_and(|a| a.is_mana && !a.sacrifice_source)
+        })
+    {
+        return None;
+    }
+    if view.turn.active == seat && matches!(view.turn.step, Step::Upkeep | Step::Draw) {
+        return Some("wait_for_natural_draw");
+    }
+    let me = view.player(seat)?;
+    let lands = me
+        .battlefield
+        .iter()
+        .filter(|c| c.card_types.contains(&CardType::Land) && !c.phased_out)
+        .count();
+    if (demand as usize) > lands && (demand as usize) <= lands + 3 {
+        return Some("retain_mana_for_visible_spell");
+    }
+    None
 }
 
 pub(super) fn activation_score(
@@ -353,7 +506,7 @@ pub(super) fn activation_score(
     offer: &Offer,
     already_floated: bool,
     tactical: bool,
-) -> Option<i32> {
+) -> Option<PriorityScore> {
     if tactical {
         let advice = view.offer_advice(offer.id)?;
         // Optional mana has no separate payoff proof in this decision. Preserve
@@ -368,7 +521,11 @@ pub(super) fn activation_score(
                     .iter()
                     .any(|effect| matches!(effect, Operation::AttachSource { .. }))
             });
-            return Some(value + if equip { 40 } else { 0 } - price);
+            return Some(if equip {
+                price.score("activate_equip", 40, value)
+            } else {
+                price.score("activate_target_value", 0, value)
+            });
         }
     }
     if !view.stack.is_empty() {
@@ -401,7 +558,7 @@ pub(super) fn activation_score(
                         }
                     )
                 });
-        return useful.then_some(5);
+        return useful.then(|| Penalties::default().score("activate_colored_mana", 5, 0));
     }
     let effects = view.offer_effects(offer.id)?;
     if effects
@@ -409,9 +566,13 @@ pub(super) fn activation_score(
         .any(|effect| matches!(effect, Operation::AttachSource { .. }))
     {
         let benefit = offered_target_value(view, seat, offer, tactical).ok()??;
-        return Some(40 + benefit - mana_penalty(view, offer));
+        let price = Penalties {
+            mana: mana_penalty(view, offer),
+            ..Penalties::default()
+        };
+        return Some(price.score("activate_equip", 40, benefit));
     }
-    let benefit = effects
+    let (benefit, reason) = effects
         .iter()
         .filter_map(|effect| match effect {
             Operation::Draw { amount }
@@ -419,13 +580,15 @@ pub(super) fn activation_score(
                     && player.hand_count <= 3
                     && player.library_count > *amount as usize =>
             {
-                Some(25)
+                Some((25, "activate_draw_low_hand"))
             }
-            Operation::GainLife { amount } if *amount != 0 && player.life <= 8 => Some(30),
+            Operation::GainLife { amount } if *amount != 0 && player.life <= 8 => {
+                Some((30, "activate_gain_low_life"))
+            }
             _ => None,
         })
-        .max()?;
-    Some(benefit - choice_penalty(view, seat, offer, tactical))
+        .max_by_key(|&(benefit, _)| benefit)?;
+    Some(choice_penalty(view, seat, offer, tactical).score(reason, 0, benefit))
 }
 
 fn offered_target_value(
@@ -459,10 +622,13 @@ fn offered_target_value(
     Ok(targets)
 }
 
-fn choice_penalty(view: &Observation, seat: SeatId, offer: &Offer, tactical: bool) -> i32 {
+fn choice_penalty(view: &Observation, seat: SeatId, offer: &Offer, tactical: bool) -> Penalties {
     let mana = mana_penalty(view, offer);
     if !tactical {
-        return mana;
+        return Penalties {
+            mana,
+            ..Penalties::default()
+        };
     }
     let extra_objects: i32 = offer
         .choices
@@ -490,8 +656,11 @@ fn choice_penalty(view: &Observation, seat: SeatId, offer: &Offer, tactical: boo
                 0
             }
         });
-    mana.saturating_add(extra_objects)
-        .saturating_add(source_cost)
+    Penalties {
+        mana,
+        objects: extra_objects,
+        source: source_cost,
+    }
 }
 
 fn mana_penalty(view: &Observation, offer: &Offer) -> i32 {
@@ -800,4 +969,179 @@ pub(super) fn card_value(card: &CardView) -> i32 {
     let power = card.power.unwrap_or(0).clamp(0, 12);
     let toughness = card.toughness.unwrap_or(0).clamp(0, 12);
     power * 2 + toughness + i32::try_from(card.keywords.len().min(8)).unwrap_or(8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{
+        Game,
+        artifacts::{
+            AbilityKind, ActivationResult, ActivationSpec, ManaColor, ManaCost, fixture_ability,
+            fixture_catalog_v6,
+        },
+        state::{Fixture, FixtureCard, FixturePlayer, GameConfig, Zone},
+        view::{fixture_land_definition, populate_policy_advice},
+        wire::Viewer,
+    };
+    use std::sync::Arc;
+
+    const SEAT: SeatId = SeatId(0);
+
+    fn offers(life: i32) -> Observation {
+        let land = fixture_land_definition("65000000-0000-4000-8000-000000000081", "Mountain");
+        let id = "65000000-0000-4000-8000-000000000082";
+        let mut creature = fixture_land_definition(id, "Priority witness");
+        creature.card_types = vec![CardType::Creature];
+        creature.basic = false;
+        creature.subtypes = vec!["Goblin".into()];
+        creature.power = Some(2);
+        creature.toughness = Some(3);
+        creature.colors = vec![ManaColor::Red];
+        creature.mana_cost = Some(ManaCost {
+            generic: 1,
+            colored: [0; 6],
+        });
+        let mut activation = ActivationSpec::from_v1(ManaColor::Red);
+        activation.result = ActivationResult::Stack;
+        activation.cost.tap_source = false;
+        activation.cost.sacrifice_source = true;
+        activation.cost.mana.generic = 1;
+        creature.abilities = vec![
+            fixture_ability(format!("{id}:spell"), AbilityKind::Spell, vec![], vec![]),
+            fixture_ability(
+                format!("{id}:activate"),
+                AbilityKind::Activated { activation },
+                vec![],
+                vec![Operation::GainLife { amount: 2 }],
+            ),
+        ];
+        let cards = [
+            (&land, Zone::Battlefield),
+            (&creature, Zone::Battlefield),
+            (&creature, Zone::Hand),
+        ]
+        .into_iter()
+        .map(|(card, zone)| FixtureCard {
+            definition: card.id.clone(),
+            owner: SEAT,
+            controller: SEAT,
+            zone,
+            tapped: false,
+            commander: false,
+        })
+        .collect();
+        let catalog = Arc::new(fixture_catalog_v6(vec![land, creature]).unwrap());
+        let game = Game::from_checked_fixture(
+            catalog,
+            Fixture {
+                game_id: "priority".into(),
+                seed: 21,
+                first_player: SEAT,
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life,
+                    })
+                    .collect(),
+                cards,
+            },
+        )
+        .unwrap();
+        let mut view = game.observe(Viewer::Seat(SEAT)).unwrap();
+        populate_policy_advice(&game.catalog, &game.state, &mut view).unwrap();
+        view
+    }
+
+    #[test]
+    fn cast_reports_visible_material_and_actual_mana_demand() {
+        let view = offers(8);
+        let cast = view
+            .decision
+            .as_ref()
+            .unwrap()
+            .offers
+            .iter()
+            .find(|o| matches!(o.action, Action::Cast { .. }))
+            .unwrap();
+        // Base 60 plus two power twice and three toughness, less one mana.
+        let expected = PriorityScore {
+            total: 66,
+            reason: "cast_card_value",
+            base: 60,
+            benefit: 7,
+            mana_penalty: 1,
+            objects_penalty: 0,
+            source_penalty: 0,
+        };
+        assert_eq!(cast_score(&view, SEAT, cast, false), Some(expected));
+        assert_eq!(contextual_cast_score(&view, SEAT, cast), Some(expected));
+        assert_eq!(extended_cast_score(&view, SEAT, cast, true), Some(expected));
+    }
+
+    #[test]
+    fn tactical_cost_breakdown_counts_the_selected_object_only() {
+        let view = offers(8);
+        let mut cast = view
+            .decision
+            .as_ref()
+            .unwrap()
+            .offers
+            .iter()
+            .find(|o| matches!(o.action, Action::Cast { .. }))
+            .unwrap()
+            .clone();
+        // Isolate ranking from command admission by adding one synthetic slot.
+        // Sacrificing the 2/3 costs seven points. The land would cost twenty.
+        let options = view
+            .player(SEAT)
+            .unwrap()
+            .battlefield
+            .iter()
+            .map(|card| ChoiceValue::CostObject {
+                object: card.reference,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(options.len(), 2);
+        cast.choices.push(crate::game::wire::ChoiceSlot {
+            id: "object_cost".into(),
+            min: 1,
+            max: 1,
+            options,
+        });
+        let score = cast_score(&view, SEAT, &cast, true).unwrap();
+        assert_eq!(
+            serde_json::to_value(score).unwrap(),
+            serde_json::json!({
+                "reason": "cast_card_value", "base": 60, "benefit": 7,
+                "mana_penalty": 1, "objects_penalty": 7, "source_penalty": 0, "total": 59
+            })
+        );
+        assert_eq!(cast_score(&view, SEAT, &cast, false).unwrap().total, 66);
+    }
+
+    #[test]
+    fn activation_explains_sacrifice_and_does_not_rank_life_gain_above_threshold() {
+        for life in [8, 9] {
+            let view = offers(life);
+            let activation = view.decision.as_ref().unwrap().offers.iter().find(|o| {
+                matches!(&o.action, Action::Activate { ability, .. } if ability.ends_with(":activate"))
+            }).unwrap();
+            let score = |tactical| activation_score(&view, SEAT, activation, false, tactical);
+            if life == 9 {
+                assert!(score(true).is_none());
+                assert!(score(false).is_none());
+            } else {
+                let tactical = score(true).unwrap();
+                assert_eq!(tactical.reason, "activate_gain_low_life");
+                assert_eq!((tactical.base, tactical.benefit), (0, 30));
+                assert_eq!((tactical.mana_penalty, tactical.objects_penalty), (1, 0));
+                assert_eq!((tactical.source_penalty, tactical.total), (22, 7));
+                let legacy = score(false).unwrap();
+                assert_eq!((legacy.source_penalty, legacy.total), (0, 29));
+            }
+        }
+    }
 }

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>NullZero · Decision review</title>
+<style>
+:root{color-scheme:light;--ink:#162f35;--gray:#516369;--bg:#f5f4ee;--line:#d3d9d3;--green:#075c4f;--orange:#91361e}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);margin:0 auto;padding:30px 4.5vw 50px;font:15px/1.45 system-ui,sans-serif;max-width:1550px}
+header,nav,.foot,.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}header,.foot{justify-content:space-between}header{border-bottom:1px solid var(--ink);padding-bottom:14px}
+h1{font:normal clamp(32px,4vw,48px)/1.05 Georgia,serif;margin:28px 0 12px}p{max-width:900px;color:var(--gray);margin:8px 0 22px}
+small,label,.kicker,th{font:600 11px/1.5 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--gray)}.kicker{color:var(--green)}
+button,input,select{font:inherit;padding:9px 12px;border:1px solid #aabcb4;border-radius:6px;background:white;color:var(--ink)}button,select{cursor:pointer}button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}button:disabled{opacity:.45;cursor:default}
+label{display:grid;gap:4px}select,input{font-size:14px;font-weight:400;letter-spacing:normal;min-width:160px}
+#metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:20px 0;gap:12px}
+#metrics section{background:#fff;border-top:3px solid var(--green);padding:14px 17px}
+strong.metric{display:block;font:normal 32px/1.3 Georgia,serif}.filters{margin:16px 0;align-items:end}.scroll{overflow:auto;max-height:60vh;border-block:1px solid var(--line);background:white;}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}th{background:#e5ece7;position:sticky;top:0}th,td{padding:10px 12px;vertical-align:top;border-bottom:1px solid var(--line)}
+td:first-child{font:13px/1.5 ui-monospace,monospace;white-space:nowrap}td:nth-child(2){min-width:130px}td:nth-child(5){min-width:210px}td:nth-child(6){min-width:180px}
+td span{display:block;color:var(--gray);font-size:12px;margin-top:3px}td.hot{background:#fff2e7;color:var(--orange)}td.win{background:#e1f2e4;color:var(--green)}.foot{padding:15px 0}.note{font-size:13px}details{border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;font-weight:600}code{font-size:13px} @media(max-width:720px){#metrics{grid-template-columns:repeat(2,1fr)}label{width:100%}}
+</style>
+<header><b>NULL PRIORITY &nbsp; / &nbsp; NullZero</b><span class="kicker">Private review · four seats</span></header>
+<main>
+<h1>Where the pilot lost ground</h1>
+<p>Review the moves each pilot could make from its own seat. The last column shows what happened when the challenger made just that move and the original pilots took over again.</p>
+<nav><button id="loss" aria-pressed="true">Games lost by the candidate</button><button id="focus" aria-pressed="false"></button><small id="policy"></small></nav>
+<div id="metrics"></div>
+<div class="filters">
+<label>Deck<select id="deck"></select></label>
+<label>Show<select id="which">
+<option value="all">Every decision</option><option value="active">Non-pass actions</option>
+<option value="swing" selected>Recovered wins</option><option value="probe">Changed decisions</option>
+<option value="cue">Review flags</option><option value="grades">Locally scored</option>
+<option value="gaps">Unscored</option>
+</select></label>
+<label>Search<input type="search" id="search" placeholder="Game, card, action or reason"></label>
+<button id="reset">Clear filters</button>
+</div>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Game · move</th><th>Seat / deck</th><th>Action</th><th>Policy points</th><th>Local assessment</th><th>One-move trial</th></tr></thead><tbody id="list"></tbody></table></div>
+<div class="foot"><span id="count" aria-live="polite"></span><nav><button id="prev">Previous</button><button id="next">Next</button></nav></div>
+<details open><summary>How to read these scores</summary>
+<p class="note">Policy points rank issued offers within a decision. The final column compares the original and alternative offer under the challenger’s weights. A skipped original has no challenger score. Different target choices on one offer can have the same top-level score. The independent local scale runs from 0 (visible danger) through 1–2 (review), 3 (local objective met) and 4 (apparent finish). A dash means no independent rating. Repeated passes can refer to the same tactical opportunity. A recovered win is conditional on that particular game, including hidden cards and the original shuffle. The challenger never sees those hidden facts. Multiple alternatives in one game cannot be added together as independent wins.</p>
+<p class="note">The first cohort covers both losing candidate seats in each game won by the older pilot. The second includes losses by the focus deck even if a different candidate seat won. Game, seat and decision numbers are zero-based. For a detailed replay use <code>review.py &lt;game&gt;.jsonl --inspect &lt;move&gt;</code> with the private position capture.</p>
+</details>
+</main>
+<script type="application/json" id="dataset">__PRIVATE_DATA__</script>
+<script>
+const by=id=>document.getElementById(id), data=JSON.parse(by('dataset').textContent), size=60;
+let page=0,focus=false,filtered=[];
+const fmt=x=>x.toLocaleString('en-US'), human=s=>s.replaceAll('_',' ');
+const labels={gained_win:'Recovered win',lost_win:'Lost win',same_outcome:'Same outcome',other_outcome_changed:'Different opponent won',incomplete:'Incomplete',unchanged:'Same move'};
+by('focus').textContent=data.aliases[data.focus]+' · all lost seats';
+by('policy').textContent=data.policy+' • '+data.challenger;
+by('deck').add(new Option('All decks',''));
+for(const [key,label] of Object.entries(data.aliases))by('deck').add(new Option(label,key));
+function select(){
+ page=0;
+ let rows=data.rows.filter(r=>focus?r[2]===data.focus:r[4]);
+ const unique=arr=>new Set(arr).size;
+ const wins=rows.filter(r=>r[15]==='gained_win');
+ const stats=[[unique(rows.map(r=>r[0])),'Games'],[rows.length,'Decisions'],[rows.filter(r=>r[9]!=='').length,'Locally scored'],[unique(wins.map(r=>r[0]+'-'+r[3])),'Seats with a win recovered']];
+ by('metrics').replaceChildren();
+ for(const [n,title] of stats){
+  let box=document.createElement('section'),metric=document.createElement('strong'),small=document.createElement('small');
+  metric.className='metric';metric.textContent=fmt(n);small.textContent=title;box.append(metric,small);by('metrics').append(box);
+ }
+ const term=by('search').value.trim().toLowerCase(),deck=by('deck').value;
+ filtered=rows.filter(r=>{
+  if(deck!==''&&r[2]!==Number(deck))return false;
+  const modes={all:true,active:r[7]!=='Pass',swing:r[15]==='gained_win',probe:!!r[15]&&r[15]!=='unchanged',cue:!!r[12]||(r[9]!==''&&Number(r[9])<3),grades:r[9]!=='',gaps:r[9]===''};
+  return modes[by('which').value]&&(!term||human(r.join(' ').toLowerCase()).includes(term));
+ });
+ render();
+}
+function render(){
+ const start=page*size,end=Math.min(start+size,filtered.length),tbody=by('list');tbody.replaceChildren();
+ for(const r of filtered.slice(start,end)){
+  const tr=document.createElement('tr');
+  function cell(title,sub,style=''){
+   const td=document.createElement('td');td.textContent=title;td.className=style;
+   if(sub){const note=document.createElement('span');note.textContent=sub;td.append(note)}tr.append(td)
+  }
+  cell(r[0]+' · '+r[1],'Turn '+r[5]+' / '+r[6]);cell(data.aliases[r[2]],'Seat '+r[3]);
+  cell(r[7],r[20]||r[8]);cell(r[14],human(r[13]));
+  cell((r[9]===''?'—':r[9]+'/4')+' · '+human(r[10]),[r[11],human(r[12])].filter(Boolean).join(' / '),r[9]!==''&&Number(r[9])<3?'hot':'');
+  const points = r[19] !== '' ? ' · '+(r[18] || 'skipped')+' → '+r[19] : '';
+  cell(labels[r[15]]||'—',r[16]?r[16]+' · '+(r[22]||r[21]||'')+' · '+human(r[17])+points:'',r[15]==='gained_win'?'win':'');tbody.append(tr)
+ }
+ by('count').textContent=filtered.length?fmt(start+1)+'–'+fmt(end)+' of '+fmt(filtered.length)+' matching decisions':'No matches. Try another filter.';
+ by('prev').disabled=page===0;by('next').disabled=end>=filtered.length;document.querySelector('.scroll').scrollTop=0;
+}
+function change(mode){
+ focus=mode;by('deck').disabled=focus;by('deck').value='';by('search').value='';
+ by('loss').setAttribute('aria-pressed',String(!mode));by('focus').setAttribute('aria-pressed',String(mode));select()
+}
+by('loss').onclick=()=>change(false);by('focus').onclick=()=>change(true);
+by('prev').onclick=()=>{page--;render()};by('next').onclick=()=>{page++;render()};
+by('reset').onclick=()=>{by('which').value='all';change(focus)};
+for(const k of ['which','deck','search'])by(k).addEventListener('input',select);
+select();
+</script></html>

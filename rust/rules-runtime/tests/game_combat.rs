@@ -9,9 +9,7 @@ use _np_rules_native::game::scheduler::{Step, turn};
 use _np_rules_native::game::state::{
     Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, ObjectRef, SeatId, Snapshot, Zone,
 };
-use _np_rules_native::game::wire::{
-    Action, ChoiceInput, ChoiceValue, Command, Selection, Target,
-};
+use _np_rules_native::game::wire::{Action, ChoiceInput, ChoiceValue, Command, Selection, Target};
 use _np_rules_native::game::{Catalog, Game, Transition, Viewer};
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
@@ -32,6 +30,10 @@ const DOUBLE: &str = "40000000-0000-0000-0000-000000000007";
 const LIGHT_COMMANDER: &str = "40000000-0000-0000-0000-000000000008";
 const TOUGH: &str = "40000000-0000-0000-0000-000000000009";
 const VENOM: &str = "40000000-0000-0000-0000-00000000000a";
+const SMALL_FLYER: &str = "40000000-0000-0000-0000-00000000000b";
+const GUARD: &str = "40000000-0000-0000-0000-00000000000c";
+const LARGE_GUARD: &str = "40000000-0000-0000-0000-00000000000d";
+const MEDIUM: &str = "40000000-0000-0000-0000-00000000000e";
 
 fn creature(
     id: &str,
@@ -86,7 +88,11 @@ fn catalog() -> Arc<Catalog> {
             creature(DOUBLE, "Double striker", 1, 1, false, &["double_strike"]),
             creature(LIGHT_COMMANDER, "Ordinary commander", 2, 2, true, &[]),
             creature(TOUGH, "Indestructible blocker", 1, 4, false, &["indestructible"]),
-            creature(VENOM, "Deathtouch attacker", 1, 2, false, &["deathtouch"])
+            creature(VENOM, "Deathtouch attacker", 1, 2, false, &["deathtouch"]),
+            creature(SMALL_FLYER,"Small flyer",1,1,false,&["flying"]),
+            creature(GUARD,"Flying guard",3,3,false,&["flying"]),
+            creature(LARGE_GUARD,"Large blocker",6,6,false,&[]),
+            creature(MEDIUM,"Ordinary attacker",3,3,false,&[])
         ],
         "decks": []
     });
@@ -231,6 +237,720 @@ fn block(game: &mut Game, assignments: &[(ObjectRef, ObjectRef)]) {
         select_target(&mut command, source, Target::Object { object });
     }
     game.submit(&command).unwrap();
+}
+
+#[test]
+fn defense_spends_the_ground_block_on_a_ground_attack() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    let cat = catalog();
+    let mut game = fixture(
+        cat.clone(),
+        &[40, 3, 40, 40],
+        vec![
+            battlefield(BODY, A, A, false),
+            battlefield(SMALL_FLYER, A, A, false),
+            battlefield(GUARD, B, B, false),
+            battlefield(LARGE_GUARD, B, B, false),
+        ],
+    );
+    let ground = object(&game, A, BODY);
+    let flying = object(&game, A, SMALL_FLYER);
+    let guard = object(&game, B, GUARD);
+    let wall = object(&game, B, LARGE_GUARD);
+    attack(&mut game, &[(ground, B), (flying, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let before = game.snapshot();
+    let mut legacy = Game::restore(cat.clone(), before.clone()).unwrap();
+    let original = legacy
+        .submit_pilot_with_command(B, &mut Policy::with_version(B, 17, PolicyVersion::V8))
+        .unwrap()
+        .unwrap()
+        .0;
+    assert_eq!(original.selection.choices.len(), 1);
+    let mut pilot = Policy::with_version(B, 17, PolicyVersion::V12);
+    pilot.enable_decision_trace();
+    let (cmd, events) = game
+        .submit_pilot_with_command(B, &mut pilot)
+        .unwrap()
+        .unwrap();
+    for (blocker, attacker) in [(guard, flying), (wall, ground)] {
+        let chosen = cmd
+            .selection
+            .choices
+            .iter()
+            .find(|c| c.slot == declaration_slot_id(blocker))
+            .unwrap();
+        assert_eq!(
+            chosen.values,
+            [ChoiceValue::Target {
+                target: Target::Object { object: attacker }
+            }]
+        );
+    }
+    let mut replay = Game::restore(cat, before).unwrap();
+    assert_eq!(
+        serde_json::to_value(replay.submit(&cmd).unwrap()).unwrap(),
+        serde_json::to_value(events).unwrap()
+    );
+    assert_eq!(game.snapshot(), replay.snapshot());
+    assert_eq!(
+        pilot
+            .take_decision_trace()
+            .unwrap()
+            .details
+            .iter()
+            .filter(|d| d.selected)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn defense_can_trade_two_smaller_blockers_for_one_threat() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    let mut game = fixture(
+        catalog(),
+        &[40, 40, 40, 40],
+        vec![
+            battlefield(BODY, A, A, false),
+            battlefield(REACH, B, B, false),
+            battlefield(REACH, B, B, false),
+        ],
+    );
+    let ground = object(&game, A, BODY);
+    attack(&mut game, &[(ground, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let mut pilot = Policy::with_version(B, 17, PolicyVersion::V12);
+    pilot.enable_decision_trace();
+    let cmd = game
+        .submit_pilot_with_command(B, &mut pilot)
+        .unwrap()
+        .unwrap()
+        .0;
+    // Two fragile 1/1s would both die and lose material. No pressure justifies that.
+    assert!(cmd.selection.choices.is_empty());
+    let mut game = fixture(
+        catalog(),
+        &[40, 40, 40, 40],
+        vec![
+            battlefield(LARGE_GUARD, A, A, false),
+            battlefield(GUARD, B, B, false),
+            battlefield(GUARD, B, B, false),
+        ],
+    );
+    // Both would also die against an ordinary 6/6.
+    let x = object(&game, A, LARGE_GUARD);
+    attack(&mut game, &[(x, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    assert!(
+        game.submit_pilot_with_command(B, &mut pilot)
+            .unwrap()
+            .unwrap()
+            .0
+            .selection
+            .choices
+            .is_empty()
+    );
+    let mut game = fixture(
+        catalog(),
+        &[40, 40, 40, 40],
+        vec![
+            battlefield(MEDIUM, A, A, false),
+            battlefield(BODY, B, B, false),
+            battlefield(BODY, B, B, false),
+        ],
+    );
+    let target = object(&game, A, MEDIUM);
+    attack(&mut game, &[(target, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let mut pilot = Policy::with_version(B, 17, PolicyVersion::V12);
+    pilot.enable_decision_trace();
+    let cmd = game
+        .submit_pilot_with_command(B, &mut pilot)
+        .unwrap()
+        .unwrap()
+        .0;
+    assert_eq!(cmd.selection.choices.len(), 2);
+    assert!(
+        pilot
+            .take_decision_trace()
+            .unwrap()
+            .details
+            .iter()
+            .all(|d| d.selected && d.reason == "joint_removal")
+    );
+    // Whatever the attacker's legal split, at least one blocker survives.
+    for _ in 0..32 {
+        let v = game.observe(Viewer::Seat(B)).unwrap();
+        if !v.player(A).unwrap().graveyard.is_empty() {
+            break;
+        }
+        let seat = game.decision_owner().unwrap();
+        let mut p = Policy::with_version(seat, 17, PolicyVersion::V12);
+        game.submit_pilot(seat, &mut p).unwrap().unwrap();
+    }
+    let end = game.observe(Viewer::Seat(B)).unwrap();
+    assert_eq!(
+        end.player(A).unwrap().graveyard[0].name.as_deref(),
+        Some("Ordinary attacker")
+    );
+    assert!(!end.player(B).unwrap().battlefield.is_empty());
+    assert_eq!(end.player(B).unwrap().life, 40);
+}
+
+#[test]
+fn threat_prefers_open_danger_over_a_small_life_gap_but_always_takes_a_kill() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    for (life, expected, tag) in [(38, C, "pressure_open_lane"), (2, B, "coordinated_lethal")] {
+        let mut game = fixture(
+            catalog(),
+            &[40, life, 40, 40],
+            vec![
+                battlefield(BODY, A, A, false),
+                FixtureCard {
+                    tapped: true,
+                    ..battlefield(HEAVY, C, C, false)
+                },
+            ],
+        );
+        advance_to_offer(&mut game, &Action::DeclareAttackers);
+        let pilot = Policy::with_version(A, 17, PolicyVersion::V13);
+        let (forecast, _, trace) = game
+            .preview_ranker(A, &pilot, PolicyVersion::V14)
+            .unwrap()
+            .unwrap();
+        assert_eq!(forecast.selection.choices.len(), 1);
+        assert_eq!(
+            forecast.selection.choices[0].values,
+            vec![ChoiceValue::Target {
+                target: Target::Player { seat: expected }
+            }]
+        );
+        assert!(trace.details.iter().any(|d| d.selected && d.reason == tag));
+        let (played, _) = game
+            .submit_pilot_with_command(
+                A,
+                &mut pilot.fork_for_comparison(PolicyVersion::V14).unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(forecast, played);
+    }
+}
+
+fn strategy_attack_trace(
+    game: &mut Game,
+) -> (Command, _np_rules_native::game::policy::DecisionTrace) {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+
+    advance_to_offer(game, &Action::DeclareAttackers);
+    let mut pilot = Policy::with_version(A, 17, PolicyVersion::V8);
+    pilot.enable_decision_trace();
+    let (cmd, _) = game
+        .submit_pilot_with_command(A, &mut pilot)
+        .unwrap()
+        .unwrap();
+    let trace = pilot.take_decision_trace().unwrap();
+    (cmd, trace)
+}
+
+#[test]
+fn strategy_attack_preserves_two_bodies_against_first_strike_and_replays() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    let cat = catalog();
+    let mut game = fixture(
+        cat.clone(),
+        &[40, 40],
+        vec![
+            battlefield(BODY, A, A, false),
+            battlefield(REACH, A, A, false),
+            battlefield(KNIGHT, B, B, false),
+            battlefield(KNIGHT, B, B, false),
+        ],
+    );
+    advance_to_offer(&mut game, &Action::DeclareAttackers);
+    let before = game.snapshot();
+    let observation = game.observe(Viewer::Seat(A)).unwrap();
+    let legacy = Policy::with_version(A, 17, PolicyVersion::V7)
+        .choose(&observation)
+        .unwrap()
+        .unwrap();
+    assert_eq!(legacy.selection.choices.len(), 2);
+    let (cmd, trace) = strategy_attack_trace(&mut game);
+    assert!(cmd.selection.choices.is_empty());
+    assert_eq!(trace.details.len(), 2);
+    assert!(
+        trace
+            .details
+            .iter()
+            .all(|d| d.reason == "losing_attack" && !d.selected)
+    );
+    let mut restored = Game::restore(cat, before).unwrap();
+    restored.submit(&cmd).unwrap();
+    assert_eq!(game.snapshot(), restored.snapshot());
+}
+
+#[test]
+fn strategy_attack_overloads_one_blocker_to_finish_the_game() {
+    let mut game = fixture(
+        catalog(),
+        &[40, 1],
+        vec![
+            battlefield(BODY, A, A, false),
+            battlefield(REACH, A, A, false),
+            battlefield(KNIGHT, B, B, false),
+        ],
+    );
+    let (cmd, trace) = strategy_attack_trace(&mut game);
+    assert_eq!(cmd.selection.choices.len(), 2);
+    assert_eq!(
+        trace
+            .details
+            .iter()
+            .filter(|d| d.reason == "coordinated_lethal" && d.selected)
+            .count(),
+        2
+    );
+    let body = object(&game, A, BODY);
+    let defender = object(&game, B, KNIGHT);
+    block(&mut game, &[(defender, body)]);
+    advance_to_damage(&mut game);
+    if !game.is_over() {
+        advance_next_damage(&mut game);
+    }
+    assert_eq!(game.trusted_state().result(), Some(GameResult::Winner(A)));
+}
+
+#[test]
+fn strategy_attack_does_not_send_two_evasive_lethals_at_the_same_player() {
+    let mut game = fixture(
+        catalog(),
+        &[40, 4, 3, 40],
+        vec![
+            battlefield(FLIER, A, A, false),
+            battlefield(FLIER, A, A, false),
+        ],
+    );
+    let (cmd, trace) = strategy_attack_trace(&mut game);
+    let destinations: BTreeSet<_> = cmd
+        .selection
+        .choices
+        .iter()
+        .map(|c| {
+            let ChoiceValue::Target {
+                target: Target::Player { seat },
+            } = &c.values[0]
+            else {
+                panic!("expected a player")
+            };
+            *seat
+        })
+        .collect();
+    assert_eq!(destinations, BTreeSet::from([B, C]));
+    assert_eq!(
+        trace
+            .details
+            .iter()
+            .filter(|d| d.selected && d.reason == "coordinated_lethal")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn strategy_attack_saves_the_larger_hit_for_the_second_lethal() {
+    let mut game = fixture(
+        catalog(),
+        &[40, 1, 2, 40],
+        vec![battlefield(BODY, A, A, false), battlefield(REACH, A, A, false)],
+    );
+    let small = declaration_slot_id(object(&game, A, REACH));
+    let large = declaration_slot_id(object(&game, A, BODY));
+    let (cmd, _) = strategy_attack_trace(&mut game);
+    for (id, seat) in [(small, B), (large, C)] {
+        let activation = cmd.selection.choices.iter().find(|c| c.slot == id).unwrap();
+        assert_eq!(
+            activation.values,
+            vec![ChoiceValue::Target { target: Target::Player { seat } }]
+        );
+    }
+}
+
+#[test]
+fn strategy_attack_holds_the_cheaper_blocker_only_against_actual_lethal_pressure() {
+    for (life, held) in [(21, true), (22, false)] {
+        let mut game = fixture(
+            catalog(),
+            &[life, 40, 40, 40],
+            vec![
+                battlefield(BODY, A, A, false),
+                battlefield(FLIER, A, A, false),
+                battlefield(HEAVY, B, B, false),
+            ],
+        );
+        let body = object(&game, A, BODY);
+        let flier = object(&game, A, FLIER);
+        let (cmd, trace) = strategy_attack_trace(&mut game);
+        let attacks = |source| {
+            cmd.selection
+                .choices
+                .iter()
+                .any(|c| c.slot == declaration_slot_id(source))
+        };
+        assert!(attacks(flier));
+        assert_eq!(attacks(body), !held);
+        assert_eq!(
+            trace
+                .details
+                .iter()
+                .any(|d| !d.selected && d.reason == "hold_against_lethal"),
+            held
+        );
+    }
+}
+
+#[test]
+fn strategy_attack_only_reserves_a_guard_that_can_stop_the_visible_threat() {
+    // The only prospective guard is grounded. The opposing flier is
+    // lethal, but it has flying, trample and menace.
+    let mut game = fixture(
+        catalog(),
+        &[4, 40, 40, 40],
+        vec![
+            battlefield(BODY, A, A, false),
+            battlefield(FLIER, B, B, false),
+        ],
+    );
+    let (cmd, trace) = strategy_attack_trace(&mut game);
+    assert_eq!(cmd.selection.choices.len(), 1);
+    assert!(
+        trace
+            .details
+            .iter()
+            .any(|d| d.selected && d.reason == "open_lane")
+    );
+}
+
+#[test]
+fn bounded_combat_blocks_combined_lethal_and_can_replay_the_issued_command() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+
+    let catalog = catalog();
+    let mut game = fixture(
+        Arc::clone(&catalog),
+        &[40, 3],
+        vec![
+            battlefield(BODY, A, A, false),
+            battlefield(BODY, A, A, false),
+            battlefield(REACH, B, B, false),
+        ],
+    );
+    let attacks: Vec<_> = game
+        .snapshot()
+        .state()
+        .cards()
+        .filter(|card| card.controller == A)
+        .map(|card| (card.reference(), B))
+        .collect();
+    attack(&mut game, &attacks);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let view = game.observe(Viewer::Seat(B)).unwrap();
+    // Neither 2/2 is lethal alone. V6 declines to trade a 1/1 for two life.
+    let legacy = Policy::with_version(B, 17, PolicyVersion::V6)
+        .choose(&view)
+        .unwrap()
+        .unwrap();
+    assert!(legacy.selection.choices.is_empty());
+
+    let mut replay = Game::restore(catalog, game.snapshot()).unwrap();
+    let mut pilot = Policy::with_version(B, 17, PolicyVersion::V7);
+    pilot.enable_decision_trace();
+    let (chosen, _) = game
+        .submit_pilot_with_command(B, &mut pilot)
+        .unwrap()
+        .unwrap();
+    assert_eq!(chosen.selection.choices.len(), 1);
+    let trace = pilot.take_decision_trace().unwrap();
+    let edges: Vec<_> = trace
+        .details
+        .iter()
+        .filter(|r| r.stage == "block_pair")
+        .collect();
+    assert_eq!(edges.len(), 2);
+    assert_eq!(edges.iter().filter(|edge| edge.selected).count(), 1);
+    let picked = edges.iter().find(|edge| edge.selected).unwrap();
+    let slot =
+        &view.decision.as_ref().unwrap().offers[trace.chosen_index].choices[picked.slot.unwrap()];
+    let block = &chosen.selection.choices[0];
+    assert_eq!(slot.id, block.slot);
+    assert_eq!(slot.options[picked.candidate], block.values[0]);
+    assert_eq!(picked.reason, "prevent_lethal");
+    replay.submit(&chosen).unwrap();
+    advance_to_damage(&mut game);
+    advance_to_damage(&mut replay);
+    assert_eq!(
+        game.observe(Viewer::Seat(B))
+            .unwrap()
+            .player(B)
+            .unwrap()
+            .life,
+        1
+    );
+    assert_eq!(snapshot_bytes(&game), snapshot_bytes(&replay));
+}
+
+#[test]
+fn bounded_combat_never_sacrifices_to_prevent_damage_aimed_at_another_seat() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+
+    let mut game = fixture(
+        catalog(),
+        &[40, 3, 40],
+        vec![
+            battlefield(BODY, A, A, false),
+            battlefield(HEAVY, A, A, false),
+            battlefield(REACH, B, B, false),
+        ],
+    );
+    let body = object(&game, A, BODY);
+    let heavy = object(&game, A, HEAVY);
+    attack(&mut game, &[(body, B), (heavy, C)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let mut pilot = Policy::with_version(B, 17, PolicyVersion::V7);
+    let (chosen, _) = game
+        .submit_pilot_with_command(B, &mut pilot)
+        .unwrap()
+        .unwrap();
+    assert!(chosen.selection.choices.is_empty());
+}
+
+#[test]
+fn bounded_combat_pairs_both_eligible_menace_blockers_against_trample() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+
+    let mut game = fixture(
+        catalog(),
+        &[40, 3],
+        vec![
+            battlefield(FLIER, A, A, false),
+            battlefield(REACH, B, B, false),
+            battlefield(REACH, B, B, false),
+            battlefield(BODY, B, B, false),
+        ],
+    );
+    let attacker = object(&game, A, FLIER);
+    attack(&mut game, &[(attacker, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let mut pilot = Policy::with_version(B, 17, PolicyVersion::V7);
+    let (chosen, _) = game
+        .submit_pilot_with_command(B, &mut pilot)
+        .unwrap()
+        .unwrap();
+    let ground = declaration_slot_id(object(&game, B, BODY));
+    assert_eq!(chosen.selection.choices.len(), 2);
+    assert!(
+        chosen
+            .selection
+            .choices
+            .iter()
+            .all(|input| input.slot != ground)
+    );
+    assert_eq!(game.observe(Viewer::Seat(B)).unwrap().blocks.len(), 2);
+}
+
+#[test]
+fn bounded_combat_prefers_open_lethal_through_flying_and_menace() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+
+    let mut game = fixture(
+        catalog(),
+        &[40, 40, 4, 2],
+        vec![
+            battlefield(FLIER, A, A, false),
+            battlefield(BODY, C, C, false),
+            battlefield(REACH, C, C, false),
+            battlefield(REACH, D, D, false),
+            battlefield(REACH, D, D, false),
+        ],
+    );
+    advance_to_offer(&mut game, &Action::DeclareAttackers);
+    let attacker = object(&game, A, FLIER);
+    let legacy = Policy::with_version(A, 17, PolicyVersion::V6)
+        .choose(&game.observe(Viewer::Seat(A)).unwrap())
+        .unwrap()
+        .unwrap();
+    let mut old_aim = command(&game, &Action::DeclareAttackers);
+    select_target(&mut old_aim, attacker, Target::Player { seat: B });
+    assert_eq!(old_aim, legacy);
+    let version = PolicyVersion::from_id("bounded-combat-v7").unwrap();
+    assert_eq!(version, PolicyVersion::V7);
+    let mut pilot = Policy::with_version(A, 17, version);
+    pilot.enable_decision_trace();
+    let view = game.observe(Viewer::Seat(A)).unwrap();
+    let (chosen, _) = game
+        .submit_pilot_with_command(A, &mut pilot)
+        .unwrap()
+        .unwrap();
+    // C controls two creatures, but only one can block a flier. D has two.
+    let mut expected = old_aim;
+    expected.selection.choices.clear();
+    select_target(&mut expected, attacker, Target::Player { seat: C });
+    assert_eq!(chosen, expected);
+    let trace = pilot.take_decision_trace().unwrap();
+    let lanes: Vec<_> = trace
+        .details
+        .iter()
+        .filter(|r| r.stage == "attack_lane")
+        .collect();
+    assert_eq!(lanes.len(), 3);
+    assert_eq!(lanes.iter().filter(|lane| lane.selected).count(), 1);
+    let best = lanes.iter().max_by_key(|lane| lane.score).unwrap();
+    assert!(best.selected);
+    assert_eq!(best.reason, "open_lethal");
+    let slot =
+        &view.decision.as_ref().unwrap().offers[trace.chosen_index].choices[best.slot.unwrap()];
+    assert_eq!(
+        slot.options[best.candidate],
+        ChoiceValue::Target {
+            target: Target::Player { seat: C }
+        }
+    );
+}
+
+#[test]
+fn bounded_combat_holds_a_lone_attacker_only_for_an_unfavorable_optional_exchange() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    for (opposition, hold) in [(KNIGHT, true), (TOUGH, true), (REACH, false)] {
+        let mut game = fixture(
+            catalog(),
+            &[40, 40],
+            vec![
+                battlefield(REACH, A, A, false),
+                battlefield(opposition, B, B, false),
+            ],
+        );
+        advance_to_offer(&mut game, &Action::DeclareAttackers);
+        let mut view = game.observe(Viewer::Seat(A)).unwrap();
+        let mut pilot = Policy::with_version(A, 17, PolicyVersion::V7);
+        pilot.enable_decision_trace();
+        let (cmd, _) = game
+            .submit_pilot_with_command(A, &mut pilot)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cmd.selection.choices.is_empty(), hold);
+        let report = pilot.take_decision_trace().unwrap();
+        let lane = report
+            .details
+            .iter()
+            .find(|r| r.stage == "attack_lane")
+            .unwrap();
+        assert_eq!(lane.selected, !hold);
+        assert_eq!(lane.score < 0, hold);
+        if hold {
+            assert_eq!(lane.reason, "losing_attack");
+            // Probe the mandatory branch without submitting the altered observation.
+            view.decision.as_mut().unwrap().offers[report.chosen_index].choices[0].min = 1;
+            let mut forced = Policy::with_version(A, 17, PolicyVersion::V7);
+            assert_eq!(
+                forced
+                    .choose(&view)
+                    .unwrap()
+                    .unwrap()
+                    .selection
+                    .choices
+                    .len(),
+                1
+            );
+        }
+    }
+}
+
+#[test]
+fn bounded_combat_saves_the_second_blocker_when_one_nontrample_block_is_enough() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    let mut game = fixture(
+        catalog(),
+        &[40, 5],
+        vec![
+            battlefield(FLIER, A, A, false),
+            battlefield(BODY, A, A, false),
+            battlefield(REACH, B, B, false),
+            battlefield(REACH, B, B, false),
+        ],
+    );
+    let body = object(&game, A, BODY);
+    let flier = object(&game, A, FLIER);
+    attack(&mut game, &[(flier, B), (body, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let mut pilot = Policy::with_version(B, 17, PolicyVersion::V7);
+    let (cmd, _) = game
+        .submit_pilot_with_command(B, &mut pilot)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cmd.selection.choices.len(), 1);
+    assert_eq!(
+        cmd.selection.choices[0].values,
+        [ChoiceValue::Target {
+            target: Target::Object { object: body },
+        }]
+    );
+    advance_to_damage(&mut game);
+    assert_eq!(
+        game.observe(Viewer::Seat(B))
+            .unwrap()
+            .player(B)
+            .unwrap()
+            .life,
+        1
+    );
+}
+
+#[test]
+fn bounded_combat_prevents_lethal_infect_before_larger_nonlethal_damage() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    let infect = "40000000-0000-4000-8000-000000000871";
+    let bodies = [
+        (infect, "Poison", 10, vec!["infect"]),
+        (HEAVY, "Big", 21, vec![]),
+        (REACH, "Small", 1, vec![]),
+    ];
+    let pack = build_v6_catalog(
+        bodies
+            .into_iter()
+            .map(|(id, name, n, keywords)| {
+                v6_creature(id, name, &["creature"], n, n, false, &[], &keywords, vec![])
+            })
+            .collect(),
+    );
+    let mut game = fixture(
+        pack,
+        &[40, 40],
+        vec![
+            battlefield(infect, A, A, false),
+            battlefield(HEAVY, A, A, false),
+            battlefield(REACH, B, B, false),
+        ],
+    );
+    let poison = object(&game, A, infect);
+    let heavy = object(&game, A, HEAVY);
+    attack(&mut game, &[(heavy, B), (poison, B)]);
+    advance_to_offer(&mut game, &Action::DeclareBlockers);
+    let mut pilot = Policy::with_version(B, 17, PolicyVersion::V7);
+    let (cmd, _) = game
+        .submit_pilot_with_command(B, &mut pilot)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cmd.selection.choices.len(), 1);
+    assert_eq!(
+        cmd.selection.choices[0].values,
+        [ChoiceValue::Target {
+            target: Target::Object { object: poison },
+        }]
+    );
+    advance_to_damage(&mut game);
+    let view = game.observe(Viewer::Seat(B)).unwrap();
+    let defender = view.player(B).unwrap();
+    assert_eq!((defender.life, defender.poison), (19, 0));
 }
 
 #[test]
@@ -468,6 +1188,239 @@ fn flying_menace_and_trample_share_closed_legality_and_rollback() {
             Zone::Graveyard
         );
     }
+}
+
+#[test]
+fn nonlethal_commander_damage_preserves_pressure_on_a_wounded_opponent() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+
+    // First attack by a two-power commander. Both players would need to
+    // take another 19 from this physical commander before that path wins.
+    let mut game = fixture(
+        catalog(),
+        &[40, 40, 27, 40],
+        vec![battlefield(LIGHT_COMMANDER, A, A, true)],
+    );
+    advance_to_offer(&mut game, &Action::DeclareAttackers);
+    let pilot = Policy::with_version(A, 17, PolicyVersion::V15);
+    for (preset, defender) in [(PolicyVersion::V18, B), (PolicyVersion::V19, C)] {
+        let (cmd, _, _) = game.preview_ranker(A, &pilot, preset).unwrap().unwrap();
+        assert_eq!(
+            cmd.selection.choices[0].values,
+            vec![ChoiceValue::Target {
+                target: Target::Player { seat: defender }
+            }]
+        );
+    }
+    let mut candidate = Policy::with_version(A, 17, PolicyVersion::V19);
+    game.submit_pilot(A, &mut candidate).unwrap().unwrap();
+    advance_to_damage(&mut game);
+    let after = game.snapshot();
+    assert_eq!(after.state().player(C).unwrap().life, 25);
+    assert_eq!(after.state().player(B).unwrap().life, 40);
+}
+
+#[test]
+fn commander_pilot_distinguishes_a_designated_attacker_from_the_same_printed_creature() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    for designated in [true, false] {
+        let mut game = fixture(
+            catalog(),
+            &[40, 40, 40, 40],
+            vec![battlefield(COMMANDER, A, A, designated)],
+        );
+        advance_to_offer(&mut game, &Action::DeclareAttackers);
+        let mut pilot = Policy::with_version(A, 17, PolicyVersion::V18);
+        pilot.enable_decision_trace();
+        let (issued, _) = game
+            .submit_pilot_with_command(A, &mut pilot)
+            .unwrap()
+            .unwrap();
+        let trace = pilot.take_decision_trace().unwrap();
+        assert_eq!(issued.selection.choices.len(), 1);
+        assert_eq!(
+            trace
+                .details
+                .iter()
+                .any(|d| d.selected && d.reason == "commander_lethal"),
+            designated
+        );
+        let target = match issued.selection.choices[0].values[0] {
+            ChoiceValue::Target {
+                target: Target::Player { seat },
+            } => seat,
+            _ => panic!("expected a player lane"),
+        };
+        // No blockers are available, so the engine advances on priority passes.
+        advance_to_damage(&mut game);
+        let state = game.snapshot();
+        let defender = state.state().player(target).unwrap();
+        assert_eq!(defender.life, 19);
+        assert_eq!(defender.in_game, !designated);
+    }
+}
+
+#[test]
+fn commander_pilot_trades_a_guard_to_survive_a_commander_hit_at_high_life() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    let catalog = catalog();
+    for (threshold, must_stop) in [(2, true), (3, false)] {
+        let mut game = Game::from_checked_fixture(
+            catalog.clone(),
+            Fixture {
+                game_id: "commander-defense".into(),
+                seed: 418,
+                first_player: A,
+                config: GameConfig {
+                    commander_damage_to_lose: threshold,
+                    ..GameConfig::default()
+                },
+                players: (0..4)
+                    .map(|i| FixturePlayer {
+                        label: format!("P{i}"),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    battlefield(LIGHT_COMMANDER, A, A, true),
+                    battlefield(REACH, B, B, false),
+                ],
+            },
+        )
+        .unwrap();
+        let attacker = object(&game, A, LIGHT_COMMANDER);
+        attack(&mut game, &[(attacker, B)]);
+        advance_to_offer(&mut game, &Action::DeclareBlockers);
+        let mut pilot = Policy::with_version(B, 17, PolicyVersion::V18);
+        pilot.enable_decision_trace();
+        let mut replay = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+        let (issued, events) = game
+            .submit_pilot_with_command(B, &mut pilot)
+            .unwrap()
+            .unwrap();
+        let repeated = replay.submit(&issued).unwrap();
+        assert_eq!(
+            serde_json::to_value(events).unwrap(),
+            serde_json::to_value(repeated).unwrap()
+        );
+        assert_eq!(game.snapshot(), replay.snapshot());
+        let trace = pilot.take_decision_trace().unwrap();
+        assert_eq!(
+            trace
+                .details
+                .iter()
+                .any(|d| d.selected && d.reason == "stop_commander_lethal"),
+            must_stop
+        );
+        if must_stop {
+            assert_eq!(issued.selection.choices.len(), 1);
+            advance_to_damage(&mut game);
+            let state = game.snapshot();
+            let target = state.state().player(B).unwrap();
+            assert!(target.in_game);
+            assert_eq!(target.life, 40);
+            assert!(target.commander_damage.is_empty());
+        }
+    }
+}
+
+#[test]
+fn commander_pilot_tracks_previous_combat_only_against_the_damaged_player() {
+    use _np_rules_native::game::policy::{Policy, PolicyVersion};
+    let mut cards = vec![battlefield(LIGHT_COMMANDER, A, A, true)];
+    for seat in [A, B, C, D] {
+        for _ in 0..3 {
+            cards.push(FixtureCard {
+                zone: Zone::Library,
+                ..battlefield(BODY, seat, seat, false)
+            });
+        }
+    }
+    let mut game = Game::from_checked_fixture(
+        catalog(),
+        Fixture {
+            game_id: "commander-history".into(),
+            seed: 613,
+            first_player: A,
+            config: GameConfig {
+                commander_damage_to_lose: 4,
+                ..GameConfig::default()
+            },
+            players: [40, 12, 40, 40]
+                .into_iter()
+                .enumerate()
+                .map(|(i, life)| FixturePlayer {
+                    label: format!("P{i}"),
+                    life,
+                })
+                .collect(),
+            cards,
+        },
+    )
+    .unwrap();
+    let attacker = object(&game, A, LIGHT_COMMANDER);
+    attack(&mut game, &[(attacker, C)]);
+    // Take only ordinary priority and declaration actions around the table.
+    for _ in 0..512 {
+        let actor = game.decision_owner().unwrap();
+        let d = game.observe(Viewer::Seat(actor)).unwrap().decision.unwrap();
+        if actor == A
+            && d.offers
+                .iter()
+                .any(|o| o.action == Action::DeclareAttackers)
+        {
+            break;
+        }
+        let offer = d
+            .offers
+            .iter()
+            .find(|o| {
+                matches!(
+                    o.action,
+                    Action::DeclareBlockers | Action::DeclareAttackers | Action::Pass
+                )
+            })
+            .unwrap();
+        let issued = command(&game, &offer.action);
+        game.submit(&issued).unwrap();
+    }
+    let before = game.snapshot();
+    assert_eq!(before.state().player(C).unwrap().life, 38);
+    assert_eq!(
+        before
+            .state()
+            .player(C)
+            .unwrap()
+            .commander_damage
+            .values()
+            .copied()
+            .sum::<u32>(),
+        2
+    );
+    let incumbent = Policy::with_version(A, 17, PolicyVersion::V13);
+    for (preset, defender) in [
+        (PolicyVersion::V15, B),
+        (PolicyVersion::V18, C),
+        (PolicyVersion::V19, C),
+    ] {
+        let (proposal, _, _) = game.preview_ranker(A, &incumbent, preset).unwrap().unwrap();
+        assert_eq!(
+            proposal.selection.choices[0].values,
+            vec![ChoiceValue::Target {
+                target: Target::Player { seat: defender }
+            }]
+        );
+    }
+    assert_eq!(game.snapshot(), before);
+    game.submit_pilot(A, &mut Policy::with_version(A, 17, PolicyVersion::V18))
+        .unwrap()
+        .unwrap();
+    // No blockers are available, so the engine advances on priority passes.
+    advance_to_damage(&mut game);
+    let end = game.snapshot();
+    assert!(!end.state().player(C).unwrap().in_game);
+    assert_eq!(end.state().player(C).unwrap().life, 36);
+    assert_eq!(end.state().player(B).unwrap().life, 12);
 }
 
 #[test]

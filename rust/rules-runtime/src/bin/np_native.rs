@@ -93,7 +93,7 @@ const HELP: &str = "np_native play|session|checkpoint|proof|check-pack|admit-dec
   play|session|checkpoint|proof --artifact PATH [--format duel|pod --deck NAME ... --seed N --first N --life 20|40 [--review-profile commander_review|commander_duel] | --resume PATH]
   registered match: --format duel|pod|constructed --registration ID ... [--label LABEL ... --seed N --first N --life 20|40]
   constructed registration requires 20 life. Commander registration uses its ordinary format rules.
-  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3|bounded-context-v4|bounded-continuations-v5|bounded-combinations-v6] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--repeat-fixed N] [--profile-out PATH]
+  play: [--policy bounded-aggro-v1|bounded-aggro-v1.1|bounded-tactics-v2|bounded-tactics-v3|bounded-context-v4|bounded-continuations-v5|bounded-combinations-v6|bounded-combat-v7|bounded-strategy-v8|bounded-pressure-v9|bounded-initiative-v10|bounded-tempo-v11|bounded-defense-v12|bounded-adaptive-v13|bounded-threat-v14|bounded-curve-v15|bounded-development-v16|bounded-resources-v17|bounded-commanders-v18|bounded-match-v19|bounded-colors-v20|bounded-curve-colors-v21|bounded-equipment-v22] [--policy-seed N] [--games N] [--jobs N] [--max-decisions N] [--max-ms N] [--commands PATH] [--repeat-fixed N] [--profile-out PATH]
   session: --principal SEAT|spectator
   checkpoint: --output PATH [--commands PATH]
   proof: --output PRIVATE_PATH [--attempt-index N] [--policy NAME] [--policy-seed N] [--max-decisions N] [--max-ms N]

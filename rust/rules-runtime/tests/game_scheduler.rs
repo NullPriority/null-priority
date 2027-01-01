@@ -713,6 +713,67 @@ fn empty_blocker_domains_keep_other_defenders_and_the_full_priority_round() {
 }
 
 #[test]
+fn cleanup_discard_authenticates_every_hand_departure_without_an_observer() {
+    let seats = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let active = seats[0];
+    let catalog = catalog();
+    let mut game = Game::from_checked_fixture(
+        catalog.clone(),
+        Fixture {
+            game_id: "cleanup-discard-history".into(),
+            seed: 104,
+            first_player: active,
+            config: GameConfig { max_hand_size: 1, ..GameConfig::default() },
+            players: seats.map(|seat| FixturePlayer {
+                label: format!("S{}", seat.0),
+                life: 40,
+            }).to_vec(),
+            cards: [PLAINS, MOUNTAIN, MOUNTAIN].map(|id| FixtureCard {
+                definition: id.into(),
+                owner: active,
+                controller: active,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: false,
+            }).to_vec(),
+        },
+    ).unwrap();
+    for _ in 0..12 {
+        if step(&game) == Step::Cleanup {
+            break;
+        }
+        pass_round(&mut game, seats);
+    }
+    assert_eq!(step(&game), Step::Cleanup);
+    let values = game.observe(Viewer::Seat(active)).unwrap()
+        .player(active).unwrap().hand.iter().take(2)
+        .map(|card| ChoiceValue::Target { target: Target::Object { object: card.reference } })
+        .collect();
+    let cmd = command(&game, |a| *a == Action::Choose,
+        vec![ChoiceInput { slot: "discard".into(), values }]);
+    let before = game.snapshot();
+    let mut replay = Game::restore(catalog, before.clone()).unwrap();
+    let mut duplicate = cmd.clone();
+    let chosen = &mut duplicate.selection.choices[0].values;
+    chosen[1] = chosen[0].clone();
+    assert!(game.submit(&duplicate).is_err());
+    assert_eq!(game.snapshot(), before);
+    let step = game.submit(&cmd).unwrap();
+    let moved: Vec<_> = step.events.iter().filter_map(|event| match event.kind {
+        EventKind::ZoneChanged { origin: Zone::Hand, destination: Zone::Graveyard, .. } => Some(event.id),
+        _ => None,
+    }).collect();
+    assert_eq!(moved.len(), 2);
+    let reports: Vec<_> = step.events.iter().filter_map(|event| match &event.kind {
+        EventKind::EffectDiscarded { actor, owner, members } => Some((*actor, *owner, members)),
+        _ => None,
+    }).collect();
+    assert_eq!(reports, vec![(active, active, &moved)]);
+    assert_eq!(serde_json::to_vec(&step).unwrap(), serde_json::to_vec(&replay.submit(&cmd).unwrap()).unwrap());
+    assert_eq!(game.snapshot(), replay.snapshot());
+}
+
+#[test]
 fn cleanup_priority_depends_on_a_performed_commander_move() {
     let a = SeatId(0);
     let b = SeatId(1);

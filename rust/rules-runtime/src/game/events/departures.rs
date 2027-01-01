@@ -1236,6 +1236,13 @@ pub(super) fn capture_batch(
     }
     let mut captured = BTreeMap::new();
     for departure in prior {
+        // A discard is published after the zone batch, and its publisher
+        // authenticates each hand departure against this history. Retain the
+        // exact incarnation even when no triggers or paid costs requested it.
+        // Preserve any more specific cause already supplied by a cost.
+        if departure.discard_actor.is_some() {
+            ensure_demand(&mut requests, departure.object);
+        }
         if let Some((cause, demand)) = requests.remove(&departure.object) {
             captured.insert(
                 departure.object,

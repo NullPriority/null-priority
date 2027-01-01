@@ -225,6 +225,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "np-ai"
+version = "0.1.0"
+dependencies = [
+ "np-rules-native",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "np-browser-rules"
 version = "0.1.0"
 dependencies = [
@@ -259,6 +268,16 @@ name = "np-rules-native"
 version = "0.1.0"
 dependencies = [
  "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "np-sim"
+version = "0.1.0"
+dependencies = [
+ "np-ai",
+ "np-rules-native",
  "serde",
  "serde_json",
 ]
